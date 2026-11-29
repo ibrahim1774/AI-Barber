@@ -82,8 +82,10 @@ export function pagePathsOf(pages: readonly SiteFile[]): string[] {
 }
 
 /**
- * Do this site's publishes track paths and redirects? Only a web-created site with pages v2 and pages beyond Home: the same gate as the
- * service-page text, noindex and JSON-LD (render/site.ts). Anything else (iOS-made, single page, pages v1, legacy) is left exactly as it was.
+ * Do this site's publishes track paths and redirects? A web-created (or search-pages-marked) site with pages v2 and pages beyond Home: the same gate as the
+ * service-page text, noindex and JSON-LD (render/site.ts); plus, since the guide SEO stamp (plan 2026-11-29), any multi-page site that carries the stamp, for its
+ * /guides/* paths only (guidesOnlyRedirects). Anything else (iOS-made, single page, pages v1, legacy) is left exactly as it was. NOTE: an iOS-made site has no
+ * web_app_sites row, so its path record is never stored: a removed guide page on a stamped iOS site is a plain 404 until a record exists for it.
  */
 export const redirectsApply = (d: Parameters<typeof isMultiPage>[0] & { extraPages?: unknown; source?: unknown; seoGuides?: unknown }, pages: readonly SiteFile[]): boolean =>
   isMultiPage(d) && pages.length > 1 && ((hasPagesV2(d) && searchPagesOn(d)) || !!seoGuidesOf(d));
