@@ -8,6 +8,7 @@ import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDE_V2_IDS, isGuideFile, isGuideHref, 
 import { GUIDE_LIBRARY_V2, GUIDE_UI_V2, V2_WORDINGS, type GuideDefV2 } from '../../lib/render/guideLibraryV2';
 import { GUIDE_LIBRARY } from '../../lib/render/guideLibrary';
 import { guideV2SentenceProblems, maskTools } from '../../lib/render/guideLint';
+import { FACT_TOKEN } from '../../lib/render/guidePages';
 import { outputProblems } from '../../lib/render/copyRules';
 import { renderSiteBundle } from '../../lib/render/site';
 import { fixtureDef, installV2, tutorialDef } from './helpers/guideV2Fixture';
@@ -26,6 +27,8 @@ function shapeProblems(def: GuideDefV2): string[] {
     if (!b) continue;
     if (b.variants.length !== V2_WORDINGS) out.push(`${id}: ${b.variants.length} wordings`);
     b.variants.forEach((v, i) => { if (v.length < 3 || v.length > 5) out.push(`${id}#${i}: ${v.length} sentences`); });
+    // A wording of the shop-facts block with no sentence that holds a fact token could never make the page indexable: it must not exist.
+    if (id === 'local') b.variants.forEach((v, i) => { if (!v.some((t) => FACT_TOKEN.test(t))) out.push(`local#${i}: no sentence with a shop-fact token`); });
   }
   return out;
 }
@@ -95,6 +98,16 @@ describe('the fixture topics obey the same rules', () => {
       for (const t of templatesOf(def)) expect(guideV2SentenceProblems(t.text, def.allow, def.allowTools ?? [], t.kind), t.text).toEqual([]);
     });
   }
+});
+
+describe('shapeProblems: the shop-facts rule', () => {
+  it('a local wording with no fact token is a shape problem; {shop} / {place} / {industry} alone are not facts', () => {
+    const bad = fixtureDef({ blocks: { local: { variants: Array.from({ length: 6 }, () => ['Plan the trip to {shop} in {place} before the visit.', 'Decide on the cut you want before you sit down.', 'Say how short you want the sides and the back.']) } } });
+    expect(shapeProblems(bad).join(' ')).toMatch(/local#0: no sentence with a shop-fact token/);
+    expect(shapeProblems(fixtureDef())).toEqual([]);
+    for (const t of ['{address}', '{phone}', '{openDays}', '{svc:fade}', '{link:hours}', '{link:location}']) expect(FACT_TOKEN.test(`Go to ${t} now.`), t).toBe(true);
+    for (const t of ['{shop}', '{place}', '{industry}']) expect(FACT_TOKEN.test(`Go to ${t} now.`), t).toBe(false);
+  });
 });
 
 describe('guideV2SentenceProblems', () => {

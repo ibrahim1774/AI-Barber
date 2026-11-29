@@ -180,7 +180,8 @@ export function validateWebSnapshot(siteData: unknown, render?: WebPublishDeps['
     }
   }
   try {
-    (render ?? renderPending)({ siteData: pendingData, imageUrlMap });
+    // Dry-render the shape that will be stored: with the switch on that is the stamped copy (a throw in the guide code must refuse here, before any write).
+    (render ?? renderPending)({ siteData: stampSeoGuides(pendingData, process.env.GUIDE_SEO_PAGES === '1', 'dry-run'), imageUrlMap });
   } catch (e) {
     console.warn(`[web-app/publish] refused before any write: the template can't render this: ${(e as Error)?.message || e}`);
     throw new Error('invalid_snapshot');
@@ -371,7 +372,7 @@ export async function runWebPublish(
         }
       }
       const next: PendingSite = {
-        siteId: slug, existingSiteId: null, siteData: stampSeoGuides(pendingData, guideSeo, slug), imageUrlMap, timestamp: deps.now(),
+        siteId: slug, existingSiteId: null, siteData: stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData), imageUrlMap, timestamp: deps.now(),
         version: versionOf(previous) + 1, editedBy: 'owner', editedAt: new Date(deps.now()).toISOString(),
       };
       const carriedAdmin = adminVersionOf(previous);

@@ -140,18 +140,32 @@ export function seedOf(d: Pick<WebsiteData, 'extraPages'> & { seoGuides?: unknow
 }
 
 /**
- * Stamps (on) or unstamps (off) a site for an OWNER publish; the only writer of `seoGuides`. On: the stamp carries seed = fnv1a(slug) (the same on every publish) and
- * keeps the owner's cleaned `areas` / `hidden` / `off`. Off: the stamp is removed, so the owner's next publish rolls the site back. Returns the same object when nothing changes.
+ * Stamps (on) or unstamps (off) a site for an OWNER publish; the only writer of a NEW stamp. On: the stamp carries seed = fnv1a(slug) (the same on every publish) and
+ * the owner's cleaned `areas` / `hidden` / `off`: from the incoming copy when it carries a `seoGuides` key, else inherited from `previous` (the stored copy), so a publish from an
+ * app that does not know the field never wipes what an admin or a newer app set. Off: the stamp is removed, so the owner's next publish rolls the site back. Returns the same object when nothing changes.
  */
-export function stampSeoGuides<T extends { seoGuides?: unknown }>(sd: T, on: boolean, slug: string): T {
+export function stampSeoGuides<T extends { seoGuides?: unknown }>(sd: T, on: boolean, slug: string, previous?: { seoGuides?: unknown } | null): T {
   if (!on) {
     if (!('seoGuides' in sd)) return sd;
     const { seoGuides: _drop, ...rest } = sd;
     return rest as T;
   }
-  const prev = cleanSeoGuides({ v: 1, seed: 0, ...(sd.seoGuides && typeof sd.seoGuides === 'object' ? sd.seoGuides : {}) });
+  const source = 'seoGuides' in sd ? sd.seoGuides : previous?.seoGuides;
+  const prev = cleanSeoGuides({ v: 1, seed: 0, ...(source && typeof source === 'object' && !Array.isArray(source) ? source : {}) });
   const { v: _v, seed: _seed, ...own } = prev ?? { v: 1 as const, seed: 0 };
   return { ...sd, seoGuides: { v: 1, seed: fnv1a(slug), ...own } };
+}
+
+/**
+ * For every writer of the stored copy that is NOT an owner publish (the web-edit deploy gate, a fresh checkout copy): the client's `seoGuides` is ignored and the STORED stamp
+ * (cleaned) is kept, so a client can neither switch the guides on nor lose the stamp. No environment is read: only an owner publish creates or removes a stamp.
+ */
+export function inheritSeoGuides<T extends { seoGuides?: unknown }>(sd: T, previous: { seoGuides?: unknown } | null | undefined): T {
+  const prev = seoGuidesOf(previous);
+  if (prev) return { ...sd, seoGuides: prev };
+  if (!('seoGuides' in sd)) return sd;
+  const { seoGuides: _drop, ...rest } = sd;
+  return rest as T;
 }
 
 // ── Stored settings ─────────────────────────────────────────────────────────────────────────────
@@ -499,7 +513,7 @@ export interface GuideView {
     faq: { q: string; items: Seg[][] }[];
     /** The shop has a place to name (pgPlace). */
     place: boolean;
-    /** At least one sentence of the `local` (shop-facts) block resolved. */
+    /** At least one sentence of the `local` (shop-facts) block resolved AND holds a shop-fact token ({address}, {phone}, {openDays}, {svc:..}, {link:..}). */
     shopFact: boolean;
     /** structuralGuide() ids of the services this topic links to. */
     svcGuides: readonly string[];
@@ -538,15 +552,19 @@ function v2Line(env: CopyEnv, d: SeededSite, key: string, list: readonly string[
 }
 
 /** The sentences of one block: the picked wording with every sentence resolved (a sentence with a missing value is dropped); the next wording when none is left. */
-function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2): Seg[][] {
+function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void): Seg[][] {
   if (!variants.length) return [];
   for (const i of tryOrder(guideVariant(d, key, variants.length), variants.length)) {
     const out: Seg[][] = [];
-    for (const tpl of variants[i]) { const segs = v2Resolve(env, tpl, def, 'sentence'); if (segs) out.push(segs); }
-    if (out.length) return out;
+    const used: string[] = [];
+    for (const tpl of variants[i]) { const segs = v2Resolve(env, tpl, def, 'sentence'); if (segs) { out.push(segs); used.push(tpl); } }
+    if (out.length) { used.forEach((t) => onTemplate?.(t)); return out; }
   }
   return [];
 }
+
+/** A template that carries a fact of the SHOP (its address, phone, open days, one of its services, a page of its own site): the only kind that makes a guide worth indexing. {shop}, {place} and {industry} alone are not facts. */
+export const FACT_TOKEN = /\{(?:address|phone|openDays|svc:[a-z-]+|link:[a-z]+)\}/;
 
 const textSegs = (t: string): Seg[] => [{ t: 'text', s: t }];
 /** A paragraph block's sentences as ONE item (joined by a space, like V1), a list's as one item each. */
@@ -571,6 +589,7 @@ export function guideBlurbOf(d: SeededSite, id: GuidePageId, env?: CopyEnv): str
 function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuides?: unknown }, id: GuidePageId, def: GuideDefV2, env: CopyEnv): GuideView {
   const ov = guideOverrides(d);
   const blocks: GuideBlockView[] = [];
+  let fact = false;
   const present = (['intro', 'points', 'steps', 'local', 'tip'] as const).filter((b) => def.blocks[b] || (V2_OWN_KEYS.includes(b) && ov.has(`guides.${id}.${b}`)));
   for (const b of present) {
     const blk: GuideBlockV2 | undefined = def.blocks[b];
@@ -580,7 +599,7 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
     let items: Seg[][];
     if (mine !== undefined) items = (kind === 'list' ? lines(mine) : paragraphs(mine)).map(textSegs);
     else if (isLegacyGuideId(id) && V2_OWN_KEYS.includes(b) && hasLegacyPick(d, id, b)) items = asItems(kind, libraryBlock(d, id, b as 'intro' | 'points' | 'tip').sentences.map(textSegs));
-    else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def));
+    else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def, b === 'local' ? (tpl) => { if (FACT_TOKEN.test(tpl)) fact = true; } : undefined));
     if (items.length) blocks.push({ id: b, h, kind, items });
   }
   // The order of the two list blocks varies by site (seeded, two orders): points then steps, or steps then points.
@@ -605,7 +624,7 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
     styles: null,
     tipHeading: blocks.find((x) => x.id === 'tip')?.h ?? '',
     tip: text('tip'),
-    v2: { description, blocks, faq, place: env.place !== '', shopFact: blocks.some((x) => x.id === 'local'), svcGuides: def.svcGuides ?? [] },
+    v2: { description, blocks, faq, place: env.place !== '', shopFact: fact, svcGuides: def.svcGuides ?? [] },
   };
 }
 

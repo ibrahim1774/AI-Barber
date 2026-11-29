@@ -259,7 +259,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     }
   }
   try {
-    (deps.render ?? renderPending)({ siteData: pendingData, imageUrlMap });
+    // Dry-render the shape that will be stored: with the switch on that is the stamped copy (a throw in the guide code must refuse here, before any write).
+    (deps.render ?? renderPending)({ siteData: stampSeoGuides(pendingData, guideSeo, 'dry-run'), imageUrlMap });
   } catch (e) {
     console.warn(`[ios/publish] refused before any write: the template can't render this: ${(e as Error)?.message || e}`);
     return badRequest;
@@ -491,7 +492,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       const next: PendingSite = {
         siteId: slug,
         existingSiteId: null,
-        siteData: stampSeoGuides(pendingData, guideSeo, slug),
+        siteData: stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData),
         imageUrlMap,
         timestamp: deps.now(),
         version: versionOf(previous) + 1,

@@ -298,7 +298,8 @@ export function jsonLdHtml(c: JsonLdContext, file: PageFile): string {
 /**
  * The JSON-LD `<script>` of a guide page (or the hub) of a STAMPED site, or '' (no public base). A WebPage that is part of the site, `about` the business node only when
  * that node exists (name and a parsable street address), and the breadcrumb Home > Guides > Guide. Nothing else: no FAQPage, HowTo, Article, author, rating or date.
- * `name` is the page's own title as printed; `hubTitle` the hub's.
+ * `name` is the page's own title as printed; `hubTitle` the hub's. Both are library text or an owner text that already passed checkPlainLine (plain text under the SEO text
+ * rules, guidePages.ts guideOverrides); the label whitelist (1 to 3 words) is too narrow for a title, so they are not run through it. JSON escaping is jsonLdString's.
  */
 export function guideJsonLd(c: JsonLdContext, href: string, name: string, hubTitle: string): string {
   if (!c.base || !name.trim()) return '';

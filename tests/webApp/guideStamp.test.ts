@@ -100,6 +100,23 @@ describe('runWebPublish and the seoGuides stamp', () => {
     await runWebPublish({ siteData: { ...site(), seoGuides: stored(a.deps).seoGuides } }, b.deps, { authorization: AUTH });
     expect('seoGuides' in stored(b.deps)).toBe(false);
   });
+  it('a publish from a browser that does not send the field keeps what is stored (an admin\'s off), seed unchanged', async () => {
+    process.env.GUIDE_SEO_PAGES = '1';
+    const storedCopy = { siteId: 'fresh-cuts', siteData: { ...site(), source: 'web-app', seoGuides: { v: 1, seed: fnv1a('fresh-cuts'), off: true } }, imageUrlMap: {}, timestamp: 1, version: 2, editedBy: 'owner' } as any;
+    const { deps } = fakes({ sites: [bound()], owners: [ownerRow()], pending: { 'fresh-cuts': storedCopy } });
+    await runWebPublish({ siteData: site() }, deps, { authorization: AUTH });
+    expect(stored(deps).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), off: true });
+  });
+  it('the dry render sees the stamped copy that will be stored when the switch is on, the plain one when it is off', async () => {
+    const seen: unknown[] = [];
+    process.env.GUIDE_SEO_PAGES = '1';
+    const a = fakes(); (a.deps as any).render = (p: any) => { seen.push(p.siteData.seoGuides); return []; };
+    await runWebPublish({ siteData: site() }, a.deps, { authorization: AUTH });
+    delete process.env.GUIDE_SEO_PAGES;
+    const b = fakes(); (b.deps as any).render = (p: any) => { seen.push(p.siteData.seoGuides); return []; };
+    await runWebPublish({ siteData: { ...site(), seoGuides: { v: 1, seed: 5 } } }, b.deps, { authorization: AUTH });
+    expect(seen).toEqual([{ v: 1, seed: fnv1a('dry-run') }, undefined]);
+  });
   it('an admin or sweep redeploy of an unstamped copy renders the old output: the renderer never reads the switch', () => {
     process.env.GUIDE_SEO_PAGES = '1';
     const unstamped = { siteData: site({ extraPages: { on: [], serviceGuides: true, seed: 7 } } as any), imageUrlMap: {}, siteId: 'x', timestamp: 1 } as any;

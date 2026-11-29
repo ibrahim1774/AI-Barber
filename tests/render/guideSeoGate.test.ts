@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { renderSiteBundle } from '../../lib/render/site';
 import { buildPageSet } from '../../lib/render/pages';
-import { GUIDE_ADDED_CAP, cleanSeoGuides, guideSettings, guidesApply, guidesV2On, planGuides, seededOrder, seedOf, seoGuidesOf, stampSeoGuides } from '../../lib/render/guidePages';
+import { GUIDE_ADDED_CAP, cleanSeoGuides, inheritSeoGuides, guideSettings, guidesApply, guidesV2On, planGuides, seededOrder, seedOf, seoGuidesOf, stampSeoGuides } from '../../lib/render/guidePages';
 import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDE_V2_IDS } from '../../lib/render/guideIds';
 import { fnv1a } from '../../lib/render/guides';
 import { searchPagesOn } from '../../lib/pagesV2';
@@ -178,6 +178,21 @@ describe('cleanSeoGuides and stampSeoGuides', () => {
     const b = stampSeoGuides({ seoGuides: { v: 1, seed: 999, areas: ['Park Slope'], hidden: ['new-barber'], off: true } } as unknown as WebsiteData, true, 'fresh-cuts');
     expect(b.seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), areas: ['Park Slope'], hidden: ['new-barber'], off: true });
     expect(stampSeoGuides({ seoGuides: 'junk' } as unknown as WebsiteData, true, 'fresh-cuts').seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts') });
+  });
+  it('an incoming copy with no seoGuides key inherits the owner fields of the STORED stamp (an older app never wipes what an admin set); one that carries the key replaces them', () => {
+    const stored = { seoGuides: { v: 1, seed: 1, off: true, hidden: ['new-barber'], areas: ['Park Slope'] } };
+    expect(stampSeoGuides({ shopName: 'x' } as WebsiteData, true, 'fresh-cuts', stored).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), off: true, hidden: ['new-barber'], areas: ['Park Slope'] });
+    expect(stampSeoGuides({ seoGuides: { v: 1, seed: 9 } } as unknown as WebsiteData, true, 'fresh-cuts', stored).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts') });
+    expect(stampSeoGuides({ shopName: 'x' } as WebsiteData, false, 'fresh-cuts', stored)).toEqual({ shopName: 'x' });
+  });
+  it('inheritSeoGuides (every non-owner writer): the stored stamp is kept, the client\'s is ignored, no stamp stays no stamp', () => {
+    const stored = { seoGuides: { v: 1, seed: 4, off: true } };
+    expect(inheritSeoGuides({ a: 1, seoGuides: { v: 1, seed: 99 } } as any, stored).seoGuides).toEqual({ v: 1, seed: 4, off: true });
+    expect(inheritSeoGuides({ a: 1 } as any, stored).seoGuides).toEqual({ v: 1, seed: 4, off: true });
+    expect('seoGuides' in inheritSeoGuides({ a: 1, seoGuides: { v: 1, seed: 99 } } as any, null)).toBe(false);
+    expect('seoGuides' in inheritSeoGuides({ a: 1, seoGuides: { v: 1, seed: 99 } } as any, { seoGuides: 'junk' })).toBe(false);
+    const d = { a: 1 } as any;
+    expect(inheritSeoGuides(d, null)).toBe(d);
   });
   it('stamp off: the stamp is removed; a copy with none is returned as is', () => {
     const d = { shopName: 'x' } as WebsiteData;

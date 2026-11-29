@@ -165,6 +165,23 @@ describe('runIosPublish and the seoGuides stamp', () => {
     await runIosPublish(input({ siteData: { ...site(), ...(a.pending.get('fresh-cuts')!.siteData as any) } as any }), b.deps);
     expect('seoGuides' in b.pending.get('fresh-cuts')!.siteData).toBe(false);
   });
+  it('a publish from an app that does not send the field keeps what is stored (an admin\'s off), seed unchanged', async () => {
+    process.env.GUIDE_SEO_PAGES = '1';
+    const stored = { ...site(), seoGuides: { v: 1, seed: fnv1a('fresh-cuts'), off: true, hidden: ['new-barber'] } } as any;
+    const { deps, pending } = fakes({ existing: row({ site_slug: 'fresh-cuts', published_at: new Date(NOW).toISOString() }), pending: { 'fresh-cuts': { siteId: 'fresh-cuts', siteData: stored, imageUrlMap: {}, timestamp: 1, version: 3, editedBy: 'owner' } as any } });
+    await runIosPublish(input({ siteData: site() }), deps);
+    expect((pending.get('fresh-cuts')!.siteData as any).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), off: true, hidden: ['new-barber'] });
+  });
+  it('the dry render sees the stamped copy that will be stored when the switch is on, the plain one when it is off', async () => {
+    const seen: unknown[] = [];
+    process.env.GUIDE_SEO_PAGES = '1';
+    const a = fakes(); (a.deps as any).render = (p: any) => { seen.push(p.siteData.seoGuides); return []; };
+    await runIosPublish(input(), a.deps);
+    delete process.env.GUIDE_SEO_PAGES;
+    const b = fakes(); (b.deps as any).render = (p: any) => { seen.push(p.siteData.seoGuides); return []; };
+    await runIosPublish(input({ siteData: { ...site(), seoGuides: { v: 1, seed: 5 } } as any }), b.deps);
+    expect(seen).toEqual([{ v: 1, seed: fnv1a('dry-run') }, undefined]);
+  });
   it('a site that opts in through the stamp gets its guide text cleaned like a search-pages site (invalid guides.* copy is dropped), without the search-pages mark', async () => {
     process.env.GUIDE_SEO_PAGES = '1';
     const { deps, pending } = fakes();

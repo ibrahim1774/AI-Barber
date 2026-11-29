@@ -119,6 +119,18 @@ describe('a guide that is not worth indexing is noindex,follow, left out of the 
     expect(locs(b.sitemap).some((l) => l.includes('/guides/'))).toBe(false);
     expect(b.pages.filter((p) => !p.path.startsWith('guides/')).length + b.pages.filter((p) => p.path.startsWith('guides/')).length).toBe(b.pages.length);
   });
+  it('a `local` block with no shop-fact token (only {shop} / {place} or plain advice) does not make a guide indexable', () => {
+    const plain = ['Plan the trip to {shop} in {place} before the visit.', 'Decide on the cut you want before you sit down.', 'Say how short you want the sides and the back.'];
+    const off = installV2({ 'cut-aftercare': fixtureDef({ blocks: { intro: fixtureDef().blocks.intro, local: { variants: Array.from({ length: 6 }, () => plain) } } }) });
+    try {
+      const b = render(stampedSite(WEB_SIX, { sel: ['cut-aftercare'] }));
+      const h = page(b, 'guides/cut-aftercare/index.html');
+      expect(h).toContain('<h1');
+      expect(h.replace(/<[^>]+>/g, ' ')).toContain('Plan the trip to Fresh Cuts in Brooklyn, NY');
+      expect(robots(h)).toBe('noindex,follow');
+      expect(locs(b.sitemap).some((l) => l.includes('cut-aftercare'))).toBe(false);
+    } finally { off(); }
+  });
   it('a V1 guide of the same site stays noindex (it has no shop fact), whatever its neighbours are', () => {
     const b = render(site(WEB_SIX));
     expect(robots(page(b, 'guides/beard-care-basics/index.html'))).toBe('noindex,follow');
