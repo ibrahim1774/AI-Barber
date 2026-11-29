@@ -27,7 +27,7 @@ export function guideSentenceProblems(text: string, allow: readonly VocabGroup[]
 
 // ── V2 library (plan 2026-11-29) ────────────────────────────────────────────────────────────────
 // A V2 sentence is a TEMPLATE: it may hold the tokens guides.ts resolves ({shop}, {place}, {industry}, {svc:<guide>}, {link:<page>} ...). Layers:
-//   1. copyRules.copyProblems on the template (R7 already lets a place in only through {place}).
+//   1. copyRules.copyProblems on the template, strict (R1 to R18; R7 already lets a place in only through {place}).
 //   2. svcDeny.denyProblems on the template with every token replaced by a neutral noun, NO group skipped: the `business` group (area, local, near) and the
 //      HEALTH group (skin, scalp, clean, grow ...) stay on, so writers phrase around them ("in {place}", never "in the local area").
 //   3. GUIDE_EXTRA_BANNED (products, other trades), minus the tool words the topic allows.
@@ -51,7 +51,8 @@ const TOKEN_ANY = /\{[^{}]*\}/g;
 /** Every problem a V2 template sentence has; empty = it may be stored in the library. `allow` = service-word groups, `allowTools` = tool words (tutorial topics only). */
 export function guideV2SentenceProblems(tpl: string, allow: readonly VocabGroup[] = [], allowTools: readonly GuideToolWord[] = [], kind: DenyKind = 'sentence'): string[] {
   const masked = maskTools(tpl, allowTools);
-  const out = [...copyProblems(masked, { allow }), ...denyProblems(masked.replace(TOKEN_ANY, NEUTRAL), kind)];
+  // strict: the resolver (guides.ts resolveSentence, strict) applies R12 to R18 at render time, so the library is held to them too (a sentence they would drop must not be stored).
+  const out = [...copyProblems(masked, { allow, strict: true }), ...denyProblems(masked.replace(TOKEN_ANY, NEUTRAL), kind)];
   const m = GUIDE_EXTRA_BANNED.exec(masked);
   if (m) out.push(`G: product or other trade: ${m[0]}`);
   return out;

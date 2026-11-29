@@ -17,7 +17,7 @@ import { buildImageUrlMap, toPendingSiteData } from '../ios/pendingData.js';
 import { stripLapsedLinks } from '../ios/tiers.js';
 import { isDraftLogoFolder, logoProblem, configuredBucket } from '../logoUrl.js';
 import { seoProblem, seoSanitize, type SeoFieldProblem } from '../render/seoText.js';
-import { guideCopySanitize } from '../render/guidePages.js';
+import { guideCopySanitize, stampSeoGuides } from '../render/guidePages.js';
 import { svcCopySanitize } from '../serviceCopy/prune.js';
 import { draftRef, signingSecret, siteRef } from '../serviceCopy/approval.js';
 import { serviceCopyAutoPublish } from '../serviceCopy/flags.js';
@@ -201,6 +201,9 @@ export async function runWebPublish(
   if (!validSiteData(siteData)) return badRequest;
   if (baseVersion != null && !(Number.isInteger(baseVersion) && (baseVersion as number) >= 0)) return badRequest;
   let sd: WebsiteData, imageUrlMap: Record<string,string>, pendingData: WebsiteData, seoFallbacks: SeoFieldProblem[];
+  // SEO guide pages (plan 2026-11-29): the owner publish is one of the TWO places the switch is read (the other is the iOS publish flow, never the renderer). On: the stored copy
+  // is stamped with `seoGuides` (seed fnv1a(slug), the same on every publish). Off: an owner publish removes the stamp, so the owner's next publish rolls the site back.
+  const guideSeo = process.env.GUIDE_SEO_PAGES === '1';
   // Only the web endpoint and the web job reach here, so the web-origin marker (service-page text, noindex, robots.txt) is
   // stamped on the server too: an old browser tab or a client without server drafts still publishes a web site.
   try { ({ sd, imageUrlMap, pendingData, seoFallbacks } = validateWebSnapshot({ ...(siteData as object), source: 'web-app' }, deps.render)); }
@@ -368,7 +371,7 @@ export async function runWebPublish(
         }
       }
       const next: PendingSite = {
-        siteId: slug, existingSiteId: null, siteData: pendingData, imageUrlMap, timestamp: deps.now(),
+        siteId: slug, existingSiteId: null, siteData: stampSeoGuides(pendingData, guideSeo, slug), imageUrlMap, timestamp: deps.now(),
         version: versionOf(previous) + 1, editedBy: 'owner', editedAt: new Date(deps.now()).toISOString(),
       };
       const carriedAdmin = adminVersionOf(previous);

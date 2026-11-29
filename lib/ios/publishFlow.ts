@@ -39,7 +39,7 @@ import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner, typ
 import { isDraftLogoFolder, logoProblem, configuredBucket } from '../logoUrl.js';
 import { searchPagesOn } from '../pagesV2.js';
 import { seoProblem, seoSanitize } from '../render/seoText.js';
-import { guideCopySanitize } from '../render/guidePages.js';
+import { guideCopySanitize, stampSeoGuides } from '../render/guidePages.js';
 import { svcCopySanitize } from '../serviceCopy/prune.js';
 import { MAX_BODY_BYTES, hasDataUrl, isObj, restoreImageUrls, validSiteData, validationProblem } from './siteShape.js';
 
@@ -211,6 +211,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   // The web-origin marker is set by the web app only; a hand-made iOS request cannot turn the web-only page rules on.
   let sd = { ...input.siteData } as WebsiteData;
   delete (sd as { source?: unknown }).source;
+  // SEO guide pages (plan 2026-11-29): the owner publish is one of the TWO places the switch is read (the other is the web publish flow, never the renderer). On: the stored
+  // copy is stamped with `seoGuides` (seed fnv1a(slug), the same on every publish). Off: an owner publish removes the stamp, so the owner's next publish rolls the site back.
+  const guideSeo = process.env.GUIDE_SEO_PAGES === '1';
   // A site that opted into the web page rules (extraPages.searchPages, lib/pagesV2.ts searchPagesOn) gets the same cleaning of the text
   // those rules read as a web draft save and a web publish (validateWebSnapshot): invalid seo.* and guides.* text is dropped (never a reason
   // to refuse), and service text is kept only when it is not model-written (svcCopySanitize with no signing secret or refs keeps no model
@@ -219,6 +222,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     const seoStop = seoProblem(sd);
     if (seoStop) return badRequest;
     sd = svcCopySanitize(guideCopySanitize(seoSanitize(sd).siteData).siteData, { autoPublish: false, secret: null }).siteData as WebsiteData;
+  } else if (guideSeo) {
+    // A site that will carry the guide SEO stamp (below) gets its guide text cleaned the same way, even without the search-pages mark.
+    sd = guideCopySanitize(sd).siteData;
   }
   if (hasDataUrl(sd)) return badRequest;
   // Build the pending payload up front: any shape problem surfaces here as a
@@ -485,7 +491,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       const next: PendingSite = {
         siteId: slug,
         existingSiteId: null,
-        siteData: pendingData,
+        siteData: stampSeoGuides(pendingData, guideSeo, slug),
         imageUrlMap,
         timestamp: deps.now(),
         version: versionOf(previous) + 1,
