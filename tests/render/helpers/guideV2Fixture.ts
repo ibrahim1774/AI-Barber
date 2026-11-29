@@ -60,9 +60,10 @@ export function tutorialDef(): GuideDefV2 {
   });
 }
 
-/** Installs fixture topics into the real GUIDE_LIBRARY_V2 and returns the function that removes them again. */
+/** Installs fixture topics into the real GUIDE_LIBRARY_V2 (replacing a written topic of the same id for the moment) and returns the function that puts the previous state back. */
 export function installV2(defs: Partial<Record<GuidePageId, GuideDefV2>>): () => void {
   const ids = Object.keys(defs) as GuidePageId[];
+  const before = new Map(ids.map((id) => [id, GUIDE_LIBRARY_V2[id]]));
   for (const id of ids) GUIDE_LIBRARY_V2[id] = defs[id];
-  return () => { for (const id of ids) delete GUIDE_LIBRARY_V2[id]; };
+  return () => { for (const id of ids) { const b = before.get(id); if (b) GUIDE_LIBRARY_V2[id] = b; else delete GUIDE_LIBRARY_V2[id]; } };
 }

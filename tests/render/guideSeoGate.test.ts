@@ -6,6 +6,7 @@ import { GUIDE_ADDED_CAP, cleanSeoGuides, inheritSeoGuides, guideSettings, guide
 import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDE_V2_IDS } from '../../lib/render/guideIds';
 import { fnv1a } from '../../lib/render/guides';
 import { searchPagesOn } from '../../lib/pagesV2';
+import { GUIDE_LIBRARY_V2 } from '../../lib/render/guideLibraryV2';
 import { fixtureDef, installV2 } from './helpers/guideV2Fixture';
 import { IOS_SIX, plainSite, PRE_V2_SIX, stampedSite, svc, WEB_SIX, WEB_THREE, type SiteSpec } from './helpers/guideSites';
 import type { WebsiteData } from '../../types';
@@ -135,17 +136,18 @@ describe('the topics a stamped site shows', () => {
     expect(seededOrder(GUIDE_ALL_IDS, 42)).toEqual(o);
     expect(seededOrder(GUIDE_ALL_IDS, 43)).not.toEqual(o);
   });
-  it('a V2-only topic with no content is never planned; the V1 text of a V1 topic is used', () => {
-    for (let seed = 1; seed <= 30; seed++) for (const id of plan(stampedSite(WEB_SIX, { seed }))!.shown) expect(GUIDE_V2_IDS as readonly string[]).not.toContain(id);
+  it('a V2-only topic with no written content is never planned (only the written ones can be); the V1 text of a V1 topic is used', () => {
+    const written = Object.keys(GUIDE_LIBRARY_V2);
+    for (let seed = 1; seed <= 30; seed++) for (const id of plan(stampedSite(WEB_SIX, { seed }))!.shown) if ((GUIDE_V2_IDS as readonly string[]).includes(id)) expect(written).toContain(id);
   });
   describe('with test content installed', () => {
     let remove = () => {};
-    beforeAll(() => { remove = installV2({ 'first-visit-in-place': fixtureDef(), 'area-guide': fixtureDef({ when: 'areas' }) }); });
+    beforeAll(() => { remove = installV2({ 'cut-aftercare': fixtureDef(), 'area-guide': fixtureDef({ when: 'areas' }) }); });
     afterEach(() => {});
     it('a V2 topic joins the pool, and is chosen first when the owner selects it', () => {
-      const d = stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] });
-      expect(plan(d)!.shown[0]).toBe('first-visit-in-place');
-      expect(guideFiles(d)).toContain('guides/first-visit-in-place/index.html');
+      const d = stampedSite(WEB_SIX, { sel: ['cut-aftercare'] });
+      expect(plan(d)!.shown[0]).toBe('cut-aftercare');
+      expect(guideFiles(d)).toContain('guides/cut-aftercare/index.html');
     });
     it('area-guide exists only when the owner typed areas, never otherwise, and only once', () => {
       for (let seed = 1; seed <= 30; seed++) expect(plan(stampedSite(WEB_SIX, { seed }))!.shown).not.toContain('area-guide');
@@ -155,10 +157,10 @@ describe('the topics a stamped site shows', () => {
       expect(p.shown[0]).toBe('area-guide');
     });
     it('an unstamped site never offers a V2 topic, even when the owner selection names it', () => {
-      const d = plainSite(WEB_SIX); (d.extraPages as { guidesSel?: string[] }).guidesSel = ['first-visit-in-place'];
-      expect(plan(d)!.shown).not.toContain('first-visit-in-place');
+      const d = plainSite(WEB_SIX); (d.extraPages as { guidesSel?: string[] }).guidesSel = ['cut-aftercare'];
+      expect(plan(d)!.shown).not.toContain('cut-aftercare');
     });
-    it('removing the content removes the topic again', () => { remove(); expect(plan(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }))!.shown).not.toContain('first-visit-in-place'); });
+    it('removing the content removes the topic again', () => { remove(); expect(plan(stampedSite(WEB_SIX, { sel: ['cut-aftercare'] }))!.shown).not.toContain('cut-aftercare'); });
   });
 });
 

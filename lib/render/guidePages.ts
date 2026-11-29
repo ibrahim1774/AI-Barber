@@ -564,7 +564,7 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
 }
 
 /** A template that carries a fact of the SHOP (its address, phone, open days, one of its services, a page of its own site): the only kind that makes a guide worth indexing. {shop}, {place} and {industry} alone are not facts. */
-export const FACT_TOKEN = /\{(?:address|phone|openDays|svc:[a-z-]+|link:[a-z]+)\}/;
+export const FACT_TOKEN = /\{(?:address|phone|openDays|areas|svc:[a-z-]+|link:[a-z]+)\}/;
 
 const textSegs = (t: string): Seg[] => [{ t: 'text', s: t }];
 /** A paragraph block's sentences as ONE item (joined by a space, like V1), a list's as one item each. */

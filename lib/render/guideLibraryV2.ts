@@ -18,6 +18,7 @@ import type { VocabGroup } from './copyRules.js';
 import type { GuideToolWord } from './guideLint.js';
 import type { GuideWhen } from './guideLibrary.js';
 import type { GuidePageId } from './guideIds.js';
+import { WRITTEN_TOPICS } from './guideLibraryV2/index.js';
 
 /** How many wordings every V2 text has. */
 export const V2_WORDINGS = 6;
@@ -50,8 +51,11 @@ export interface GuideDefV2 {
   faq?: GuideFaqV2[];
 }
 
-/** The V2 content. Empty until the library is written; a test fills one topic and removes it again. */
-export const GUIDE_LIBRARY_V2: Partial<Record<GuidePageId, GuideDefV2>> = {};
+/**
+ * The V2 content: one file per topic in lib/render/guideLibraryV2/<id>.ts, collected by guideLibraryV2/index.ts (a topic whose file exports null is not offered).
+ * This object is a mutable COPY so a test can install a fixture topic and remove it again (tests/render/helpers/guideV2Fixture.ts).
+ */
+export const GUIDE_LIBRARY_V2: Partial<Record<GuidePageId, GuideDefV2>> = { ...WRITTEN_TOPICS };
 
 export const hasV2 = (id: GuidePageId): boolean => Object.prototype.hasOwnProperty.call(GUIDE_LIBRARY_V2, id) && !!GUIDE_LIBRARY_V2[id];
 
@@ -60,3 +64,55 @@ export const GUIDE_UI_V2 = {
   relatedGuides: 'Related guides',
   alsoOnThisSite: 'Also on this site',
 } as const;
+
+// ── Shape rules (used by the writer check and by tests/render/guideLibraryV2.test.ts) ──────────────
+
+/** A template that carries a fact of the SHOP; the same pattern as guidePages.FACT_TOKEN (kept here so this file imports nothing at run time but the topic files). */
+const FACT = /\{(?:address|phone|openDays|areas|svc:[a-z-]+|link:[a-z]+)\}/;
+
+/** Every shape rule a topic breaks, as short messages; empty = the shape is right. */
+export function guideV2ShapeProblems(def: GuideDefV2): string[] {
+  const out: string[] = [];
+  for (const k of ['titles', 'blurbs', 'descriptions'] as const) if (def[k].length !== V2_WORDINGS) out.push(`${k}: ${def[k].length} entries instead of ${V2_WORDINGS}`);
+  for (const k of ['titles', 'blurbs', 'descriptions'] as const) {
+    if (!def[k].some((t) => !t.includes('{'))) out.push(`${k}: at least one entry must have no token (a shop without a place still needs one)`);
+    if (new Set(def[k]).size !== def[k].length) out.push(`${k}: two entries are identical`);
+  }
+  const blocks = def.blocks;
+  for (const need of ['intro', 'local', 'tip'] as const) if (!blocks[need]) out.push(`blocks.${need}: missing`);
+  if (!blocks.points && !blocks.steps) out.push('blocks: needs `points` (a list of advice) or `steps` (a how-to), or both');
+  for (const [id, b] of Object.entries(blocks)) {
+    if (!b) continue;
+    if (b.variants.length !== V2_WORDINGS) out.push(`${id}: ${b.variants.length} wordings instead of ${V2_WORDINGS}`);
+    b.variants.forEach((v, i) => { if (v.length < 3 || v.length > 5) out.push(`${id}#${i}: ${v.length} sentences (3 to 5 needed)`); });
+    if (new Set(b.variants.map((v) => v.join(' '))).size !== b.variants.length) out.push(`${id}: two wordings are identical`);
+    if (id === 'local') b.variants.forEach((v, i) => { if (!v.some((t) => FACT.test(t))) out.push(`local#${i}: no sentence with a shop-fact token ({address} {phone} {openDays} {svc:..} {link:..})`); });
+    if (id !== 'steps' && id !== 'points' && b.h === undefined && id !== 'intro') out.push(`${id}: needs a heading \`h\` (two or more words, no final stop)`);
+  }
+  const faq = def.faq ?? [];
+  if (faq.length < 2) out.push('faq: at least 2 questions');
+  faq.forEach((f, i) => {
+    if (f.variants.length !== V2_WORDINGS) out.push(`faq[${i}]: ${f.variants.length} wordings instead of ${V2_WORDINGS}`);
+    f.variants.forEach((v, j) => { if (v.length < 3 || v.length > 5) out.push(`faq[${i}]#${j}: ${v.length} sentences (3 to 5 needed)`); });
+  });
+  return out;
+}
+
+export type V2TemplateKind = 'sentence' | 'heading' | 'question';
+/** Every template of a topic with where it sits, for linting one by one. */
+export function guideV2Templates(def: GuideDefV2): { where: string; kind: V2TemplateKind; text: string }[] {
+  const out: { where: string; kind: V2TemplateKind; text: string }[] = [];
+  def.titles.forEach((text, i) => out.push({ where: `titles[${i}]`, kind: 'heading', text }));
+  def.blurbs.forEach((text, i) => out.push({ where: `blurbs[${i}]`, kind: 'sentence', text }));
+  def.descriptions.forEach((text, i) => out.push({ where: `descriptions[${i}]`, kind: 'sentence', text }));
+  for (const [id, b] of Object.entries(def.blocks)) {
+    if (!b) continue;
+    if (b.h) out.push({ where: `${id}.h`, kind: 'heading', text: b.h });
+    b.variants.forEach((v, i) => v.forEach((text, j) => out.push({ where: `${id}#${i}[${j}]`, kind: 'sentence', text })));
+  }
+  (def.faq ?? []).forEach((f, i) => {
+    out.push({ where: `faq[${i}].q`, kind: 'question', text: f.q });
+    f.variants.forEach((v, j) => v.forEach((text, k) => out.push({ where: `faq[${i}]#${j}[${k}]`, kind: 'sentence', text })));
+  });
+  return out;
+}

@@ -26,6 +26,7 @@ export const SPLICE_KINDS: readonly SpliceKind[] = ['phone', 'price', 'duration'
 export const TOKEN_KIND: Readonly<Record<string, SpliceKind | null>> = {
   shop: 'name', place: 'name', industry: 'name', service: 'name',
   price: 'price', duration: 'duration', phone: 'phone', address: 'address', openDays: 'count',
+  areas: 'name', // the neighbourhoods the owner typed (seoGuides.areas), "A, B and C"; only a stamped site has any
   policy: null, // free prose: never spliced into a strict sentence
   link: 'label', // the label of {link:...}
   svc: 'name', // the title shown by {svc:...}

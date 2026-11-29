@@ -451,6 +451,12 @@ function tokenSeg(env: CopyEnv, name: string, arg: string | undefined, subject: 
     case 'address': return text(plain(d.contact?.address));
     case 'openDays': { const n = openDays(d); return n ? text(String(n)) : null; }
     case 'policy': { const p0 = policyToShow(d); return p0 ? text(cutAtSentence(plain(p0.body), 500)) : null; }
+    case 'areas': {
+      // The neighbourhoods the owner typed on a stamped site (seoGuides.areas): "A", "A and B", "A, B and C". Nothing for any other site (the sentence is dropped).
+      const sg = (d as { seoGuides?: { v?: unknown; areas?: unknown } }).seoGuides;
+      const list = sg && sg.v === 1 && Array.isArray(sg.areas) ? sg.areas.filter((a): a is string => typeof a === 'string' && a.trim() !== '').slice(0, 3).map((a) => plain(a)) : [];
+      return text(list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+    }
     case 'link': return isLinkKey(arg) ? linkSeg(env, arg) : null;
     case 'svc': {
       if (!isGuideId(arg)) return null;

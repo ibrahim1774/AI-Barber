@@ -18,9 +18,9 @@ export const GUIDE_PAGE_IDS = [
  * They have no V1 text: a topic exists on a site only when GUIDE_LIBRARY_V2 holds content for it (guideLibraryV2.ts) AND the site carries the `seoGuides` stamp.
  */
 export const GUIDE_V2_IDS = [
-  'first-visit-in-place', 'haircut-tutorial-asking', 'beard-trim-tutorial', 'fade-aftercare', 'cut-aftercare', 'summer-cuts', 'winter-cuts',
-  'kids-first-visit-in-place', 'styles-by-hair-type', 'line-up-upkeep', 'shave-aftercare', 'area-guide', 'clipper-guard-sizes',
-  'neckline-and-edges', 'school-year-haircut', 'wedding-haircut-timing', 'working-with-a-cowlick',
+  'first-visit-in-place', 'haircut-tutorial-asking', 'beard-trim-tutorial', 'fade-aftercare', 'cut-aftercare', 'warm-weather-cuts', 'cold-weather-cuts',
+  'kids-first-visit-in-place', 'styles-by-hair-type', 'line-up-upkeep', 'shave-aftercare', 'area-guide', 'clipper-cut-tutorial',
+  'line-up-tutorial', 'kids-haircut-aftercare', 'styles-for-events', 'styles-for-thick-hair',
 ] as const;
 /** Every topic id, V1 first then V2, in library order. */
 export const GUIDE_ALL_IDS = [...GUIDE_PAGE_IDS, ...GUIDE_V2_IDS] as const;

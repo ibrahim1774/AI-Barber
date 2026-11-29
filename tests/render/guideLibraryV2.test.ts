@@ -5,11 +5,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDE_V2_IDS, isGuideFile, isGuideHref, isGuidePageId, isLegacyGuideId } from '../../lib/render/guideIds';
-import { GUIDE_LIBRARY_V2, GUIDE_UI_V2, V2_WORDINGS, type GuideDefV2 } from '../../lib/render/guideLibraryV2';
+import { GUIDE_LIBRARY_V2, GUIDE_UI_V2, V2_WORDINGS, guideV2ShapeProblems, guideV2Templates, type GuideDefV2 } from '../../lib/render/guideLibraryV2';
 import { GUIDE_LIBRARY } from '../../lib/render/guideLibrary';
 import { guideV2SentenceProblems, maskTools } from '../../lib/render/guideLint';
 import { FACT_TOKEN } from '../../lib/render/guidePages';
 import { outputProblems } from '../../lib/render/copyRules';
+import { resolveSentence } from '../../lib/render/guides';
 import { renderSiteBundle } from '../../lib/render/site';
 import { fixtureDef, installV2, tutorialDef } from './helpers/guideV2Fixture';
 import { stampedSite, WEB_SIX } from './helpers/guideSites';
@@ -76,7 +77,7 @@ describe('the real V2 library', () => {
     }
     return out;
   };
-  it('holds no test fixture, every topic it holds passes the shape rules and the lint, and its hashes are frozen (append-only: a published wording is never edited, a fix adds a wording)', () => {
+  it('every written topic it holds passes the shape rules and the lint, and its hashes are frozen (append-only: a published wording is never edited, a fix adds a wording)', () => {
     expect(GUIDE_UI_V2.relatedGuides).toBeTruthy();
     if (process.env.GUIDE_V2_HASH_WRITE === '1') writeFileSync(FILE, `${JSON.stringify(now(), null, 1)}\n`);
     const frozen = JSON.parse(readFileSync(FILE, 'utf8')) as Record<string, string>;
@@ -84,8 +85,8 @@ describe('the real V2 library', () => {
     for (const k of Object.keys(frozen)) expect(cur[k], `${k} was published and must not change`).toBe(frozen[k]);
     for (const [id, g] of Object.entries(GUIDE_LIBRARY_V2)) {
       if (!g) continue;
-      expect(shapeProblems(g), id).toEqual([]);
-      for (const t of templatesOf(g)) expect(guideV2SentenceProblems(t.text, g.allow, g.allowTools ?? [], t.kind), `${id}: ${t.text}`).toEqual([]);
+      expect(guideV2ShapeProblems(g), id).toEqual([]);
+      for (const t of guideV2Templates(g)) expect(guideV2SentenceProblems(t.text, g.allow, g.allowTools ?? [], t.kind), `${id} ${t.where}: ${t.text}`).toEqual([]);
     }
   });
 });
@@ -179,5 +180,18 @@ describe('what a V2 text resolves to', () => {
       if (!html) continue;
       expect(/<h1 class="ab-h1">([^<]*)<\/h1>/.exec(html)?.[1]).not.toMatch(/\{|in $/);
     }
+  });
+});
+
+describe('the {areas} token (only the owner-typed neighbourhoods of a stamped site)', () => {
+  const env = (seoGuides: unknown) => ({ d: { ...stampedSite(WEB_SIX), seoGuides } as unknown as import('../../types').WebsiteData, place: 'Brooklyn, NY', industry: 'Barbershop', links: {} });
+  const r = (e: ReturnType<typeof env>) => resolveSentence(e, 'Plan a trip from {areas} to {shop}.', [], null, true)?.map((s) => (s.t === 'text' ? s.s : s.label)).join('') ?? null;
+  it('joins one, two or three names; drops the sentence with none, with a bad stamp, or on an unstamped site', () => {
+    expect(r(env({ v: 1, seed: 1, areas: ['Park Slope'] }))).toBe('Plan a trip from Park Slope to Fresh Cuts.');
+    expect(r(env({ v: 1, seed: 1, areas: ['Park Slope', 'Williamsburg'] }))).toBe('Plan a trip from Park Slope and Williamsburg to Fresh Cuts.');
+    expect(r(env({ v: 1, seed: 1, areas: ['Park Slope', 'Williamsburg', 'Red Hook', 'Bushwick'] }))).toBe('Plan a trip from Park Slope, Williamsburg and Red Hook to Fresh Cuts.');
+    expect(r(env({ v: 1, seed: 1 }))).toBeNull();
+    expect(r(env({ v: 2, seed: 1, areas: ['Park Slope'] }))).toBeNull();
+    expect(r(env(undefined))).toBeNull();
   });
 });
