@@ -189,6 +189,9 @@ export function defaultExtraPages(seed?: number): ExtraPagesModel {
   return out;
 }
 
+/** Largest wording index an owner pick under `g2.<id>.<block>` (the guide V2 key space, guidePages.ts guideVariant) may hold; every other pick key is 0..2. */
+export const G2_PICK_CAP = 7;
+
 /** Longest `pick` key kept: a service page key is `svc.<title key of up to 80 characters>.visit|alt` (90 at most). */
 export const PICK_KEY_MAX = 96;
 
@@ -203,7 +206,7 @@ export function cleanExtraPages(raw: unknown): ExtraPagesModel {
   if (r.pick && typeof r.pick === 'object' && !Array.isArray(r.pick)) {
     const pick: Record<string, number> = Object.create(null);
     for (const [k, v] of Object.entries(r.pick as Record<string, unknown>)) {
-      if (k.length <= PICK_KEY_MAX && typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 2) pick[k] = v;
+      if (k.length <= PICK_KEY_MAX && typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= (k.startsWith('g2.') ? G2_PICK_CAP : 2)) pick[k] = v;
     }
     out.pick = { ...pick };
   }
@@ -549,15 +552,17 @@ const xmlEsc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&l
 
 /**
  * sitemap.xml for the pages in the set (including the proxied /book and /shop), or null with no base. `skip` = hrefs left
- * out (the thin service pages, which are `noindex`).
+ * out (the thin service pages, which are `noindex`). `extra` = hrefs added after the pages (the indexable guides of a stamped site).
  */
-export function sitemapXml(set: PageSet, base: string | null, skip?: ReadonlySet<string>): string | null {
+export function sitemapXml(set: PageSet, base: string | null, skip?: ReadonlySet<string>, extra?: readonly string[]): string | null {
   const origin = httpsOrigin(base);
   if (!origin) return null;
   const hrefs = [
     ...set.files.map((f) => f.href).filter((h) => !skip?.has(h)),
     ...(set.nav.includes('book') ? [pageHref('book')] : []),
     ...(set.nav.includes('shop') && set.shopInternal ? [pageHref('shop')] : []),
+    // The indexable guide pages of a stamped site (guidePages.ts guideSitemapHrefs); nothing for every other site.
+    ...(extra ?? []),
   ];
   const urls = hrefs.map((h) => `  <url><loc>${xmlEsc(origin + h)}</loc></url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;

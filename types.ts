@@ -164,6 +164,11 @@ export interface WebsiteData {
   // edits of library text blocks (closed key set, read from Phase B on). `pageSections` holds per-page-type
   // section hide/order (closed section ids, read from Phase C on).
   extraPages?: ExtraPagesModel;
+  // Guide SEO stamp (plan 2026-11-29). Written ONLY by the two owner publish flows, and only while GUIDE_SEO_PAGES=1; the renderer keys off this field alone
+  // (never off the environment), so a copy without it renders exactly as before. Top level (not inside extraPages) so a site from before pages v2 can carry it
+  // without gaining an `extraPages` object. `seed` = fnv1a(slug); `areas` = up to 3 neighbourhood names the owner typed (never guessed); `hidden` / `off`
+  // are the owner's guide controls for a site that has no extraPages. Cleaned by lib/render/guidePages.ts cleanSeoGuides.
+  seoGuides?: { v: 1; seed: number; areas?: string[]; hidden?: string[]; off?: boolean };
   // Where the site was made. api/web-app/draft.ts stamps 'web-app'; the iOS app never sets it. The Phase 1 service-page text and
   // search rules (lib/pagesV2.ts searchPagesOn) apply to web-created sites and to sites marked extraPages.searchPages.
   source?: string;

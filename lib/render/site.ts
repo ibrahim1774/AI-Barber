@@ -15,12 +15,12 @@
 import type { TemplateId, WebsiteData } from '../../types';
 import { copyrightYear, displayPhone, nicheOf, withoutLegacyCopy } from './honest.js';
 import { aibThemeVars, generateHTMLWithPlaceholders, resolveAibTheme } from './luxe.js';
-import { thinServiceIndexes, svcTitleKey } from './guides.js';
+import { thinServiceIndexes, svcTitleKey, type CopyEnv, type LinkInfo, type LinkKey } from './guides.js';
 import { seoKey, seoOverride, seoSvcKey, type SeoEntry } from './seoText.js';
-import { jsonLdHtml, type JsonLdContext } from './jsonLd.js';
+import { guideJsonLd, jsonLdHtml, type JsonLdContext } from './jsonLd.js';
 import { GUIDES_DIR } from './guideIds.js';
 import { GUIDE_HUB } from './guideLibrary.js';
-import { guideFiles, guideHref, planGuides, renderGuideBody, renderHubBody } from './guidePages.js';
+import { guideFiles, guideHref, guideSitemapHrefs, guidesV2On, planGuides, renderGuideBody, renderHubBody, resolveHub, seoGuidesOf, type RelatedLink } from './guidePages.js';
 import { isSiteBookLink } from './subpages.js';
 import { HERO_EXTRA_PAGES } from './heroes.js';
 import { hasPagesV2, searchPagesOn } from '../pagesV2.js';
@@ -28,7 +28,7 @@ import { printable, stripMarkersText } from './markers.js';
 import { capDataPaths } from './editPaths.js';
 import { navLabelKey, plainLabel, t } from './labels.js';
 import { renderPageBody } from './pageBodies.js';
-import { buildPageSet, canonicalBase, hasFilePages, isMultiPage, robotsTxt, singlePageSet, plainText, sitemapXml, type PageContext, type PageFile, type PageKey, type PageSet, type SiteFile } from './pages.js';
+import { buildPageSet, canonicalBase, hasFilePages, isMultiPage, pageHref, robotsTxt, singlePageSet, plainText, sitemapXml, type PageContext, type PageFile, type PageKey, type PageSet, type SiteFile } from './pages.js';
 import { euphoriaRootStyle, generateEuphoriaHTMLWithPlaceholders } from './euphoria.js';
 import { generatePrimeHTMLWithPlaceholders, primeRootStyle } from './prime.js';
 import { safeHref } from './safeHref.js';
@@ -172,9 +172,11 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
   // Gated on pages v2 (an `extraPages` object) AND on searchPagesOn (a web-created site, or one carrying the extraPages.searchPages mark), like the library text: a multi-page site
   // from before pages v2, and every iOS site without the mark, keeps its output as it was.
   const seoV2 = hasFilePages(set) && hasPagesV2(d) && searchPagesOn(d);
-  // Guide pages (guidePages.ts): filler for visitors that brings a sparse site up to 21 pages. Same web-origin gate as above plus the barber niche.
-  // They are not part of the page set: they are appended below, `noindex`, and never reach the sitemap, the JSON-LD or the menu.
-  const guidesPlan = seoV2 ? planGuides(d, set) : null;
+  // Guide pages (guidePages.ts): they bring a sparse site up to 21 pages. UNSTAMPED: filler for visitors, same web-origin gate as above plus the barber niche; appended below,
+  // `noindex`, never in the sitemap, the JSON-LD or the menu. STAMPED (`seoGuides`, written only by the owner publish flows): SEO pages, which need neither searchPagesOn nor
+  // pages v2 (guidesV2On). The stamp is the ONLY switch this renderer reads: a site without it is byte-identical to before it existed.
+  const guidesPlan = seoV2 || guidesV2On(d, set) ? planGuides(d, set) : null;
+  const stamped = !!guidesPlan && !!seoGuidesOf(d);
   // The footer lists every page that is a file in the set (top-level pages, then the service pages), nothing else.
   const footerPages = [
     ...navItemsFor(template, set, d, 'home').map((i) => ({ href: i.href, label: t(d.labels, navLabelKey(template, i.key), niche, d), external: i.external })),
@@ -267,22 +269,61 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
       }),
     });
   }
-  // Guide pages: after the real pages, `noindex,follow`, no JSON-LD, no sitemap entry, no seo entry, not in the menu.
+  // Guide pages: after the real pages, not in the menu. UNSTAMPED: `noindex,follow`, no JSON-LD, no sitemap entry, no seo entry. STAMPED: an indexable guide (V2 text, a place and a
+  // shop fact: guidePages.ts guideIndexable) has no robots meta, is in the sitemap and carries guideJsonLd; any other is `noindex,follow` but still counts toward 21.
+  const guideSitemap: { href: string; indexable: boolean }[] = [];
   if (guidesPlan) {
     const book = bookingUrl
       ? `<a class="ab-btn ab-btn-solid" href="${escapeAttr(bookingUrl)}"${isSiteBookLink(bookingUrl) ? '' : ' target="_blank" rel="noopener noreferrer"'}>${L('pgBookCta')}</a>`
       : '';
-    const gctx = { d, set, plan: guidesPlan, bookBtn: book };
-    for (const f of guideFiles(guidesPlan)) {
-      const out = f.id ? renderGuideBody(gctx, f.id) : renderHubBody(gctx);
+    // The environment V2 sentences resolve in: built from the page set only, like the service pages build theirs (pageBodies.ts), so a link to a page that is not a file drops its sentence.
+    const links: Partial<Record<LinkKey, LinkInfo>> = {};
+    const pageLinks: RelatedLink[] = [];
+    for (const k of ['location', 'hours', 'contact', 'services'] as const) {
+      if (!set.files.some((f) => f.key === k && !f.child)) continue;
+      const label = plainLabel(d.labels, navLabelKey(template, k), niche, d);
+      links[k] = { href: pageHref(k), label };
+      if ((k === 'location' || k === 'hours') && label) pageLinks.push({ href: pageHref(k), label });
+    }
+    if (bookingUrl) links.book = { href: bookingUrl, label: plainLabel(d.labels, 'pgBookCta', niche, d), newTab: !isSiteBookLink(bookingUrl) };
+    const serviceSlug = (i: number): string | null => set.files.find((f) => f.key === 'services' && f.child?.index === i)?.child?.slug ?? null;
+    const env: CopyEnv | undefined = stamped
+      ? { d, place: plainLabel(d.labels, 'pgPlace', niche, d), industry: niche.industry, links, serviceHref: (i) => { const sl = serviceSlug(i); return sl ? `/services/${sl}/` : null; } }
+      : undefined;
+    const gctx = { d, set, plan: guidesPlan, bookBtn: book, ...(stamped ? { env, pageLinks } : {}) };
+    const rendered = guideFiles(guidesPlan).map((f) => ({ f, out: f.id ? renderGuideBody(gctx, f.id) : renderHubBody(gctx) }));
+    const anyIndexable = rendered.some((r) => r.f.id && r.out.indexable);
+    if (stamped && !seoV2) {
+      // No Phase 1 SEO rules on this site: the real pages never filled the seen sets, so seed them from what was just rendered, and a guide never repeats a real page's title.
+      for (const pg of pages) {
+        const t0 = /<title>([^<]*)<\/title>/.exec(pg.html)?.[1];
+        const d0 = /<meta name="description" content="([^"]*)"/.exec(pg.html)?.[1];
+        if (t0) seenTitles.add(seoTexts(decodeEntities(t0)));
+        if (d0) seenDescriptions.add(seoTexts(decodeEntities(d0)));
+      }
+    }
+    const hubTitle = stamped ? resolveHub(d).title : '';
+    for (const { f, out } of rendered) {
       const file: PageFile = { key: GUIDES_DIR as unknown as PageKey, path: f.path, href: f.href };
+      const indexable = stamped && (f.id ? out.indexable : anyIndexable);
+      let title = `${out.heading} · ${shop}`;
+      let description = out.description;
+      if (stamped) {
+        title = unique(title, '', seenTitles);
+        description = unique(description, out.heading, seenDescriptions);
+        seenTitles.add(seoTexts(title));
+        seenDescriptions.add(seoTexts(description));
+        if (seoV2) seo.push({ id: f.id ? `guide:${f.id}` : 'guide:hub', title: stripMarkersText(title), description: stripMarkersText(description) });
+        guideSitemap.push({ href: f.href, indexable });
+      }
       pages.push({
         path: f.path,
         html: SHELLS[template]({
-          title: `${out.heading} · ${shop}`,
-          description: out.description,
+          title,
+          description,
           canonical: base ? `${base}${f.href}` : null,
-          robots: 'noindex,follow',
+          robots: indexable ? undefined : 'noindex,follow',
+          jsonLd: indexable && ld ? guideJsonLd(ld, f.href, out.heading, hubTitle) || undefined : undefined,
           nav: headerFor(file),
           body: out.body,
           footer,
@@ -291,7 +332,7 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
       });
     }
   }
-  const sitemap = sitemapXml(set, base, thinHrefs);
+  const sitemap = sitemapXml(set, base, thinHrefs, guideSitemapHrefs(guideSitemap));
   return { pages, sitemap, robots: seoV2 && sitemap ? robotsTxt(base) : null, set, seo };
 }
 

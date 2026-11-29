@@ -1,0 +1,62 @@
+// The V2 guide library (plan 2026-11-29): SEO guide pages that carry the shop's own facts. Data and types only.
+//
+// V1 (guideLibrary.ts) is frozen: its hashes are pinned and it has NO tokens. V2 is a separate table so V1 never changes. A topic is on a site when the
+// site carries the `seoGuides` stamp (guidePages.ts guidesV2On) AND this table holds content for it; with a topic missing here the V1 text (if the topic has
+// any) is used, so shipping the machinery before the prose changes nothing a visitor reads except which guides are chosen.
+//
+// SHAPE. Every text is a TEMPLATE, written like a V1 sentence (approved shape, no "we", no figures, no place except through {place}) but it may hold the tokens of
+// guides.ts: {shop} {place} {industry} {svc:<guide>} {link:location|hours|book|services|contact} (and {phone}, {address}, {openDays}, {price} in the `local`
+// block only). A sentence whose token has no value is dropped, never repaired, so no sentence can say what the owner did not tell us.
+//   titles, blurbs, descriptions   6 each; some with tokens, some without. The first that resolves (starting at the picked one) is printed.
+//   blocks.<id>.variants           6 wordings per block, each 3 to 5 sentences. `intro` and `tip` are paragraphs, `points` and `steps` lists, `local` the
+//                                  shop-facts paragraph (what makes a page indexable: guidePages.ts guideIndexable), `faq` questions with 6 wordings of the answer.
+// The wording shown comes from the stored seed (guidePages.ts guideVariant on `g2.<id>.<block>`, 0..n-1) or the owner's pick.
+// Every sentence passes guideLint.guideV2SentenceProblems with 0 problems (tests/render/guideLibraryV2.test.ts); its hash is frozen once published.
+//
+// THE PROSE IS WRITTEN LATER (section H of the plan): this file holds the machinery and an EMPTY library.
+import type { VocabGroup } from './copyRules.js';
+import type { GuideToolWord } from './guideLint.js';
+import type { GuideWhen } from './guideLibrary.js';
+import type { GuidePageId } from './guideIds.js';
+
+/** How many wordings every V2 text has. */
+export const V2_WORDINGS = 6;
+
+/** The stored-selection / eligibility conditions of a V2 topic: the V1 ones, or `areas` (the owner typed neighbourhoods: seoGuides.areas). */
+export type GuideWhenV2 = GuideWhen | 'areas';
+export type V2BlockId = 'intro' | 'points' | 'steps' | 'local' | 'tip';
+
+export interface GuideBlockV2 {
+  /** Heading printed over the block (none for intro). One fixed wording, deny-checked as a heading. */
+  h?: string;
+  /** V2_WORDINGS wordings, each a list of 3 to 5 sentence templates. */
+  variants: string[][];
+}
+export interface GuideFaqV2 { q: string; variants: string[][] }
+
+export interface GuideDefV2 {
+  titles: string[];
+  blurbs: string[];
+  /** Meta descriptions: up to 155 characters AFTER resolution. */
+  descriptions: string[];
+  when?: GuideWhenV2;
+  /** Service-name vocabulary groups the sentences may use (copyRules R8). */
+  allow: VocabGroup[];
+  /** Tool words this TUTORIAL topic may use (owner decision 2026-11-29). Absent = none. */
+  allowTools?: GuideToolWord[];
+  /** structuralGuide() ids (familyKeywords.ts) of the shop's services this topic links to ("On this site", and the reverse links on service pages). */
+  svcGuides?: string[];
+  blocks: Partial<Record<V2BlockId, GuideBlockV2>>;
+  faq?: GuideFaqV2[];
+}
+
+/** The V2 content. Empty until the library is written; a test fills one topic and removes it again. */
+export const GUIDE_LIBRARY_V2: Partial<Record<GuidePageId, GuideDefV2>> = {};
+
+export const hasV2 = (id: GuidePageId): boolean => Object.prototype.hasOwnProperty.call(GUIDE_LIBRARY_V2, id) && !!GUIDE_LIBRARY_V2[id];
+
+/** Fixed small words the V2 guide pages print (not editable, no claims). Kept apart from GUIDE_UI so the frozen V1 hashes do not move. */
+export const GUIDE_UI_V2 = {
+  relatedGuides: 'Related guides',
+  alsoOnThisSite: 'Also on this site',
+} as const;

@@ -24,3 +24,35 @@ export function guideSentenceProblems(text: string, allow: readonly VocabGroup[]
   if (m) out.push(`G: product or other trade: ${m[0]}`);
   return out;
 }
+
+// ── V2 library (plan 2026-11-29) ────────────────────────────────────────────────────────────────
+// A V2 sentence is a TEMPLATE: it may hold the tokens guides.ts resolves ({shop}, {place}, {industry}, {svc:<guide>}, {link:<page>} ...). Layers:
+//   1. copyRules.copyProblems on the template (R7 already lets a place in only through {place}).
+//   2. svcDeny.denyProblems on the template with every token replaced by a neutral noun, NO group skipped: the `business` group (area, local, near) and the
+//      HEALTH group (skin, scalp, clean, grow ...) stay on, so writers phrase around them ("in {place}", never "in the local area").
+//   3. GUIDE_EXTRA_BANNED (products, other trades), minus the tool words the topic allows.
+//   4. copyRules.outputProblems on the RESOLVED text, at render time (guides.ts resolveSentence, strict).
+// Owner decision 2026-11-29: the tool words clippers, trimmers and razors are allowed in tutorial topics ONLY, listed per topic in `allowTools`. Nothing else
+// is relaxed: blades, products and the health words stay banned.
+export const GUIDE_TOOL_WORDS = ['clippers', 'trimmers', 'razors'] as const;
+export type GuideToolWord = (typeof GUIDE_TOOL_WORDS)[number];
+const TOOL_RE: Record<GuideToolWord, RegExp> = { clippers: /\bclippers?\b/gi, trimmers: /\btrimmers?\b/gi, razors: /\brazors?\b/gi };
+const NEUTRAL = 'item';
+
+/** `text` with the allowed tool words replaced by a neutral noun, so no layer reads them as a tool, a brand stand-in or the shave vocabulary. */
+export function maskTools(text: string, allowTools: readonly GuideToolWord[] = []): string {
+  let out = text;
+  for (const t of allowTools) out = out.replace(TOOL_RE[t], NEUTRAL);
+  return out;
+}
+
+const TOKEN_ANY = /\{[^{}]*\}/g;
+
+/** Every problem a V2 template sentence has; empty = it may be stored in the library. `allow` = service-word groups, `allowTools` = tool words (tutorial topics only). */
+export function guideV2SentenceProblems(tpl: string, allow: readonly VocabGroup[] = [], allowTools: readonly GuideToolWord[] = [], kind: DenyKind = 'sentence'): string[] {
+  const masked = maskTools(tpl, allowTools);
+  const out = [...copyProblems(masked, { allow }), ...denyProblems(masked.replace(TOKEN_ANY, NEUTRAL), kind)];
+  const m = GUIDE_EXTRA_BANNED.exec(masked);
+  if (m) out.push(`G: product or other trade: ${m[0]}`);
+  return out;
+}
