@@ -126,16 +126,10 @@ export function cleanSeoGuides(raw: unknown): SeoGuides | null {
   return out;
 }
 
-const STAMPS = new WeakMap<object, SeoGuides | null>();
-/** The cleaned `seoGuides` stamp of a site, or null (no stamp: the site renders exactly as it did before the stamp existed). */
+/** The cleaned `seoGuides` stamp of a site, or null (no stamp: the site renders exactly as it did before the stamp existed). Not cached: the stamp is tiny and a cache keyed on the object would go stale when it is edited. */
 export function seoGuidesOf(d: { seoGuides?: unknown } | null | undefined): SeoGuides | null {
   const raw = d?.seoGuides;
-  if (!raw || typeof raw !== 'object') return null;
-  const hit = STAMPS.get(raw);
-  if (hit !== undefined) return hit;
-  const v = cleanSeoGuides(raw);
-  STAMPS.set(raw, v);
-  return v;
+  return raw && typeof raw === 'object' ? cleanSeoGuides(raw) : null;
 }
 
 /** The seed that picks wordings and the topic order: the site's `extraPages.seed`, else the stamp's, else 0. */
@@ -322,7 +316,7 @@ export const isGuideKey = (key: unknown): boolean => parseGuideKey(key) !== null
 /** Every key the editor may write for guides. */
 export const GUIDE_COPY_KEYS: readonly string[] = [
   'guides.hub.title', 'guides.hub.intro', 'guides.hub.line',
-  ...GUIDE_PAGE_IDS.flatMap((id) => (['title', 'intro', 'points', 'tip'] as const).map((p) => `guides.${id}.${p}`)),
+  ...GUIDE_ALL_IDS.flatMap((id) => (['title', 'intro', 'points', 'tip'] as const).map((p) => `guides.${id}.${p}`)),
 ];
 
 /** An owner text for a block: paragraphs / list items one per line, each line plain text under the SEO text rules. Never repaired. */
