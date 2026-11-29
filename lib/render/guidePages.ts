@@ -9,7 +9,7 @@
 // TWO WORLDS, ONE SWITCH (the `seoGuides` stamp).
 //   UNSTAMPED (every site today): the guides are FILLER FOR VISITORS: `noindex,follow`, left out of sitemap.xml and the JSON-LD, V1 text only. Output is byte-identical
 //   to before the stamp existed (tests/render/guideSeoUnstamped.test.ts).
-//   STAMPED (`d.seoGuides`, written only by the two owner publish flows while GUIDE_SEO_PAGES=1, never by the renderer): SEO pages. The gate no longer needs
+//   STAMPED (`d.seoGuides`, written only by the two owner publish flows while the SEO-pages switch is on, never by the renderer): SEO pages. The gate no longer needs
 //   searchPagesOn / pages v2, the topics are chosen by a seeded shuffle, V2 text (tokens, 6 wordings) is used where the library has it, a guide is indexable only
 //   when it names a place AND resolved at least one shop-fact sentence (guideIndexable; otherwise `noindex,follow`, but it still counts toward 21), indexable guides
 //   are in sitemap.xml and carry a BreadcrumbList + WebPage JSON-LD (jsonLd.ts guideJsonLd), service pages and Location link to them. The renderer reads the stamp only.
