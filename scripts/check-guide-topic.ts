@@ -18,18 +18,16 @@ import type { GuidePageId } from '../lib/render/guideIds';
 import type { WebsiteData } from '../types';
 
 const RULES: Record<string, string> = {
-  R1: 'first person (we, our, us)', R2: 'rank, superlative or filler (best, friendly, quality, professional...)', R3: 'tenure or credentials (years, since, licensed, experienced...)',
-  R4: 'practices and amenities (walk-in, parking, drinks, free, pay, cash...)', R5: 'promises (guarantee, perfect, satisfaction...)', R6: 'figures: no digits, no price words',
-  R7: 'a place or place word (use {place}; never street, city, local, nearby, near...)', R8: 'names a service (fade, shave, beard, kids...) the topic did not list in `allow`', R9: 'people and reviews (clients say, review, rated, quotes)',
-  R10: 'health claim (treat, heal, growth, healthy, prevent...)', R11: 'non-ASCII character', R12: 'article before {svc:..}/{service}', R13: 'token glued to a word or two tokens side by side',
-  R15: '{service} as the subject of a verb', R16: 'directions or map words without {address}; tattoo', R17: 'pronoun in a sentence with a service token', R18: '{link:book} must be followed by "link" (and "link" is banned: do not use {link:book})',
-  'D:structure': 'sentence shape (3+ words, ends with a full stop, starts with a capital, no !, no ALL CAPS, no doubled punctuation); headings 2+ words, no final stop; questions end with ?',
-  'D:shape': 'not an approved shape: open with an advice verb (Ask, Say, Bring, Check...), an if/when/before/after clause, or "A/An/The/This/These <noun> is/are ..."',
-  'D:time': 'time claim (minutes, hours, days, week, soon, quick, fast...)', 'D:business': 'claim about the business (shop, open, book, address, call, local, area, near, link, menu...)',
-  'D:health': 'health or body (skin, scalp, clean, grow, hair loss, sweat...)', 'D:outcome': 'outcome or promise word (leave, anyone, guaranteed, results...)', 'D:superlative': 'comparison or superlative (easier, best, better, most, ...er)',
-  'D:names': 'place, brand or capitalised word (clippers/trimmers/razors need allowTools)', 'D:people': 'a person or the shop as subject ("the shop is", "your barber has", "the barber will")',
-  'D:language': 'does not read as English (too many unusual words)', 'D:charset': 'character outside letters, digits and . , ; : ! ? \' - { }', 'D:voice': 'first person (I, my, we, our)', 'D:obfuscation': 'spread-out letters or a hidden banned stem',
-  G: 'product, other trade or tool word (oil, wax, gel, brand, kit, blade, facial, dye, braid... and clippers/trimmers/razors unless allowTools)',
+  R1: 'first person (we, our, us, I, my)', R2: 'awards, rankings or claims of skill (best, finest, leading, #1, award, expert, professional, friendly, quality, perfect...)',
+  R3: 'tenure or credentials (established, licensed, certified, experienced, many years...)', R4: 'a claim about THIS shop that no token supplies (walk-ins, parking, open late, wait times, free, cash, cards, drinks...)',
+  R5: 'promises and guarantees (guarantee, promise, ensure, satisfied, refund, you\'ll love...)', R6: 'money, prices, digits, or a counted duration (price, cost, dollars, "two weeks", 6...)',
+  R7: 'a place or local claim (use {place} / {areas}; never street, city, local, near, a town or landmark name)', R8: 'names a service (fade, shave, beard, kids...) the topic did not list in `allow`',
+  R9: 'people and reviews (clients say, review, rated, quotes)', R10: 'health, body, hair-growth or product-result claim (skin, scalp, growth, safe, clean, damage, cure, treatment, "looks great", "leaves you"...)',
+  R11: 'non-ASCII character', R12: 'article before {svc:..}', R13: 'token glued to a word or two tokens side by side', R15: '{service} as the subject of a verb', R16: 'directions or map words without {address}; tattoo',
+  R17: 'pronoun in a sentence with a service token', R18: '{link:book} must be followed by the word "link"',
+  'D:structure': 'sentence structure (3+ words, starts with a capital, ends with . or ? as the kind needs, no !, no ALL CAPS, no doubled punctuation, headings 2+ words with no final stop)',
+  'D:charset': 'character outside letters, digits and . , ; : ! ? \' - { }', 'D:voice': 'first person (I, my, we, our)', 'D:obfuscation': 'spread-out letters', 'D:spanish': 'a Spanish, French or German word',
+  G: 'product, other trade or brand (oil, wax, gel, pomade, brand, kit, facial, dye, braid...)',
 };
 const why = (p: string): string => { const k = Object.keys(RULES).sort((a, b) => b.length - a.length).find((x) => p.startsWith(x)); return k ? RULES[k] : ''; };
 

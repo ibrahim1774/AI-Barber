@@ -16,7 +16,8 @@
 import type { WebsiteData } from '../../types';
 import { EXTRA_PAGES, GUIDES, GUIDE_IDS, SERVICE_ALT, SERVICE_VISIT, type Block, type BlockKind, type ExtraId, type GuideId } from './copyLibrary.js';
 import { copyProblems, outputProblems, serviceWordsIn, TOKEN_RE, type VocabGroup } from './copyRules.js';
-import { maskTools, type GuideToolWord } from './guideLint.js';
+import type { GuideToolWord } from './guideLint.js';
+import { guideV2CopyProblems } from './guideV2Rules.js';
 import { checkEntryShape, lintLine, lintParagraph, MIN_SENTENCES, sentencesOf } from './svcCopy.js';
 import { familyAllowed, familyTitleRank, structuralGuide } from './familyKeywords.js';
 import { hasPagesV2, searchPagesOn } from '../pagesV2.js';
@@ -364,10 +365,11 @@ export function lenientEnv(d: WebsiteData, extra: Partial<CopyEnv> = {}): CopyEn
 }
 
 const lintMemo = new Map<string, boolean>();
-function sentenceOk(sentence: string, allow: readonly VocabGroup[], strict = false, tools: readonly GuideToolWord[] = []): boolean {
-  const k = `${strict ? 's' : 'n'}|${allow.join(',')}|${tools.join(',')}|${sentence}`;
+function sentenceOk(sentence: string, allow: readonly VocabGroup[], strict = false, tools?: readonly GuideToolWord[]): boolean {
+  // `tools` given (even empty) = a V2 GUIDE sentence: the guide rule set (guideV2Rules.ts). Absent = every other text: copyRules exactly as before.
+  const k = `${strict ? 's' : 'n'}|${tools ? 'g' : 'c'}|${allow.join(',')}|${sentence}`;
   let v = lintMemo.get(k);
-  if (v === undefined) { v = copyProblems(tools.length ? maskTools(sentence, tools) : sentence, { allow, strict }).length === 0; lintMemo.set(k, v); }
+  if (v === undefined) { v = (tools ? guideV2CopyProblems(sentence, { allow, strict }) : copyProblems(sentence, { allow, strict })).length === 0; lintMemo.set(k, v); }
   return v;
 }
 
@@ -484,7 +486,7 @@ function repeatsNeighbour(before: string, value: string, after: string): boolean
  * expanded again (so a service called "{shop}" prints literally). Null = the sentence is dropped: it fails the
  * rules, or a token has no value.
  */
-export function resolveSentence(env: CopyEnv, sentence: string, allow: readonly VocabGroup[], subject: Svc | null, strict = false, tools: readonly GuideToolWord[] = []): Seg[] | null {
+export function resolveSentence(env: CopyEnv, sentence: string, allow: readonly VocabGroup[], subject: Svc | null, strict = false, tools?: readonly GuideToolWord[]): Seg[] | null {
   if (!sentenceOk(sentence, allow, strict, tools)) return null;
   const out: Seg[] = [];
   const values: Record<string, string> = {};

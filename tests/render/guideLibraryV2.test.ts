@@ -7,9 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDE_V2_IDS, isGuideFile, isGuideHref, isGuidePageId, isLegacyGuideId } from '../../lib/render/guideIds';
 import { GUIDE_LIBRARY_V2, GUIDE_UI_V2, V2_WORDINGS, guideV2ShapeProblems, guideV2Templates, type GuideDefV2 } from '../../lib/render/guideLibraryV2';
 import { GUIDE_LIBRARY } from '../../lib/render/guideLibrary';
-import { guideV2SentenceProblems, maskTools } from '../../lib/render/guideLint';
+import { guideSentenceProblems, guideV2SentenceProblems, maskTools } from '../../lib/render/guideLint';
 import { FACT_TOKEN } from '../../lib/render/guidePages';
-import { outputProblems } from '../../lib/render/copyRules';
+import { copyProblems, outputProblems } from '../../lib/render/copyRules';
+import { denyProblems } from '../../lib/render/svcDeny';
 import { resolveSentence } from '../../lib/render/guides';
 import { renderSiteBundle } from '../../lib/render/site';
 import { fixtureDef, installV2, tutorialDef } from './helpers/guideV2Fixture';
@@ -111,36 +112,75 @@ describe('shapeProblems: the shop-facts rule', () => {
   });
 });
 
-describe('guideV2SentenceProblems', () => {
+describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
+  const bad = (t: string, allow: Parameters<typeof guideV2SentenceProblems>[1] = []) => guideV2SentenceProblems(t, allow);
   it('a clean advice sentence with tokens passes', () => {
-    expect(guideV2SentenceProblems('Plan the trip to {shop} in {place} before the visit.')).toEqual([]);
-    expect(guideV2SentenceProblems('Find the way to {shop} on the {link:location} page.')).toEqual([]);
+    expect(bad('Plan the trip to {shop} in {place} before the visit.')).toEqual([]);
+    expect(bad('Find the way to {shop} on the {link:location} page.')).toEqual([]);
   });
-  it('a place may only come through {place}', () => {
-    expect(guideV2SentenceProblems('Plan the trip to Brooklyn before the visit.').length).toBeGreaterThan(0);
+  it('a place may only come through {place} / {areas}', () => {
+    expect(bad('Plan the trip to Brooklyn before the visit.').length).toBeGreaterThan(0);
+    expect(bad('Look for a shop in the local area before the visit.').length).toBeGreaterThan(0);
+    expect(bad('Plan a visit to a shop near the station.').length).toBeGreaterThan(0);
   });
-  it('no deny group is skipped: the business group (area, local, near) and the HEALTH group (skin, scalp, clean, grow) stay on', () => {
-    for (const bad of ['Look for a shop in the local area before the visit.', 'Plan a visit to a shop near the station.', 'Keep the hair clean after the cut.', 'Ask your barber about the skin on the neck.', 'Tell your barber if the hair seems to grow fast.']) {
-      expect(guideV2SentenceProblems(bad, [], ['clippers', 'trimmers', 'razors']).length, bad).toBeGreaterThan(0);
-    }
+  it('STILL BLOCKED: money, awards and rankings, health and product-result claims, shop facts no token supplies, we/our, digits, promises', () => {
+    const blocked = [
+      'Ask about the price before you sit down.', 'A trim costs less than a full cut.', 'Bring cash for the visit.', 'Keep a few dollars for a tip jar.',
+      'Look for the best barber in your price range.', 'Choose a leading barber.', 'This is the number one cut.', 'Ask about the award winning cuts.',
+      'Keep the hair clean after the cut.', 'Ask your barber about the skin on the neck.', 'Tell your barber about the scalp.', 'A good cut helps hair growth.', 'Use the trimmers only when it is safe.',
+      'Avoid damage to the ends.', 'This cut can cure a bad day.', 'Ask your barber about the treatment for dry ends.', 'This cut leaves you looking great.',
+      'Walk-ins are welcome.', 'Use the parking at the back.', 'The shop is open late.', 'Expect a short wait time.', 'Ask what the wait times are.',
+      'We cut hair every day.', 'Ask about our cuts.', 'Bring us a photo.', 'Ask for a cut that lasts 6 weeks.', 'Wait two weeks between cuts.', 'Come back in three days.',
+      'We guarantee the cut.', 'The cut is guaranteed.', 'This cut is perfect for you.', 'Use a little pomade on the top.', 'Try a hair product on the sides.',
+      'The shop is near the Eiffel Tower.', 'Ask about the shop by the Brooklyn Bridge.',
+    ];
+    for (const t of blocked) expect(bad(t).length, t).toBeGreaterThan(0);
   });
-  it('strict rules are applied: a book link must be followed by the word link (and that word is itself denied), so {link:book} cannot be used', () => {
-    expect(guideV2SentenceProblems('Pick a time on the {link:book} page if you want to plan ahead.').join(' ')).toMatch(/R18/);
-    expect(guideV2SentenceProblems('Use the {link:book} link if you want to pick a time.').length).toBeGreaterThan(0);
+  it('ALLOWED: everyday words, general time advice, book / appointment as advice, tool names, spelled-out guard numbers, any opening verb or subject, what a barber typically does', () => {
+    const fine = [
+      'The top is usually the part to decide first.', 'Ask for more length on top and less on the sides.', 'Most people pick a length they can style in the morning.', 'Say how long since your last cut.',
+      'Every few weeks, the neckline grows out and loses its shape.', 'A few minutes in the mirror tells you what to change.', 'Book ahead if you can, and plan the next visit before you leave.',
+      'Listen to your barber and add a note about the length you like.', 'Follow the shape of the cut as it grows out.', 'A short cut is better than a long one for a busy week.', 'Shorter sides look tidier than longer ones.',
+      'If you feel nervous, stay calm and say so.', 'Treat the first visit as a chat.', 'Praise the parts you like, and say what to change.', 'Use clippers with a number two guard for an even length.',
+      'Trimmers handle the edges, and a razor finishes the neckline.', 'Run a comb through the hair before you pick a guard.', 'A barber often checks the neckline before the finish.', 'Your barber will ask how you style your hair.',
+      'The sides are the part most people notice first.', 'Hair that is longer than you remember needs a plan.', 'Leave a little extra length if you are unsure.', 'Feel free to ask about the next visit.',
+      'Make an appointment for the next visit before you go.', 'Call ahead if the plan changes.', 'You can ask for a change at any point.',
+    ];
+    for (const t of fine) expect(bad(t), t).toEqual([]);
   });
-  it('tool words (clippers, trimmers, razors) are banned unless the topic lists them in allowTools', () => {
+  it('strict token rules still apply: {link:book} must be followed by the word link, a service token takes no article, directions need {address}', () => {
+    expect(bad('Pick a time on the {link:book} page if you want to plan ahead.').join(' ')).toMatch(/R18/);
+    expect(bad('Use the {link:book} link if you want to pick a time.')).toEqual([]);
+    expect(bad('Read about the {svc:fade} on its own page.').join(' ')).toMatch(/R12/);
+    expect(bad('Check the map before you drive there.').join(' ')).toMatch(/R16/);
+  });
+  it('structure, characters and capitals stay: a lower-case start, a missing full stop, a capital in the middle', () => {
+    expect(bad('ask your barber.').length).toBeGreaterThan(0);
+    expect(bad('Ask your barber').length).toBeGreaterThan(0);
+    expect(bad('Ask your Barber about it.').length).toBeGreaterThan(0);
+    expect(bad('Ask your barber (and a friend) about it.').length).toBeGreaterThan(0);
+  });
+  it('service words still need the topic to list the group (R8), but the razor TOOL does not trip the shave group', () => {
+    expect(bad('Ask for a fade on the sides.').join(' ')).toMatch(/R8/);
+    expect(bad('Ask for a fade on the sides.', ['fade'])).toEqual([]);
+    expect(bad('A hot towel shave is a separate service.').join(' ')).toMatch(/R8/);
+    expect(bad('Use a razor for the neckline.')).toEqual([]);
+  });
+  it('products, other trades and brands stay banned; tool names do not', () => {
+    for (const t of ['Use a little oil for the edges.', 'Use a wax for the top.', 'Ask about a facial.', 'Use a brand you trust for the edges.', 'Use a gel to hold it.']) expect(bad(t).length, t).toBeGreaterThan(0);
+    for (const t of ['Use clippers and a fresh blade for the neckline.', 'Use a guard with the clippers.']) expect(bad(t), t).toEqual([]);
+  });
+  it('allowTools is accepted for old callers and changes nothing (tools are allowed in every guide)', () => {
     const t = 'Use clippers with a guard to keep the length even.';
-    expect(guideV2SentenceProblems(t).length).toBeGreaterThan(0);
+    expect(guideV2SentenceProblems(t, [], [])).toEqual([]);
     expect(guideV2SentenceProblems(t, [], ['clippers'])).toEqual([]);
-    // only the listed word is allowed
-    expect(guideV2SentenceProblems('Use the trimmers along the neckline and around the ears.', [], ['clippers']).length).toBeGreaterThan(0);
-    expect(guideV2SentenceProblems('Use the trimmers along the neckline and around the ears.', [], ['trimmers'])).toEqual([]);
-    expect(guideV2SentenceProblems('Use a razor along the neckline.', [], ['razors'])).toEqual([]);
   });
-  it('allowing tools relaxes nothing else: blades, products and brands stay banned', () => {
-    for (const bad of ['Use clippers and a fresh blade for the neckline.', 'Use clippers and a little oil for the edges.', 'Use clippers and a brand you trust for the edges.', 'Use clippers and a wax for the top.']) {
-      expect(guideV2SentenceProblems(bad, [], ['clippers', 'trimmers', 'razors']).length, bad).toBeGreaterThan(0);
-    }
+  it('the OTHER rule sets are untouched: copyRules and svcDeny still refuse what a guide now allows', () => {
+    expect(copyProblems('Ask for more length on top and use the best barber.').length).toBeGreaterThan(0);
+    expect(copyProblems('Say how long since your last cut.').length).toBeGreaterThan(0); // R3 "since"
+    expect(denyProblems('Use clippers with a guard to keep the length even.', 'sentence').length).toBeGreaterThan(0);
+    expect(denyProblems('Ask for more length on top.', 'sentence').length).toBeGreaterThan(0); // "top"
+    expect(guideSentenceProblems('Use clippers with a guard.', []).length).toBeGreaterThan(0); // the V1 lint
   });
   it('maskTools only touches the words it is given', () => {
     expect(maskTools('Use clippers, then trimmers.', ['clippers'])).toBe('Use item, then trimmers.');

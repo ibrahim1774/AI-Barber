@@ -470,7 +470,7 @@ describe('React previews and vendored sources carry none of the removed copy', (
       // Guide pages and the floor of 21 pages (Step 8). Add to the app's sync-web.sh.
       'lib/render/guideIds.ts', 'lib/render/guideLibrary.ts', 'lib/render/guideLint.ts', 'lib/render/guidePages.ts',
       // The V2 guide library: types and (later) the prose (plan 2026-11-29). Add to the app's sync-web.sh before the next re-vendor.
-      'lib/render/guideLibraryV2.ts', 'lib/render/guideLibraryV2/index.ts',
+      'lib/render/guideLibraryV2.ts', 'lib/render/guideLibraryV2/index.ts', 'lib/render/guideV2Rules.ts',
       ...readdirSync(join(__dirname, '../../lib/render/guideLibraryV2')).filter((f) => f !== 'index.ts').map((f) => `lib/render/guideLibraryV2/${f}`),
       // Page heroes and section settings (pages v2, Phase C). Add to the app's sync-web.sh.
       'lib/render/heroes.ts', 'lib/render/sections.ts', 'lib/pagesV2.ts',
