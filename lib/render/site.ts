@@ -302,7 +302,7 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
         if (d0) seenDescriptions.add(seoTexts(decodeEntities(d0)));
       }
     }
-    const hubTitle = stamped ? resolveHub(d).title : '';
+    const hubTitle = stamped ? resolveHub(d, env).title : '';
     for (const { f, out } of rendered) {
       const file: PageFile = { key: GUIDES_DIR as unknown as PageKey, path: f.path, href: f.href };
       const indexable = stamped && (f.id ? out.indexable : anyIndexable);

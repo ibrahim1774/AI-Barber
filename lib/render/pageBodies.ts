@@ -164,7 +164,7 @@ export function renderPageBody(ctx: BodyCtx, file: PageFile): PageBody {
     });
     return {
       heading: heading(), description: generic,
-      body: `<section class="ab-sec"><div class="ab-wrap"><h1 class="ab-h1">${title()}</h1><div class="ab-grid">${cards.join('')}</div>${servicesLineHtml(d, ctx.guides ?? null)}${bookBtn ? `<div class="ab-actions">${bookBtn}</div>` : ''}</div></section>`,
+      body: `<section class="ab-sec"><div class="ab-wrap"><h1 class="ab-h1">${title()}</h1><div class="ab-grid">${cards.join('')}</div>${servicesLineHtml(d, ctx.guides ?? null, copyEnv)}${bookBtn ? `<div class="ab-actions">${bookBtn}</div>` : ''}</div></section>`,
     };
   }
   if (file.key === 'services' && file.child) {

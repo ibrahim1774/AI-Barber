@@ -52,7 +52,7 @@ import type { WebsiteData } from '../../types';
 import { structuralGuide } from './familyKeywords.js';
 import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDES_DIR, isGuidePageId, isLegacyGuideId, type GuidePageId, type LegacyGuideId } from './guideIds.js';
 import { GUIDE_HUB, GUIDE_LIBRARY, GUIDE_UI, type GuideDef, type StyleId } from './guideLibrary.js';
-import { GUIDE_LIBRARY_V2, GUIDE_UI_V2, type GuideBlockV2, type GuideDefV2, type GuideWhenV2, type V2BlockId } from './guideLibraryV2.js';
+import { GUIDE_HUB_V2, GUIDE_LIBRARY_V2, GUIDE_UI_V2, type GuideBlockV2, type GuideDefV2, type GuideWhenV2, type V2BlockId } from './guideLibraryV2.js';
 import { guideSentenceProblems, guideV2SentenceProblems } from './guideLint.js';
 import { fnv1a, resolveSentence, segsText, variantIndex, type CopyEnv, type Seg } from './guides.js';
 import { nicheOf } from './honest.js';
@@ -659,8 +659,15 @@ export function resolveGuide(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seo
 export const guideIndexable = (view: Pick<GuideView, 'v2'>): boolean => !!view.v2 && view.v2.place && view.v2.shopFact;
 
 export interface HubView { title: string; intro: string[]; line: string }
-export function resolveHub(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuides?: unknown }): HubView {
+/** The fixed rules a hub text passes (it has no service words and no tools): the same V2 guide lint as a topic with an empty `allow`. */
+const HUB_DEF: GuideDefV2 = { titles: [], blurbs: [], descriptions: [], allow: [], blocks: {} };
+/**
+ * The hub text. A STAMPED site with an `env` gets the V2 text (GUIDE_HUB_V2: tokens, six wordings, the first that resolves from the site's pick); every other site gets the V1 text exactly
+ * as before. The owner's own words (copy["guides.hub.*"]) win in both.
+ */
+export function resolveHub(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuides?: unknown }, env?: CopyEnv): HubView {
   const ov = guideOverrides(d);
+  const v2 = !!env && !!seoGuidesOf(d);
   const pick = (key: string, variants: readonly (readonly string[])[]): string => {
     const first = wording(d, key);
     for (const v of [first, ...[0, 1, 2].filter((i) => i !== first)]) {
@@ -669,11 +676,18 @@ export function resolveHub(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGu
     }
     return '';
   };
+  const pick2 = (key: string, variants: readonly (readonly string[])[]): string => {
+    const text = v2Sentences(env!, d, key, variants, HUB_DEF);
+    return text.map((segs) => segsText(segs)).join(' ');
+  };
   const intro = ov.get('guides.hub.intro');
+  const title = ov.get('guides.hub.title') ?? (v2 ? v2Line(env!, d, 'hub.title', GUIDE_HUB_V2.titles, HUB_DEF, 'heading', GUIDE_TITLE_V2_MAX) : '') ?? '';
+  const introV2 = v2 ? pick2('hub.intro', GUIDE_HUB_V2.intro) : '';
+  const lineV2 = v2 ? pick2('hub.line', GUIDE_HUB_V2.servicesLine) : '';
   return {
-    title: ov.get('guides.hub.title') ?? GUIDE_HUB.title,
-    intro: intro !== undefined ? paragraphs(intro) : [pick('guides.hub.intro', GUIDE_HUB.intro)].filter(Boolean),
-    line: ov.get('guides.hub.line') ?? pick('guides.hub.line', GUIDE_HUB.servicesLine),
+    title: title || GUIDE_HUB.title,
+    intro: intro !== undefined ? paragraphs(intro) : [introV2 || pick('guides.hub.intro', GUIDE_HUB.intro)].filter(Boolean),
+    line: ov.get('guides.hub.line') ?? (lineV2 || pick('guides.hub.line', GUIDE_HUB.servicesLine)),
   };
 }
 
@@ -805,7 +819,7 @@ export const hubIndexable = (anyGuideIndexable: boolean): boolean => anyGuideInd
 
 /** The hub page body (/guides/). `indexable` is set by the caller (site.ts) once the guides are rendered; here it is always false. */
 export function renderHubBody(ctx: GuideRenderCtx): GuideBody {
-  const hub = resolveHub(ctx.d);
+  const hub = resolveHub(ctx.d, ctx.env);
   const cards = ctx.plan.shown.map((id) => `<div class="ab-card"><div class="ab-card-top"><h3><a href="${esc(guideHref(id))}">${esc(guideTitleOf(ctx.d, id, ctx.env))}</a></h3></div><p>${esc(guideBlurbOf(ctx.d, id, ctx.env))}</p></div>`);
   return {
     heading: hub.title,
@@ -859,9 +873,9 @@ export function renderGuideBody(ctx: GuideRenderCtx, id: GuidePageId): GuideBody
 }
 
 /** The one line on the Services page: a library sentence and the link to the hub. */
-export function servicesLineHtml(d: WebsiteData, plan: GuidePlan | null): string {
+export function servicesLineHtml(d: WebsiteData, plan: GuidePlan | null, env?: CopyEnv): string {
   if (!plan) return '';
-  const hub = resolveHub(d);
+  const hub = resolveHub(d, env);
   return `<p class="ab-muted" data-guides-line>${hub.line ? `${esc(hub.line)} ` : ''}<a href="${esc(guideHref())}">${esc(hub.title)}</a></p>`;
 }
 

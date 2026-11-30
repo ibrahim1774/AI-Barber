@@ -2,15 +2,21 @@
 // tests install a tiny test-only library (helpers/guideV2Fixture.ts) for the duration of the file. The markup is checked with parsers written here.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderSiteBundle } from '../../lib/render/site';
+import { GUIDE_LIBRARY_V2 } from '../../lib/render/guideLibraryV2';
 import { fixtureDef, installV2, tutorialDef } from './helpers/guideV2Fixture';
 import { IOS_SIX, plainSite, stampedSite, svc, WEB_SIX, type SiteOpts, type SiteSpec } from './helpers/guideSites';
 import type { WebsiteData } from '../../types';
 
 const BASE = 'https://fresh.example.com';
 const SEL = ['first-visit-in-place', 'beard-trim-tutorial', 'beard-care-basics', 'fade-and-taper'];
+// These tests are about the indexing rules, with a known tiny V2 library: the written topics are taken out for the file and put back afterwards, and the fixture topics stand in.
 let remove = () => {};
-beforeAll(() => { remove = installV2({ 'first-visit-in-place': fixtureDef(), 'beard-trim-tutorial': tutorialDef() }); });
-afterAll(() => remove());
+const writtenTopics = { ...GUIDE_LIBRARY_V2 };
+beforeAll(() => {
+  for (const k of Object.keys(writtenTopics)) delete (GUIDE_LIBRARY_V2 as Record<string, unknown>)[k];
+  remove = installV2({ 'first-visit-in-place': fixtureDef(), 'beard-trim-tutorial': tutorialDef() });
+});
+afterAll(() => { remove(); Object.assign(GUIDE_LIBRARY_V2, writtenTopics); });
 
 const render = (d: WebsiteData) => renderSiteBundle(d, { siteBaseUrl: BASE });
 const page = (b: ReturnType<typeof render>, path: string) => b.pages.find((p) => p.path === path)?.html ?? '';

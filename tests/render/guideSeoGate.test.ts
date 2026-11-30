@@ -1,5 +1,5 @@
 // The `seoGuides` stamp and the stamped gate (plan 2026-11-29, sections D, E1 and I1). The renderer reads ONLY the stamp: no environment, no flag.
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderSiteBundle } from '../../lib/render/site';
 import { buildPageSet } from '../../lib/render/pages';
 import { GUIDE_ADDED_CAP, cleanSeoGuides, inheritSeoGuides, guideSettings, guidesApply, guidesV2On, planGuides, seededOrder, seedOf, seoGuidesOf, stampSeoGuides } from '../../lib/render/guidePages';
@@ -142,8 +142,9 @@ describe('the topics a stamped site shows', () => {
   });
   describe('with test content installed', () => {
     let remove = () => {};
-    beforeAll(() => { remove = installV2({ 'cut-aftercare': fixtureDef(), 'area-guide': fixtureDef({ when: 'areas' }) }); });
-    afterEach(() => {});
+    const writtenTopics = { ...GUIDE_LIBRARY_V2 };
+    beforeAll(() => { for (const k of Object.keys(writtenTopics)) delete (GUIDE_LIBRARY_V2 as Record<string, unknown>)[k]; remove = installV2({ 'cut-aftercare': fixtureDef(), 'area-guide': fixtureDef({ when: 'areas' }) }); });
+    afterAll(() => { remove(); Object.assign(GUIDE_LIBRARY_V2, writtenTopics); });
     it('a V2 topic joins the pool, and is chosen first when the owner selects it', () => {
       const d = stampedSite(WEB_SIX, { sel: ['cut-aftercare'] });
       expect(plan(d)!.shown[0]).toBe('cut-aftercare');

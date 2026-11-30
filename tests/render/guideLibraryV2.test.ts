@@ -5,8 +5,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDE_V2_IDS, isGuideFile, isGuideHref, isGuidePageId, isLegacyGuideId } from '../../lib/render/guideIds';
-import { GUIDE_LIBRARY_V2, GUIDE_UI_V2, V2_WORDINGS, guideV2ShapeProblems, guideV2Templates, type GuideDefV2 } from '../../lib/render/guideLibraryV2';
-import { GUIDE_LIBRARY } from '../../lib/render/guideLibrary';
+import { GUIDE_HUB_V2, GUIDE_LIBRARY_V2, GUIDE_UI_V2, V2_WORDINGS, guideV2ShapeProblems, guideV2Templates, type GuideDefV2 } from '../../lib/render/guideLibraryV2';
+import { GUIDE_HUB, GUIDE_LIBRARY } from '../../lib/render/guideLibrary';
 import { guideSentenceProblems, guideV2SentenceProblems, maskTools } from '../../lib/render/guideLint';
 import { FACT_TOKEN } from '../../lib/render/guidePages';
 import { copyProblems, outputProblems } from '../../lib/render/copyRules';
@@ -14,7 +14,7 @@ import { denyProblems } from '../../lib/render/svcDeny';
 import { resolveSentence } from '../../lib/render/guides';
 import { renderSiteBundle } from '../../lib/render/site';
 import { fixtureDef, installV2, tutorialDef } from './helpers/guideV2Fixture';
-import { stampedSite, WEB_SIX } from './helpers/guideSites';
+import { plainSite, stampedSite, WEB_SIX } from './helpers/guideSites';
 
 const SEL = ['first-visit-in-place', 'beard-trim-tutorial'];
 
@@ -256,5 +256,40 @@ describe('the {areas} token (only the owner-typed neighbourhoods of a stamped si
     expect(r(env({ v: 1, seed: 1 }))).toBeNull();
     expect(r(env({ v: 2, seed: 1, areas: ['Park Slope'] }))).toBeNull();
     expect(r(env(undefined))).toBeNull();
+  });
+});
+
+describe('the V2 hub text (Guides index and the Services-page line)', () => {
+  const T = (kind: 'heading' | 'sentence') => (kind === 'heading' ? GUIDE_HUB_V2.titles : [...GUIDE_HUB_V2.intro.flat(), ...GUIDE_HUB_V2.servicesLine.flat()]);
+  it('has 6 titles (one without a token), 6 intro wordings of 3 to 5 sentences and 6 one-or-two-sentence lines, all passing the V2 guide lint', () => {
+    expect(GUIDE_HUB_V2.titles).toHaveLength(6);
+    expect(GUIDE_HUB_V2.titles.some((t) => !t.includes('{'))).toBe(true);
+    expect(GUIDE_HUB_V2.intro).toHaveLength(6);
+    for (const w of GUIDE_HUB_V2.intro) expect(w.length).toBeGreaterThanOrEqual(3), expect(w.length).toBeLessThanOrEqual(5);
+    expect(GUIDE_HUB_V2.servicesLine).toHaveLength(6);
+    for (const w of GUIDE_HUB_V2.servicesLine) { expect(w.length).toBeLessThanOrEqual(2); expect(w.join(' ').length).toBeLessThanOrEqual(300); }
+    for (const t of T('heading')) expect(guideV2SentenceProblems(t, [], [], 'heading'), t).toEqual([]);
+    for (const t of T('sentence')) expect(guideV2SentenceProblems(t, [], [], 'sentence'), t).toEqual([]);
+    expect(new Set(GUIDE_HUB_V2.intro.map((w) => w.join(' '))).size).toBe(6);
+  });
+  const hubHtml = (d: ReturnType<typeof stampedSite>) => renderSiteBundle(d, { siteBaseUrl: 'https://fresh.example.com' }).pages.find((p) => p.path === 'guides/index.html')?.html ?? '';
+  it('a stamped site prints V2 hub text (title, intro, no brace) that varies with the seed; an unstamped site prints the V1 text unchanged', () => {
+    const titles = new Set<string>(); const intros = new Set<string>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const h = hubHtml(stampedSite(WEB_SIX, { seed }));
+      const body = /<section class="ab-sec">([\s\S]*?)<\/section>/.exec(h)![1];
+      expect(body).not.toMatch(/[{}]|undefined/);
+      titles.add(/<h1 class="ab-h1">([^<]*)<\/h1>/.exec(body)![1]);
+      intros.add(/<div class="ab-copy ab-prose"><p>([^<]*)<\/p>/.exec(body)![1]);
+    }
+    expect(titles.size).toBeGreaterThan(3);
+    expect(intros.size).toBeGreaterThan(3);
+    const v1 = hubHtml(plainSite(WEB_SIX));
+    expect(v1).toContain('<h1 class="ab-h1">Hair and grooming guides</h1>');
+    expect(GUIDE_HUB.intro.some((w) => v1.includes(w[0]))).toBe(true);
+  });
+  it('the owner\'s own hub words win on a stamped site', () => {
+    const d = { ...stampedSite(WEB_SIX, { seed: 3 }), copy: { 'guides.hub.title': 'Our reading list', 'guides.hub.intro': 'Read these first.' } } as import('../../types').WebsiteData;
+    expect(hubHtml(d)).toContain('<h1 class="ab-h1">Our reading list</h1>');
   });
 });

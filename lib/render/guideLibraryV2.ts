@@ -116,3 +116,58 @@ export function guideV2Templates(def: GuideDefV2): { where: string; kind: V2Temp
   });
   return out;
 }
+
+// ── The Guides hub page (/guides/) and the one line on the Services page, V2 text for a stamped site ─────────────────────────────────
+// Same standard as a topic: 6 titles, 6 wordings of the intro (3 to 5 sentences) and 6 of the Services-page line (1 or 2 sentences), tokens as in a topic, each wording a different angle.
+// The owner's own words (copy["guides.hub.title|intro|line"]) still win. The hub has no `local` block: it lists the guides and links to the service pages through the page itself.
+export const GUIDE_HUB_V2: { titles: string[]; intro: string[][]; servicesLine: string[][] } = {
+  titles: [
+    'Hair and grooming guides',
+    'Haircut guides for {place}',
+    'Guides to getting the cut you want',
+    'Barbershop guides for {place}',
+    'Haircut tips and how-tos',
+    'Guides for {shop} customers',
+  ],
+  intro: [
+    [
+      'These guides are short, plain reads on getting the haircut you want.',
+      'They cover how to ask for a cut, what to expect in the chair and how to look after the cut once you are home.',
+      'Pick the one that fits what you are planning.',
+    ],
+    [
+      'Planning a haircut in {place}?',
+      'Start with the topic that fits.',
+      'Each guide takes a single question, like how to describe a fade or how long to wait between cuts, and answers it in a few minutes of reading.',
+      'Read them in any order, because every guide stands on its own.',
+    ],
+    [
+      'A good haircut starts before you sit down.',
+      'These guides help with the part that happens before and after the chair: choosing a style, finding the words to ask for it and keeping it in shape as it grows out.',
+      'If you are new to a barbershop, begin with the first visit guide.',
+    ],
+    [
+      'Not sure what to ask for, or what a term means?',
+      'The guides below explain barber words, lengths, hair types and styles in everyday language.',
+      'Look for the topic you need, and feel free to come back to the others later.',
+    ],
+    [
+      'Here is a collection of how-tos for {shop} customers and anyone planning a cut.',
+      'You will find advice on talking to your barber, caring for a fade or a line-up, and what to do between visits.',
+      'Each guide is short enough to read before you leave the house.',
+    ],
+    [
+      'Think of this page as a quick reference for your next visit.',
+      'There are guides for first visits, for different hair types and for the weather, plus plain explanations of the words barbers use.',
+      'Choose a topic below to start.',
+    ],
+  ],
+  servicesLine: [
+    ['Not sure what to ask for?', 'The guides explain it in plain words.'],
+    ['Read the guides for ideas on choosing a cut and asking for it.'],
+    ['Planning a visit?', 'The guides cover what to say, what to bring and how to look after the cut.'],
+    ['New to a barbershop, or just unsure about a term?', 'Start with the guides.'],
+    ['The guides answer the common questions about haircuts, hair types and aftercare.'],
+    ['If you want a hand choosing a style, the guides are a good place to start.'],
+  ],
+};
