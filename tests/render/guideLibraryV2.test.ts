@@ -148,6 +148,29 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     ];
     for (const t of fine) expect(bad(t), t).toEqual([]);
   });
+  it('LATER PASS allowed: a clean look, thinning shears, fade / taper / line-up / hot towel as vocabulary, pay attention, direction, near the ears, scarf, feel free, works best with, number one guard, a mid-paragraph question', () => {
+    const fine = [
+      'Ask for a clean neckline and a clean line at the temples.', 'A clean finish comes from a steady hand and a good mirror.', 'Thinning shears blend the top without taking off length.',
+      'A fade blends short sides into longer hair on top.', 'A taper keeps a little length at the neckline.', 'A line-up sharpens the hairline, and a shape-up or an edge-up is the same idea.',
+      'A hot towel softens the hair before the cut.', 'Pay attention to how the hair sits in the mirror.', 'Comb the hair in the direction it grows, then against it.', 'Trim the hair near the ears last.',
+      'Wear a scarf if the neck feels cold.', 'Feel free to ask what a term means.', 'Frizz-free hair needs a plan too.', 'A short cut works best with a clear part.', 'Ask for a number one guard on the sides, or a number two for more length.',
+      'Which part of the cut matters most to you?', 'Say what you want, and ask if you are unsure?',
+    ];
+    for (const t of fine) expect(bad(t), t).toEqual([]);
+  });
+  it('LATER PASS still blocked: clean as a claim about tools or the shop, hygiene, free as a shop claim, the best barber, a number one barber, shop claims with a service word, shape-up naming the shop', () => {
+    const blocked = [
+      'Clean tools make a safe cut.', 'Everything is kept clean.', 'The shop keeps its clippers clean.', 'Hygiene matters at every visit.', 'Look for a free slot.', 'Free parking is common.',
+      'Find the best barber in town.', 'This is the best cut for you.', 'The number one barber in the city.', 'Ask about the number one rated shop.', 'Ask for directions to the shop.', 'Stay near the station.',
+      'Thinning hair needs care.', 'We love a scarf.', 'Pay the barber in cash.',
+    ];
+    for (const t of blocked) expect(bad(t).length, t).toBeGreaterThan(0);
+    // naming the shop turns the service-word check back on: a guide must not say THIS shop does a fade
+    expect(bad('Ask {shop} about a fade.').join(' ')).toMatch(/R8/);
+    expect(bad('Ask {shop} about a fade.', ['fade'])).toEqual([]);
+    expect(bad('A fade is a cut that blends short sides into longer hair.')).toEqual([]);
+    expect(bad('Beards need a plan, and that is a different guide.').join(' ')).toMatch(/R8/);
+  });
   it('strict token rules still apply: {link:book} must be followed by the word link, a service token takes no article, directions need {address}', () => {
     expect(bad('Pick a time on the {link:book} page if you want to plan ahead.').join(' ')).toMatch(/R18/);
     expect(bad('Use the {link:book} link if you want to pick a time.')).toEqual([]);
@@ -161,8 +184,8 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     expect(bad('Ask your barber (and a friend) about it.').length).toBeGreaterThan(0);
   });
   it('service words still need the topic to list the group (R8), but the razor TOOL does not trip the shave group', () => {
-    expect(bad('Ask for a fade on the sides.').join(' ')).toMatch(/R8/);
-    expect(bad('Ask for a fade on the sides.', ['fade'])).toEqual([]);
+    expect(bad('Ask for a beard trim at the end.').join(' ')).toMatch(/R8/);
+    expect(bad('Ask for a beard trim at the end.', ['beard-trim', 'beard'])).toEqual([]);
     expect(bad('A hot towel shave is a separate service.').join(' ')).toMatch(/R8/);
     expect(bad('Use a razor for the neckline.')).toEqual([]);
   });
