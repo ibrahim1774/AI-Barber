@@ -180,8 +180,7 @@ export function validateWebSnapshot(siteData: unknown, render?: WebPublishDeps['
     }
   }
   try {
-    // Dry-render the shape that will be stored: with the switch on that is the stamped copy (a throw in the guide code must refuse here, before any write).
-    (render ?? renderPending)({ siteData: stampSeoGuides(pendingData, process.env.GUIDE_SEO_PAGES === '1', 'dry-run'), imageUrlMap });
+    (render ?? renderPending)({ siteData: pendingData, imageUrlMap });
   } catch (e) {
     console.warn(`[web-app/publish] refused before any write: the template can't render this: ${(e as Error)?.message || e}`);
     throw new Error('invalid_snapshot');
@@ -355,7 +354,7 @@ export async function runWebPublish(
     }
     // 6. Write the copy (compare-and-set), honouring admin versions like iOS.
     const io = { readPending: deps.readPending, writePending: deps.writePending, readPendingVersioned: deps.readPendingVersioned };
-    type Refusal = { status: 409; body: { error: 'site-updated'; site: WebSiteBody } | { error: 'slug-owned' } };
+    type Refusal = { status: 409; body: { error: 'site-updated'; site: WebSiteBody } | { error: 'slug-owned' } } | typeof badRequest;
     await deps.assertCurrent?.();
     const cas = await casPending<Refusal | null>(slug, io, (previous) => {
       // A slug we just bound must have no copy yet: one already there belongs to someone else (e.g. an iOS
@@ -371,8 +370,16 @@ export async function runWebPublish(
           return { stop: { status: 409, body: { error: 'site-updated', site: siteBody(slug, previous, true) } } };
         }
       }
+      const stored = stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData);
+      // The slug is known now, so the stamped copy (seed = fnv1a(slug)) is dry-rendered exactly as it will be stored: with the switch on, a throw in the guide code refuses here, before the write.
+      if (guideSeo) {
+        try { (deps.render ?? renderPending)({ siteData: stored, imageUrlMap }); } catch (e) {
+          console.warn(`[web-app/publish] ${slug}: refused before the write: the stamped copy can't render: ${(e as Error)?.message || e}`);
+          return { stop: badRequest };
+        }
+      }
       const next: PendingSite = {
-        siteId: slug, existingSiteId: null, siteData: stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData), imageUrlMap, timestamp: deps.now(),
+        siteId: slug, existingSiteId: null, siteData: stored, imageUrlMap, timestamp: deps.now(),
         version: versionOf(previous) + 1, editedBy: 'owner', editedAt: new Date(deps.now()).toISOString(),
       };
       const carriedAdmin = adminVersionOf(previous);
@@ -381,7 +388,7 @@ export async function runWebPublish(
       return { write: next, result: null };
     }, PUBLISH_CAS_ATTEMPTS);
     if (cas.result) {
-      if (freshBind && (cas.result.body as { error?: string }).error === 'slug-owned') { await deps.sites.releaseUnpublished(slug).catch(() => {}); await tryRelease(caller.id, addrEnv, slug, mode, deps.siteAddresses); }
+      if (freshBind && ['slug-owned', 'bad-request'].includes((cas.result.body as { error?: string }).error ?? '')) { await deps.sites.releaseUnpublished(slug).catch(() => {}); await tryRelease(caller.id, addrEnv, slug, mode, deps.siteAddresses); }
       return cas.result;
     }
     if (!cas.written) {

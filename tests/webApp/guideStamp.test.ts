@@ -107,7 +107,7 @@ describe('runWebPublish and the seoGuides stamp', () => {
     await runWebPublish({ siteData: site() }, deps, { authorization: AUTH });
     expect(stored(deps).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), off: true });
   });
-  it('the dry render sees the stamped copy that will be stored when the switch is on, the plain one when it is off', async () => {
+  it('the stamped copy is dry-rendered with the REAL slug seed (after the plain pre-check) when the switch is on, and only the plain one when it is off', async () => {
     const seen: unknown[] = [];
     process.env.GUIDE_SEO_PAGES = '1';
     const a = fakes(); (a.deps as any).render = (p: any) => { seen.push(p.siteData.seoGuides); return []; };
@@ -115,7 +115,7 @@ describe('runWebPublish and the seoGuides stamp', () => {
     delete process.env.GUIDE_SEO_PAGES;
     const b = fakes(); (b.deps as any).render = (p: any) => { seen.push(p.siteData.seoGuides); return []; };
     await runWebPublish({ siteData: { ...site(), seoGuides: { v: 1, seed: 5 } } }, b.deps, { authorization: AUTH });
-    expect(seen).toEqual([{ v: 1, seed: fnv1a('dry-run') }, undefined]);
+    expect(seen).toEqual([undefined, { v: 1, seed: fnv1a('fresh-cuts') }, { v: 1, seed: 5 }]); // the last one is the plain pre-check of a copy the client stamped: it is never stored
   });
   it('an admin or sweep redeploy of an unstamped copy renders the old output: the renderer never reads the switch', () => {
     process.env.GUIDE_SEO_PAGES = '1';

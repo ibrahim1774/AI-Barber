@@ -259,8 +259,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     }
   }
   try {
-    // Dry-render the shape that will be stored: with the switch on that is the stamped copy (a throw in the guide code must refuse here, before any write).
-    (deps.render ?? renderPending)({ siteData: stampSeoGuides(pendingData, guideSeo, 'dry-run'), imageUrlMap });
+    (deps.render ?? renderPending)({ siteData: pendingData, imageUrlMap });
   } catch (e) {
     console.warn(`[ios/publish] refused before any write: the template can't render this: ${(e as Error)?.message || e}`);
     return badRequest;
@@ -469,7 +468,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     // owner publish of this purchase (a tap storm, a retry) is simply the copy this one builds
     // on, as the next version. Version numbers are never reused.
     const io = { readPending: deps.readPending, writePending: deps.writePending, readPendingVersioned: deps.readPendingVersioned };
-    type Refusal = { status: 409; body: { error: 'site-updated'; site: IosSiteBody } };
+    type Refusal = { status: 409; body: { error: 'site-updated'; site: IosSiteBody } } | typeof badRequest;
     const cas = await casPending<Refusal | null>(slug, io, (previous) => {
       if (wasBound) {
         // Admin edits (lib/admin/sites.ts) must never be silently overwritten by a phone that
@@ -489,10 +488,18 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
           return { stop: { status: 409, body: { error: 'site-updated', site: siteBody(slug, previous, true) } } };
         }
       }
+      const stored = stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData);
+      // The slug is known now, so the stamped copy (seed = fnv1a(slug)) is dry-rendered exactly as it will be stored: with the switch on, a throw in the guide code refuses here, before the write.
+      if (guideSeo) {
+        try { (deps.render ?? renderPending)({ siteData: stored, imageUrlMap }); } catch (e) {
+          console.warn(`[ios/publish] ${slug}: refused before the write: the stamped copy can't render: ${(e as Error)?.message || e}`);
+          return { stop: badRequest };
+        }
+      }
       const next: PendingSite = {
         siteId: slug,
         existingSiteId: null,
-        siteData: stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData),
+        siteData: stored,
         imageUrlMap,
         timestamp: deps.now(),
         version: versionOf(previous) + 1,
