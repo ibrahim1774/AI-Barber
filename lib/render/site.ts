@@ -20,7 +20,7 @@ import { seoKey, seoOverride, seoSvcKey, type SeoEntry } from './seoText.js';
 import { guideJsonLd, jsonLdHtml, type JsonLdContext } from './jsonLd.js';
 import { GUIDES_DIR } from './guideIds.js';
 import { GUIDE_HUB } from './guideLibrary.js';
-import { guideFiles, guideHref, guideSitemapHrefs, guidesV2On, planGuides, renderGuideBody, renderHubBody, resolveHub, seoGuidesOf, type RelatedLink } from './guidePages.js';
+import { guideFiles, guideHref, guideSitemapHrefs, guidesV2On, hasOwnerGuideText, planGuides, renderGuideBody, renderHubBody, resolveHub, seoGuidesOf, type RelatedLink } from './guidePages.js';
 import { isSiteBookLink } from './subpages.js';
 import { HERO_EXTRA_PAGES } from './heroes.js';
 import { hasPagesV2, searchPagesOn } from '../pagesV2.js';
@@ -307,7 +307,7 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
     const hubTitle = stamped ? resolveHub(d, env).title : '';
     for (const { f, out } of rendered) {
       const file: PageFile = { key: GUIDES_DIR as unknown as PageKey, path: f.path, href: f.href };
-      const indexable = stamped && (f.id ? out.indexable : anyIndexable);
+      const indexable = stamped && (f.id ? out.indexable : anyIndexable || hasOwnerGuideText(d, 'hub'));
       let title = `${out.heading} · ${shop}`;
       let description = out.description;
       if (stamped) {

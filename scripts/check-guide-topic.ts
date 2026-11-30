@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import { GUIDE_ALL_IDS } from '../lib/render/guideIds';
 import { GUIDE_LIBRARY_V2, guideV2ShapeProblems, guideV2Templates, type GuideDefV2 } from '../lib/render/guideLibraryV2';
 import { guideV2SentenceProblems } from '../lib/render/guideLint';
+import { GENERIC_HEADINGS } from '../lib/render/guidePages';
 import { outputProblems } from '../lib/render/copyRules';
 import { renderSiteBundle } from '../lib/render/site';
 import { stampedSite, svc, SIX, type SiteSpec } from '../tests/render/helpers/guideSites';
@@ -97,10 +98,10 @@ async function main(): Promise<void> {
       if (ps.length || /[{}]|undefined/.test(t)) fail(`site ${i} (${d.shopName}, "${d.area}"): resolved text`, `text: ${t}`, ...ps.map((p) => `rule: ${p}`));
     }
     const heads = [...body.matchAll(/<h3 class="ab-copy-h">([^<]*)<\/h3>/g)].map((m) => m[1]);
-    for (const [key, blk] of Object.entries(def.blocks)) { if (!blk) continue; stats.blocks[key] = (stats.blocks[key] ?? 0) + 1; if (blk.h && !heads.includes(blk.h)) stats.blockEmpty[key] = (stats.blockEmpty[key] ?? 0) + 1; }
+    for (const [key, blk] of Object.entries(def.blocks)) { if (!blk) continue; stats.blocks[key] = (stats.blocks[key] ?? 0) + 1; if (blk.h && ![blk.h, ...((GENERIC_HEADINGS as Record<string, readonly string[]>)[key] ?? [])].some((x) => heads.includes(x))) stats.blockEmpty[key] = (stats.blockEmpty[key] ?? 0) + 1; }
     if ((def.faq?.length ?? 0) && !heads.some((h) => h.endsWith('?'))) stats.blockEmpty.faq = (stats.blockEmpty.faq ?? 0) + 1;
   }
-  console.log(`\n${id}: ${linted} templates linted, ${stats.page}/${stats.sites} pages rendered, ${stats.indexable} indexable (sites with no place: ${stats.noPlace}, which are noindex by design)`);
+  console.log(`\n${id}: ${linted} templates linted, ${stats.page}/${stats.sites} pages rendered, ${stats.indexable} indexable (a guide is indexable only with two real shop facts such as address + phone, or owner text; the checker sites have no owner text)`);
   const empties = Object.entries(stats.blockEmpty).map(([k, n]) => `${k} missing on ${n}/50 sites`);
   console.log(`blocks that did not print: ${empties.length ? empties.join('; ') : 'none'}  (a block missing on a few sites with no hours / phone / place is expected; on many sites it means too many of its sentences need a token)`);
   console.log(problems ? `\n${problems} PROBLEM(S). Fix them and run again.` : '\nOK: no problems.');
