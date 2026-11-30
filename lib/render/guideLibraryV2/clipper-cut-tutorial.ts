@@ -41,7 +41,7 @@ const def: GuideDefV2 = {
           'These steps keep it simple, so the cut ends up even.',
         ],
         [
-          'If you have never used clippers, start with a longer guard than you think you need.',
+          'If you have never used clippers, start with a longer guard than you think you need, like a number four.',
           'You can always go shorter, and you cannot put hair back.',
           'The steps below show how to work from the sides to the top, and how to check the result.',
         ],
@@ -79,7 +79,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Choose a guard that matches the length you want, and start one size longer if you are unsure.',
-          'A number two guard leaves a little length, and a number four leaves more.',
+          'A number two guard leaves a little length, and a number four guard leaves more.',
           'Ask your barber which size suits you.',
           'Write the number down so you can repeat the cut.',
         ],
@@ -93,7 +93,7 @@ const def: GuideDefV2 = {
           'Know where your hair is thickest and where it sits oddly, like a cowlick or a double crown.',
           'Plan to go over those spots a few extra times.',
           'Hold your hair out between two fingers on top, so the clippers do not catch.',
-          'Do not rush the neckline and around the ears.',
+          'Do not rush the neckline or the hair near the ears.',
         ],
         [
           'Give yourself time, because a first clipper cut takes longer than you expect.',
@@ -107,7 +107,7 @@ const def: GuideDefV2 = {
       h: 'The clipper cut, step by step',
       variants: [
         [
-          'Put a longer guard on the clippers and start at the bottom of one side.',
+          'Put a number four guard on the clippers and start at the bottom of one side.',
           'Move up slowly, using small, upward strokes that go against the way the hair lies.',
           'Repeat on the other side, matching the height and the length.',
           'Do the back the same way, working from the neckline up.',
@@ -120,16 +120,16 @@ const def: GuideDefV2 = {
           'Comb again and look for any uneven spots.',
         ],
         [
-          'Switch to a shorter guard for the lowest part of the sides and the back.',
+          'Switch to a number one or two guard for the lowest part of the sides and the back.',
           'Take only a small amount off at first, and stop at the line you chose.',
           'Blend the two lengths by flicking the clippers out slightly at the top of each stroke.',
           'Look at the join in the mirror from a few angles.',
         ],
         [
-          'Remove the guard to tidy the edge around the ears and the neckline, or leave this to your barber.',
+          'Remove the guard to get a clean edge near the ears and the neckline, or leave this to your barber.',
           'Hold the clippers gently and move in short, slow strokes.',
           'Keep the clippers flat against the head.',
-          'Take small bites, and stop as soon as the edge looks tidy.',
+          'Take small bites, and stop as soon as you have a clean edge.',
         ],
         [
           'Brush off the loose hair and look at the whole cut in the mirror.',
@@ -151,12 +151,12 @@ const def: GuideDefV2 = {
         [
           'Visit {shop} in {place} for a proper finish after a home cut.',
           'Look at the {link:hours} page before you choose a time.',
-          'Show your barber what you did, and ask for a quick tidy.',
+          'Show your barber what you did, and ask for a clean finish.',
         ],
         [
           'Read the {link:services} page to see which cuts you can ask for.',
           'Ask your barber to show you the guard sizes for your cut.',
-          'Plan a visit to {shop} in {place} when you want a sharper edge.',
+          'Plan a visit to {shop} in {place} when you want a cleaner edge.',
         ],
         [
           'Find {shop} at {address} when you want a barber to fix a home cut.',
@@ -196,7 +196,7 @@ const def: GuideDefV2 = {
         [
           'Keep your clippers moving, because stopping in one spot cuts more than you meant to.',
           'Use light pressure and let the guard do its work.',
-          'Slow down around the ears and the neckline.',
+          'Slow down near the ears and the neckline.',
         ],
         [
           'Use a mirror for the back, and ask someone to look if you can.',

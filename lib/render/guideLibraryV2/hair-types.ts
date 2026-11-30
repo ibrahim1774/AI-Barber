@@ -76,7 +76,7 @@ const def: GuideDefV2 = {
           'Straight hair is the easiest to see mistakes in, because a crooked line has nowhere to hide.',
           'Wavy hair sits between straight and curly, so it can lie flat when short and bend when longer.',
           'Curly hair is usually cut dry or with the curl in mind, so the barber can see where it springs.',
-          'Coily hair has a lot of natural shape, which makes it great for sharp lines and crisp sides.',
+          'Coily hair has a lot of natural shape, which makes it great for a clean line and crisp sides.',
         ],
         [
           'If your hair lies flat from root to end, you probably have straight hair.',
@@ -85,7 +85,7 @@ const def: GuideDefV2 = {
           'Many people have a mix, with waves at the back and curls on top, and a barber will see that right away.',
         ],
         [
-          'Short hair hides the type, so a buzz cut can look much the same on everyone.',
+          'Short hair hides the type, so a buzz cut or a fade can look much the same on everyone.',
           'The difference shows when you leave the length on top.',
           'Straight hair falls, wavy hair lifts into a soft bend, curly hair bounces and coily hair stands up.',
           'Tell your barber how you want the top to behave, and ask how the hair will fall at that length.',
@@ -98,7 +98,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Each type has strengths a barber can use.',
-          'Straight hair holds a sharp, even line, and wavy hair gives a relaxed, natural shape.',
+          'Straight hair holds a clean line, and wavy hair gives a relaxed, natural shape.',
           'Curly hair gives body and movement on top, and coily hair holds a tight crop and clear edges.',
           'Pick the cut that suits what your hair already does, rather than a cut that fights it.',
         ],

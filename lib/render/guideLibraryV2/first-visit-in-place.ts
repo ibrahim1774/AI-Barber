@@ -99,14 +99,14 @@ const def: GuideDefV2 = {
         // 3: before you sit down
         [
           'Decide how much to take off the sides, the back and the top.',
-          'Think about the neckline and the finish around the ears.',
+          'Think about a clean neckline and the finish near the ears.',
           'Wear a collar that sits low, so the neck stays clear for the cut.',
           'If you are not sure about a style, say so and ask for advice.',
         ],
         // 4: during the cut
         [
           'Speak up during the cut if something is not what you pictured.',
-          'Sit still around the ears and the neckline.',
+          'Sit still near the ears and the neckline.',
           'If your plans change halfway, say so, and your barber can adjust the rest of the cut.',
           'Ask questions at any point.',
         ],

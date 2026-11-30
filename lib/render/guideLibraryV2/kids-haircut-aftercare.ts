@@ -46,7 +46,7 @@ const def: GuideDefV2 = {
         ],
         // 2: grows out
         [
-          'Children\'s hair changes shape quickly, and a cut that was sharp on day one softens as it grows out.',
+          'Children\'s hair changes shape quickly, and a cut with a clean neckline on day one softens as it grows out.',
           'That is normal, and it is the reason a quick tidy-up now and then is worth planning.',
           'Look for the neckline and the sides losing their edge, and that is your sign.',
         ],

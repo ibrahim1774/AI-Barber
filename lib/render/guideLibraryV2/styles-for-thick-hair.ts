@@ -67,7 +67,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Ask your barber to take some weight out, and say where it feels heaviest.',
-          'Short sides keep thick hair from flaring out and keep the outline neat.',
+          'Short sides, such as a taper or a number two guard, keep thick hair from flaring out and keep a clean line around the edge.',
           'Leave more length on top if you like volume, and trim it back if it feels like too much.',
           'Say whether you want to style it up or let it fall.',
         ],
@@ -79,7 +79,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Texture on top gives thick hair some movement and breaks up the bulk.',
-          'A barber can add it with scissors or a texturising tool, and each gives a different result.',
+          'A barber can add it with scissors, thinning shears or a texturising tool, and each gives a different result.',
           'Ask what they recommend for your hair and how it will look as it grows.',
           'Show a photo of a textured top you like.',
         ],
@@ -92,7 +92,7 @@ const def: GuideDefV2 = {
         [
           'Say how you style your hair in the morning, because thick hair needs more time to dry and set.',
           'A cut that dries in a good shape without much work saves effort.',
-          'Ask for one that falls into place with a comb or your fingers.',
+          'Ask for one that falls into place with a comb or your fingers, and feel free to say which comb direction works for you.',
           'Tell your barber if you do not want to use a lot of time on it.',
         ],
         [

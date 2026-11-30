@@ -199,7 +199,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Think about the next visit before you stand up from the chair.',
-          'Ask what to watch for and when a tidy would help.',
+          'Ask what to watch for and when a quick edge-up would help.',
           'Write the answer down, so you do not wait so long next time.',
         ],
         [

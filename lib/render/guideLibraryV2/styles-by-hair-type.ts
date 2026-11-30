@@ -67,14 +67,14 @@ const def: GuideDefV2 = {
       h: 'Cuts for each hair type',
       variants: [
         [
-          'Straight hair holds sharp lines well, so crisp shapes like a crew cut, a side part or a slick back suit it.',
+          'Straight hair holds sharp lines well, so clean shapes like a crew cut, a side part or a slick back suit it.',
           'Wavy hair has natural movement, so a textured crop or a quiff lets the waves show.',
           'Curly hair has spring, so a little length on top keeps the curls from looking flat.',
           'Coily hair has plenty of shape and volume, so a rounded top with shaped sides is a popular choice.',
         ],
         [
-          'Straight hair shows every line in a cut, so tell your barber if you want the edges crisp.',
-          'Short sides and a longer top often suit straight hair, because the contrast is easy to see.',
+          'Straight hair shows every line in a cut, so tell your barber if you want a clean edge.',
+          'A taper on the sides and a longer top often suit straight hair, because the contrast is easy to see.',
           'Straight hair can fall flat when it gets too long, so ask where the length should stop.',
           'A fringe on straight hair lies smooth, so say how far down you want it.',
         ],
@@ -87,12 +87,12 @@ const def: GuideDefV2 = {
         [
           'Curly hair springs up when it is cut, so it sits shorter than it looks when pulled straight.',
           'Ask your barber to cut curls with that spring in mind.',
-          'Sides that are cut short and shaped keep curly hair tidy.',
+          'Sides that are cut short and shaped give curly hair a clean edge.',
           'Leave some length on top if you like the curls, or go shorter for something low-maintenance.',
         ],
         [
-          'Coily hair has a lot of shape, so many people choose a defined top with a crisp edge around it.',
-          'A line around the forehead and the temples frames a coily cut.',
+          'Coily hair has a lot of shape, so many people choose a defined top with a clean edge around it.',
+          'A line-up around the forehead and the temples frames a coily cut.',
           'Ask for the length on top to be shaped evenly, so the outline looks round and balanced.',
           'Coily hair keeps its shape well, so a regular visit helps hold the outline.',
         ],
@@ -234,7 +234,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Either can work, so it comes down to the look you want.', 'Longer curls show more shape, and shorter curls take less work.', 'Ask your barber how the length will sit on your hair.'],
         ['Think about how much spring your hair has, because curls pull up when they are cut.', 'Leave a little extra length if you want a particular size.', 'Ask your barber to cut with that spring in mind.'],
-        ['A medium length on top often keeps curls in shape without much effort.', 'Shorter sides keep the outline tidy.', 'Say which one sounds like you.'],
+        ['A medium length on top often keeps curls in shape without much effort.', 'Shorter sides give the outline a clean line.', 'Say which one sounds like you.'],
         ['Short curly hair is easy to manage and quick to dry.', 'Long curly hair gives more options but needs more attention.', 'Pick the one that matches your routine.'],
         ['Start a little longer if you are unsure, and go shorter later.', 'A barber cannot put length back once it is cut.', 'Say that you want to be careful.'],
         ['Look at photos of curls at the length you like.', 'Show them to your barber and say what you like about each.', 'Ask how your own curls will compare.'],

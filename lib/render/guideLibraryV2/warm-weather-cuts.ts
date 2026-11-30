@@ -57,7 +57,7 @@ const def: GuideDefV2 = {
           'Visit {shop} in {place} with an idea of the length, and ask what suits the shape of your head.',
         ],
         [
-          'If you spend the day outdoors, plan a cut that stays tidy through wind, sun and a hat.',
+          'If you spend the day outdoors, plan a cut that keeps a clean line through wind, sun and a hat.',
           'Shorter lengths tend to hold their shape with less effort.',
           'Tell your barber how you spend your time, and the cut can be planned around it.',
         ],
@@ -70,12 +70,12 @@ const def: GuideDefV2 = {
           'A buzz cut is the shortest, lightest option and needs almost no styling.',
           'A crew cut keeps a little length on top with very short sides.',
           'A short textured crop leaves enough on top to style and stays light.',
-          'A shorter side part keeps a neat shape without a lot of weight.',
+          'A shorter side part keeps a clean shape without a lot of weight.',
         ],
         [
           'Ask for shorter sides and back, and say how short you want them.',
           'Keep the length on top if you like to style it, and ask for it to be lightened.',
-          'Mention the neckline, since a neat one looks tidy even when the hair grows out.',
+          'Mention the neckline, since a clean line looks good even when the hair grows out.',
           'Check the shape in the mirror before you leave.',
         ],
         [
@@ -97,7 +97,7 @@ const def: GuideDefV2 = {
           'Plan the next visit before you leave.',
         ],
         [
-          'Ask for a gradual blend rather than a sharp step if you want a softer look.',
+          'Ask for a gradual fade rather than a sharp step if you want a softer look.',
           'Ask for a sharper step if you like a bold outline.',
           'Tell your barber how often you want to visit, and ask for a cut that fits that rhythm.',
           'Keep a little length on top if you are unsure.',
@@ -206,12 +206,12 @@ const def: GuideDefV2 = {
         ],
         [
           'Think about the finish at the neckline.',
-          'A neat edge keeps a short cut looking tidy as it grows out.',
+          'A clean edge keeps a short cut looking sharp as it grows out.',
           'Ask your barber how to keep it tidy between visits.',
         ],
         [
           'A lighter cut does not have to be a boring one.',
-          'Ask about texture on top, and about a sharper outline at the sides.',
+          'Ask about texture on top, and about a taper for a clean line at the sides.',
           'Check the cut in the mirror before you stand up.',
         ],
       ],
@@ -234,8 +234,8 @@ const def: GuideDefV2 = {
       variants: [
         ['Go as short as you are happy with, and no shorter.', 'If you are not sure, start with a small change.', 'It is easy to take more off at the next visit.'],
         ['Think about how your hair looks at different lengths.', 'Show your barber a photo, and ask how it will suit your hair.', 'Check the length in the mirror as the cut goes on.'],
-        ['The sides and the back are the parts that matter most for comfort.', 'Take those shorter and keep the top at a length you can style.', 'Ask your barber to blend them smoothly.'],
-        ['Say a number two guard or a number three guard if you know the guard you like.', 'If you do not, describe the length in plain words, such as short or very short.', 'Ask your barber to start longer and go shorter if you want.'],
+        ['The sides and the back are the parts that matter most for comfort.', 'Take those shorter and keep the top at a length you can style.', 'Ask your barber to taper them smoothly.'],
+        ['Say a number one guard or a number two guard if you know the guard you like.', 'If you do not, describe the length in plain words, such as short or very short.', 'Ask your barber to start longer and go shorter if you want.'],
         ['A good rule is to choose a length you could live with even if it is a little longer than planned.', 'That leaves room for the cut to grow out.', 'Tell your barber about it.'],
         ['Ask your barber to show the guard against your hair before cutting.', 'Many barbers will do that if you ask.', 'Pick the length you like from there.'],
       ],
@@ -245,7 +245,7 @@ const def: GuideDefV2 = {
       variants: [
         ['A short cut often needs a visit more often, because the shape shows when it grows out.', 'Ask your barber how often that is for your style.', 'Plan the next visit before you leave.'],
         ['Daily styling usually takes less time with a short cut.', 'Visits tend to be more regular, so it balances out.', 'Ask your barber what rhythm suits your hair.'],
-        ['The neckline and the sides show the change first.', 'A neat edge helps a short cut stay tidy for longer.', 'Ask for a sharp finish at the back of the neck.'],
+        ['The neckline and the sides show the change first.', 'A clean edge helps a short cut stay tidy for longer.', 'Ask for a clean finish at the back of the neck.'],
         ['It depends on the cut and on how quickly your hair grows.', 'A buzz cut can look fine for a while, and a sharp crop shows change sooner.', 'Ask your barber about your own hair.'],
         ['Think about how much you like the shape of the cut on day one.', 'If that matters, plan visits to keep it.', 'If it does not, a softer cut is easier to live with.'],
         ['Short cuts forgive less when the sides grow out unevenly.', 'A blend that is soft at the start tends to age better.', 'Say so if you want to stretch the time between visits.'],

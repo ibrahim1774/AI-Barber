@@ -68,7 +68,7 @@ const def: GuideDefV2 = {
         [
           'A taper is a cut where the hair gets shorter toward the neckline and around the ears.',
           'A fade goes further, blending from very short at the bottom of the sides up into more length above.',
-          'A line-up is the sharp, defined edge a barber cuts along the hairline.',
+          'A line-up is the clean edge a barber cuts along the hairline.',
           'A blend is the smooth change from one length to the next.',
         ],
         [
@@ -215,8 +215,8 @@ const def: GuideDefV2 = {
       q: 'What does a line-up mean?',
       variants: [
         [
-          'A line-up is a sharp, defined edge cut along the hairline.',
-          'Ask for one if you want the outline of the cut to look crisp.',
+          'A line-up is a clean edge cut along the hairline.',
+          'Ask for one if you want the outline of the cut to have a clean line.',
           'Say how sharp you want the edges, from soft to bold.',
         ],
         [
@@ -232,7 +232,7 @@ const def: GuideDefV2 = {
         [
           'When your hairline loses its shape between visits, a line-up is the usual request.',
           'Say whether you want it with a full cut or on its own.',
-          'Ask how to keep the edges tidy at home.',
+          'Ask how to keep a clean line at home.',
         ],
         [
           'The outline is separate from the length of the cut.',

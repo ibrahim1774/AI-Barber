@@ -228,7 +228,7 @@ const def: GuideDefV2 = {
         ['Describe your hair as it is now, then say what you would change.', 'Ask for advice on the length for the sides, the back and the top.', 'Make one small decision first, and build from there.'],
         ['Say that you are undecided, because that is useful for your barber to know.', 'Ask for a few options and look at the shapes.', 'Pick one, and agree the plan before the cutting starts.'],
         ['When words are hard to find, use a photo.', 'Look at a few photos before the visit, and pick the one you keep coming back to.', 'Show it, and say which part you like.'],
-        ['Begin with the finish you want, such as neat or textured.', 'Say how you style your hair.', 'Ask your barber to suggest a length for each part.'],
+        ['Begin with the finish you want, such as a clean line or a textured top.', 'Say how you style your hair.', 'Ask your barber to suggest a length for each part.'],
         ['Think about how you wear your hair now and what bothers you about it.', 'Say that first, and ask for ideas.', 'Look at each idea in the mirror before you agree.'],
       ],
     },

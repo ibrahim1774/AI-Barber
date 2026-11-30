@@ -44,12 +44,12 @@ const def: GuideDefV2 = {
         [
           'If photos are coming, think about your hair from every angle.',
           'The back and the sides get captured as often as the front, so ask your barber to check them in the mirror.',
-          'A shape with a tidy outline photographs well, and a barber can tell you which shapes suit your hair.',
+          'A shape with a clean line photographs well, and a barber can tell you which shapes suit your hair.',
         ],
         [
           'If you are not sure which style to pick, start with the length.',
           'Keep the length you are comfortable with on top, then choose a shape that works at that length.',
-          'Short hair suits a crisp crop or a side part, and longer hair suits a slick back or a quiff.',
+          'Short hair suits a clean cut like a crop or a side part, and longer hair suits a slick back or a quiff.',
         ],
         [
           'A formal day usually means a long day, so choose a shape that keeps itself together.',
@@ -67,7 +67,7 @@ const def: GuideDefV2 = {
       h: 'Styles to consider',
       variants: [
         [
-          'A side part gives a classic, tidy line and works with a short or medium top.',
+          'A side part gives a classic, clean line and works with a short or medium top.',
           'A slick back suits hair with a bit of length and a clear sweep back.',
           'A short textured crop needs little styling and holds a shape well.',
           'A quiff adds height at the front and suits people who like a bolder outline.',
@@ -81,7 +81,7 @@ const def: GuideDefV2 = {
         [
           'Choose a shape that you can style in a few minutes.',
           'Ask your barber how much length to leave on top for the style you want.',
-          'Think about the sides: a gradual blend looks smooth, and a sharper step looks bolder.',
+          'Think about the sides: a gradual fade looks smooth, and a sharper step looks bolder.',
           'Ask about the neckline, which is the part everyone sees in a back view.',
         ],
         [
@@ -196,7 +196,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The neckline and the sides are noticed first in a back view.',
-          'Ask your barber to finish them neatly.',
+          'Ask your barber to give them a clean finish.',
           'Check them in the mirror before you stand up.',
         ],
         [
@@ -222,17 +222,17 @@ const def: GuideDefV2 = {
       q: 'Which haircut suits a formal event?',
       variants: [
         ['Classic shapes tend to work well, such as a side part, a slick back or a short textured crop.', 'The right one depends on your hair type and the length you have on top.', 'Ask your barber which suits you.'],
-        ['A neat cut with a clear outline is a good place to start.', 'Pick a shape you can style in a few minutes.', 'Show a photo and talk through the details.'],
+        ['A clean cut with a clear outline is a good place to start.', 'Pick a shape you can style in a few minutes.', 'Show a photo and talk through the details.'],
         ['Think about the outfit and the length of the day.', 'A short crop is easy to manage, and a slick back looks formal with a suit.', 'Ask your barber for advice on the finish.'],
         ['There is no single answer for every head of hair.', 'A shape that works with the way your hair already sits is usually the easiest.', 'Ask your barber what suits your hair type.'],
-        ['Start with a style you already like.', 'Ask for it to be tidied with a sharp neckline and clear sides.', 'Check the result in the mirror from every side.'],
+        ['Start with a style you already like.', 'Ask for it with a clean neckline and clear sides.', 'Check the result in the mirror from every side.'],
         ['Compare two or three styles with a barber before you decide.', 'Say what the event is and what you will wear.', 'Pick the one you can style with confidence.'],
       ],
     },
     {
       q: 'How do you get a haircut that photographs well?',
       variants: [
-        ['Ask your barber to check the cut from the front, the sides and the back.', 'A tidy neckline and even sides make a clear outline.', 'Let the cut settle in for a short while before the photos.'],
+        ['Ask your barber to check the cut from the front, the sides and the back.', 'A clean neckline and even sides make a clear outline.', 'Let the cut settle in for a short while before the photos.'],
         ['Choose a shape with a defined outline.', 'Short sides and a tidy top give a clear shape in pictures.', 'Practise the styling at home beforehand.'],
         ['Tell your barber that photos are planned.', 'A barber can shape the cut with the camera in mind.', 'Ask about the finish at the back of the neck, which is easy to forget.'],
         ['Think about wind and long days.', 'A cut that keeps its shape is better than a complicated one.', 'Ask how to style it so it holds.'],
@@ -244,7 +244,7 @@ const def: GuideDefV2 = {
       q: 'Should you ask for a neckline finish before an event?',
       variants: [
         ['Yes, it is worth mentioning, because the neckline shows in every back view.', 'Ask whether you want it rounded or squared, and look at a photo together.', 'Check it in the mirror before you leave.'],
-        ['A neat neckline can be the difference between a tidy cut and a rough one.', 'Describe the shape you want, or show a photo.', 'Ask your barber how long it will stay tidy.'],
+        ['A clean neckline can be the difference between a polished cut and a rough one.', 'Describe the shape you want, or show a photo.', 'Ask your barber how long it will stay tidy.'],
         ['Most barbers will finish the neckline as part of the cut, but it helps to say what you like.', 'Say if you want it sharp or soft.', 'Mention your collar, because it changes where the line sits.'],
         ['Think about how the neckline will look with your outfit.', 'A high collar and an open neck call for slightly different finishes.', 'Ask for what suits your outfit.'],
         ['Ask your barber to explain the options before the cutting starts.', 'Each shape ages differently as the hair grows out.', 'Choose the one you can keep tidy.'],

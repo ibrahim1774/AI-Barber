@@ -93,7 +93,7 @@ const def: GuideDefV2 = {
           'A low fade starts short low down at the ears and the neckline, and a high fade starts further up the head.',
           'A taper usually stays low, around the ears and the back of the neck.',
           'Say low, mid or high so your barber knows where the change should begin.',
-          'A short guard on the bottom is another way to say how short the sides go.',
+          'A number one or two guard on the bottom is another way to say how short the sides go.',
         ],
         [
           'Keep the top in mind as well, because the sides and the top work together.',
@@ -231,7 +231,7 @@ const def: GuideDefV2 = {
         ['The difference is how short the hair gets at the bottom.', 'A taper gets a little shorter as it goes down, and a fade gets a lot shorter.', 'Show a photo to make it clear.'],
         ['Think of a taper as a gentle slope and a fade as a steeper one.', 'The slope changes how sharp the cut looks.', 'Ask your barber to show you the difference in the mirror.'],
         ['A fade is shorter and bolder, and a taper is longer and calmer.', 'Both start at the sides and move up the head.', 'Pick the one that matches how short you like the sides.'],
-        ['Most people choose by how the cut looks as it grows out.', 'A taper stays tidy for longer, while a fade shows a clear change once the hair gets longer.', 'Ask your barber what suits your hair.'],
+        ['Most people choose by how the cut looks as it grows out.', 'A taper keeps a clean look for longer, while a fade shows a clear change once the hair gets longer.', 'Ask your barber what suits your hair.'],
         ['The names overlap a little, so describe the look as well.', 'Say how short the bottom goes and where the short part ends.', 'Then you will get the cut you picture.'],
       ],
     },
@@ -243,7 +243,7 @@ const def: GuideDefV2 = {
         ['It depends how short the sides are and how fast your hair grows.', 'Short sides show the shape fade more quickly.', 'Look in the mirror and decide when the cut no longer looks the way you like.'],
         ['Neither is hard, but a fade needs more regular visits to keep its sharp edge.', 'A taper gives you more room.', 'Say how often you plan to visit, and your barber can choose a blend to match.'],
         ['Think about how often you want to go back.', 'If you like to visit often, a fade is fine, and if you like a slower rhythm, a taper is easier.', 'Tell your barber which kind of person you are.'],
-        ['The neckline and the area around the ears look untidy first.', 'That is true for both cuts.', 'A quick tidy there between visits can keep the shape for longer, if your barber agrees.'],
+        ['The neckline and the area near the ears lose their clean look first.', 'That is true for both cuts.', 'A quick tidy there between visits can keep the shape for longer, if your barber agrees.'],
       ],
     },
     {

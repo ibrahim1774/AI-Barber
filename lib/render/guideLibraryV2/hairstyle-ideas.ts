@@ -89,7 +89,7 @@ const def: GuideDefV2 = {
           'A crew cut is a good start if you want something short with a little more shape on top.',
           'A caesar suits people who like a low-maintenance cut with a straight fringe.',
           'A textured crop is a good middle ground for hair with some natural movement.',
-          'A side part is a solid pick if you like a tidy look that suits almost any setting.',
+          'A side part is a solid pick if you like a clean look that suits almost any setting.',
         ],
         [
           'A quiff, a pompadour and a slick back all need length on top, so they take longer to get started.',
@@ -98,10 +98,10 @@ const def: GuideDefV2 = {
           'A slick back looks smoothest when the hair is damp and combed through before it dries.',
         ],
         [
-          'A fade or a taper on the sides gives a side part, a quiff or a textured crop a sharper edge.',
+          'A fade or a taper on the sides gives a side part, a quiff or a textured crop a cleaner edge.',
           'An undercut pairs a long top with very short sides, so the contrast is the whole point.',
           'A mohawk and a mullet are bolder shapes, and both are worth a photo so your barber sees the exact version you mean.',
-          'A comb over works well with a fade, and a sharp parting line makes it look deliberate.',
+          'A comb over works well with a fade, and a clean parting line makes it look deliberate.',
         ],
       ],
     },

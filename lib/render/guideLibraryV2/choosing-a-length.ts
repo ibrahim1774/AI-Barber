@@ -288,10 +288,10 @@ const def: GuideDefV2 = {
         [
           'Use the mirror and describe what you see.',
           'Point at the part that bothers you, and say what you would like instead.',
-          'Keep an eye on the cut in the mirror as it goes.',
+          'Pay attention to the cut in the mirror as it goes.',
         ],
         [
-          'If you know a guard number, say it, such as a number two on the sides.',
+          'If you know a guard number, say it, such as a number two guard on the sides.',
           'If you do not, say the length in plain words and let your barber pick the guard.',
           'Ask which guard was used, so you can say it next time.',
         ],

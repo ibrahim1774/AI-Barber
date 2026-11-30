@@ -33,7 +33,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'If you move a lot, you want a cut that stays out of the way.',
-          'Short sides, a tidy back and a top you can fix in a minute are the usual starting point.',
+          'Short sides, a clean back and a top you can fix in a minute are the usual starting point.',
           'Tell your barber what you do, and the cut can be planned around it.',
         ],
         [
@@ -68,7 +68,7 @@ const def: GuideDefV2 = {
       h: 'What to ask for',
       variants: [
         [
-          'Ask for short, tidy sides and back that stay neat for a good while.',
+          'Ask for short sides and a back with a clean fade that stays sharp for a good while.',
           'Keep the top at a length you can reshape with a quick rub or a comb.',
           'Ask for the front to sit clear of your eyes.',
           'Mention the cap, helmet or hat you wear most.',
@@ -89,7 +89,7 @@ const def: GuideDefV2 = {
           'Tell your barber what you wear on your head and for how long.',
           'A helmet, a hard hat and a cap each press the hair differently.',
           'Ask for the sides to be short and even, so the cut does not poke out.',
-          'Ask for a neat neckline, since it shows when you take the cap off.',
+          'Ask for a clean neckline, since it shows when you take the cap off.',
         ],
         [
           'Choose one feature to keep, such as the length on top.',
@@ -100,7 +100,7 @@ const def: GuideDefV2 = {
         [
           'If you tie your hair back, say so.',
           'A barber can leave enough length at the back and shape the front around it.',
-          'If you keep it short, ask for a blend that grows out evenly.',
+          'If you keep it short, ask for a taper that grows out evenly.',
           'Plan the next visit before you leave the chair.',
         ],
       ],
@@ -197,7 +197,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Wet hair after a workout shows the shape of the cut.',
-          'Ask for a cut that looks tidy at that stage.',
+          'Ask for a cut that keeps a clean line at that stage.',
           'Check the sides in the mirror before you stand up.',
         ],
         [
@@ -207,12 +207,12 @@ const def: GuideDefV2 = {
         ],
         [
           'Think about the neckline and the front.',
-          'A neat edge keeps a short cut tidy, and a clear front keeps your eyes clear.',
+          'A clean edge keeps a short cut tidy, and a clear front keeps your eyes clear.',
           'Ask your barber how to keep it tidy between visits.',
         ],
         [
           'A low-fuss cut does not have to be a boring one.',
-          'Ask about texture on top and a sharper outline at the sides.',
+          'Ask about texture on top and a clean line at the sides.',
           'Plan the next visit so the shape stays in order.',
         ],
       ],
@@ -224,7 +224,7 @@ const def: GuideDefV2 = {
       variants: [
         ['A short, simple cut with tidy sides and a manageable top is the usual choice.', 'Keep the front clear of your eyes.', 'Ask your barber what suits your hair type.'],
         ['Look for a cut that needs little styling.', 'A crew cut, a buzz cut and a short crop are all easy to manage.', 'Pick the one that matches the length you like.'],
-        ['Think about what you wear on your head and how long it stays on.', 'A helmet or a cap presses the top down, so a bit of texture helps.', 'Tell your barber what a normal day looks like.'],
+        ['Pay attention to what you wear on your head and how long it stays on.', 'A helmet or a cap presses the top down, so a bit of texture helps.', 'Tell your barber what a normal day looks like.'],
         ['There is no one cut for everyone.', 'A good active cut is one that feels comfortable and suits your hair.', 'Show a photo and describe the length.'],
         ['Start with what bothers you when you train or work, such as hair in your eyes.', 'Ask your barber to fix that first.', 'Check the cut in the mirror before you leave.'],
         ['Ask for a cut that dries quickly and sits well on its own.', 'Busy days are easier with a shape that needs little effort.', 'Say how much time you want to spend styling it.'],
@@ -233,12 +233,12 @@ const def: GuideDefV2 = {
     {
       q: 'How do you keep a cut tidy under a helmet or a cap?',
       variants: [
-        ['Let your hair dry before you put the helmet on.', 'Take it off and reshape the top with a comb or your fingers.', 'A cut with some texture bounces back more easily.'],
+        ['Let your hair dry before you put the helmet on.', 'Take it off and reshape the top in the comb direction or with your fingers.', 'A cut with some texture bounces back more easily.'],
         ['Choose a length that does not rely on a flat, even shape.', 'Helmets and caps press the top down, and texture hides the marks.', 'Ask for a cut that holds up.'],
         ['Mention what you wear when you sit down.', 'A barber can plan the sides and the neckline around it.', 'Ask for a finish that sits well with it.'],
         ['Bring your cap to the visit if you can.', 'Your barber can see how the cut looks with it on and off.', 'Ask for any adjustment before you stand up.'],
         ['Keep the cut simple.', 'Complicated shapes show the dents more.', 'A barber can tell you which style suits your hair.'],
-        ['Keep the sides short and even.', 'Hair that sticks out at the sides is the first thing a cap or a helmet shows.', 'Ask your barber to blend them neatly.'],
+        ['Keep the sides short and even.', 'Hair that sticks out at the sides is the first thing a cap or a helmet shows.', 'Ask your barber to taper them cleanly.'],
       ],
     },
     {

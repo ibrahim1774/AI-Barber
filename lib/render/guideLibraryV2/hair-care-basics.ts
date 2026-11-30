@@ -57,7 +57,7 @@ const def: GuideDefV2 = {
           'Ask your barber about anything specific to your hair.',
         ],
         [
-          'If your cut looks sharp on day one and tired by the end of the week, a few habits could help.',
+          'If your cut gives a clean look on day one and looks tired by the end of the week, a few habits could help.',
           'They are not complicated, and most of them are about being gentle.',
           'Read on, and pick the ones that match your routine.',
         ],
@@ -97,8 +97,8 @@ const def: GuideDefV2 = {
           'Book the next visit before the cut loses its shape.',
         ],
         [
-          'Watch the way your hair changes as it grows out.',
-          'Notice which parts get out of shape first, usually the sides, the neckline and around the ears.',
+          'Pay attention to the way your hair changes as it grows out.',
+          'Notice which parts get out of shape first, usually the sides, the neckline and the hair near the ears.',
           'Tell your barber at the next visit.',
           'A small change to the cut can make the next stretch easier.',
         ],
@@ -199,7 +199,7 @@ const def: GuideDefV2 = {
           'Ask your barber what they see in yours.',
         ],
         [
-          'A tidy cut depends on regular visits as much as on habits at home.',
+          'A clean cut depends on regular visits as much as on habits at home.',
           'Plan the next visit when the shape starts to soften.',
           'Say what you want to keep and what you want to change.',
         ],
@@ -242,9 +242,9 @@ const def: GuideDefV2 = {
     {
       q: 'Do you need to see your barber often?',
       variants: [
-        ['A regular visit keeps the shape tidy, especially on shorter styles.', 'Longer styles can wait a bit more.', 'Ask your barber how often suits your cut.'],
+        ['A regular visit keeps a clean shape, especially on shorter styles.', 'Longer styles can wait a bit more.', 'Ask your barber how often suits your cut.'],
         ['It depends on the style, and shorter cuts lose their shape sooner.', 'Look at the sides and the neckline in the mirror.', 'Book when they start to look untidy.'],
-        ['Think about how sharp you want the cut to look.', 'A neat look needs more frequent visits.', 'A relaxed look can go longer.'],
+        ['Think about whether you want a clean look.', 'A clean look needs more frequent visits.', 'A relaxed look can go longer.'],
         ['Your barber can suggest a rhythm after seeing your hair.', 'Ask at the end of your visit.', 'Plan the next one before you leave.'],
         ['Many people book their next visit as they leave, so it is already on the calendar.', 'You can move it if your plans change.', 'Ask your barber what they suggest.'],
         ['There is no single answer, since every cut and every head is different.', 'Notice when you start to feel the cut is off.', 'That is usually the right time to go back.'],

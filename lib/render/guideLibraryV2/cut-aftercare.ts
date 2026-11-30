@@ -244,7 +244,7 @@ const def: GuideDefV2 = {
       variants: [
         ['It depends on how fast your hair grows out and how short the cut is.', 'Short cuts show the change sooner.', 'Ask your barber what to expect for your style.'],
         ['Watch the mirror instead of the calendar.', 'When the shape no longer looks the way you like, plan the next visit.', 'Use your day one photo to compare.'],
-        ['The neckline and the area around the ears soften first.', 'When those look untidy, it is a good time to go back.', 'Mention it when you book.'],
+        ['The neckline and the area near the ears soften first.', 'When those lose their clean look, it is a good time to go back.', 'Mention it when you book.'],
         ['Think about your routine.', 'If you have an event coming up, go a little earlier.', 'A fresh cut is easy to plan if you look ahead.'],
         ['A longer cut forgives more, and a short one needs a quicker rhythm.', 'Ask your barber which kind of rhythm suits your style.', 'Tell them how often you would like to visit.'],
         ['Most people settle into a rhythm after a few visits.', 'Keep a note of when the cut looked right.', 'Share it with your barber, and plan around it.'],

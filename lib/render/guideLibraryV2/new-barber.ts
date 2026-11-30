@@ -92,7 +92,7 @@ const def: GuideDefV2 = {
           'If the cut drifts from the plan, say so early.',
         ],
         [
-          'Think about what a good cut means to you, like an even shape or a sharp neckline.',
+          'Think about what a good cut means to you, like an even shape or a clean neckline.',
           'Ask whether the plan fits that.',
           'Watch the cut in the mirror as it goes.',
           'If you want a change, ask while it is still easy to make.',

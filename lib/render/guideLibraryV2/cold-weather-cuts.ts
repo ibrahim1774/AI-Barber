@@ -43,7 +43,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A high collar or a hood sits right where the neckline ends.',
-          'A neat finish at the back of the neck matters, because hair that is too long there flips and bunches.',
+          'A clean finish at the back of the neck matters, because hair that is too long there flips and bunches against a scarf or collar.',
           'Ask your barber how to finish the neckline for the clothes you wear.',
         ],
         [
@@ -53,7 +53,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Cold weather is a good time for a cut that takes little effort.',
-          'A medium length on top, a tidy blend at the sides and a neat neckline can handle a hat, a hood and a rush.',
+          'A medium length on top, a clean fade at the sides and a clean neckline can handle a hat, a hood and a rush.',
           'Describe how you plan to wear it and ask what suits your hair type.',
         ],
         [
@@ -74,9 +74,9 @@ const def: GuideDefV2 = {
         ],
         [
           'Ask your barber to leave a little extra length on top.',
-          'Keep the sides tidy with a smooth blend.',
+          'Keep the sides tidy with a smooth taper.',
           'Mention the hat you wear, because the shape changes how the cut sits.',
-          'Ask for a neckline that sits neatly above your collar.',
+          'Ask for a clean neckline that sits above your collar or scarf.',
         ],
         [
           'Think about how your hair behaves in cold, dry air.',
@@ -98,7 +98,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Ask whether your barber would shape the ends around the ears so a hat sits comfortably.',
-          'Ask for the back to be trimmed neatly so it does not bunch up on a collar.',
+          'Ask for the back to be trimmed with a clean line so it does not bunch up on a collar or scarf.',
           'Keep the top at a length you like to style.',
           'Check the shape in the mirror before you leave.',
         ],
@@ -134,7 +134,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Consider keeping a little more length than usual on top.',
-          'Ask your barber to blend the sides smoothly.',
+          'Ask your barber to taper the sides smoothly.',
           'Look in the mirror as the cut takes shape.',
           'Speak up early if you want a change.',
         ],
@@ -196,7 +196,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Collars and hoods rub against the neckline.',
-          'Ask your barber to finish it neatly, so it does not bunch up.',
+          'Ask your barber to give it a clean finish, so it does not bunch up.',
           'Check it in the mirror before you stand up.',
         ],
         [
@@ -211,7 +211,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A longer cut is not a lazier one.',
-          'Ask about texture on top and a tidy outline at the sides.',
+          'Ask about texture on top and a clean line at the sides.',
           'Plan the next visit so the shape stays in order.',
         ],
       ],
@@ -221,11 +221,11 @@ const def: GuideDefV2 = {
     {
       q: 'What kind of haircut suits cold weather?',
       variants: [
-        ['A cut with a little length on top is a good start, because it bounces back after a hat.', 'Keep the sides tidy with a smooth blend.', 'Ask your barber what suits your hair type.'],
+        ['A cut with a little length on top is a good start, because it bounces back after a hat.', 'Keep the sides tidy with a smooth taper.', 'Ask your barber what suits your hair type.'],
         ['Look for a shape that is easy to reset with a comb.', 'A textured crop, a side part and a crew cut are all easy to manage.', 'Pick the one that matches the length you like.'],
         ['Think about how you spend your days.', 'If you wear a hat a lot, a shape with a bit of movement is easiest.', 'Tell your barber what a normal day looks like.'],
         ['There is no one cut for everyone.', 'A good cold weather cut is one that feels comfortable and suits your hair.', 'Show a photo and describe the length.'],
-        ['Start with what bothers you on a cold day, such as a collar rubbing the back of your neck.', 'Ask your barber to shape the neckline for that.', 'Check the cut in the mirror before you leave.'],
+        ['Start with what bothers you on a cold day, such as a collar rubbing the back of your neck.', 'Ask your barber to give the neckline a clean shape for that.', 'Check the cut in the mirror before you leave.'],
         ['Ask for a cut that dries quickly and sits well on its own.', 'Cold mornings are easier with a shape that needs little effort.', 'Say how much time you want to spend styling it.'],
       ],
     },
@@ -247,7 +247,7 @@ const def: GuideDefV2 = {
         ['A little extra length gives you more ways to style the cut.', 'It also gives you room to change your mind.', 'Ask your barber how much suits your hair.'],
         ['Think about the time you have each morning.', 'More length usually takes a little more effort.', 'Say how much time you want to spend, and ask for a shape to match.'],
         ['Hair on top is the part a hat presses down.', 'A bit of length and some texture recover better than a very short flat top.', 'Ask your barber to compare the two for your hair.'],
-        ['If you like short hair all year, keep it short.', 'A neat neckline and tidy sides do most of the work.', 'Ask for a little texture on top if you want some movement.'],
+        ['If you like short hair all year, keep it short.', 'A clean neckline and clean sides do most of the work.', 'Ask for a little texture on top if you want some movement.'],
         ['Talk it through with your barber.', 'They can see how your hair sits and tell you what works.', 'Show a photo and describe the finish.'],
       ],
     },

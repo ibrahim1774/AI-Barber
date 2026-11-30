@@ -32,7 +32,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Long hair still needs a cut now and then, and the point is to keep the length while fixing the shape.',
-          'A trim takes a small amount off the ends, so the line stays neat and the hair hangs evenly.',
+          'A trim takes a small amount off the ends, so the line stays tidy and the hair hangs evenly.',
           'You can ask for just a tidy, and a good barber will stop where you say.',
         ],
         [
@@ -92,7 +92,7 @@ const def: GuideDefV2 = {
         [
           'Say how you usually wear your hair, such as loose, tied back or half up.',
           'The barber can then cut so it works in those styles.',
-          'Ask about a tidy neckline if you wear it up often.',
+          'Ask about a clean neckline if you wear it up often.',
           'Mention anything that gets in your way, like short pieces that will not stay in a tie.',
         ],
         [
@@ -152,7 +152,7 @@ const def: GuideDefV2 = {
           'That way the length lands where you expect.',
         ],
         [
-          'Look at the back in a second mirror before you leave.',
+          'Check the back in a second mirror before you leave, and pay attention to the line.',
           'The back is the part you cannot see, and it shows the line most clearly.',
           'Ask for a small change if the line is not right.',
         ],

@@ -91,7 +91,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Tell your barber how you style your hair on a normal day.',
-          'Mention which way you part it and which way it falls.',
+          'Mention which way you part it and which direction it falls.',
           'If the hair sits oddly at the crown or at the front, say that too.',
           'Ask what to change in the cut so it suits the way you style it.',
         ],

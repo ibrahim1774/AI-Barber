@@ -85,7 +85,7 @@ const def: GuideDefV2 = {
           'The barber begins by checking your beard and asking what you want.',
           'Warm towels and lather come next, which soften the hair before the razor touches it.',
           'The razor works in short, careful strokes, section by section.',
-          'The edges and neckline get the last attention, so the outline looks sharp.',
+          'The edges and neckline get the last attention, so the outline gets a clean finish.',
         ],
         [
           'Tell your barber the finish you want, whether it is a full shave or a shaped edge.',
@@ -137,7 +137,7 @@ const def: GuideDefV2 = {
         [
           'Know the difference between a shave and trimming a beard: one removes the hair, the other shapes it.',
           'If you want both, say so, and say which comes first.',
-          'Ask for crisp lines at the cheeks and neck if you like a sharp outline.',
+          'Ask for clean lines at the cheeks and neck if you like a sharp outline.',
           'Give a clear answer when your barber offers a second pass.',
         ],
         [
@@ -249,7 +249,7 @@ const def: GuideDefV2 = {
         ['A trim uses clippers and trimmers to even out the length.', 'A shave uses a razor to take the hair off completely.', 'They suit different looks.'],
         ['Think of a trim as keeping a shape and a shave as clearing a space.', 'Many people ask for a trim with a shaved neckline.', 'Your barber can explain the options.'],
         ['A shave is slower and more careful than a trim.', 'It also uses warm towels and lather.', 'Plan a little more time for it.'],
-        ['You can ask for a shaved cheek line and a trimmed beard.', 'That gives a sharp outline with some length left.', 'Show a photo to make it clear.'],
+        ['You can ask for a shaved cheek line and a trimmed beard.', 'That gives a clean line with some length left.', 'Show a photo to make it clear.'],
         ['Both are useful, and many people use both.', 'A trim keeps the shape between visits, and a shave gives a fresh start.', 'Ask your barber what suits your look.'],
       ],
     },

@@ -38,7 +38,7 @@ const def: GuideDefV2 = {
         ],
         [
           'People call it a line-up, an edge-up or a shape-up, and the idea is the same.',
-          'A crisp edge frames the cut, and a blurry one makes the whole cut look older.',
+          'A clean edge frames the cut, and a blurry one makes the whole cut look older.',
           'Read the habits below, then plan the next visit to {shop} in {place}.',
         ],
         [
@@ -54,7 +54,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Think of a line-up as a short reset for the shape of the cut.',
-          'It does not take as long as a full haircut, and it gives the hairline a neat finish.',
+          'It does not take as long as a full haircut, and it gives the hairline a clean finish.',
           'If you like the way it looks, plan the visits around the edges and not only the length.',
         ],
         [

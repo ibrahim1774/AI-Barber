@@ -87,12 +87,12 @@ const def: GuideDefV2 = {
         [
           'A fringe can shorten a long face by covering part of the forehead.',
           'Height on top can lengthen a round face, and a flatter top can shorten a long one.',
-          'Keeping the sides close can slim a wide area, while leaving them fuller can add width where you want it.',
+          'Keeping the sides close, with a taper or a fade, can slim a wide area, while leaving them fuller can add width where you want it.',
           'Mention which of these you want, and ask your barber what is realistic for your hair.',
         ],
         [
           'Use a photo of someone whose face is close to yours in shape.',
-          'Look at the line around the ears and the neck, because that shows how the sides frame the face.',
+          'Pay attention to the line near the ears and the neck, because that shows how the sides frame the face.',
           'Check the height on top and see whether you like how it balances the jaw.',
           'Show your barber the photo and say which part you like.',
         ],

@@ -50,7 +50,7 @@ const def: GuideDefV2 = {
         ],
         // 3: style rule of thumb
         [
-          'A style with sharp edges usually needs a visit sooner, while a looser style can go longer between cuts.',
+          'A style with clean edges usually needs a visit sooner, while a looser style can go longer between cuts.',
           'That is only a rule of thumb, and your hair type adds its own twist.',
           'Read the signs below, then pick a rhythm that fits your routine.',
           'When you are ready, plan the trip to {shop} in {place}.',
@@ -169,7 +169,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:services} page to see the cuts you can ask for.',
-          'Decide between a full cut and a light tidy before you set out.',
+          'Decide between a full cut and a quick edge-up before you set out.',
           'Say which one you want as soon as you sit down.',
         ],
         [
@@ -210,7 +210,7 @@ const def: GuideDefV2 = {
         [
           'Think of the cut as a shape that keeps moving.',
           'Plan the visit for the point where you want the shape back.',
-          'If only the edges need work, ask for a small tidy instead of a full cut.',
+          'If only the edges need work, ask for a quick edge-up instead of a full cut.',
         ],
         [
           'If your routine changes, say so at the next visit.',
@@ -310,7 +310,7 @@ const def: GuideDefV2 = {
           'Ask your barber what suits your cut.',
         ],
         [
-          'If you like a tidy outline, go in before the edges go soft.',
+          'If you like a clean line, go in before the edges go soft.',
           'If you prefer a looser shape, allow more time.',
           'Say which one you want when you sit down.',
         ],

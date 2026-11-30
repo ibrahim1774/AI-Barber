@@ -197,7 +197,7 @@ const def: GuideDefV2 = {
           'Ask for a tidy if one spot bothers you.',
         ],
         [
-          'Sharp lines are easy to see in a photo, so take one.',
+          'Clean lines are easy to see in a photo, so take one.',
           'Next time, show it and say what you want kept the same.',
           'A short note about timing helps your barber plan.',
         ],

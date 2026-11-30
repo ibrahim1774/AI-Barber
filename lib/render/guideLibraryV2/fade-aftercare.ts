@@ -78,7 +78,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Dry your hair gently and comb it into place before you head out.',
-          'Avoid pulling at the edges around the ears.',
+          'Avoid pulling at the edges near the ears.',
           'Wear a cap loosely so the sides are not pressed flat.',
           'Brush off loose hair at the neck, so the line stays easy to see.',
         ],
@@ -90,7 +90,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Do not try to even out the blend yourself with clippers.',
-          'A small slip around the ears is hard to hide.',
+          'A small slip near the ears is hard to hide.',
           'If a spot bothers you, point it out and ask your barber to fix it.',
           'Ask whether a quick tidy is possible, and say if you only want the edges done.',
         ],
@@ -229,7 +229,7 @@ const def: GuideDefV2 = {
         ['Take a photo on the first day.', 'Compare it with the mirror as the hair grows out.', 'Show the photo to your barber when you go back.'],
         ['Most of it is about timing.', 'A fade is sharpest early on, so plan the next visit before it gets too soft.', 'Ask your barber how often suits your style.'],
         ['Avoid trying to even out the sides yourself.', 'A small mistake around the ears is easy to make and hard to hide.', 'Ask your barber for a quick tidy if one spot bothers you.'],
-        ['Keep the top tidy, and it will frame the sides.', 'A well combed top makes the blend easier to see.', 'Keep a hat loose so it does not flatten the edges.'],
+        ['Keep the top neat, and it will frame the sides.', 'A well combed top makes the blend easier to see.', 'Keep a hat loose so it does not flatten the edges.'],
         ['Look at the back of the neck, because it changes first.', 'When the line there looks fuzzy, the fade is ready for a refresh.', 'Mention that when you plan the visit.'],
       ],
     },

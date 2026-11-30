@@ -50,7 +50,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Think of a beard like a hedge in a garden.',
-          'It looks right when the length is even, the edges are crisp and the shape stays about the same from one trim to the next.',
+          'It looks right when the length is even, it has clean edges and the shape stays about the same from one trim to the next.',
           'A little regular attention is easier than a big fix every few months.',
         ],
         [
@@ -101,7 +101,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Do not chase a beard that is the same everywhere, because very few are.',
-          'Aim for a crisp outline and a consistent length, and let the natural shape do the rest.',
+          'Aim for a clean line around the beard and a consistent length, and let the natural shape do the rest.',
           'Go slowly around the chin, where the hair often swirls and turns.',
           'Step back from the mirror now and then to see the shape the way other people do.',
         ],
@@ -194,7 +194,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The outline does most of the work, so spend your time on the neckline and the cheeks.',
-          'A neat edge makes a beard look cared for, whatever the length.',
+          'A clean edge makes a beard look cared for, whatever the length.',
           'If you only have a minute, tidy the edges.',
         ],
         [
@@ -248,7 +248,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Yes, most people can keep a beard tidy at home with a comb and a pair of trimmers.', 'Leave the bigger shape changes to your barber.', 'Go slowly and check both sides as you work.'],
         ['The neckline and the cheek line are the easiest places to start.', 'Make small passes and look often, because mistakes show up quickly.', 'Ask your barber to set the lines first, then follow them.'],
-        ['A guard on the clippers helps you keep the length even.', 'Trimmers handle the edges better than clippers do.', 'Work with the way the hair lies.'],
+        ['A guard on the clippers helps you keep the length even.', 'Trimmers handle the edges better than clippers do.', 'Work with the grain direction of the hair.'],
         ['It helps to have a photo of the shape you want.', 'Hold it up next to the mirror and compare.', 'If you are not sure, stop and ask your barber.'],
         ['Home trims fit between visits and do not replace them.', 'A barber can reset the shape and fix any uneven spots.', 'Then you can keep it tidy until the next time.'],
         ['Take your time and use good light.', 'Check the back of the jaw and the chin, where uneven spots hide.', 'Stop when it looks close, because a little extra length is easy to fix and too little is not.'],

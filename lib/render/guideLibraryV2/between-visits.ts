@@ -56,7 +56,7 @@ const def: GuideDefV2 = {
           'Use these ideas to hold the shape until your next visit.',
         ],
         [
-          'When you walk out of {shop} in {place}, the cut is at its sharpest.',
+          'When you walk out of {shop} in {place}, the cut has its cleanest finish.',
           'From there you are holding on to the shape for as long as you can.',
           'A good comb, a quick check in the mirror and a photo from day one go a long way.',
         ],
@@ -96,7 +96,7 @@ const def: GuideDefV2 = {
         [
           'Work out which part bothers you most as the cut grows out, the neckline, the sides or the top.',
           'Mention that part at your next visit.',
-          'Ask if a quick tidy between full cuts would suit you better.',
+          'Ask if a quick edge-up between full cuts would suit you better.',
           'Book the next visit for the point where that part starts to slip.',
         ],
       ],
@@ -130,7 +130,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the edges every so often, and see where the outline has gone soft.',
-          'If only the edges have moved, ask for a quick tidy.',
+          'If only the edges have moved, ask for a quick edge-up.',
           'If the length and the shape have both moved, book a full cut.',
           'Tell your barber which one you want when you sit down.',
         ],
@@ -153,11 +153,11 @@ const def: GuideDefV2 = {
         [
           'Look for {shop} at {address} when you plan the trip.',
           'Pick a time that fits your week.',
-          'Ask for a tidy of the edges if that is all you need.',
+          'Ask for an edge-up if that is all you need.',
         ],
         [
           'Read the {link:services} page to see what you can ask for in {place}.',
-          'Decide whether you want a full cut or a light tidy.',
+          'Decide whether you want a full cut or a quick edge-up.',
           'Say which one when you sit down.',
         ],
         [
@@ -198,7 +198,7 @@ const def: GuideDefV2 = {
         [
           'If a stray hair bothers you, mention it at your next visit.',
           'Pulling at it or snipping it yourself usually makes the edge worse.',
-          'A quick tidy is often all the edges need.',
+          'A quick edge-up is often all the edges need.',
         ],
         [
           'Style your hair the same way every time.',
@@ -219,7 +219,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'It is better not to, because a cut is easy to spoil and hard to put back.',
-          'Ask your barber for a small tidy instead.',
+          'Ask your barber for a quick edge-up instead.',
           'Show a photo and say which part bothers you.',
         ],
         [
@@ -265,7 +265,7 @@ const def: GuideDefV2 = {
         [
           'Take a photo when the cut is new and another as the shape moves.',
           'Compare them to see what changes first.',
-          'Tell your barber, and ask if a small tidy would help.',
+          'Tell your barber, and ask if a quick edge-up would help.',
         ],
         [
           'Pick the one habit that suits your hair type.',

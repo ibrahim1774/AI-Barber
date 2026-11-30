@@ -225,7 +225,7 @@ const def: GuideDefV2 = {
       q: 'What guard should you use to trim a beard?',
       variants: [
         ['Start with a longer guard than you think you need.', 'You can always go shorter on the next pass.', 'Write down the number you end up using.'],
-        ['It depends on the length you want.', 'A short beard uses a short guard, and a fuller beard uses a longer one.', 'Ask your barber which guard length they used last time.'],
+        ['It depends on the length you want.', 'A short beard often uses a number one or two guard, and a fuller beard uses a longer one.', 'Ask your barber which guard length they used last time.'],
         ['Use one guard for the whole beard if you want an even length.', 'Use two guards if you want the sides shorter than the chin.', 'Change guards between passes, not in the middle of one.'],
         ['Try the longest guard first and check the result.', 'Go down one setting at a time.', 'Stop when the length matches your photo.'],
         ['Take a photo of the beard you want and compare it as you trim.', 'The guard is only a starting point.', 'The mirror tells you when to stop.'],
@@ -251,7 +251,7 @@ const def: GuideDefV2 = {
         ['Use a longer guard to blend a short patch into the rest.', 'Make light passes, and check often.', 'Stop as soon as the step disappears.'],
         ['A barber can usually blend a bad trim.', 'Show them the spot and say what happened.', 'They may suggest a slightly shorter overall length.'],
         ['Wait a day or two if you can.', 'The hair keeps coming in and the patch evens out.', 'Then tidy the edges once the beard has filled in.'],
-        ['Check the neckline and the cheek line first.', 'A neat outline makes small uneven spots less noticeable.', 'Then work on the length.'],
+        ['Check the neckline and the cheek line first.', 'A clean neckline makes small uneven spots less noticeable.', 'Then work on the length.'],
       ],
     },
   ],

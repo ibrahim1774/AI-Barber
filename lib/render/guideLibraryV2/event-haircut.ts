@@ -38,7 +38,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Think about what the event asks of your hair.',
-          'A wedding, a graduation and a night with photographers all call for a tidy neckline, even sides and a top that holds its shape.',
+          'A wedding, a graduation and a night with photographers all call for a clean neckline, even sides and a top that holds its shape.',
           'Tell your barber about the event when you sit down at {shop}, and the rest of the plan follows from that.',
         ],
         [
@@ -76,7 +76,7 @@ const def: GuideDefV2 = {
         [
           'Choose a cut you already like, and ask for it tidied rather than reinvented.',
           'Mention the outfit, because a collar or a hat changes how the neckline sits.',
-          'Ask for a neat finish around the ears and at the back of the neck.',
+          'Ask for a clean finish near the ears and at the back of the neck.',
           'Say if you will be on camera, so the barber can check the shape from every side.',
         ],
         [
@@ -130,7 +130,7 @@ const def: GuideDefV2 = {
         [
           'Decide on the length for the sides and the back.',
           'Decide on the shape on top and how you will style it.',
-          'Choose the finish for the neckline and around the ears.',
+          'Choose the finish for the neckline and near the ears.',
           'Say all three in that order when you sit down.',
           'Check the result in the mirror and ask for any adjustment.',
         ],
@@ -226,7 +226,7 @@ const def: GuideDefV2 = {
         ['Most people like to leave a short gap, so the cut can settle in.', 'A fresh cut can look a little stark at first, and a day or so softens it.', 'Ask your barber what they suggest for your hair type.'],
         ['It depends on the style.', 'A sharp, short cut often sits better a little after the visit, while a softer cut is ready right away.', 'Tell your barber the date and ask what they suggest.'],
         ['Plan the visit so you have a little room for a change if you want one.', 'Cutting it too close leaves no time to fix a small surprise.', 'Ask if a touch-up before the event would help.'],
-        ['Think about how you want the cut to look on the day.', 'If you like it crisp, leave less of a gap, and if you like it relaxed, leave more.', 'Say which you prefer when you sit down.'],
+        ['Think about how you want the cut to look on the day.', 'If you like a clean finish, leave less of a gap, and if you like it relaxed, leave more.', 'Say which you prefer when you sit down.'],
         ['Work back from the date of the event and pick a visit with a gap.', 'The gap lets the shape settle and gives you time to try the styling.', 'Check the {link:hours} page for a time that fits.'],
         ['There is no single answer, so ask.', 'Your barber knows how your hair behaves after a cut.', 'Describe the event and let that guide the timing.'],
       ],
@@ -238,7 +238,7 @@ const def: GuideDefV2 = {
         ['Tell your barber about the outfit, especially a collar or a hat.', 'Say if you will be outdoors.', 'Ask for a finish that holds up through a long day.'],
         ['Share the date, the occasion and the look you want.', 'A photo of a cut you like helps a lot.', 'Ask your barber to repeat the plan back to you.'],
         ['Mention anything about your hair that worries you before the day.', 'A stubborn cowlick or a flat spot on top is worth saying out loud.', 'A barber can often shape the cut around it.'],
-        ['Start with the occasion, then describe the cut.', 'Say how short you want the sides, the back and the top.', 'Ask for the neckline to be finished neatly.'],
+        ['Start with the occasion, then describe the cut.', 'Say how short you want the sides, the back and the top.', 'Ask for a clean line at the neckline.'],
         ['Tell your barber what you want to feel on the day: sharp, relaxed or somewhere between.', 'That one word guides the finish.', 'Check the shape in the mirror before you leave.'],
       ],
     },

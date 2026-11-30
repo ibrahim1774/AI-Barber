@@ -72,7 +72,7 @@ const def: GuideDefV2 = {
           'Stop when it feels dry, and give it a last comb.',
         ],
         [
-          'Use a comb for a neat, smooth finish and your fingers for a looser one.',
+          'Use a comb for a smooth, clean finish and your fingers for a looser one.',
           'A brush works well for longer hair, and helps move it into place.',
           'Keep a comb handy for a quick fix during the day.',
           'Ask your barber which tool suits your cut.',
@@ -109,7 +109,7 @@ const def: GuideDefV2 = {
         [
           'Wet your hair or dampen it with a little water.',
           'Comb it into the shape you want.',
-          'Dry it with the dryer, keeping the air moving the same way as your comb.',
+          'Dry it with the dryer, keeping the air moving in the same direction as your comb.',
           'Finish with a quick comb or a brush, and leave it alone.',
         ],
         [
@@ -119,9 +119,9 @@ const def: GuideDefV2 = {
           'Dry them the way you combed.',
         ],
         [
-          'Decide on the look for the day, neat or loose.',
+          'Decide on the look for the day, a clean look or a loose one.',
           'Work from the front to the back, shaping as you dry.',
-          'Use your fingers for a loose finish or a comb for a neat one.',
+          'Use your fingers for a loose finish or a comb for a clean finish.',
           'Look in the mirror and fix one spot at a time.',
           'Stop as soon as it looks right.',
         ],
@@ -129,7 +129,7 @@ const def: GuideDefV2 = {
           'Dampen your hair so it is easy to move.',
           'Use a brush to lift the top, and the dryer to hold it.',
           'Run a comb through the sides to keep them flat.',
-          'Check the neckline in a hand mirror.',
+          'Check the neckline in a hand mirror, and pay attention to the back.',
         ],
         [
           'Wake up, look in the mirror and see which parts are standing up.',

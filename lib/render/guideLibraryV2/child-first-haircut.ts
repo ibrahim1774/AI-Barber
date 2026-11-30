@@ -114,7 +114,7 @@ const def: GuideDefV2 = {
         // 5: the finish
         [
           'Look in the mirror together when the cut is done, and say what you like about it.',
-          'Check the sides and the neckline before you stand up.',
+          'Check the sides and look for a clean neckline before you stand up.',
           'Ask the barber how often to come back, and what to say next time.',
           'Finish with a small treat or a bit of praise, so the visit ends on a good note.',
         ],

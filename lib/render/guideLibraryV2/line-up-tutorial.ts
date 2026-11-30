@@ -32,7 +32,7 @@ const def: GuideDefV2 = {
     intro: {
       variants: [
         [
-          'A line-up gives the edges of a cut a crisp, sharp outline.',
+          'A line-up gives the edges of a cut a sharp, clean line.',
           'It usually works from the front of the head to the back: the hairline first, then the temples, then the neckline.',
           'Knowing the order helps you say what you want at the right moment.',
         ],
@@ -225,7 +225,7 @@ const def: GuideDefV2 = {
     {
       q: 'What is a line-up?',
       variants: [
-        ['A line-up is a sharp outline along the hairline, the temples and the neckline.', 'It is also called an edge-up or a shape-up.', 'It frames the cut and makes the edges look neat.'],
+        ['A line-up is a sharp outline along the hairline, the temples and the neckline.', 'It is also called an edge-up or a shape-up.', 'It frames the cut and gives the edges a clean line.'],
         ['It is a short service that shapes the edges of a cut.', 'A barber often uses trimmers or clippers to draw the outline.', 'It can be done alone or at the end of a haircut.'],
         ['Think of a line-up as a frame around the haircut.', 'The front, the sides and the back of the neck each get a clear edge.', 'Describe the shape you want for each part.'],
         ['The name covers a few things: the front hairline, the temples and the neck.', 'Different shops use slightly different words, so describe what you want.', 'Show a photo to avoid a mix-up.'],
@@ -238,7 +238,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Say what shape you want for the hairline: straight, rounded or natural.', 'Say how high the temples should sit.', 'Say what you want at the back of the neck.'],
         ['Start with a photo if you have one.', 'Point to the part you like, and say what you want to change.', 'Ask your barber to say the plan back to you.'],
-        ['Say how sharp you want the edge.', 'A soft line looks natural, and a crisp line looks bold.', 'Tell your barber which one you prefer.'],
+        ['Say how sharp you want the edge.', 'A soft line looks natural, and a clean line looks bold.', 'Tell your barber which one you prefer.'],
         ['Say whether you want the line-up on its own or with a haircut.', 'Say how you style the top.', 'Say how soon you plan to come back.'],
         ['Mention anything you do not like about your hairline.', 'Mention any spot that is higher on one side.', 'Ask your barber how to handle it.'],
         ['Use the words hairline, temples and neckline.', 'Add whether you want each straight or rounded.', 'Then confirm the plan before the trimmers start.'],

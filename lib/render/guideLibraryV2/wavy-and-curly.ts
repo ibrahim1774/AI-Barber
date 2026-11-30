@@ -48,7 +48,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Curls are not a problem to be fixed, they are a feature to be shaped.',
-          'The right cut leaves the curl room to spring and keeps the outline tidy.',
+          'The right cut leaves the curl room to spring and keeps a clean line around the edge.',
           'Use the ideas below to describe what you want and ask for it.',
         ],
         [
@@ -129,7 +129,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Visit the {link:location} page to plan the trip to {shop} in {place}.',
-          'Say whether you want to keep the curl full or tidy the outline.',
+          'Say whether you want to keep the curl full or want a clean line around the edge.',
           'Ask how often the shape will need a refresh.',
         ],
         [
@@ -154,7 +154,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Do not comb or brush curls when they are dry, unless your barber says it suits your type.',
-          'A wide comb or your fingers usually work better for keeping the shape.',
+          'A wide comb or your fingers usually work better for keeping the shape, and a frizz-free finish often starts there.',
           'Ask your barber what they suggest.',
         ],
         [
