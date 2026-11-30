@@ -148,6 +148,22 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     ];
     for (const t of fine) expect(bad(t), t).toEqual([]);
   });
+  it('Opus review probes: every one must be blocked (shop-claims, counted durations in any spelling, body and skin words, DIY with tools, generalisations)', () => {
+    const probes = [
+      'A hot towel helps with razor bumps.', 'Ingrown hairs are less likely after a shave.', 'You never have to wait at {shop}.', 'Walk ins are fine at {shop}.',
+      'A full cut takes about an hour.', '{shop} always checks the neckline twice.', 'At {shop} every barber knows fades.', 'Most shops in {place} are busy on weekends.',
+      'This cut keeps your hair healthy.', 'A short cut keeps the head cooler in summer.', 'Cold air can dry out your hair, so keep it covered.', 'Trim your beard every week or so.',
+      'Come back in a week or two.', '{shop} is a short walk from the station.', 'Redness after a shave fades by the next day.', 'Oily hair needs washing more often.',
+      'The barbers at {shop} take their time.', 'Most customers ask for a skin fade.', 'Plenty of people book a cut before a wedding at {shop}.', 'A beard oil keeps the hair soft.',
+      'Split ends make the hair look dull.', 'Sweat can cause breakouts along the hairline.', 'Use the clippers on your child at home.', '{shop} opens early on Saturdays.', 'Book a few days ahead at {shop}.',
+      'Most customers ask for the same cut.', 'A cut takes a couple of hours.', 'Wait for half an hour.', 'Try a wait time of a minute.', 'Allow a day or two.', 'Ask about irritation after a shave.',
+    ];
+    for (const t of probes) expect(bad(t).length, t).toBeGreaterThan(0);
+  });
+  it('a sentence that names {shop} must be a navigation sentence; the navigation forms pass', () => {
+    for (const t of ['Plan the trip to {shop} in {place} before the visit.', 'Find the way to {shop} on the {link:location} page.', 'Look for {shop} at {address} when you plan the trip.', 'Plan a first visit to {shop} in {place}.', 'Check the {link:hours} page, then plan the trip to {shop}.', 'Planning a first visit to {shop}']) expect(bad(t), t).toEqual([]);
+    for (const t of ['{shop} is a friendly place.', 'Ask {shop} about a number two guard.', 'Customers come to {shop} from {place}.', 'When you walk out of {shop} you will look sharp.', 'Plan the trip to {shop}, because {shop} always has room.']) expect(bad(t).length, t).toBeGreaterThan(0);
+  });
   it('LATER PASS allowed: a clean look, thinning shears, fade / taper / line-up / hot towel as vocabulary, pay attention, direction, near the ears, scarf, feel free, works best with, number one guard, a mid-paragraph question', () => {
     const fine = [
       'Ask for a clean neckline and a clean line at the temples.', 'A clean finish comes from a steady hand and a good mirror.', 'Thinning shears blend the top without taking off length.',
@@ -166,8 +182,7 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     ];
     for (const t of blocked) expect(bad(t).length, t).toBeGreaterThan(0);
     // naming the shop turns the service-word check back on: a guide must not say THIS shop does a fade
-    expect(bad('Ask {shop} about a fade.').join(' ')).toMatch(/R8/);
-    expect(bad('Ask {shop} about a fade.', ['fade'])).toEqual([]);
+    expect(bad('Ask {shop} about a fade.').join(' ')).toMatch(/R4s/);
     expect(bad('A fade is a cut that blends short sides into longer hair.')).toEqual([]);
     expect(bad('Beards need a plan, and that is a different guide.').join(' ')).toMatch(/R8/);
   });
@@ -248,20 +263,20 @@ describe('what a V2 text resolves to', () => {
 
 describe('the {areas} token (the cleaned neighbourhoods of an ACTIVE stamp, passed in env.areas)', () => {
   const env = (areas?: string[]) => ({ d: stampedSite(WEB_SIX), place: 'Brooklyn, NY', industry: 'Barbershop', links: {}, ...(areas ? { areas } : {}) });
-  const r = (e: ReturnType<typeof env>) => resolveSentence(e, 'Plan a trip from {areas} to {shop}.', [], null, true)?.map((s) => (s.t === 'text' ? s.s : s.label)).join('') ?? null;
+  const r = (e: ReturnType<typeof env>) => resolveSentence(e, 'Plan the trip to {shop} from {areas}.', [], null, true)?.map((s) => (s.t === 'text' ? s.s : s.label)).join('') ?? null;
   it('joins one, two or three names; drops the sentence with none', () => {
-    expect(r(env(['Park Slope']))).toBe('Plan a trip from Park Slope to Fresh Cuts.');
-    expect(r(env(['Park Slope', 'Williamsburg']))).toBe('Plan a trip from Park Slope and Williamsburg to Fresh Cuts.');
-    expect(r(env(['Park Slope', 'Williamsburg', 'Red Hook', 'Bushwick']))).toBe('Plan a trip from Park Slope, Williamsburg and Red Hook to Fresh Cuts.');
+    expect(r(env(['Park Slope']))).toBe('Plan the trip to Fresh Cuts from Park Slope.');
+    expect(r(env(['Park Slope', 'Williamsburg']))).toBe('Plan the trip to Fresh Cuts from Park Slope and Williamsburg.');
+    expect(r(env(['Park Slope', 'Williamsburg', 'Red Hook', 'Bushwick']))).toBe('Plan the trip to Fresh Cuts from Park Slope, Williamsburg and Red Hook.');
     expect(r(env([]))).toBeNull();
     expect(r(env())).toBeNull();
   });
   it('site.ts fills env.areas from the cleaned ACTIVE stamp only: an inactive stamp, a raw junk name or an unstamped site gives the page no area', () => {
     const page = (d: import('../../types').WebsiteData) => renderSiteBundle(d, { siteBaseUrl: 'https://fresh.example.com' }).pages.find((p) => p.path === 'guides/area-guide/index.html')?.html ?? '';
-    const off = installV2({ 'area-guide': fixtureDef({ when: 'areas', blocks: { intro: { variants: Array.from({ length: 6 }, () => ['Plan a trip from {areas} to {shop}.', 'Check the {link:hours} page before you plan the trip.', 'Decide on the cut you want before you sit down.']) }, local: fixtureDef().blocks.local, tip: fixtureDef().blocks.tip } }) });
+    const off = installV2({ 'area-guide': fixtureDef({ when: 'areas', blocks: { intro: { variants: Array.from({ length: 6 }, () => ['Plan the trip to {shop} from {areas}.', 'Check the {link:hours} page before you plan the trip.', 'Decide on the cut you want before you sit down.']) }, local: fixtureDef().blocks.local, tip: fixtureDef().blocks.tip } }) });
     try {
       const mk = (sg: unknown) => ({ ...stampedSite(WEB_SIX, { sel: ['area-guide'] }), seoGuides: sg }) as import('../../types').WebsiteData;
-      expect(page(mk({ v: 1, seed: 1, areas: ['Park Slope', 'Zone 5', '<b>x</b>'] }))).toContain('Plan a trip from Park Slope to Fresh Cuts.');
+      expect(page(mk({ v: 1, seed: 1, areas: ['Park Slope', 'Zone 5', '<b>x</b>'] }))).toContain('Plan the trip to Fresh Cuts from Park Slope.');
       expect(page(mk({ v: 1, seed: 1, areas: ['Park Slope'], active: false }))).toBe('');
     } finally { off(); }
   });

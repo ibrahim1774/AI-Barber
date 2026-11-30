@@ -27,7 +27,7 @@ const RULES: { id: string; re: RegExp }[] = [
   // R3 tenure and credentials
   { id: 'R3', re: /\b(?:established|est\.|decades?|generations?|family[\s-]owned|licen[cs]\w*|certif\w*|accredit\w*|qualif\w*|insured|bonded|veterans?|seasoned|experienc\w*|trained|reput\w*|specialist\w*|master barbers?|(?:many|several|over|for) years)\b/i },
   // R4 this shop's practices and amenities (a claim no token supplies)
-  { id: 'R4', re: /\b(?:walk-?ins?|appointments? only|appointment-only|parking|wheelchair|accessible|wi-?fi|complimentary|(?<!feel |-)free|same-day|no wait|wait(?:ing)? times?|open late|open early|open every day|every day of the week|24\/7|cash|cards?|payments?|pay(?!(?:s|ing)? attention)|refreshments?|coffee|beer|drinks?)\b|\b(?:is|are|stays?|remains?)\s+open\b|\bopens?\s+(?:at|on|late|early)\b|\bcloses?\s+(?:at|early|on)\b|\b(?:opening|business)\s+hours\b/i },
+  { id: 'R4', re: /\b(?:walk[\s-]?ins?|appointments? only|appointment-only|parking|wheelchair|accessible|wi-?fi|complimentary|(?<!feel |-)free|same-day|no wait|wait(?:ing)? times?|open late|open early|open every day|every day of the week|24\/7|cash|cards?|payments?|pay(?!(?:s|ing)? attention)|refreshments?|coffee|beer|drinks?|crowded|packed|quiet)\b|\b(?:most|many|all|some|plenty of)\s+(?:barbershops|barber shops|shops|barbers)\b|\b(?:is|are|stays?|remains?)\s+open\b|\bopens?\s+(?:at|on|late|early)\b|\bcloses?\s+(?:at|early|on)\b|\b(?:opening|business)\s+hours\b/i },
   // R5 promises and guarantees
   { id: 'R5', re: /\b(?:guarantee[ds]?|guaranteeing|satisfaction|satisfied|promise[sd]?|promising|ensur\w*|assur\w*|definitely|delight\w*|thrilled|refund\w*|money-?back|peace of mind|no risk|risk-?free|rest assured|you'?ll love|you will love|you'?ll enjoy|you will enjoy)\b|100\s*%/i },
   // R6 money
@@ -35,14 +35,17 @@ const RULES: { id: string; re: RegExp }[] = [
   // R7 places that are not {place} / {areas}
   { id: 'R7', re: /\b(?:near(?!\s+(?:the\s+)?(?:ears?|neckline|temples?|hairline|crown|sides?|back|top|edges?|eyes?|part|parting|nape|face|forehead|collar|tips?|ends?|roots?))|nearby(?!\s+(?:hair|strands?))|serving|serves|surrounding|downtown|uptown|neighbou?rhoods?|borough|county|district|suburb|in town|around the corner|street|avenue|boulevard|plaza|city|town|village|locally|local|zip|postcode|beach|mall|airport|brooklyn|manhattan|queens|bronx|harlem|london|paris|chicago|miami|houston|dallas|austin|atlanta|boston|seattle|denver|phoenix|vegas|toronto|vancouver|montreal|texas|california|florida|ohio|mexico|canada|england|scotland|wales|ireland|usa|uk)\b|\b(?:in|around|near|across)\s+(?:the|this|our|your)\s+area\b/i },
   // R9 people and reviews
-  { id: 'R9', re: /["“”]|\b(?:clients?|customers?|guests?|regulars?)\s+(?:say|said|love|loves|trust|choose|keep|return|come back|rave)\b|\b(?:testimonials?|reviews?|reviewed|rated|ratings?|stars?|thousands|hundreds|many clients|barber named)\b/i },
+  { id: 'R9', re: /["“”]|\b(?:clients?|customers?|guests?|regulars?)\s+(?:say|said|love|loves|trust|choose|keep|return|come back|rave)\b|\b(?:most|many|all|every|some|plenty of)\s+(?:customers|clients|guests|regulars)\b|\b(?:testimonials?|reviews?|reviewed|rated|ratings?|stars?|thousands|hundreds|many clients|barber named)\b/i },
   // R10 health, body and hair-growth claims, product results
-  { id: 'R10', re: /\b(?:health\w*|medic\w*|hair ?loss|bald\w*|thinning(?!\s+(?:shears?|scissors?))|scalps?|skin\w*|cure[sd]?|curing|heal\w*|prevent\w*|treatments?|therap\w*|dermat\w*|dandruff|itch\w*|flak\w*|headache\w*|migraine\w*|pain\w*|sore|soreness|aches?|aching|hurt\w*|sting\w*|blood|circulat\w*|sooth\w*|tea tree|sensitiv\w*|allerg\w*|infect\w*|hygien\w*|sanit\w*|steril\w*|disinfect\w*|clean(?:s|ed|ing|er|est)?(?!\s+(?:neckline|necklines|line|lines|finish|edge|edges|look|looks|cut|cuts|fade|fades|shape|taper|hairline|sides|back|part|parting|blend|blends|transition|result|results|shave))|germ\w*|bacteri\w*|virus\w*|safe|safer|safest|safely|safety|harm\w*|damag\w*|repair\w*|restor\w*|nourish\w*|hydrat\w*|moistur\w*|vitamin\w*|collagen|detox\w*|toxin\w*|wrinkle\w*|acne|eczema|psoriasis|rash\w*|inflam\w*|irritat\w*|burn\w*|scars?|scarring|scarred|swell\w*|bleed\w*|wound\w*|growth|regrow\w*|thicken\w*|strengthen\w*|follic\w*|stress\w*|anxi\w*|depress\w*|insomnia|wellness|well-?being|holistic|organic|chemical\w*|ingredient\w*|hormone\w*|immun\w*|disease\w*|illness\w*|symptom\w*|diagnos\w*|prescri\w*|doctor\w*|physician\w*|clinic\w*|surgeon\w*|surgery|mental|rejuvenat\w*|anti-?ag\w*|miracle\w*|magic\w*|wonders)\b|\bgrow(?:s|ing)?\s+(?:faster|longer|thicker|fuller|stronger|quicker|more)\b|\bhelps?\s+(?:your\s+|the\s+)?(?:hair\s+)?grow\b|\b(?:leaves?|leaving)\s+(?:you|your hair)\b|\blooks?\s+(?:great|amazing|stunning|its best|your best|perfect)\b|\byou(?:'| )?(?:ll|will)\s+(?:look|feel|love|be sure)\b|\b(?:long-?lasting|forever|permanent\w*|lifetime)\b/i },
+  { id: 'R10', re: /\b(?:health\w*|medic\w*|hair ?loss|bald\w*|thinning(?!\s+(?:shears?|scissors?))|scalps?|skin\w*|cure[sd]?|curing|heal\w*|prevent\w*|treatments?|therap\w*|dermat\w*|dandruff|itch\w*|flak\w*|headache\w*|migraine\w*|pain\w*|sore|soreness|aches?|aching|hurt\w*|sting\w*|blood|circulat\w*|sooth\w*|tea tree|sensitiv\w*|allerg\w*|infect\w*|hygien\w*|sanit\w*|steril\w*|disinfect\w*|clean(?:s|ed|ing|er|est)?(?!\s+(?:neckline|necklines|line|lines|finish|edge|edges|look|looks|cut|cuts|fade|fades|shape|taper|hairline|sides|back|part|parting|blend|blends|transition|result|results|shave))|germ\w*|bacteri\w*|virus\w*|safe|safer|safest|safely|safety|harm\w*|damag\w*|repair\w*|restor\w*|nourish\w*|hydrat\w*|moistur\w*|vitamin\w*|collagen|detox\w*|toxin\w*|wrinkle\w*|acne|eczema|psoriasis|rash\w*|inflam\w*|irritat\w*|burn\w*|scars?|scarring|scarred|swell\w*|bleed\w*|wound\w*|growth|regrow\w*|ingrown\w*|bumps?|breakouts?|split ends?|oily|greasy|redness|sweat\w*|dry(?:ing)? out|dries out|cooler|warmer|healthy|thicken\w*|strengthen\w*|follic\w*|stress\w*|anxi\w*|depress\w*|insomnia|wellness|well-?being|holistic|organic|chemical\w*|ingredient\w*|hormone\w*|immun\w*|disease\w*|illness\w*|symptom\w*|diagnos\w*|prescri\w*|doctor\w*|physician\w*|clinic\w*|surgeon\w*|surgery|mental|rejuvenat\w*|anti-?ag\w*|miracle\w*|magic\w*|wonders)\b|\bgrow(?:s|ing)?\s+(?:faster|longer|thicker|fuller|stronger|quicker|more)\b|\bhelps?\s+(?:your\s+|the\s+)?(?:hair\s+)?grow\b|\b(?:leaves?|leaving)\s+(?:you|your hair)\b|\blooks?\s+(?:great|amazing|stunning|its best|your best|perfect)\b|\byou(?:'| )?(?:ll|will)\s+(?:look|feel|love|be sure)\b|\b(?:long-?lasting|forever|permanent\w*|lifetime)\b/i },
   // R11 no tattoo anywhere (Ibrahim, 2026-11-04)
   { id: 'R16', re: /\btattoo\w*/i },
   // Other trades, products and brands: the product list of GUIDE_EXTRA_BANNED is applied by guideLint; brands here
   { id: 'R7b', re: /\b(?:gillette|wahl|andis|oster|olaplex|redken|loreal|kerastase|opi|cnd|shellac|gelish|essie|dior|chanel|nike|apple|google|amazon|instagram|facebook|tiktok|whatsapp|website|e-?mail)\b/i },
+  // Encouraging the reader to cut hair at home: a tool and "at home" in one sentence
+  { id: 'R3b', re: /\b(?:clippers?|trimmers?|razors?|scissors|shears)\b[^.?]*\bat home\b|\bat home\b[^.?]*\b(?:clippers?|trimmers?|razors?|scissors|shears)\b|\b(?:cut|trim|clip|shave)\s+(?:your|the|a)?\s*(?:own|child'?s|kids?|son'?s)?\s*(?:hair|beard|neckline)\s+(?:yourself|at home)\b|\bdo it yourself\b|\bdiy\b/i },
   // Money amounts and specific durations as claims: a number word before a unit of time, and counted amounts
+  { id: 'R6e', re: /\b(?:a|an|one|each|every|per)\s+(?:other\s+)?(?:minute|hour|day|week|month|year|fortnight)\b|\b(?:minute|hour|day|week|month|year)s?\s+or\s+(?:so|two|three|more|less)\b|\b(?:a|the)\s+(?:couple|pair)\s+of\s+(?:minutes|hours|days|weeks|months|years)\b|\b(?:half|quarter)\s+(?:an?|of an?)\s+(?:hour|day)\b|\b(?:next|following|same)\s+day\b|\b(?:daily|weekly|monthly|hourly|annually|overnight|fortnightly)\b/i },
   { id: 'R6d', re: /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred|a dozen|dozens?|half an?)\s+(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|dollars?|percent)\b|\b(?:hundreds|thousands|millions|percent\w*)\b/i },
 ];
 
@@ -70,7 +73,11 @@ export function guideV2CopyProblems(text: string, opts: { allow?: readonly Vocab
   const out: string[] = [];
   const raw = String(text ?? '');
   // The singular "direction" is a styling word here (comb, dry, trim direction), not a request for directions to the shop: R16 keeps "directions".
-  if (opts.strict) out.push(...strictProblems(raw.replace(/\bdirection\b/gi, 'angle')));
+  if (opts.strict) {
+    // "the {svc:x} page" / "the {svc:x} service" names a page, so the article before the token is fine there (R12 stays for every other use).
+    const named = raw.replace(/\bdirection\b/gi, 'angle').replace(/\b(?:the|this|that)\s+(\{svc:[a-z-]+\})(?=\s+(?:page|service)\b)/gi, '$1');
+    out.push(...strictProblems(named));
+  }
   for (const m of raw.matchAll(TOKEN_RE)) if (!isKnownToken(m[1], m[2])) out.push(`token: unknown {${m[1]}${m[2] ? `:${m[2]}` : ''}}`);
   const bare = raw.replace(TOKEN_ANY, ' tok ')
     .replace(/\bworks best (?:with|for|on)\b/gi, 'works well with')
@@ -78,6 +85,16 @@ export function guideV2CopyProblems(text: string, opts: { allow?: readonly Vocab
   if (/[{}]/.test(bare)) out.push('token: stray brace');
   if (!bare.trim()) out.push('empty');
   for (const { id, re } of RULES) { const m = re.exec(bare); if (m) out.push(`${id}: ${m[0].trim()}`); }
+  // A sentence that names the shop may only be a fixed NAVIGATION sentence (plan the trip to {shop}, find the way to {shop}, visit, read about, check the hours / location page): anything else
+  // would be a claim about THIS shop that no token supplies ("{shop} opens early", "At {shop} every barber ...", "Walk-ins are fine at {shop}").
+  if (/\{shop\}/.test(raw)) {
+    // Allowed forms only: "<trip | visit | way | route> to {shop}", "Look for {shop} at {address}", "Visit {shop}" / "Visiting {shop}". After those are taken out no {shop} may be left.
+    const navForms = /\b(?:trip|trips|visit|visits|way|way back|way there|route)\s+to\s+\{shop\}|\bLook for \{shop\} at \{address\}|\bVisit(?:ing)? \{shop\}/gi;
+    const rest = raw.replace(navForms, ' ');
+    if (/\{shop\}/.test(rest) || /\{shop\}[^.?]*\b(?:always|never|offers?|knows?|opens?|serves?|provides?|specialis\w*)\b/i.test(raw)) {
+      out.push('R4s: {shop} may only appear in a navigation phrase ("the trip to {shop}", "the way to {shop}", "a visit to {shop}", "Look for {shop} at {address}"), never in a claim about the shop or what it offers');
+    }
+  }
   const digit = /\d/.exec(bare);
   if (digit) out.push(`R6: digit "${digit[0]}"`);
   const odd = /[^\x00-\x7F’–—]/.exec(bare);

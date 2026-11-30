@@ -281,7 +281,9 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
     const pageLinks: RelatedLink[] = [];
     for (const k of ['location', 'hours', 'contact', 'services'] as const) {
       if (!set.files.some((f) => f.key === k && !f.child)) continue;
-      const label = plainLabel(d.labels, navLabelKey(template, k), niche, d);
+      const raw = plainLabel(d.labels, navLabelKey(template, k), niche, d);
+      // A design may store its menu label in capitals ("SERVICES"): inside a sentence it reads as "Services".
+      const label = raw.length > 1 && raw === raw.toUpperCase() && /[A-Z]/.test(raw) ? raw[0] + raw.slice(1).toLowerCase() : raw;
       links[k] = { href: pageHref(k), label };
       if ((k === 'location' || k === 'hours') && label) pageLinks.push({ href: pageHref(k), label });
     }
