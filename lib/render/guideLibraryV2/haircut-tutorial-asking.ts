@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   titles: [
     'How to ask for a haircut, step by step',
     'A step-by-step way to ask for a cut in {place}',
-    'Ask for a haircut at {shop}: a tutorial',
+    'Ask for a haircut: a tutorial',
     'Tutorial: from photo to finished cut',
     'Your steps for asking for a haircut',
     'Ask for a haircut in {place} with a plan',
@@ -13,17 +13,17 @@ const def: GuideDefV2 = {
   blurbs: [
     'Learn a simple routine for asking for a haircut.',
     'Learn these steps for asking for a haircut in {place}.',
-    'Read a tutorial on asking for a cut at {shop}.',
+    'Read a tutorial on asking for a cut.',
     'Learn to prepare, describe, confirm, check and adjust.',
     'See how to go from a photo to a clear request.',
     'Use a short routine before and during your next haircut.',
   ],
   descriptions: [
     'Read a step-by-step tutorial for asking for a haircut: prepare, describe, confirm, check and adjust.',
-    'Read a tutorial for asking for a haircut at {shop} in {place}, from the photo to the look in the mirror.',
+    'Read a tutorial for asking for a haircut in {place}, from the photo to the look in the mirror.',
     'Learn the steps for asking for a cut in {place}, from the plan you make at home to the last small change.',
     'Read a short routine for asking for a haircut: what to prepare, what to say and what to check.',
-    'Read these steps before you sit down at {shop}, and ask for the haircut you have in mind.',
+    'Read these steps before you sit down in the chair, and ask for the haircut you have in mind.',
     'Use this tutorial to turn a photo and a few notes into a clear request for a haircut.',
   ],
   allow: [],
@@ -54,7 +54,7 @@ const def: GuideDefV2 = {
         [
           'This tutorial follows one visit in order, from the front door to the mirror.',
           'Each step is short and has a single job.',
-          'Read the steps once, then use them as a checklist at {shop}.',
+          'Read the steps once, then use them as a checklist in the chair.',
         ],
         [
           'Before you ask for a cut, decide what the finished cut should look like to you.',
@@ -154,7 +154,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Take a look at the {link:hours} page before you set out.',
-          'Find {shop} at {address} when you plan the trip.',
+          'Look for {shop} at {address} when you plan the trip.',
           'Save your photo before you leave.',
         ],
         [
@@ -163,7 +163,7 @@ const def: GuideDefV2 = {
           'Keep these steps on your phone for the visit.',
         ],
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'If you have a question before the visit, call {phone}.',
           'Once the cut is chosen, plan the trip to {shop} in {place}.',
         ],
@@ -174,7 +174,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The {link:location} page shows the way to {shop} in {place}.',
-          'If you want that cut, read about {svc:fade} on its own page.',
+          'If you want that cut, open the {svc:fade} page.',
           'Run through the steps in your head on the way there.',
         ],
         [

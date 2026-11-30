@@ -8,22 +8,22 @@ const def: GuideDefV2 = {
     'Simple hair care habits',
     'Looking after your cut at home',
     'A hair routine between haircuts',
-    'Hair care basics from {shop}',
+    'Hair care basics for between visits',
   ],
   blurbs: [
     'Read general ideas for looking after your hair between visits.',
     'Learn simple habits that keep a cut tidy between visits in {place}.',
     'See which small habits help a haircut hold its shape.',
-    'Read what to ask your barber at {shop} about everyday care.',
+    'Read what to ask your barber about everyday care.',
     'Learn a short routine for the days between haircuts.',
     'Read a plain guide to everyday hair habits.',
   ],
   descriptions: [
     'Read general ideas for looking after your hair between visits, with simple habits that help a cut hold its shape.',
-    'Simple everyday habits for the days between visits to {shop} in {place}.',
+    'Simple everyday habits for the days between visits in {place}.',
     'Learn small habits that help a haircut hold its shape between visits.',
     'Read a short routine for the days between haircuts.',
-    'Ask {shop} in {place} about the habits that suit your cut.',
+    'Ask your barber in {place} about the habits that suit your cut.',
     'A plain guide to everyday hair habits, with no fuss.',
   ],
   allow: [],
@@ -38,7 +38,7 @@ const def: GuideDefV2 = {
         [
           'Most hair habits come down to being gentle and keeping it simple.',
           'Wash when it needs it, comb it with care and give it a rest from too much fuss.',
-          'Read the ideas below, and ask your barber at {shop} what suits your hair.',
+          'Read the ideas below, and ask your barber what suits your hair.',
         ],
         [
           'The days between visits are where a cut either settles in or loses its shape.',
@@ -57,7 +57,7 @@ const def: GuideDefV2 = {
           'Ask your barber about anything specific to your hair.',
         ],
         [
-          'If your cut gives a clean look on day one and looks tired by the end of the week, a few habits could help.',
+          'If your cut gives a clean look on day one and looks tired a few days later, a few habits could help.',
           'They are not complicated, and most of them are about being gentle.',
           'Read on, and pick the ones that match your routine.',
         ],
@@ -85,7 +85,7 @@ const def: GuideDefV2 = {
           'Look in the mirror once it is dry, and adjust any spot that stands up.',
         ],
         [
-          'Sleep on a smooth pillow case if you can, so your hair moves less overnight.',
+          'Sleep on a smooth pillow case if you can, so your hair moves less while you sleep.',
           'Comb it into shape in the morning with a little water.',
           'A cowlick or a double crown will need a bit of extra care.',
           'Ask your barber how to handle yours.',
@@ -105,7 +105,7 @@ const def: GuideDefV2 = {
       ],
     },
     steps: {
-      h: 'A simple weekly routine',
+      h: 'A simple routine to try',
       variants: [
         [
           'Wash your hair when it needs it, and not more often than that.',
@@ -140,7 +140,7 @@ const def: GuideDefV2 = {
         [
           'Ask your barber what to do between visits.',
           'Write the answer down or save it on your phone.',
-          'Try it for a week and see if it fits.',
+          'Try it for a little while and see if it fits.',
           'Say what worked and what did not at the next visit.',
         ],
       ],
@@ -149,7 +149,7 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Ask your barber about everyday habits when you visit {shop} in {place}.',
+          'Ask your barber about everyday habits at your next visit in {place}.',
           'Look at the {link:hours} page before you choose a time.',
           'Say what you do at home now, and ask what to change.',
         ],
@@ -159,18 +159,18 @@ const def: GuideDefV2 = {
           'Plan a visit to {shop} in {place} before the shape wears off.',
         ],
         [
-          'Find {shop} at {address} when you are ready for the next cut.',
+          'Look for {shop} at {address} when you are ready for the next cut.',
           'Tell your barber how you look after your hair.',
           'Ask for a cut that suits your routine.',
         ],
         [
           'Use {phone} if you have a question about your cut.',
           'Look at the {link:location} page for the way to {shop}.',
-          'Bring a photo of your hair as it looks at the end of the week.',
+          'Bring a photo of your hair as it looks a few days after the cut.',
         ],
         [
           'Read the {link:contact} page if you want to ask a question first.',
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Read the {svc:haircut} page before you decide.',
           'Plan the visit around the days your hair looks its least tidy.',
         ],
         [
@@ -233,7 +233,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Reset it with a little water and a comb.', 'Dry it in place, and leave it alone.', 'If it still looks off, plan the next visit.'],
         ['Look in the mirror and find the part that changed first.', 'It is often the sides, the neckline or the top.', 'Tell your barber when you visit.'],
-        ['Do not try to fix a cut with clippers at home if you are unsure.', 'A small mistake is hard to undo.', 'Ask your barber to tidy it at the next visit.'],
+        ['Leave the clippers to your barber if you are unsure about a cut.', 'A small mistake is hard to undo.', 'Ask your barber to tidy it at the next visit.'],
         ['Hair grows out unevenly, so the shape you liked on day one softens over time.', 'That is normal.', 'Plan the next visit when it bothers you.'],
         ['Take a photo of how it looks, and show your barber.', 'Say what you liked about the cut at the start.', 'Ask for a change so the shape lasts longer.'],
         ['Think about whether the cut suits your hair.', 'Sometimes a small change in length makes the shape hold better.', 'Ask your barber about it.'],

@@ -7,7 +7,7 @@ const def: GuideDefV2 = {
     'What a barber shave involves',
     'Getting ready for a shave in {place}',
     'A straight shave explained',
-    'Shave guide from {shop}',
+    'Shave guide for first timers',
     'How to prepare for a shave',
   ],
   blurbs: [
@@ -15,12 +15,12 @@ const def: GuideDefV2 = {
     'Learn what to expect from a shave in {place}.',
     'See the steps of a shave, from warm towel to final check.',
     'Read what to say before a shave, so the finish matches what you want.',
-    'Find out what to ask for when you book a shave at {shop}.',
+    'Find out what to ask for when you book a shave.',
     'Learn the words around a shave and what each one means.',
   ],
   descriptions: [
     'Learn what a shave involves, how a barber usually works and what to say before you sit down.',
-    'Read what to expect from a shave at {shop} in {place}, from the first towel to the final check.',
+    'Read what to expect from a shave in {place}, from the first towel to the final check.',
     'A short guide to the shave: the steps, the words you may hear and how to get ready.',
     'Plan your shave with a clear idea of the finish you want, from a full shave to a tidy neckline.',
     'Read what happens in the chair during a shave in {place} and what to tell your barber first.',
@@ -33,8 +33,8 @@ const def: GuideDefV2 = {
     intro: {
       variants: [
         [
-          'A barber shave is a slow, careful job, and it is usually very different from the quick one at home.',
-          'Your barber warms the hair, works in a set order and finishes with a check in the mirror.',
+          'A barber shave is a slow, careful job, and the pace is part of the point.',
+          'A barber usually warms the hair, works in a set order and finishes with a check in the mirror.',
           'Knowing the steps makes the visit easier to relax into.',
         ],
         [
@@ -45,7 +45,7 @@ const def: GuideDefV2 = {
         [
           'If you have never had a barber shave, it helps to know what is coming.',
           'Expect a warm towel, a slow pass with the razor and a lot of checking.',
-          'It takes longer than a home shave, and that is the point.',
+          'It takes longer than a quick shave, and that is the point.',
           'Nothing about it needs preparation beyond a calm head and a clear idea of the finish.',
         ],
         [
@@ -59,7 +59,7 @@ const def: GuideDefV2 = {
           'You only need to talk at the start and at the end.',
         ],
         [
-          'People book a shave for a reason: a big day, a fresh start or simply a treat.',
+          'People book a shave for a reason: a big occasion, a fresh start or simply a break.',
           'Whatever yours is, a quick word at the start helps your barber set the pace.',
           'This page walks through the usual steps and the words you may hear.',
         ],
@@ -79,7 +79,7 @@ const def: GuideDefV2 = {
           'The hair is warmed and covered with lather.',
           'The first pass goes with the grain, and a second pass goes across it for a closer finish if you ask.',
           'Your barber looks over the edges, and tidies any last spots.',
-          'A cool, damp towel often ends the visit.',
+          'A damp towel often ends the visit.',
         ],
         [
           'The barber begins by checking your beard and asking what you want.',
@@ -101,7 +101,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A shave is built in layers: warm, lather, razor, check.',
-          'Each layer takes a couple of minutes and none of them is hurried.',
+          'Each layer takes a few minutes and none of them is hurried.',
           'Your barber may pause between passes to look at the work in the light.',
           'If you want a closer finish, ask for a second pass and say where.',
         ],
@@ -113,11 +113,11 @@ const def: GuideDefV2 = {
         [
           'Decide whether you want a full shave or just the edges done.',
           'Say how close you want the finish, and mention any spots you care about most.',
-          'Tell your barber if you have shaved at home recently, so the length is clear.',
+          'Tell your barber how long it has been since your last shave, so the length is clear.',
           'Arrive relaxed, because a calm face and neck make the work easier.',
         ],
         [
-          'Leave a day or two of length if you can, because the razor works well on a little stubble.',
+          'Leave a little length if you can, because the razor works well on a little stubble.',
           'Avoid trimming the beard right before, since your barber may want to shape it first.',
           'Bring a photo of the finish you like if you have one.',
           'Ask any questions about the steps before the towel goes on.',
@@ -132,7 +132,7 @@ const def: GuideDefV2 = {
           'Say what you want in plain words, such as close and smooth, or light and tidy.',
           'Mention if you want the neckline or the cheek line shaved too.',
           'Ask what you can expect to feel with the towel and the lather.',
-          'Speak up if anything is uncomfortable, and your barber will adjust.',
+          'Speak up if anything is uncomfortable, and your barber can adjust.',
         ],
         [
           'Know the difference between a shave and trimming a beard: one removes the hair, the other shapes it.',
@@ -152,7 +152,7 @@ const def: GuideDefV2 = {
       h: 'Plan your shave',
       variants: [
         [
-          'Read about {svc:shave} on its own page to see what the shop offers.',
+          'See the {svc:shave} page to read about the shave before you choose a time.',
           'Check the {link:hours} page before you choose a time.',
           'Plan to arrive a few minutes early so you can talk it through.',
         ],
@@ -178,7 +178,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the {link:hours} page, then plan a time that is not rushed.',
-          'Read about {svc:shave} on its own page before you decide what to ask for.',
+          'Open the {svc:shave} page before you decide what to ask for.',
           'Bring any notes about the finish you want.',
         ],
       ],
@@ -203,7 +203,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Mention any spot you are unsure about, such as the neck or under the chin.',
-          'Your barber will take extra care there.',
+          'Your barber can take extra care there.',
           'It also helps to say if you want a shaped edge instead of a bare one.',
         ],
         [
@@ -247,10 +247,10 @@ const def: GuideDefV2 = {
       variants: [
         ['Yes, a shave removes the hair, while a trim shapes it.', 'Some visits combine both.', 'Say which one you want when you sit down.'],
         ['A trim uses clippers and trimmers to even out the length.', 'A shave uses a razor to take the hair off completely.', 'They suit different looks.'],
-        ['Think of a trim as keeping a shape and a shave as clearing a space.', 'Many people ask for a trim with a shaved neckline.', 'Your barber can explain the options.'],
+        ['Think of a trim as keeping a shape and a shave as clearing a space.', 'A trim with a shaved neckline is a common request.', 'Your barber can explain the options.'],
         ['A shave is slower and more careful than a trim.', 'It also uses warm towels and lather.', 'Plan a little more time for it.'],
         ['You can ask for a shaved cheek line and a trimmed beard.', 'That gives a clean line with some length left.', 'Show a photo to make it clear.'],
-        ['Both are useful, and many people use both.', 'A trim keeps the shape between visits, and a shave gives a fresh start.', 'Ask your barber what suits your look.'],
+        ['Both are useful, and some visits use both.', 'A trim keeps the shape between visits, and a shave gives a fresh start.', 'Ask your barber what suits your look.'],
       ],
     },
   ],

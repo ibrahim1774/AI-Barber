@@ -161,7 +161,9 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     for (const t of probes) expect(bad(t).length, t).toBeGreaterThan(0);
   });
   it('a sentence that names {shop} must be a navigation sentence; the navigation forms pass', () => {
-    for (const t of ['Plan the trip to {shop} in {place} before the visit.', 'Find the way to {shop} on the {link:location} page.', 'Look for {shop} at {address} when you plan the trip.', 'Plan a first visit to {shop} in {place}.', 'Check the {link:hours} page, then plan the trip to {shop}.', 'Planning a first visit to {shop}']) expect(bad(t), t).toEqual([]);
+    for (const t of ['Plan the trip to {shop} in {place} before the visit.', 'Find the way to {shop} on the {link:location} page.', 'Look for {shop} at {address} when you plan the trip.', 'Plan a first visit to {shop} in {place}.', 'Check the {link:hours} page, then plan the trip to {shop}.', 'Look at the {svc:fade} page before the trip to {shop}.']) expect(bad(t), t).toEqual([]);
+    expect(guideV2SentenceProblems('Planning a first visit to {shop}', [], [], 'heading')).toEqual([]);
+    expect(bad('Read about the {svc:fade} on its own page.').join(' ')).toMatch(/R12/);
     for (const t of ['{shop} is a friendly place.', 'Ask {shop} about a number two guard.', 'Customers come to {shop} from {place}.', 'When you walk out of {shop} you will look sharp.', 'Plan the trip to {shop}, because {shop} always has room.']) expect(bad(t).length, t).toBeGreaterThan(0);
   });
   it('LATER PASS allowed: a clean look, thinning shears, fade / taper / line-up / hot towel as vocabulary, pay attention, direction, near the ears, scarf, feel free, works best with, number one guard, a mid-paragraph question', () => {
@@ -314,5 +316,18 @@ describe('the V2 hub text (Guides index and the Services-page line)', () => {
   it('the owner\'s own hub words win on a stamped site', () => {
     const d = { ...stampedSite(WEB_SIX, { seed: 3 }), copy: { 'guides.hub.title': 'Our reading list', 'guides.hub.intro': 'Read these first.' } } as import('../../types').WebsiteData;
     expect(hubHtml(d)).toContain('<h1 class="ab-h1">Our reading list</h1>');
+  });
+});
+
+describe('link labels inside guide sentences', () => {
+  it('a menu label stored in capitals reads as a word in a guide sentence ("Services", not "SERVICES")', () => {
+    const off = installV2({ 'cut-aftercare': fixtureDef({ blocks: { intro: fixtureDef().blocks.intro, local: { h: 'Plan the trip', variants: Array.from({ length: 6 }, () => ['Check the {link:services} page before you decide.', 'Check the {link:hours} page before you plan the trip.', 'Decide on the cut you want before you sit down.']) }, tip: fixtureDef().blocks.tip } }) });
+    try {
+      const d = { ...stampedSite(WEB_SIX, { sel: ['cut-aftercare'] }), labels: { navServices: 'SERVICES', navHours: 'HOURS' } } as unknown as import('../../types').WebsiteData;
+      const h = renderSiteBundle(d, { siteBaseUrl: 'https://fresh.example.com' }).pages.find((p) => p.path === 'guides/cut-aftercare/index.html')?.html ?? '';
+      const body = /<section class="ab-sec">([\s\S]*?)<\/section>/.exec(h)![1];
+      expect(body).not.toMatch(/>SERVICES<|>HOURS</);
+      expect(body).toContain('>Services</a> page');
+    } finally { off(); }
   });
 });

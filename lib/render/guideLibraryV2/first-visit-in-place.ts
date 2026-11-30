@@ -173,7 +173,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Find the way to {shop} on the {link:location} page.',
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Choose the cut first, then plan the trip.',
         ],
         [
@@ -192,7 +192,7 @@ const def: GuideDefV2 = {
           'Plan the way there, so the visit starts without a rush.',
         ],
         [
-          'Read about {svc:fade} on its own page if you want that cut.',
+          'Open the {svc:fade} page if you want that cut.',
           'Look at the {link:hours} page, then plan the trip to {shop}.',
           'Keep the {link:location} page handy for the way there.',
         ],

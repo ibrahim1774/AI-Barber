@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   titles: [
     'Fade aftercare between visits',
     'Keeping a fade in shape in {place}',
-    'After a fade or a taper at {shop}',
+    'After a fade or a taper',
     'How to keep a fade looking sharp',
     'Fade and taper upkeep guide',
     'What to do after your fade',
@@ -20,7 +20,7 @@ const def: GuideDefV2 = {
   ],
   descriptions: [
     'Learn what to do after a fade or a taper to keep the shape between visits, and when to ask for a refresh.',
-    'Read how to look after a fade from {shop} in {place}: the sides, the neckline and the top.',
+    'Read how to look after a fade in {place}: the sides, the neckline and the top.',
     'A short guide to fade aftercare in {place}: small habits, what to leave alone and when to go back.',
     'Keep the blend tidy between visits with simple habits and a clear idea of when the shape starts to soften.',
     'Plan the days after a fade or a taper: what to do, what to avoid and what to say next time.',
@@ -33,7 +33,7 @@ const def: GuideDefV2 = {
     intro: {
       variants: [
         [
-          'A fade looks sharpest on the first day and softens a little more each day after that.',
+          'A fade looks sharpest straight after the cut and softens a little more as the hair grows out.',
           'That is normal, because the short hair on the sides grows out first and the blend loses its edge.',
           'A few small habits keep the shape tidy for longer, and the rest is knowing when to go back.',
         ],
@@ -51,7 +51,7 @@ const def: GuideDefV2 = {
         [
           'When the sides start to look fuzzy, the fade is telling you it is time.',
           'Between visits, the goal is to slow that down and not to fix it yourself.',
-          'Most problems come from trying to even things out at home.',
+          'Trying to even things out at home is where small slips tend to happen.',
           'Keep your hands off the blend and let your barber handle it.',
         ],
         [
@@ -73,7 +73,7 @@ const def: GuideDefV2 = {
         [
           'Leave the sides and the neckline alone and let the blend do its work.',
           'Style the top with your fingers or a comb, so the sides stay untouched.',
-          'Check the back in a mirror once in a while, because you cannot see it every day.',
+          'Check the back in a mirror once in a while, because you cannot see it easily.',
           'Take a photo on day one so you can compare as it grows out.',
         ],
         [
@@ -89,7 +89,7 @@ const def: GuideDefV2 = {
           'Any one of those is a good reason to plan the next visit.',
         ],
         [
-          'Do not try to even out the blend yourself with clippers.',
+          'Leave the clippers to your barber when the blend needs evening out.',
           'A small slip near the ears is hard to hide.',
           'If a spot bothers you, point it out and ask your barber to fix it.',
           'Ask whether a quick tidy is possible, and say if you only want the edges done.',
@@ -124,7 +124,7 @@ const def: GuideDefV2 = {
           'Go back to your barber when the shape no longer matches the photo.',
         ],
         [
-          'Look at the blend in good light once or twice a week.',
+          'Look at the blend in good light every now and then.',
           'Make a note of the spot that bothers you most.',
           'Mention that spot when you book.',
           'Ask for a quick refresh if that is all you need.',
@@ -159,7 +159,7 @@ const def: GuideDefV2 = {
           'Plan ahead so the cut does not get too soft before you go.',
         ],
         [
-          'Read about {svc:fade} on its own page before you book the next visit.',
+          'Open the {svc:fade} page before you book the next visit.',
           'Find the way to {shop} on the {link:location} page.',
           'Plan the trip to {shop} in {place} with a little time to spare.',
         ],
@@ -170,7 +170,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask a question after the cut.',
-          'Read about {svc:taper} on its own page if you want a softer blend next time.',
+          'Open the {svc:taper} page if you want a softer blend next time.',
           'Plan the next visit while the cut still looks good.',
         ],
         [
@@ -181,7 +181,7 @@ const def: GuideDefV2 = {
         [
           'Look at the {link:services} page to see what you can ask for.',
           'Look at the {link:hours} page, then plan the visit.',
-          'Tell your barber in {place} how many days the shape lasted.',
+          'Tell your barber how long the shape lasted this time.',
         ],
       ],
     },
@@ -189,13 +189,13 @@ const def: GuideDefV2 = {
       h: 'Keep in mind',
       variants: [
         [
-          'The blend softens a little every day, so do not worry if it looks different after a few days.',
+          'The blend softens a little as the hair grows out, so do not worry if it looks different after a few days.',
           'The shape is still there, and a quick visit brings it back.',
           'Compare the mirror with your photo before you decide.',
         ],
         [
           'Leave the clippers to your barber.',
-          'Small fixes at home tend to turn into bigger ones.',
+          'Small fixes between visits tend to turn into bigger ones.',
           'Ask for a tidy if one spot bothers you.',
         ],
         [
@@ -245,14 +245,14 @@ const def: GuideDefV2 = {
       ],
     },
     {
-      q: 'Can you fix a fade at home?',
+      q: 'What can you do about a fade that has softened?',
       variants: [
         ['It is better to leave the blend to your barber.', 'A small slip around the ears shows clearly.', 'Point out the spot and ask for a quick fix.'],
-        ['You can comb the top and tidy loose hair at the neck.', 'Leave the sides and the edges alone.', 'Ask your barber to even them out when you visit.'],
-        ['The blend depends on even clipper work, which is hard to do on yourself.', 'The back is the hardest part to see.', 'Take a photo of any spot that bothers you and show it.'],
-        ['If you really want to try, go slowly and stop early.', 'Taking more off is easy, and putting it back is not.', 'Ask your barber to look it over afterwards.'],
-        ['A quick tidy is something many barbers can do between full cuts.', 'Ask if that is an option, and say what you want tidied.', 'Check the {link:contact} page for the way to ask.'],
-        ['Think of home care as the top and the loose ends.', 'Everything else belongs in the chair.', 'Tell your barber what you did, so nobody is surprised.'],
+        ['You can comb the top and tidy loose hair at the neck.', 'Leave the sides and the edges alone.', 'Ask your barber to even them out at your next visit.'],
+        ['The blend depends on even clipper work, which belongs in the barber chair.', 'The back is the hardest part to see.', 'Take a photo of any spot that bothers you and show it.'],
+        ['Start by checking the shape in the mirror and noting what bothers you.', 'Then ask your barber whether a refresh is worth it now or later.', 'Taking more off is easy, and putting it back is not.'],
+        ['A barber can often do a quick tidy between full cuts.', 'Ask if that is an option, and say what you want tidied.', 'Check the {link:contact} page for the way to ask.'],
+        ['Think of your own care as the top and the loose ends.', 'Everything else belongs in the chair.', 'Tell your barber what you noticed, so nobody is surprised.'],
       ],
     },
   ],

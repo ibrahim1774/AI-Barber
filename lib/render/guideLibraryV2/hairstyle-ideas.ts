@@ -6,7 +6,7 @@ const def: GuideDefV2 = {
     'Classic hairstyle ideas',
     'Hairstyle ideas for {place}',
     'A short tour of classic hairstyles',
-    'Hairstyles to ask for at {shop}',
+    'Hairstyles to ask for in {place}',
     'Hairstyle ideas and what to say',
     'Common men\'s hairstyles explained',
   ],
@@ -14,7 +14,7 @@ const def: GuideDefV2 = {
     'Read a short description of each of the common hairstyles.',
     'Browse hairstyle ideas before a visit in {place}.',
     'See what a crew cut, a quiff and a side part really mean.',
-    'Pick a style to show your barber at {shop}.',
+    'Pick a style to show your barber.',
     'Learn the names of the classic cuts and how to ask for them.',
     'Read a plain guide to the styles people ask for most.',
   ],
@@ -23,7 +23,7 @@ const def: GuideDefV2 = {
     'Browse hairstyle ideas before you visit {shop} in {place}.',
     'Learn what a side part, a quiff and a textured crop look like and how to ask for one.',
     'A plain guide to classic hairstyles, with a sentence on each one.',
-    'Pick a style, then show it to your barber at {shop} in {place}.',
+    'Pick a style, then show it to your barber in {place}.',
     'If you are not sure what to ask for, read what each classic hairstyle means.',
   ],
   allow: ['fade', 'taper'],
@@ -37,13 +37,13 @@ const def: GuideDefV2 = {
         ],
         [
           'If you cannot decide on a style, start with how much time you want to spend on it each morning.',
-          'Some cuts take a comb and a minute, and others need a little more effort with a dryer.',
+          'Some cuts take a comb and a quick pass, and others need a little more effort with a dryer.',
           'Read the list below, and keep the ones that match the way you like to get ready.',
         ],
         [
           'Hairstyle names are a shortcut for a bundle of choices: the length on top, the shape of the sides and the way it all blends.',
           'Once you know the names, a chat with your barber gets quicker.',
-          'Browse the ideas, then bring a photo to {shop} in {place}.',
+          'Browse the ideas, then bring a photo along for the visit in {place}.',
         ],
         [
           'Maybe you want a fresh cut and are not sure what to call it.',
@@ -57,9 +57,9 @@ const def: GuideDefV2 = {
           'The ideas below show some of the classic pairings, so you can mix and match when you talk to your barber.',
         ],
         [
-          'Plenty of people walk in with a photo and no name for the cut.',
+          'Plenty of people sit down with a photo and no name for the cut.',
           'That works fine, and it works even better when you also know the word for it.',
-          'Read through the styles below, and say the name along with the photo next time you visit {shop}.',
+          'Read through the styles below, and say the name along with the photo next time you are in the chair.',
         ],
       ],
     },
@@ -134,7 +134,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the list and mark any style that sounds right.',
-          'Look at the {link:services} page to see what the shop offers.',
+          'Look at the {link:services} page for the list of cuts.',
           'Show a photo of the style when you sit down, and say what you like about it.',
           'Ask how to style it at home.',
         ],
@@ -150,17 +150,17 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Look at the {link:services} page to see which cuts you can ask for.',
+          'Look at the {link:services} page for the list of cuts, then pick a style.',
           'Plan the trip to {shop} in {place} before the visit.',
           'Bring a photo of the style you picked.',
         ],
         [
-          'Read about {svc:fade} on its own page if you want shorter sides.',
+          'Read the {svc:fade} page if you want shorter sides.',
           'Check the {link:hours} page before you choose a time.',
           'Bring a photo, and say the name of the style too.',
         ],
         [
-          'Find {shop} at {address} when you are ready to try a new style.',
+          'Look for {shop} at {address} when you are ready to try a new style.',
           'Take a photo with you, so your barber can see the shape.',
           'Ask any question about the style before the cutting starts.',
         ],
@@ -171,7 +171,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask about a style first.',
-          'Read about {svc:taper} on its own page if you want the sides to blend softly.',
+          'Read the {svc:taper} page if you want the sides to blend softly.',
           'Choose a style before you set out, so the visit goes smoothly.',
         ],
         [

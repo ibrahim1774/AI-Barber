@@ -7,7 +7,7 @@ const def: GuideDefV2 = {
     'Shave aftercare in {place}',
     'What to do after your shave',
     'Keeping a shave looking fresh',
-    'After a shave at {shop}',
+    'After a shave: what to check',
     'Shave upkeep between visits',
   ],
   blurbs: [
@@ -15,16 +15,16 @@ const def: GuideDefV2 = {
     'Learn how to keep a shave looking fresh in {place}.',
     'See what to leave alone and what to check in the mirror after a shave.',
     'Read when the finish starts to soften and what to say next time.',
-    'Find out how to plan the next visit to {shop} after a shave.',
+    'Find out how to plan the next visit after a shave.',
     'Learn a few habits that keep the lines of a shave sharp.',
   ],
   descriptions: [
     'Learn what to do after a shave to keep the finish tidy: what to leave alone, what to check and when to go back.',
-    'Read how to keep a shave from {shop} looking fresh in {place}, and what to tell your barber next time.',
-    'A short guide to shave upkeep: the first day, the days after, and how to plan the next visit.',
+    'Read how to keep a shave looking fresh in {place}, and what to tell your barber next time.',
+    'A short guide to shave upkeep: right after the visit, the days that follow and how to plan the next one.',
     'Keep the finish of a shave looking neat with a few habits and a clear idea of when the lines start to soften.',
     'Plan the days after a shave in {place}: small habits, what to avoid and what to say at the next visit.',
-    'Read how the finish changes over the days after a shave, and how to decide when to book again.',
+    'Read how the finish changes after a shave, and how to decide when to go back.',
   ],
   when: 'shave',
   allow: ['shave'],
@@ -33,23 +33,23 @@ const def: GuideDefV2 = {
     intro: {
       variants: [
         [
-          'A shave looks its sharpest on the first day, and it softens a little each day after that.',
+          'A shave looks its sharpest right after the visit, and it softens a little as time goes on.',
           'That is normal, because the stubble starts to come back and the lines lose their edge.',
           'A few small habits keep the finish tidy for longer, and the rest is knowing when to go back.',
         ],
         [
           'The work does not end when you leave the chair.',
-          'What you do in the first day, and how you look after the finish, changes how long it lasts.',
+          'What you do right after the visit, and how you look after the finish, changes how long it lasts.',
           'Read the habits below, then plan the next visit to {shop} in {place}.',
         ],
         [
           'When the shape starts to look blurry at the neckline, the shave is telling you it is time.',
-          'Between visits, the aim is to slow that down and not to fix it yourself.',
-          'Most problems come from tidying the edges at home with the wrong tool.',
+          'Between visits, the aim is to slow that down and leave the fixing to your barber.',
+          'Small problems often start with a quick touch-up of the edges.',
           'Keep it simple and let your barber handle the lines.',
         ],
         [
-          'If you liked the finish, remember what it looked like on day one.',
+          'If you liked the finish, remember what it looked like right after the visit.',
           'Take a photo from the front and from each side before anything changes.',
           'Then use that photo to decide when the look has gone too far for you.',
           'Show it again at your next visit.',
@@ -70,10 +70,10 @@ const def: GuideDefV2 = {
       h: 'Habits that help',
       variants: [
         [
-          'Leave the lines alone for the first day, so the shape stays as your barber set it.',
-          'Resist the urge to touch up a spot with a razor at home.',
+          'Leave the lines alone at first, so the shape stays as your barber set it.',
+          'Resist the urge to touch up a spot between visits.',
           'Check the look in daylight once in a while, because it shows small changes.',
-          'Take a photo on day one so you can compare later.',
+          'Take a photo right after the visit so you can compare later.',
         ],
         [
           'Notice when the neckline starts to blur.',
@@ -82,13 +82,13 @@ const def: GuideDefV2 = {
           'Any one of those is a good reason to plan the next visit.',
         ],
         [
-          'Do not try to even out the edges at home with scissors.',
-          'A small slip along the jaw is hard to hide.',
+          'Leave the edges to your barber, because a small slip is easy to see.',
+          'A small slip along the jaw is hard to hide, so the chair is the place for it.',
           'If a spot bothers you, point it out and ask your barber to fix it.',
           'Ask whether a quick tidy is possible, and say if you only want the lines done.',
         ],
         [
-          'Think about the occasion, since a big day may call for a shave closer to the date.',
+          'Think about the occasion, since a big event may call for a shave closer to the date.',
           'Tell your barber what is coming up when you plan the visit.',
           'Ask how long the finish usually holds for your style.',
           'Plan the next one while the look is still fresh in your mind.',
@@ -97,7 +97,7 @@ const def: GuideDefV2 = {
           'Say what you liked about the shave, and what you would change.',
           'Mention if you wanted it closer or lighter than you got.',
           'Ask for the same finish again if you were happy with it.',
-          'Tell your barber how many days it looked right.',
+          'Tell your barber how long it looked right.',
         ],
         [
           'Use the mirror and a photo, and not the calendar, to decide when it is time.',
@@ -111,8 +111,8 @@ const def: GuideDefV2 = {
       h: 'A simple routine',
       variants: [
         [
-          'Take a photo of the finish on the first day.',
-          'Leave the lines alone for a day or two.',
+          'Take a photo of the finish right after the visit.',
+          'Leave the lines alone for a few days.',
           'Check the neckline and the cheek line in the mirror every few days.',
           'Plan the next visit when the look starts to soften.',
         ],
@@ -123,7 +123,7 @@ const def: GuideDefV2 = {
           'Ask for a quick tidy if that is all you need.',
         ],
         [
-          'Enjoy the finish on day one and take a photo.',
+          'Enjoy the finish while it is fresh and take a photo.',
           'Over the next few days, watch how the lines hold up.',
           'When the edges look blurry, plan a visit.',
           'Bring the photo so your barber can match the finish.',
@@ -141,7 +141,7 @@ const def: GuideDefV2 = {
           'Tell your barber the timing that worked for you.',
         ],
         [
-          'On the day itself, look at the finish once and then leave it alone.',
+          'Right after the visit, look at the finish once and then leave it alone.',
           'The next morning, check it again in daylight.',
           'Note which line looks softest first, the neckline or the cheek line.',
           'Describe that spot to your barber when you book the next visit.',
@@ -157,7 +157,7 @@ const def: GuideDefV2 = {
           'Plan ahead so the finish does not get too soft before you go.',
         ],
         [
-          'Read about {svc:shave} on its own page before you book again.',
+          'Open the {svc:shave} page before you book again.',
           'Find the way to {shop} on the {link:location} page.',
           'Plan the trip to {shop} in {place} with a little time to spare.',
         ],
@@ -179,7 +179,7 @@ const def: GuideDefV2 = {
         [
           'Look at the {link:services} page to see what you can ask for.',
           'Look at the {link:hours} page, then plan the visit.',
-          'Tell your barber in {place} how many days the finish looked right.',
+          'Tell your barber in {place} how long the finish looked right.',
         ],
       ],
     },
@@ -187,13 +187,13 @@ const def: GuideDefV2 = {
       h: 'Keep in mind',
       variants: [
         [
-          'The finish softens a little every day, so do not worry if it looks different after a few days.',
+          'The finish softens a little as it settles, so do not worry if it looks different after a few days.',
           'The shape is still there, and a quick visit brings it back.',
           'Compare the mirror with your photo before you decide.',
         ],
         [
-          'Leave the razor to your barber for the edges.',
-          'Small fixes at home tend to turn into bigger ones.',
+          'Leave the razor work on the edges to your barber.',
+          'Small fixes between visits tend to turn into bigger ones.',
           'Ask for a tidy if one spot bothers you.',
         ],
         [
@@ -223,12 +223,12 @@ const def: GuideDefV2 = {
     {
       q: 'What should you do after a shave?',
       variants: [
-        ['Leave the lines alone for the first day.', 'Take a photo so you can compare later.', 'Plan the next visit when the finish starts to soften.'],
+        ['Leave the lines alone at first.', 'Take a photo so you can compare later.', 'Plan the next visit when the finish starts to soften.'],
         ['Check the neckline and the cheek line in the mirror.', 'Those are the first places to change.', 'Mention any spot that bothers you at the next visit.'],
-        ['Keep it simple and avoid touching up the lines at home.', 'A small slip is hard to hide.', 'Ask your barber for a quick tidy if you need one.'],
+        ['Keep it simple and avoid touching up the lines between visits.', 'A small slip is hard to hide.', 'Ask your barber for a quick tidy if you need one.'],
         ['Notice how the finish changes over a few days.', 'That tells you how often to come back.', 'Tell your barber what you noticed.'],
         ['Decide whether you want the same finish next time.', 'Say what you liked and what you would change.', 'Ask how long the look should hold.'],
-        ['Think about your next big day, and plan the visit around it.', 'A shave closer to the date looks its sharpest.', 'Say so when you book.'],
+        ['Think about your next big event, and plan the visit around it.', 'A shave closer to the date keeps the finish fresh for it.', 'Say so when you book.'],
       ],
     },
     {
@@ -237,20 +237,20 @@ const def: GuideDefV2 = {
         ['It depends on how quickly your hair comes back and how close the finish was.', 'The lines start to soften first.', 'Use a photo to compare as the days go by.'],
         ['A close finish softens sooner than a lighter one.', 'Stubble shows up in the smooth spots first.', 'Ask your barber what to expect for your hair.'],
         ['Look at the neckline and the cheek line.', 'When they look blurry, the shave is ready for a refresh.', 'Mention that when you plan the visit.'],
-        ['Everyone is different, so use the mirror and not the calendar.', 'Write down how many days it looked right.', 'Tell your barber next time.'],
+        ['Everyone is different, so use the mirror and not the calendar.', 'Write down how long it looked right.', 'Tell your barber next time.'],
         ['Think about the occasion coming up.', 'If a photo or an event is on the way, go a little closer to the date.', 'A fresh finish is easy to plan ahead.'],
         ['A lighter finish lasts longer to the eye.', 'A close one needs a quicker rhythm if you like it sharp.', 'Choose the one that matches how often you want to visit.'],
       ],
     },
     {
-      q: 'Can you tidy a shave at home?',
+      q: 'Can you tidy a shave between visits?',
       variants: [
         ['It is better to leave the lines to your barber.', 'A small slip along the jaw shows clearly.', 'Point out the spot and ask for a quick fix.'],
         ['You can check the finish in the mirror and take a photo of any spot you want fixed.', 'Leave the edges alone.', 'Ask your barber to even them out when you visit.'],
-        ['The lines depend on steady razor work, which is hard to do on yourself.', 'The back of the neck is the hardest part to see.', 'Take a photo and show it.'],
-        ['If you really want to try, go slowly and stop early.', 'Taking more off is easy, and putting it back is not.', 'Ask your barber to look it over afterwards.'],
-        ['A quick tidy is something many barbers can do between full visits.', 'Ask if that is an option, and say what you want tidied.', 'Check the {link:contact} page for the way to ask.'],
-        ['Think of home care as watching the finish and noting what changes.', 'Everything else belongs in the chair.', 'Tell your barber what you did, so nobody is surprised.'],
+        ['The lines depend on steady razor work, which is a job for the chair.', 'The back of the neck is the hardest part to see.', 'Take a photo and show it.'],
+        ['If a spot really bothers you, point it out and ask for a quick fix.', 'Taking more off is easy, and putting it back is not, so go slowly.', 'Ask your barber to look it over afterwards.'],
+        ['A quick tidy is something a barber can often do between full visits.', 'Ask if that is an option, and say what you want tidied.', 'Check the {link:contact} page for the way to ask.'],
+        ['Think of aftercare as watching the finish and noting what changes.', 'Everything else belongs in the chair.', 'Tell your barber what you noticed, so the plan is clear.'],
       ],
     },
   ],

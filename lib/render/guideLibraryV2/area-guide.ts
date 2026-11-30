@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   when: 'areas',
   allow: [],
   titles: [
-    'Haircuts for customers from {areas}',
+    'Getting a haircut if you live in {areas}',
     'Visiting {shop} from {areas}',
     'A visit to {shop} in {place}',
     'Planning a haircut trip from {areas}',
@@ -13,16 +13,16 @@ const def: GuideDefV2 = {
     'Planning a haircut trip',
   ],
   blurbs: [
-    'Read how customers from {areas} can plan a visit.',
-    'Plan a haircut visit to {shop} from {areas}.',
+    'Read how to plan a haircut visit if you are coming from {areas}.',
+    'Plan the trip to {shop} from {areas}.',
     'See how to plan a trip to {shop} in {place}.',
     'Learn what to settle before a haircut visit from {areas}.',
     'Read a short guide to planning a haircut trip.',
     'Find out how to get ready for a haircut visit.',
   ],
   descriptions: [
-    'Plan a haircut visit to {shop} from {areas}: pick the cut, check the details and set out in good time.',
-    'Read a short guide for customers from {areas}: what to decide before the trip and what to say in the chair.',
+    'Plan the trip to {shop} from {areas}: pick the cut, check the details and set out in good time.',
+    'Read a short guide for readers in {areas}: what to decide before the trip and what to say in the chair.',
     'Learn how to plan a trip to {shop} in {place}, with a clear idea of the cut and a little time to spare.',
     'Read how to plan a trip from {areas}, check the details and arrive ready to describe the cut.',
     'Read what to settle before a haircut visit, from the cut to the trip, and what to say in the chair.',
@@ -33,7 +33,7 @@ const def: GuideDefV2 = {
       variants: [
         // 0: who it is for
         [
-          'Customers come to {shop} from {areas}, and this page is for anyone planning a trip from there.',
+          'This page is for readers in {areas}, and for anyone else planning a haircut trip from there.',
           'A haircut visit is easier when the planning is done before you leave home.',
           'Choose the cut first, then sort out the trip, and the time in the chair goes on the details.',
         ],
@@ -45,7 +45,7 @@ const def: GuideDefV2 = {
         ],
         // 2: the cut first
         [
-          'Customers come to {shop} from {areas}, and the first job for every one of them is the same: know the cut you want.',
+          'This page is for readers in {areas}, and the first job for every one of them is the same: know the cut you want.',
           'Think about the sides, the back and the top before you set out.',
           'A clear idea of the cut matters more than where you start the trip.',
         ],
@@ -64,7 +64,7 @@ const def: GuideDefV2 = {
         // 5: the barber page
         [
           'If you are looking for a barber in {place}, the shop pages are the place to start.',
-          '{shop} lists the details on its pages, and you can read them before you set out from {areas}.',
+          'You can read the details on the shop pages before you set out from {areas}.',
           'Then think about the cut, so you can describe it as soon as you sit down.',
         ],
       ],
@@ -120,7 +120,7 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Customers come to {shop} from {areas}, and the details of the shop are on its pages.',
+          'Plan the trip to {shop} from {areas}, and read the details on the shop pages first.',
           'Look for {shop} at {address} when you plan the trip.',
           'Check the {link:hours} page before you set out.',
         ],
@@ -145,7 +145,7 @@ const def: GuideDefV2 = {
           'Plan the day around the visit, so nothing feels tight.',
         ],
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Read the {svc:haircut} page before you decide.',
           'Look at the {link:hours} page, then plan the trip to {shop}.',
           'If you are coming from {areas}, check the details once more before you leave.',
         ],
@@ -213,7 +213,7 @@ const def: GuideDefV2 = {
     {
       q: 'What should you ask your barber on a visit?',
       variants: [
-        ['Ask which length suits your hair type.', 'Ask how to style the cut yourself.', 'Ask how often to come back.'],
+        ['Ask which length suits your hair type.', 'Ask how to style the cut between visits.', 'Ask how often to come back.'],
         ['Ask your barber to explain any term you do not know.', 'Ask what the cut involves before it starts.', 'Ask for a change at any point.'],
         ['Ask about the finish at the neckline and around the ears.', 'Ask if the cut suits the way your hair sits.', 'Ask what to say next time to get the same cut.'],
         ['A question is useful at any point in a visit.', 'Ask before the cut if you are unsure, and during the cut if something changes.', 'Ask at the end how to keep the shape.'],

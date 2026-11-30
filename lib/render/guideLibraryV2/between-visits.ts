@@ -46,17 +46,17 @@ const def: GuideDefV2 = {
           'When the shape has drifted too far, it is time to book the next visit.',
         ],
         [
-          'Keeping a cut tidy comes down to two jobs, a daily habit and a regular look in the mirror.',
+          'Keeping a cut tidy comes down to two jobs, a steady habit and a regular look in the mirror.',
           'The habit is how you comb and dry it, and the look tells you which part moves first.',
           'The sections below cover both.',
         ],
         [
-          'Scissors at home are tempting, but they spoil more cuts than they save.',
+          'Scissors near the edges are tempting, but they spoil more cuts than they save.',
           'A line that looks small in the mirror is hard to put right, and a barber has to work around it.',
           'Use these ideas to hold the shape until your next visit.',
         ],
         [
-          'When you walk out of {shop} in {place}, the cut has its cleanest finish.',
+          'Right after a haircut in {place}, the cut has its sharpest finish.',
           'From there you are holding on to the shape for as long as you can.',
           'A good comb, a quick check in the mirror and a photo from day one go a long way.',
         ],
@@ -125,7 +125,7 @@ const def: GuideDefV2 = {
         [
           'Pick a styling routine that suits your hair type.',
           'Ask your barber to check it at your next visit.',
-          'Stick with it, so the cut sits the same way each day.',
+          'Stick with it, so the cut sits the same way each time.',
           'Get advice before you change anything.',
         ],
         [
@@ -172,7 +172,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask something before the visit.',
-          'Read about {svc:haircut} on its own page to see what a full cut covers.',
+          'Look at the {svc:haircut} page to see what a full cut covers.',
           'Take your notes along when you go.',
         ],
       ],
@@ -197,7 +197,7 @@ const def: GuideDefV2 = {
         ],
         [
           'If a stray hair bothers you, mention it at your next visit.',
-          'Pulling at it or snipping it yourself usually makes the edge worse.',
+          'Pulling at it or snipping at it usually makes the edge worse.',
           'A quick edge-up is often all the edges need.',
         ],
         [
@@ -270,7 +270,7 @@ const def: GuideDefV2 = {
         [
           'Pick the one habit that suits your hair type.',
           'Ask your barber what it is and how to do it.',
-          'Try it every day, and say how it went at the next visit.',
+          'Try it for a few days, and say how it went at the next visit.',
         ],
         [
           'Keep the routine simple, and stick with it.',

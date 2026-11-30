@@ -7,7 +7,7 @@ const def: GuideDefV2 = {
     'Keeping a beard tidy in {place}',
     'Beard shape and upkeep guide',
     'A simple beard routine',
-    'Beard basics from {shop}',
+    'Beard basics for every length',
     'How to keep your beard in shape',
   ],
   blurbs: [
@@ -15,7 +15,7 @@ const def: GuideDefV2 = {
     'Learn how to keep a beard in shape in {place}.',
     'See how shape, length and brushing fit into a simple routine.',
     'Read what to do between trims to keep the outline neat.',
-    'Learn what to tell your barber at {shop} about your beard.',
+    'Learn what to tell your barber about your beard.',
     'Find out how often a beard needs a tidy and what to look for.',
   ],
   descriptions: [
@@ -35,7 +35,7 @@ const def: GuideDefV2 = {
         [
           'A tidy beard comes down to three things: the shape, the length and the edges.',
           'Get those right and the rest of the routine is easy.',
-          'Most beards only need a few minutes of attention a few times a week.',
+          'Most beards only need a few minutes of attention every so often.',
         ],
         [
           'Every beard comes in its own way, so the shape that suits your friend may not suit you.',
@@ -57,7 +57,7 @@ const def: GuideDefV2 = {
           'Brushing and trimming are the two habits that matter most.',
           'A brush or a comb keeps the hair lying flat and the same way, and a trim keeps the length even.',
           'Between the two, the beard keeps its shape much longer.',
-          'This page covers both, plus the questions worth asking at {shop}.',
+          'This page covers both, plus the questions worth asking in the chair.',
         ],
         [
           'Before you pick up any tool, decide what you want the beard to do.',
@@ -76,7 +76,7 @@ const def: GuideDefV2 = {
           'Look at the beard in daylight once in a while, because bathroom lights hide uneven spots.',
         ],
         [
-          'Decide on one length and keep to it, so the beard looks the same from week to week.',
+          'Decide on one length and keep to it, so the beard looks the same from one trim to the next.',
           'Use a guard on the clippers for an even result, then switch to trimmers for the edges.',
           'Brush the beard upward before trimming so every hair stands at its full length.',
           'Stop and check both sides, because most people trim one side a little shorter than the other.',
@@ -96,7 +96,7 @@ const def: GuideDefV2 = {
         [
           'Tell your barber what you like about your beard, and what bothers you.',
           'Point to the spots that swirl or turn and ask how to work with them.',
-          'Ask which guard length your barber used, so you can match it at home.',
+          'Ask which guard length your barber used, so you can ask for it again.',
           'Mention how often you want to come in, and plan around that.',
         ],
         [
@@ -142,7 +142,7 @@ const def: GuideDefV2 = {
           'Finish with a comb through the whole beard and one last look from the front.',
         ],
         [
-          'Brush the beard every day so the hair lies flat and neat.',
+          'Brush the beard often so the hair lies flat and neat.',
           'Tidy the moustache first, because it is the easiest part to see.',
           'Trim the sides, then the chin, then the neckline.',
           'Look in the mirror and compare the left and the right.',
@@ -153,7 +153,7 @@ const def: GuideDefV2 = {
       h: 'Plan a beard visit',
       variants: [
         [
-          'Read about {svc:beard-trim} on its own page if you want a barber to set the shape for you.',
+          'See the {svc:beard-trim} page if you want a barber to set the shape for you.',
           'Check the {link:hours} page before you pick a time.',
           'Say how you want the neckline and the cheek line to look when you sit down.',
         ],
@@ -164,13 +164,13 @@ const def: GuideDefV2 = {
         ],
         [
           'Use {phone} if you have a question about your beard before the visit.',
-          'Read about {svc:cut-beard} on its own page if you want both jobs done in a single visit.',
+          'See the {svc:cut-beard} page if you want both jobs done in a single visit.',
           'Plan a little extra time if you want the shape changed.',
         ],
         [
           'Find the way to {shop} on the {link:location} page.',
           'Tell your barber in {place} how short you want the sides and how full you want the chin.',
-          'Ask what you can do at home to keep the lines in between.',
+          'Ask what you can do between visits to keep the lines.',
         ],
         [
           'Look at the {link:services} page to see what you can ask for.',
@@ -180,7 +180,7 @@ const def: GuideDefV2 = {
         [
           'Read the {link:contact} page if you want to ask a question about your beard.',
           'Take the photo you saved after your last good trim.',
-          'Plan the next visit to {shop} before the shape drifts too far.',
+          'Plan the next visit before the shape drifts too far.',
         ],
       ],
     },
@@ -189,13 +189,13 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Take less off than you think you need, because hair does not go back on.',
-          'You can always trim again tomorrow if the length is still too long.',
+          'You can always trim again later if the length is still too long.',
           'A slow trim beats a quick fix every time.',
         ],
         [
           'The outline does most of the work, so spend your time on the neckline and the cheeks.',
           'A clean edge makes a beard look cared for, whatever the length.',
-          'If you only have a minute, tidy the edges.',
+          'If you are short on time, tidy the edges.',
         ],
         [
           'Use the same guard setting each time, and write it down.',
@@ -239,18 +239,18 @@ const def: GuideDefV2 = {
         ['Start with what you want to keep, then what you want to change.', 'That helps your barber see the shape you have in mind.', 'Ask for a quick check in the mirror before you leave.'],
         ['Describe the look in simple words, like short and close, full and soft, or tidy and natural.', 'Add how often you plan to come in.', 'Ask which guard length they used.'],
         ['Say what bothers you about the beard right now.', 'It might be the neckline, the cheek line or the moustache.', 'Pointing to the spot is often the clearest way.'],
-        ['Mention how much time you want to spend on it at home.', 'A barber can suggest a shape that needs less work.', 'Ask how to keep the lines between visits.'],
+        ['Mention how much time you want to spend on it between visits.', 'A barber can suggest a shape that needs less work.', 'Ask how to keep the lines between visits.'],
         ['Tell your barber about any style you have tried before and what you liked.', 'It helps to say what went wrong last time too.', 'A photo of the beard on a good day is useful.'],
       ],
     },
     {
-      q: 'Can you shape a beard at home?',
+      q: 'Can you keep a beard tidy between visits?',
       variants: [
-        ['Yes, most people can keep a beard tidy at home with a comb and a pair of trimmers.', 'Leave the bigger shape changes to your barber.', 'Go slowly and check both sides as you work.'],
+        ['Yes, a comb and a steady hand go a long way between visits.', 'Leave the bigger shape changes to your barber.', 'Go slowly and check both sides as you work.'],
         ['The neckline and the cheek line are the easiest places to start.', 'Make small passes and look often, because mistakes show up quickly.', 'Ask your barber to set the lines first, then follow them.'],
         ['A guard on the clippers helps you keep the length even.', 'Trimmers handle the edges better than clippers do.', 'Work with the grain direction of the hair.'],
         ['It helps to have a photo of the shape you want.', 'Hold it up next to the mirror and compare.', 'If you are not sure, stop and ask your barber.'],
-        ['Home trims fit between visits and do not replace them.', 'A barber can reset the shape and fix any uneven spots.', 'Then you can keep it tidy until the next time.'],
+        ['A quick tidy fits between visits and does not replace a visit.', 'A barber can reset the shape and fix any uneven spots.', 'Then you can keep it tidy until the next time.'],
         ['Take your time and use good light.', 'Check the back of the jaw and the chin, where uneven spots hide.', 'Stop when it looks close, because a little extra length is easy to fix and too little is not.'],
       ],
     },

@@ -14,7 +14,7 @@ const def: GuideDefV2 = {
     'Learn which kinds of cut suit straight, wavy, curly and coily hair.',
     'Match a cut to your hair type before a visit in {place}.',
     'See how straight, wavy, curly and coily hair each behave in a cut.',
-    'Read what to ask for at {shop} when you know your hair type.',
+    'Read what to ask for when you know your hair type.',
     'Pick a style that works with the way your hair already moves.',
     'Read a plain guide to cuts and hair types.',
   ],
@@ -23,7 +23,7 @@ const def: GuideDefV2 = {
     'Match a cut to your hair type before a visit to {shop} in {place}.',
     'See how straight, wavy, curly and coily hair behave in a cut and what to ask for.',
     'A plain guide to choosing a style that works with your own hair type.',
-    'Read what to ask for at {shop} in {place} when you know your hair type.',
+    'Read what to ask for in {place} when you know your hair type.',
     'Pick a style that works with the way your hair already moves.',
   ],
   allow: [],
@@ -43,7 +43,7 @@ const def: GuideDefV2 = {
         [
           'A photo of a style is only half the story, because the hair in the photo might behave differently from yours.',
           'This page walks through four hair types and the cuts that tend to suit each one.',
-          'Use it to talk with your barber at {shop} in {place}.',
+          'Use it to talk with your barber before a visit in {place}.',
         ],
         [
           'Hair type shapes how a cut sits, how it grows out and how much work it takes each morning.',
@@ -114,7 +114,7 @@ const def: GuideDefV2 = {
           'Ask your barber what to change for your hair.',
         ],
         [
-          'Think about how much time you want to spend on your hair each day.',
+          'Think about how much time you want to spend on your hair in the morning.',
           'Pick a style from this page that works with your hair type and that time.',
           'Tell your barber the length you want on the sides and on top.',
           'Look at the cut in the mirror from every side and ask for any small change.',
@@ -139,7 +139,7 @@ const def: GuideDefV2 = {
           'Ask your barber to explain what will stay the same and what will change.',
         ],
         [
-          'Look at the {link:services} page to see the cuts you can ask for.',
+          'Look at the {link:services} page for the list of cuts.',
           'Choose the one closest to the style you have in mind.',
           'Describe your hair type and how it sits.',
           'Ask your barber to confirm the plan before the cutting starts.',
@@ -150,17 +150,17 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Look at the {link:services} page to see the cuts you can ask for.',
+          'Look at the {link:services} page for the list of cuts.',
           'Plan the trip to {shop} in {place} before the visit.',
           'Bring a photo of a cut on hair like yours.',
         ],
         [
-          'Read about {svc:taper} on its own page if you want shaped sides.',
+          'Read the {svc:taper} page if you want shaped sides.',
           'Check the {link:hours} page before you choose a time.',
           'Say what your hair type is when you sit down.',
         ],
         [
-          'Find {shop} at {address} when you are ready for a new cut.',
+          'Look for {shop} at {address} when you are ready for a new cut.',
           'Tell your barber how your hair behaves on its own.',
           'Ask any question about the cut before the cutting starts.',
         ],
@@ -171,7 +171,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask a question first.',
-          'Read about {svc:fade} on its own page if you want short sides.',
+          'Read the {svc:fade} page if you want short sides.',
           'Think about your hair type before you set out.',
         ],
         [
@@ -226,7 +226,7 @@ const def: GuideDefV2 = {
         ['Most people have a mix, so do not worry about an exact label.', 'Say how your hair looks and feels, and what it does when it grows out.', 'That is enough for a barber to plan a cut.'],
         ['Check how your hair sits at the back and at the front, because they can differ.', 'Take a photo of it in natural light.', 'Show the photo to your barber and ask what they notice.'],
         ['Start with the question of whether your hair holds a bend or hangs straight.', 'Then check if the bends stay loose or tighten into spirals or coils.', 'Share that with your barber when you sit down.'],
-        ['Ask your barber, who sees many hair types.', 'A quick look and touch usually gives them the answer.', 'Ask what that means for the cut you want.'],
+        ['Ask your barber about it.', 'A quick look and touch usually gives them the answer.', 'Ask what that means for the cut you want.'],
       ],
     },
     {

@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   titles: [
     'Fade and taper explained',
     'Fade or taper in {place}',
-    'A fade and a taper at {shop}',
+    'A fade and a taper side by side',
     'How to ask for a fade or a taper',
     'Fade versus taper: a plain guide',
     'Choosing between a fade and a taper',
@@ -22,7 +22,7 @@ const def: GuideDefV2 = {
     'Learn the difference between a fade and a taper, and what to say to your barber to get the one you want.',
     'Read how a fade and a taper differ at the sides and the neckline, then plan your visit to {shop} in {place}.',
     'A short guide to fades and tapers in {place}: how short they go, where they start and how to ask.',
-    'Read what a fade and a taper each do before you sit down at {shop}, so you know which one to ask for.',
+    'Read what a fade and a taper each do before your next visit, so you know which one to ask for.',
     'Plan what to say about the sides and the neckline before a fade or a taper in {place}.',
     'See how a fade and a taper blend the hair, and which one suits a tidy everyday cut.',
   ],
@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
           'Picture the hair at your ears and your neckline.',
           'With a taper it gets a little shorter as it goes down, and with a fade it gets a lot shorter.',
           'That one detail is why a taper looks softer and a fade looks sharper.',
-          'Plan which look you want before you head to {shop} in {place}.',
+          'Plan which look you want before the trip to {shop} in {place}.',
         ],
         [
           'If you want a cut that still looks fine as it grows out, a taper is a calm place to start.',
@@ -61,10 +61,10 @@ const def: GuideDefV2 = {
           'A good place to start is a photo and a quick word on how short the bottom should go.',
         ],
         [
-          'Some people walk in asking for a fade when they really want a taper, and the other way round.',
+          'Some people ask for a fade when they really want a taper, and the other way round.',
           'Check the two words against what you see in your photo, and use plain words if the photo is not clear.',
           'Say how short the sides get at the bottom and how fast the hair gets longer going up.',
-          'Then your barber at {shop} knows exactly what you have in mind.',
+          'Then your barber knows exactly what you have in mind.',
         ],
       ],
     },
@@ -132,7 +132,7 @@ const def: GuideDefV2 = {
           'Look at the neckline when the cut is done, and ask for a change if it is not what you expected.',
         ],
         [
-          'Start with a quick word on how you wear your hair every day.',
+          'Start with a quick word on how you wear your hair most mornings.',
           'Say whether you want the change to start low, mid or high.',
           'Ask your barber what suits your head shape.',
           'Agree the plan before the clippers come out.',
@@ -157,11 +157,11 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Look for {shop} at {address} when you plan the trip.',
-          'Read about {svc:fade} on its own page if you want that cut.',
+          'Open the {svc:fade} page if you want that cut.',
           'Check the {link:hours} page before you set out.',
         ],
         [
-          'Read about {svc:taper} on its own page if a softer blend sounds right.',
+          'Open the {svc:taper} page if a softer blend sounds right.',
           'Find the way to {shop} on the {link:location} page.',
           'Plan the trip to {shop} in {place} with a little time to spare.',
         ],
@@ -173,11 +173,11 @@ const def: GuideDefV2 = {
         [
           'Read the {link:contact} page if you want to ask a question before the visit.',
           'Look at the {link:hours} page before you choose a time.',
-          'Bring your photo to {shop} in {place}.',
+          'Bring your photo for the visit to {shop} in {place}.',
         ],
         [
           'Keep the {link:location} page handy for the way there.',
-          'Read about {svc:fade} before you decide how short to go.',
+          'Open the {svc:fade} page before you decide how short to go.',
           'Think about the cut you want before you set out.',
         ],
         [
@@ -201,7 +201,7 @@ const def: GuideDefV2 = {
           'Ask for the same cut next time if you are happy.',
         ],
         [
-          'The words fade and taper mean slightly different things in different shops.',
+          'The words fade and taper can mean slightly different things to different people.',
           'Describe the look as well as the name, so nobody has to guess.',
           'Say how short you want the bottom of the sides.',
         ],
@@ -252,8 +252,8 @@ const def: GuideDefV2 = {
         ['If you are unsure, start with a taper.', 'It is easy to go shorter next time.', 'Tell your barber you want to see how it feels first.'],
         ['Ask your barber which one suits your hair and your head shape.', 'Then show a photo to check you are on the same page.', 'Say what you like about the photo.'],
         ['Choose the one that matches your photo.', 'If the photo has very short sides, say fade, and if the sides look softer, say taper.', 'Add a few words on the length.'],
-        ['Think about your daily routine.', 'If you wear a cap or a helmet, say so, because it affects how the sides sit.', 'Then pick the one that suits you.'],
-        ['You can ask for both words in one sentence.', 'Say you want a soft blend, and ask whether a fade or a taper suits it.', 'Your barber can answer in a few seconds.'],
+        ['Think about how you wear your hair from one morning to the next.', 'If you wear a cap or a helmet, say so, because it affects how the sides sit.', 'Then pick the one that suits you.'],
+        ['You can ask for both words in one sentence.', 'Say you want a soft blend, and ask whether a fade or a taper suits it.', 'Your barber can answer that straight away.'],
         ['A first visit is a good time for a question.', 'Ask what each cut would look like on you.', 'Pick the one that sounds right, and ask for a change at any point.'],
       ],
     },

@@ -9,7 +9,7 @@ const def: GuideDefV2 = {
     'What your hair type means for a cut',
     'Know your hair type before you sit down',
     'Choosing a cut for your hair type in {place}',
-    'A plain guide to hair types at {shop}',
+    'A plain guide to the four hair types',
   ],
   blurbs: [
     'Read short descriptions of straight, wavy, curly and coily hair.',
@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
           'Read the short descriptions below, then bring a photo of hair that looks like yours.',
         ],
         [
-          'A barber reads your hair type in a few seconds, but it helps if you can say it too.',
+          'A barber will usually ask about your hair type, so it helps if you can say it too.',
           'Say whether the hair lies flat, bends, curls or coils, and whether that changes when it is wet or dry.',
           'That one detail guides the length, the tools and the shape.',
         ],
@@ -82,7 +82,7 @@ const def: GuideDefV2 = {
           'If your hair lies flat from root to end, you probably have straight hair.',
           'If it bends in loose waves, especially when it is long enough to show them, you probably have wavy hair.',
           'If it springs into loops, you have curly hair, and if it forms small tight coils, it is coily.',
-          'Many people have a mix, with waves at the back and curls on top, and a barber will see that right away.',
+          'Many people have a mix, with waves at the back and curls on top, and a barber will usually spot that.',
         ],
         [
           'Short hair hides the type, so a buzz cut or a fade can look much the same on everyone.',
@@ -108,12 +108,12 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} to see what {shop} offers for a cut.',
+          'Read the {svc:haircut} page if you are choosing a cut.',
           'Plan a few minutes at the start of the visit to talk about your hair.',
           'Read the {link:services} page if you want to see the full list before you go.',
         ],
         [
-          'Find {shop} at {address} when you are ready to try a new cut.',
+          'Look for {shop} at {address} when you are ready to try a new cut.',
           'Bring a photo of hair that looks like yours.',
           'Say the type you think you have, and let your barber add to it.',
         ],
@@ -123,17 +123,17 @@ const def: GuideDefV2 = {
           'Check the {link:hours} page to choose a time that is not rushed.',
         ],
         [
-          'Visit the {link:location} page for how to find {shop} in {place}.',
+          'Visit the {link:location} page for the way to {shop}.',
           'Tell the barber what you do with your hair on a normal morning.',
           'That tells them more than any label.',
         ],
         [
-          'The {link:contact} page lists the ways to get in touch with {shop}.',
+          'The {link:contact} page lists the ways to get in touch.',
           'Send a photo or ask a question before you arrive if you are unsure about a style.',
           'A short chat at the start of the visit is useful too.',
         ],
         [
-          'Planning a cut in {place}, choose a time from the {link:hours} page that gives you room to talk.',
+          'If you are planning a cut in {place}, choose a time from the {link:hours} page that gives you room to talk.',
           'Ask what the hair will do once it is a little longer.',
           'Take notes on what your barber says, and use them at the next visit.',
         ],
@@ -170,7 +170,7 @@ const def: GuideDefV2 = {
         [
           'Remember that hair behaves differently wet and dry.',
           'Show your barber how it looks when you style it at home.',
-          'That is the version you will live with day to day.',
+          'That is the version you will live with in real life.',
         ],
       ],
     },
@@ -181,7 +181,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Look at your hair when it is dry and has not been styled.', 'Straight hair hangs flat, wavy hair bends in loose waves, curly hair forms loops and coily hair forms tight coils.', 'If it looks like a mix, say so.'],
         ['Check the hair a few hours after washing, when it has settled.', 'Notice whether it bends, loops or coils, and how it looks at the back compared with the front.', 'Describe that to your barber.'],
-        ['Ask your barber.', 'A barber sees many heads of hair and can name the type in a moment.', 'You can also compare your hair with photos of each type.'],
+        ['Ask your barber.', 'A barber can usually tell by looking, and will say what they see.', 'You can also compare your hair with photos of each type.'],
         ['Look at the shape of one strand when it is a little longer.', 'A straight line means straight, a gentle wave means wavy and a spring means curly.', 'A tight zigzag or small coil means coily.'],
         ['Start with how the hair acts, not what it is called.', 'Ask whether it hangs, bends, springs or coils.', 'The answer is usually enough for a barber to plan the cut.'],
         ['Look at old photos of your hair at different lengths.', 'The type often shows when the hair is a little longer.', 'Bring one of those photos to your visit.'],
@@ -202,7 +202,7 @@ const def: GuideDefV2 = {
       q: 'Can hair be a mix of types?',
       variants: [
         ['Yes, and it is common.', 'The front can curl while the back waves, or the sides can lie flat while the top bends.', 'Tell your barber where you see the differences.'],
-        ['Many people have a mix.', 'A good barber will look at each area and adjust the cut so the whole head works together.', 'Point out the spots that behave differently.'],
+        ['Many people have a mix.', 'A barber will usually look at each area and adjust the cut so the whole head works together.', 'Point out the spots that behave differently.'],
         ['It happens a lot, especially when the hair is a little longer.', 'The shape can change from one area to the next.', 'Say which part gives you trouble.'],
         ['Yes, and the mix can change as the length changes.', 'Ask your barber how a shorter or longer cut will show it.', 'That helps you decide what to keep.'],
         ['Absolutely, and it is nothing to worry about.', 'Describe the main type, then mention the exceptions.', 'Your barber will plan around them.'],

@@ -8,20 +8,20 @@ const def: GuideDefV2 = {
     'Shorter cuts for hot days',
     'Choosing a cut when the days get warm',
     'A warm weather haircut guide for {place}',
-    'Warm weather cuts at {shop}',
+    'Warm weather cuts, from short sides to a light top',
   ],
   blurbs: [
     'Read which cuts suit hot, sticky days and how to ask for them.',
     'See warm weather haircut ideas for {place}.',
     'Learn how shorter sides and a lighter top make hot days easier.',
     'Find a low-fuss cut for warm weather and know what to say in the chair.',
-    'Read what to ask for at {shop} when you want a lighter cut.',
+    'Read what to ask for when you want a lighter cut.',
     'Compare a few easy shapes for warm days.',
   ],
   descriptions: [
     'Read which cuts suit hot, sticky days and how to ask for them in the chair.',
     'Warm weather haircut ideas for {place}: shorter sides, a lighter top and a neat neckline.',
-    'Learn how to ask for a lighter cut at {shop} when the days get warm.',
+    'Learn how to ask for a lighter cut when the days get warm.',
     'A short guide to cuts that are easy to wear in warm weather, with plain words to use.',
     'Plan a lighter cut in {place} and know what to say about the sides, the top and the back.',
     'Choose an easy warm weather cut and see how to describe it clearly.',
@@ -150,7 +150,7 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Check the {link:hours} page before you choose a time.',
           'Plan the trip to {shop} in {place} so you arrive without a rush.',
         ],
@@ -176,7 +176,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the {link:hours} page and plan a visit that fits your week.',
-          'Read about {svc:haircut} before you settle on a style.',
+          'Open the {svc:haircut} page before you settle on a style.',
           'Ask your barber how long the cut will hold its shape.',
         ],
       ],
@@ -237,14 +237,14 @@ const def: GuideDefV2 = {
         ['The sides and the back are the parts that matter most for comfort.', 'Take those shorter and keep the top at a length you can style.', 'Ask your barber to taper them smoothly.'],
         ['Say a number one guard or a number two guard if you know the guard you like.', 'If you do not, describe the length in plain words, such as short or very short.', 'Ask your barber to start longer and go shorter if you want.'],
         ['A good rule is to choose a length you could live with even if it is a little longer than planned.', 'That leaves room for the cut to grow out.', 'Tell your barber about it.'],
-        ['Ask your barber to show the guard against your hair before cutting.', 'Many barbers will do that if you ask.', 'Pick the length you like from there.'],
+        ['Ask your barber to show the guard against your hair before cutting.', 'A barber will often do that if you ask.', 'Pick the length you like from there.'],
       ],
     },
     {
       q: 'Does a short cut need more upkeep?',
       variants: [
         ['A short cut often needs a visit more often, because the shape shows when it grows out.', 'Ask your barber how often that is for your style.', 'Plan the next visit before you leave.'],
-        ['Daily styling usually takes less time with a short cut.', 'Visits tend to be more regular, so it balances out.', 'Ask your barber what rhythm suits your hair.'],
+        ['Styling usually takes less time with a short cut.', 'Visits tend to be more regular, so it balances out.', 'Ask your barber what rhythm suits your hair.'],
         ['The neckline and the sides show the change first.', 'A clean edge helps a short cut stay tidy for longer.', 'Ask for a clean finish at the back of the neck.'],
         ['It depends on the cut and on how quickly your hair grows.', 'A buzz cut can look fine for a while, and a sharp crop shows change sooner.', 'Ask your barber about your own hair.'],
         ['Think about how much you like the shape of the cut on day one.', 'If that matters, plan visits to keep it.', 'If it does not, a softer cut is easier to live with.'],

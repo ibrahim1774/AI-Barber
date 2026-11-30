@@ -8,14 +8,14 @@ const def: GuideDefV2 = {
     'What to ask for with waves and curls',
     'Wavy and curly hair in the barber chair',
     'Getting a good cut on curly hair',
-    'Waves and curls at {shop}',
+    'A plain guide to waves and curls',
     'Asking for a cut that suits curls in {place}',
   ],
   blurbs: [
     'Read ideas for asking for a cut that suits waves and curls.',
     'Learn what to say and what to avoid when your hair bends or curls.',
     'See how length, shape and timing change a cut on wavy and curly hair.',
-    'Plan a cut for waves and curls before you visit {shop}.',
+    'Plan a cut for waves and curls before the visit to {shop}.',
     'Read what to tell a barber in {place} about the way your hair curls.',
     'Find simple ways to keep waves and curls in shape between visits.',
   ],
@@ -23,7 +23,7 @@ const def: GuideDefV2 = {
     'Ideas for asking for a cut that suits wavy and curly hair, including length, shape, what to say and what to avoid.',
     'Read how to describe your waves or curls to a barber, and which questions to ask before the first cut.',
     'A short guide to cutting wavy and curly hair: how length changes the shape and how to keep it tidy as it grows.',
-    'Planning a cut for waves or curls, read what to ask and what to avoid before visiting {shop} in {place}.',
+    'Read what to ask and what to avoid for waves or curls before the visit to {shop} in {place}.',
     'Waves and curls shrink as they dry. Read why that matters and how to ask for the length you want.',
     'Learn what to bring, what to say and how to spot when waves and curls need a trim in {place}.',
   ],
@@ -108,12 +108,12 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} to see what {shop} offers for a cut.',
+          'Read the {svc:haircut} page if you are choosing a cut.',
           'Come with your hair the way you wear it day to day.',
           'That lets your barber see what the curl really does.',
         ],
         [
-          'Find {shop} at {address} when you are ready for a trim.',
+          'Look for {shop} at {address} when you are ready for a trim.',
           'Bring a photo of a curl that looks like yours.',
           'Plan a few minutes at the start to talk about shape and length.',
         ],
@@ -133,7 +133,7 @@ const def: GuideDefV2 = {
           'Ask how often the shape will need a refresh.',
         ],
         [
-          'The {link:services} page shows what {shop} offers.',
+          'The {link:services} page has the full list to look through.',
           'Pick the cut that is closest to what you want, and mention how your hair curls.',
           'Ask your barber what they would do differently for waves and curls.',
         ],
@@ -184,7 +184,7 @@ const def: GuideDefV2 = {
         ['If your curl is tight, dry cutting can help the barber see the real shape.', 'If your hair is wavy, a wet cut is often fine.', 'Tell your barber how your hair behaves and let them choose.'],
         ['Say how you wear it day to day.', 'If you leave it natural, a dry cut often matches that better.', 'If you style it, show your routine.'],
         ['Check the finished cut dry before you leave the chair.', 'That is the version you will see tomorrow.', 'Ask for small changes if anything looks off.'],
-        ['Ask how your barber works with your type.', 'A barber who cuts curls often will have a method they trust.', 'Listen to it, and tell them what you want.'],
+        ['Ask how your barber works with your type.', 'Barbers each have a method they prefer, so ask what it is.', 'Listen to it, and tell them what you want.'],
       ],
     },
     {

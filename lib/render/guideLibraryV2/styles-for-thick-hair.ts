@@ -8,14 +8,14 @@ const def: GuideDefV2 = {
     'Cuts that work with thick hair',
     'Thick hair: weight, shape and length',
     'What to ask for when your hair is thick',
-    'Thick hair ideas before your visit to {shop}',
+    'Thick hair ideas before the visit to {shop}',
     'Choosing a cut for thick hair in {place}',
   ],
   blurbs: [
     'Read which cuts and requests suit thick hair.',
     'Learn how weight, shape and length change a cut on thick hair.',
     'See what to say when your hair sits full and heavy.',
-    'Plan a cut for thick hair before you visit {shop}.',
+    'Plan a cut for thick hair before the visit to {shop}.',
     'Read what to ask for when you have thick hair in {place}.',
     'Find simple ways to keep thick hair in shape between visits.',
   ],
@@ -23,7 +23,7 @@ const def: GuideDefV2 = {
     'Ideas for cuts that suit thick hair, with plain advice on weight, shape and length and what to say in the chair.',
     'Read how to ask for a cut that works with thick hair, and which questions to ask before the first cut.',
     'A short guide to thick hair: why length and shape matter, how to handle weight and when to ask for a tidy.',
-    'Planning a cut for thick hair, read what to ask before a visit to {shop} in {place}.',
+    'Read what to ask for thick hair before a visit to {shop} in {place}.',
     'Thick hair holds a shape well when the cut is planned for it. Read ideas for the sides, top and length.',
     'Learn what to bring, what to say and how to tell when thick hair needs a refresh in {place}.',
   ],
@@ -37,7 +37,7 @@ const def: GuideDefV2 = {
         ],
         [
           'If you have thick hair, you probably know the signs.',
-          'The sides stick out, the top feels like a lot and a cut seems to lose its shape within a couple of weeks.',
+          'The sides stick out, the top feels like a lot and a cut seems to lose its shape after a short while.',
           'The ideas below help you ask for a cut that works with the hair you have.',
         ],
         [
@@ -107,12 +107,12 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} to see what {shop} offers for a cut.',
+          'Read the {svc:haircut} page if you are choosing a cut.',
           'Come with your hair the way you usually wear it.',
           'That lets your barber see how the weight sits.',
         ],
         [
-          'Find {shop} at {address} when you are ready for a change.',
+          'Look for {shop} at {address} when you are ready for a change.',
           'Bring a photo of a cut you like on hair that looks thick like yours.',
           'Plan a few minutes at the start to talk about weight and shape.',
         ],
@@ -132,7 +132,7 @@ const def: GuideDefV2 = {
           'Take a photo on the day, to compare as it grows.',
         ],
         [
-          'The {link:services} page shows what {shop} offers.',
+          'The {link:services} page has the full list to look through.',
           'Choose the cut closest to what you have in mind, and mention that your hair is thick.',
           'Ask what they would do about the weight.',
         ],
@@ -148,7 +148,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Avoid asking for a style that needs very flat hair.',
-          'Thick hair will push back, and you will fight it every day.',
+          'Thick hair will push back, and you will fight it every morning.',
           'Choose a cut that works with the volume.',
         ],
         [
@@ -205,7 +205,7 @@ const def: GuideDefV2 = {
         ['Take a photo after each cut.', 'Compare it with the mirror as the hair grows out.', 'Plan a visit when the difference bothers you.'],
         ['Thick hair shows change quickly, so many people plan visits more often.', 'Others are happy with a more relaxed look and wait.', 'Choose the rhythm that suits you.'],
         ['Watch the back of the neck and around the ears.', 'Those areas usually show the change first.', 'Mention it to your barber when you plan the next visit.'],
-        ['Ask your barber to suggest a rhythm after your cut.', 'They know how your hair behaves and where it changes.', 'Adjust it as your style changes.'],
+        ['Ask your barber to suggest a rhythm after your cut.', 'They can see how your hair behaves and where it changes.', 'Adjust it as your style changes.'],
       ],
     },
   ],

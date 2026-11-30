@@ -8,23 +8,23 @@ const def: GuideDefV2 = {
     'How to plan a haircut for a special day',
     'Getting the cut right for an event',
     'An event haircut guide for {place}',
-    'Planning an event haircut at {shop}',
+    'Planning an event haircut, step by step',
   ],
   blurbs: [
     'Read how to plan a haircut before a big event.',
     'Plan an event haircut in {place} with a clear idea of the shape and the finish.',
     'Learn what to decide and what to say before a haircut for a special day.',
     'See how to time a haircut so it settles in before the event.',
-    'Plan a haircut for a big event at {shop} in {place}.',
+    'Get a haircut ready for a big event in {place} by settling the shape first.',
     'Read what to tell your barber when the cut is for a special occasion.',
   ],
   descriptions: [
     'Plan a haircut for a big event with a clear idea of the shape, the finish and the timing.',
-    'Read what to decide and what to say before an event haircut at {shop} in {place}.',
+    'Read what to decide and what to say before an event haircut in {place}.',
     'Learn how to time a haircut so it has settled in by the day of the event.',
     'A short guide to event haircuts in {place}: the shape, the neckline and what to tell your barber.',
     'Plan the cut for a wedding, a photo day or a big night out, and know what to say in the chair.',
-    'Read how to plan an event haircut at {shop} and what to ask for on the day.',
+    'Read how to plan an event haircut and what to ask for on the day.',
   ],
   allow: [],
   svcGuides: ['haircut'],
@@ -33,18 +33,18 @@ const def: GuideDefV2 = {
       variants: [
         [
           'A haircut for a big event is the same job as any other cut, with one extra thing to settle, which is when you want it to look sharpest.',
-          'Most people like the cut to settle in for a day or so, because a fresh cut can look a little stark at first.',
+          'A lot of people like the cut to settle in for a little while, because a fresh cut can look a bit stark at first.',
           'Decide on the date, then work backwards and pick a visit that leaves a gap.',
         ],
         [
           'Think about what the event asks of your hair.',
           'A wedding, a graduation and a night with photographers all call for a clean neckline, even sides and a top that holds its shape.',
-          'Tell your barber about the event when you sit down at {shop}, and the rest of the plan follows from that.',
+          'Tell your barber about the event when you sit down, and the rest of the plan follows from that.',
         ],
         [
           'If a big day is coming, resist the urge to try something completely new.',
           'A cut you already know suits you is the steady choice, and a barber can still sharpen the shape around the edges.',
-          'Save the bold change for a quiet week, when you have time to live with it.',
+          'Save the bold change for a time with no event coming up, when you can live with it.',
           'Plan the cut in {place} around the event, not the other way round.',
         ],
         [
@@ -100,7 +100,7 @@ const def: GuideDefV2 = {
         [
           'Bring a photo of a cut you like, and say what you want to keep from it.',
           'Mention how you usually style your hair, so the barber can match the shape to your routine.',
-          'Ask which length is easiest to manage on a busy day.',
+          'Ask which length is easiest to manage on a long day.',
           'Say if anything about your last cut bothered you, so it does not come back.',
         ],
       ],
@@ -157,7 +157,7 @@ const def: GuideDefV2 = {
           'Plan the trip so you are not rushing on the day of the event.',
         ],
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide on the cut.',
           'Find the way to {shop} on the {link:location} page.',
           'Leave a little time to spare on the day.',
         ],
@@ -212,7 +212,7 @@ const def: GuideDefV2 = {
           'Leave enough time before the event to make a change if you want one.',
         ],
         [
-          'Bold changes are better saved for a quiet week.',
+          'Bold changes are better saved for a time with no event on the calendar.',
           'Before a big day, tidy what already works.',
           'Say so if you want the sides sharp and the top soft, or the other way round.',
         ],
@@ -223,7 +223,7 @@ const def: GuideDefV2 = {
     {
       q: 'How early should you get a haircut before a big event?',
       variants: [
-        ['Most people like to leave a short gap, so the cut can settle in.', 'A fresh cut can look a little stark at first, and a day or so softens it.', 'Ask your barber what they suggest for your hair type.'],
+        ['Most people like to leave a short gap, so the cut can settle in.', 'A fresh cut can look a little stark at first, and a few days soften it.', 'Ask your barber what they suggest for your hair type.'],
         ['It depends on the style.', 'A sharp, short cut often sits better a little after the visit, while a softer cut is ready right away.', 'Tell your barber the date and ask what they suggest.'],
         ['Plan the visit so you have a little room for a change if you want one.', 'Cutting it too close leaves no time to fix a small surprise.', 'Ask if a touch-up before the event would help.'],
         ['Think about how you want the cut to look on the day.', 'If you like a clean finish, leave less of a gap, and if you like it relaxed, leave more.', 'Say which you prefer when you sit down.'],
@@ -245,7 +245,7 @@ const def: GuideDefV2 = {
     {
       q: 'Should you try a new style before a big event?',
       variants: [
-        ['It is usually wiser to stay with a cut you know suits you.', 'A new style takes a visit or two to get right.', 'Save the bold change for a quiet week.'],
+        ['It is usually wiser to stay with a cut you know suits you.', 'A new style takes a visit or two to get right.', 'Save the bold change for another time.'],
         ['If you want a change, make it early and leave room to adjust.', 'A barber can fine tune a new cut at a short follow-up.', 'Ask what they suggest for your hair type.'],
         ['A small change is fine, like a slightly different length on top.', 'A big change is harder to judge on the day.', 'Show a photo and talk it through first.'],
         ['Think about how you will style the cut at home.', 'A new style needs a little practice, so try the styling before the event.', 'Ask your barber for a quick lesson in the chair.'],

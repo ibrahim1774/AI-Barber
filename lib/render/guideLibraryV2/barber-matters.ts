@@ -9,7 +9,7 @@ const def: GuideDefV2 = {
     'Choosing a barber in {place}',
     'What to look for in a barber',
     'Picking a barber you can talk to',
-    'A guide to choosing a barber at {shop}',
+    'A short guide to choosing a barber',
   ],
   blurbs: [
     'Learn why the choice of barber shapes your haircut.',
@@ -25,7 +25,7 @@ const def: GuideDefV2 = {
     'Find out what to look for when you choose a barber, from a clear chat to a cut that matches what you asked for.',
     'Read a short guide to choosing a barber, with plain questions to ask before and during your first visit.',
     'Learn how to compare barbers by reading a shop page, asking questions and checking the cut in the mirror.',
-    'Learn how to choose a barber at {shop} in {place} by starting with the cut you want and a clear conversation.',
+    'Learn how to choose a barber in {place} by starting with the cut you want and a clear conversation.',
   ],
   blocks: {
     intro: {
@@ -38,8 +38,8 @@ const def: GuideDefV2 = {
         ],
         // 1: you will go back
         [
-          'Most people find a barber and then stay put.',
-          'Over a few visits a barber learns how your hair sits, how you like it styled and which parts to leave alone.',
+          'Plenty of people find a barber and then stay put.',
+          'Over a few visits a barber can learn how your hair sits, how you like it styled and which parts to leave alone.',
           'So it is worth spending a little time on the choice before the first visit.',
           'Start with what you want from a cut, then look for a barber who listens.',
         ],
@@ -65,7 +65,7 @@ const def: GuideDefV2 = {
         [
           'The right barber for a friend may not be the right barber for you.',
           'Hair types differ, styles differ and so does the way people like to talk in the chair.',
-          'Work out what matters to you, such as a quiet visit, a quick one or lots of advice, and look for that.',
+          'Work out what matters to you, such as a calm visit, a quick one or lots of advice, and look for that.',
         ],
       ],
     },
@@ -102,7 +102,7 @@ const def: GuideDefV2 = {
         ],
         // 4: fit with you
         [
-          'Think about the kind of visit you like, whether quick and quiet or chatty.',
+          'Think about the kind of visit you like, whether quick and calm or chatty.',
           'Choose a barber who works with the style you wear most.',
           'Pick a time and a place that fit your routine, so you can come back with ease.',
           'Give a new barber a fair first try, and a second if the first was close.',
@@ -130,7 +130,7 @@ const def: GuideDefV2 = {
           'Write down what you want from a barber: the cut, the style of visit and the time you have.',
           'Compare two or three pages on those points.',
           'Pick one and go for a first visit.',
-          'Judge the cut after a day or two, when the hair has settled.',
+          'Judge the cut after a few days, when the hair has settled.',
         ],
         [
           'Start with the services page, and look for the cut you want.',
@@ -183,12 +183,12 @@ const def: GuideDefV2 = {
           'Think about how easy it will be to come back.',
         ],
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Read the {svc:haircut} page before you decide.',
           'Keep the {link:location} page handy for the way there.',
           'Think about whether the visit fits your week.',
         ],
         [
-          'Read about {svc:fade} on its own page if you want that cut.',
+          'Read the {svc:fade} page if you want that cut.',
           'Look at the {link:hours} page, then plan the trip to {shop}.',
           'Ask a question first if anything is unclear.',
         ],
@@ -225,7 +225,7 @@ const def: GuideDefV2 = {
         [
           'Stay with a barber who listens, and move on from one who does not.',
           'Keep a photo of the cut you like.',
-          'A regular barber learns your hair over time.',
+          'A regular barber can learn your hair over time.',
         ],
       ],
     },
@@ -235,8 +235,8 @@ const def: GuideDefV2 = {
       q: 'Why does the choice of barber matter?',
       variants: [
         ['A haircut depends on how well you and your barber understand each other.', 'The same photo can give different results with different barbers.', 'A barber you can talk to makes the whole visit easier.'],
-        ['Over a few visits a barber learns how your hair sits.', 'That makes each cut faster to describe and easier to repeat.', 'It is worth choosing with care.'],
-        ['Your barber shapes the cut, and also how the visit feels.', 'Some people like a quiet visit and others like advice.', 'Look for the one that suits you.'],
+        ['Over a few visits a barber can learn how your hair sits.', 'That makes each cut faster to describe and easier to repeat.', 'It is worth choosing with care.'],
+        ['Your barber shapes the cut, and also how the visit feels.', 'Some people like a calm visit and others like advice.', 'Look for the one that suits you.'],
         ['The cut is only half of it.', 'The other half is the conversation before it.', 'A clear chat means fewer surprises.'],
         ['Hair types differ, and so do requests.', 'A barber who asks questions will usually get closer to what you want.', 'That saves you from a cut you need to fix.'],
         ['Think of it as a long-term arrangement.', 'A barber you can rely on to listen makes every later visit easier.', 'So take the first choice seriously.'],
@@ -249,7 +249,7 @@ const def: GuideDefV2 = {
         ['Ask a question before you book, and notice how it is answered.', 'Describe the cut you want in plain words.', 'Check the result in the mirror.'],
         ['Bring a photo and show it.', 'See if the barber asks about the sides, the back and the top.', 'Judge the cut once the hair has settled.'],
         ['Pick a cut you know well for the first visit.', 'That makes the result easy to judge.', 'Try something new on a later visit.'],
-        ['Decide what matters to you, such as a quiet visit or a quick one.', 'Compare pages on those points.', 'Go and see which one fits.'],
+        ['Decide what matters to you, such as a calm visit or a quick one.', 'Compare pages on those points.', 'Go and see which one fits.'],
         ['Listen to how the barber talks about the cut.', 'Notice whether you feel heard.', 'Decide at the end if you would come back.'],
       ],
     },

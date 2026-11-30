@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   titles: [
     'Haircut aftercare basics',
     'After your haircut in {place}',
-    'What to do after a cut at {shop}',
+    'What to do after a cut',
     'How to keep a haircut in shape',
     'Looking after a new haircut',
     'Aftercare for any haircut',
@@ -20,11 +20,11 @@ const def: GuideDefV2 = {
   ],
   descriptions: [
     'Learn what to do after a haircut: when to wash, how to style the shape and which habits help it last.',
-    'Read a short aftercare guide for a cut from {shop} in {place}, from washing day to the first morning.',
+    'Read a short aftercare guide for a new cut in {place}, from washing day to the first morning.',
     'A simple guide to haircut aftercare in {place}: styling, sleeping, hats and when to plan the next visit.',
     'Keep a new cut in shape with a few small habits and a quick check in the mirror.',
     'Plan the days after a haircut: what to do, what to avoid and what to tell your barber next time.',
-    'Read how to style a new cut at home and what to ask before you leave {shop}.',
+    'Read how to style a new cut and what to ask your barber before you leave the chair.',
   ],
   allow: [],
   blocks: {
@@ -38,10 +38,10 @@ const def: GuideDefV2 = {
         [
           'The first morning after a cut is when you find out how it really sits.',
           'In the chair, your hair is styled by someone else, and at home it is up to you.',
-          'Ask for a quick lesson before you leave {shop} in {place}, so the first morning goes well.',
+          'Ask for a quick lesson before you leave the chair, so the first morning goes well.',
         ],
         [
-          'Hair grows out unevenly, so the shape you liked on day one softens a little each day.',
+          'Hair grows out unevenly, so the shape you liked on day one softens as it grows.',
           'That is normal for every cut.',
           'The habits below slow it down, and a photo helps you decide when it is time to go back.',
         ],
@@ -78,7 +78,7 @@ const def: GuideDefV2 = {
           'Ask what to say next time to get the same cut.',
         ],
         [
-          'Sleep on a smooth pillow, so the top is not flattened or twisted overnight.',
+          'Sleep on a smooth pillow, so the top is not flattened or twisted while you sleep.',
           'Comb the top back into shape in the morning.',
           'Wet the top a little if it will not sit down.',
           'Do not worry about a small cowlick on day one.',
@@ -91,7 +91,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Leave the edges alone, even when a few hairs stick out.',
-          'Do not trim the neckline or the sides yourself.',
+          'Leave the neckline and the sides to your barber.',
           'If a spot bothers you, take a photo and show it to your barber.',
           'Ask if a quick tidy is an option between full cuts.',
         ],
@@ -138,8 +138,8 @@ const def: GuideDefV2 = {
           'Plan the next visit when the shape starts to soften.',
         ],
         [
-          'Leave the cut alone for the first day, and enjoy it.',
-          'On the second day, practise the styling your barber showed you.',
+          'Leave the cut alone at first, and enjoy it.',
+          'A little later, practise the styling your barber showed you.',
           'Compare the mirror with your photo every few days.',
           'Plan the next visit when the shape no longer matches.',
         ],
@@ -165,7 +165,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask a question after the cut.',
-          'Read about {svc:haircut} on its own page before you plan the next visit.',
+          'Open the {svc:haircut} page before you plan the next visit.',
           'Plan the next visit while the cut still looks good.',
         ],
         [
@@ -175,8 +175,8 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the {link:hours} page, then plan the visit.',
-          'Tell your barber in {place} how many days the shape stayed right.',
-          'Ask which day of the week suits the way you wash and style.',
+          'Tell your barber how long the shape stayed right.',
+          'Ask what washing routine suits the way you style.',
         ],
       ],
     },
@@ -185,12 +185,12 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Every head is different, so ask your barber what suits your cut.',
-          'The shape softens a little every day, and that is normal.',
+          'The shape softens a little as the hair grows out, and that is normal.',
           'Compare the mirror with your photo before you decide it is time.',
         ],
         [
           'Leave the clippers and the trimmers to your barber.',
-          'Small fixes at home tend to turn into bigger ones.',
+          'Small fixes between visits tend to turn into bigger ones.',
           'Ask for a tidy if one spot bothers you.',
         ],
         [
@@ -224,8 +224,8 @@ const def: GuideDefV2 = {
         ['There is no strict rule for a plain cut.', 'Wash when you usually wash, and style the cut the way it was shaped.', 'Ask your barber if your cut needs anything different.'],
         ['Think about the finish your barber gave you.', 'If the top was styled in a certain way, wash when you can repeat it.', 'Ask how to do it before you leave.'],
         ['Washing day is a good time to practise the styling.', 'Comb the top while it is damp, then let it dry in shape.', 'Check the mirror before you head out.'],
-        ['Most barbers are happy to answer this one.', 'Ask while you are still in the chair.', 'Take a note of the answer for next time.'],
-        ['Wash on a day when you have a few minutes to style the cut.', 'That way you can fix a stray hair right away.', 'Keep a mirror handy for the back.'],
+        ['A barber will usually be glad to answer this one.', 'Ask while you are still in the chair.', 'Take a note of the answer for next time.'],
+        ['Wash when you have a few minutes to style the cut.', 'That way you can fix a stray hair right away.', 'Keep a mirror handy for the back.'],
       ],
     },
     {

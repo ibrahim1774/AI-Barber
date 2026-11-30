@@ -8,20 +8,20 @@ const def: GuideDefV2 = {
     'Cuts that work with hats and collars',
     'Choosing a cut when the days get cold',
     'A cold weather haircut guide for {place}',
-    'Cold weather cuts at {shop}',
+    'Cold weather cuts, hat or no hat',
   ],
   blurbs: [
     'Read which cuts work with hats, collars and cold days.',
     'See cold weather haircut ideas for {place}.',
     'Learn how to keep a cut tidy under a hat.',
     'Find a shape that stands up to a cap or a beanie and know what to say in the chair.',
-    'Read what to ask for at {shop} when you want a cut that copes with cold days.',
+    'Read what to ask for when you want a cut that copes with cold days.',
     'Compare a few easy shapes for cold weather.',
   ],
   descriptions: [
     'Read which cuts work with hats, hoods and cold days, and how to ask for them.',
     'Cold weather haircut ideas for {place}: more length on top, a neat neckline and a shape that survives a hat.',
-    'Learn how to ask for a cut at {shop} that holds up under a beanie or a cap.',
+    'Learn how to ask for a cut that holds up under a beanie or a cap.',
     'A short guide to cuts for cold weather, with plain words to use in the chair.',
     'Plan a cold weather cut in {place} and know what to say about the sides, the top and the back.',
     'Choose a shape that copes with hats and hoods and see how to describe it clearly.',
@@ -32,8 +32,8 @@ const def: GuideDefV2 = {
     intro: {
       variants: [
         [
-          'When the days turn cold, a hat becomes part of the daily routine.',
-          'A good cold weather cut keeps its shape after a few hours under a beanie and recovers quickly when you take it off.',
+          'When the days turn cold, a hat becomes part of getting dressed.',
+          'A good cold weather cut keeps its shape after a long stretch under a beanie and recovers quickly when you take it off.',
           'Tell your barber that you wear a hat and describe the cut you want.',
         ],
         [
@@ -49,7 +49,7 @@ const def: GuideDefV2 = {
         [
           'Hats flatten the top, and wind tousles it.',
           'A cut with a little texture and some length tends to forgive that better than one that depends on a flat, even shape.',
-          'Show a photo and talk it through with your barber at {shop} in {place}.',
+          'Show a photo and talk it through with your barber before the cutting starts.',
         ],
         [
           'Cold weather is a good time for a cut that takes little effort.',
@@ -85,7 +85,7 @@ const def: GuideDefV2 = {
           'Ask your barber for advice that suits your hair type.',
         ],
         [
-          'Choose a length you can reshape in a minute.',
+          'Choose a length you can reshape quickly.',
           'A cut that dries quickly after a wash helps on cold mornings.',
           'Ask for a shape that looks tidy without much styling.',
           'Say if you wear a cap most days.',
@@ -150,7 +150,7 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Check the {link:hours} page before you choose a time.',
           'Plan the trip to {shop} in {place} so you arrive without a rush.',
         ],
@@ -176,7 +176,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the {link:hours} page and plan a visit that fits your week.',
-          'Read about {svc:haircut} before you settle on a style.',
+          'Open the {svc:haircut} page before you settle on a style.',
           'Ask your barber how long the cut will hold its shape.',
         ],
       ],
@@ -206,7 +206,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Think about how you comb your hair after a hat.',
-          'A comb or your fingers can bring the shape back in a minute.',
+          'A comb or your fingers can bring the shape back quickly.',
           'Ask your barber to show you how.',
         ],
         [
@@ -245,7 +245,7 @@ const def: GuideDefV2 = {
       variants: [
         ['It is a matter of taste.', 'Some people like extra length because it bounces back after a hat.', 'Others prefer a shorter cut that needs no effort.'],
         ['A little extra length gives you more ways to style the cut.', 'It also gives you room to change your mind.', 'Ask your barber how much suits your hair.'],
-        ['Think about the time you have each morning.', 'More length usually takes a little more effort.', 'Say how much time you want to spend, and ask for a shape to match.'],
+        ['Think about the time you have in the morning.', 'More length usually takes a little more effort.', 'Say how much time you want to spend, and ask for a shape to match.'],
         ['Hair on top is the part a hat presses down.', 'A bit of length and some texture recover better than a very short flat top.', 'Ask your barber to compare the two for your hair.'],
         ['If you like short hair all year, keep it short.', 'A clean neckline and clean sides do most of the work.', 'Ask for a little texture on top if you want some movement.'],
         ['Talk it through with your barber.', 'They can see how your hair sits and tell you what works.', 'Show a photo and describe the finish.'],

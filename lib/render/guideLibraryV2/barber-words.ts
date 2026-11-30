@@ -8,14 +8,14 @@ const def: GuideDefV2 = {
     'A plain guide to barber words',
     'Haircut words to know before a visit',
     'Barber words and what they mean',
-    'Barber words to use at {shop}',
+    'Barber words to use in {place}',
   ],
   blurbs: [
     'Read short definitions of the words barbers use.',
     'Learn the barber words you may hear in {place}.',
     'See what the common haircut words mean before you sit down.',
     'Read a plain glossary of cut, edge and length words.',
-    'Learn the terms to use when you describe a cut at {shop}.',
+    'Learn the terms to use when you describe a cut.',
     'Read what taper, blend, guard and neckline mean.',
   ],
   descriptions: [
@@ -24,7 +24,7 @@ const def: GuideDefV2 = {
     'Read a short glossary of haircut words before a visit to {shop} in {place}.',
     'Learn what blend, guard, neckline and line-up mean, so you can describe the cut you want.',
     'Read a plain list of barber terms, with advice on how to use them in the chair.',
-    'Read what common barber words mean, then use them with {shop} in {place}.',
+    'Read what common barber words mean, then use them in the chair in {place}.',
   ],
   allow: ['fade', 'taper', 'line-up'],
   blocks: {
@@ -108,7 +108,7 @@ const def: GuideDefV2 = {
       h: 'Use the words in the chair',
       variants: [
         [
-          'Read the {link:services} page to see the cuts you can ask for at {shop}.',
+          'Read the {link:services} page to see the cuts you can ask for.',
           'Pick the words that match your cut before you set out.',
           'In the chair, go through the sides, the back, the top and the finish, in that order.',
         ],
@@ -128,7 +128,7 @@ const def: GuideDefV2 = {
           'If you miss a word in the chair, ask your barber to slow down and explain it.',
         ],
         [
-          'Read about {svc:fade} on its own page if that is the cut you have in mind.',
+          'Look at the {svc:fade} page if that is the cut you have in mind.',
           'Then use the words on this page to describe the finish you want.',
           'Look for {shop} at {address} when you are ready to plan the trip.',
         ],

@@ -7,7 +7,7 @@ const def: GuideDefV2 = {
     'Before your beard trim in {place}',
     'What to decide before a beard trim',
     'Beard trim prep checklist',
-    'Preparing for a beard trim at {shop}',
+    'Preparing for a beard trim',
     'How to prepare for a beard trim',
   ],
   blurbs: [
@@ -15,12 +15,12 @@ const def: GuideDefV2 = {
     'Learn how to get ready for a beard trim in {place}.',
     'See what to decide and what to say before you sit down.',
     'Read a short checklist for the day of your beard trim.',
-    'Find out what to tell your barber at {shop} about your beard.',
+    'Find out what to tell your barber about your beard.',
     'Learn how a little planning makes a beard trim go smoothly.',
   ],
   descriptions: [
     'Learn what to decide and what to say before a beard trim, from the length to the neckline and the cheek line.',
-    'Read how to get ready for a beard trim at {shop} in {place}: the look, the photo and the questions to ask.',
+    'Read how to get ready for a beard trim in {place}: the look, the photo and the questions to ask.',
     'A short checklist for your beard trim in {place}: what to decide, what to bring and what to say in the chair.',
     'Get ready for a beard trim with a clear idea of the length, the shape and the edges you want.',
     'Plan a beard trim: choose the look, take a photo and know what to tell your barber before you start.',
@@ -35,7 +35,7 @@ const def: GuideDefV2 = {
         [
           'A good beard trim starts before you sit down.',
           'The more clearly you know the length and the shape you want, the easier it is for your barber to deliver it.',
-          'A few minutes of thinking at home saves a lot of guessing in the chair.',
+          'A few minutes of thinking beforehand saves a lot of guessing in the chair.',
         ],
         [
           'Look at your beard in the mirror tonight, in good light.',
@@ -53,7 +53,7 @@ const def: GuideDefV2 = {
           'Bring one, and think about what you liked and disliked last time.',
         ],
         [
-          'Most beard trims go wrong because of a small misunderstanding about length.',
+          'A beard trim can go wrong over a small misunderstanding about length.',
           'Short can mean very different things to different people.',
           'Pick a way to show your barber what you mean, such as a photo or a finger gap between the hair and the face.',
           'Then the trim has a clear target.',
@@ -87,7 +87,7 @@ const def: GuideDefV2 = {
           'Ask what is realistic for your beard before you commit.',
         ],
         [
-          'Do not trim your beard at home just before the visit.',
+          'Hold off on trimming your beard just before the visit.',
           'Your barber needs enough length to work with, so you can always go shorter.',
           'Comb your beard on the day, so the length is easy to see.',
           'Leave the edges alone, because the cheek line and neckline are the first things your barber will set.',
@@ -99,7 +99,7 @@ const def: GuideDefV2 = {
           'Ask for a mirror check before the trim ends.',
         ],
         [
-          'Think about the occasion, whether it is a photo, an event or an ordinary week.',
+          'Think about the occasion, whether it is a photo, an event or an ordinary outing.',
           'A special day often calls for clean edges and a fresh neckline.',
           'Tell your barber what is coming up, so the trim fits the date.',
           'Ask how long the shape will hold before it needs another tidy.',
@@ -151,7 +151,7 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Read about {svc:beard-trim} on its own page before you decide what to ask for.',
+          'See the {svc:beard-trim} page before you decide what to ask for.',
           'Look at the {link:hours} page to choose a time that suits you.',
           'Plan to arrive a few minutes early so you can talk it through.',
         ],
@@ -162,7 +162,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Use {phone} if you have a question about the trim before you come in.',
-          'Read about {svc:cut-beard} on its own page if you want your hair and beard done together.',
+          'See the {svc:cut-beard} page if you want your hair and beard done together.',
           'Tell your barber what you decided when you sit down.',
         ],
         [
@@ -193,7 +193,7 @@ const def: GuideDefV2 = {
         [
           'A photo works better than words.',
           'If you do not have one, hold your finger and thumb apart to show the length.',
-          'Your barber will understand a gesture instantly.',
+          'A gesture works just as well as a measurement.',
         ],
         [
           'Say what you do not want as well as what you do.',
@@ -211,8 +211,8 @@ const def: GuideDefV2 = {
           'Take a photo afterwards to remember what you chose.',
         ],
         [
-          'Be honest about how much effort you want to put in at home.',
-          'A shape that suits a busy week is better than one that needs daily work.',
+          'Be honest about how much effort you want to put in between visits.',
+          'A shape that suits a full schedule is better than one that needs constant work.',
           'Your barber can adjust the trim to match your routine.',
         ],
       ],
@@ -233,7 +233,7 @@ const def: GuideDefV2 = {
     {
       q: 'Should you trim your beard before a visit?',
       variants: [
-        ['It is usually better not to.', 'Your barber needs length to work with, and a home trim can leave uneven spots.', 'Comb it and leave the rest to the chair.'],
+        ['It is usually better not to.', 'Your barber needs length to work with, and a rushed trim can leave uneven spots.', 'Comb it and leave the rest to the chair.'],
         ['A tiny tidy on the neck is fine if it is bothering you.', 'Anything bigger can make it harder to shape the beard.', 'If you did trim, tell your barber what you did.'],
         ['Hair that is a little longer gives your barber more options.', 'You can always go shorter, but not longer.', 'Show up with the beard as it is.'],
         ['If you already trimmed and it went wrong, say so.', 'Your barber can often make it look intentional.', 'Bring a photo of what you were aiming for.'],
@@ -246,7 +246,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Say how long you want it, and describe the neckline and the cheek line.', 'Show a photo if you can.', 'Add how often you plan to come back.'],
         ['Start with what you like, then say what you want to change.', 'Be clear about the length at the sides and at the chin.', 'Ask for a mirror check before the end.'],
-        ['Use plain words, such as short and tidy, full and natural, or sharp and defined.', 'Add what you do not want.', 'A short note on your routine at home helps too.'],
+        ['Use plain words, such as short and tidy, full and natural, or sharp and defined.', 'Add what you do not want.', 'A short note on your routine helps too.'],
         ['Mention any patches or swirls you want to work around.', 'Ask what shape suits the way your beard comes in.', 'Say if you want a change or just a tidy.'],
         ['Describe the occasion, if there is one.', 'A special day may call for clean edges.', 'Tell your barber, so the trim fits the date.'],
         ['Say what you hope the beard will look like in a few days, not just right after the trim.', 'That helps your barber plan the shape.', 'Ask how long it will hold.'],

@@ -10,7 +10,7 @@ const def: GuideDefV2 = {
     'What to expect at a first haircut',
     'A first haircut for your child in {place}',
     'Getting a child ready for a first cut',
-    'A parent\'s guide to a first haircut at {shop}',
+    'A parent\'s guide to a first haircut',
     'First haircut tips for parents in {place}',
   ],
   blurbs: [
@@ -18,12 +18,12 @@ const def: GuideDefV2 = {
     'Read what to expect when your child sits in the chair for the first time.',
     'See how to plan a first haircut in {place}.',
     'Learn what to say to your child and to the barber before a first cut.',
-    'Read a short guide to a first haircut at {shop}.',
+    'Read a short guide to a first haircut, with advice for parent and child.',
     'Find simple ways to keep a first haircut easy for a child.',
   ],
   descriptions: [
     'Learn how to get a child ready for a first haircut, what to say to the barber and what to expect once the cut starts.',
-    'Read a short guide to a first haircut at {shop} in {place}, with advice for the child and for the parent.',
+    'Read a short guide to a first haircut in {place}, with advice for the child and for the parent.',
     'Plan your child\'s first haircut in {place}: talk it through at home, pick the cut and know what happens in the chair.',
     'Read what to expect at a first haircut, from the cape to the mirror, and how to help a nervous child.',
     'Find easy tips for a first haircut: what to tell your child, what to tell the barber and how to end on a good note.',
@@ -49,7 +49,7 @@ const def: GuideDefV2 = {
         [
           'A first haircut for a child is usually quick, and a lot of it is just getting used to the chair.',
           'A barber often starts with a comb and scissors, and brings out the clippers only if the child is happy with that.',
-          'You can sit close by, and a barber is used to parents helping out.',
+          'You can sit close by, and a barber can usually work around a parent sitting close.',
           'Say what you want, and say how your child is feeling.',
         ],
         // 3: for parents who are nervous
@@ -78,7 +78,7 @@ const def: GuideDefV2 = {
       variants: [
         // 0: before the visit
         [
-          'Talk about the haircut a day or two before, in plain, cheerful words.',
+          'Talk about the haircut a few days before, in plain, cheerful words.',
           'Look at photos of cuts together and let your child point to one.',
           'Play barbers at home with a comb and a towel round the shoulders.',
           'Pick a time of day when your child is usually in a good mood.',
@@ -101,12 +101,12 @@ const def: GuideDefV2 = {
         [
           'Keep your voice calm, and keep the tone easy and even.',
           'Point out what is happening in the mirror, so your child can follow along.',
-          'If your child gets upset, ask for a short pause and a quiet moment.',
+          'If your child gets upset, ask for a short pause and a calm moment.',
           'Let the barber lead, and step in only when your child needs you.',
         ],
         // 4: realistic expectations
         [
-          'Expect some wriggling, and know that a barber has seen it all before.',
+          'Expect some wriggling, because that is normal for a first cut.',
           'Accept that a first cut may be rough around the edges.',
           'Remember that a shorter visit that ends happily beats a long one that ends in tears.',
           'Plan to come back for a tidy-up if you want to finish the shape another day.',
@@ -124,7 +124,7 @@ const def: GuideDefV2 = {
       h: 'How a first haircut goes',
       variants: [
         [
-          'Tell your child what is coming, in plain words, a day or two before.',
+          'Tell your child what is coming, in plain words, a few days before.',
           'Arrive a little early, so your child can look around and settle.',
           'Sit down, and tell the barber it is a first haircut.',
           'Describe the cut you want, then let the barber begin.',
@@ -138,7 +138,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Explain what the cape is for, and that it will go on at the start.',
-          'Let your child watch the barber for a minute before the cut begins.',
+          'Let your child watch the barber for a moment before the cut begins.',
           'Say how short you want the sides and how much to leave on top.',
           'Keep the visit short, and stop for a break if your child needs one.',
           'Say thank you and talk about how well it went.',
@@ -174,7 +174,7 @@ const def: GuideDefV2 = {
           'Check the {link:hours} page before you set out.',
         ],
         [
-          'Read about {svc:kids-cut} on its own page before you decide.',
+          'Read the {svc:kids-cut} page before you decide.',
           'Find the way to {shop} on the {link:location} page.',
           'Plan the day so your child is rested and fed before the visit.',
         ],
@@ -185,7 +185,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Check the {link:services} page to see the cuts you can ask for.',
-          'Pick a quiet part of the day for the visit, if you can.',
+          'Pick a time of day when your child is usually calm for the visit, if you can.',
           'Plan the trip to {shop} before the day, so the morning is relaxed.',
         ],
         [
@@ -219,7 +219,7 @@ const def: GuideDefV2 = {
           'Praise the effort, not just the result.',
         ],
         [
-          'Every child is different, and a barber knows to go at your child\'s pace.',
+          'Every child is different, so ask the barber to go at your child\'s pace.',
           'Ask for what you want, and ask for changes as you go.',
           'Plan a return visit, so the next haircut feels familiar.',
         ],
@@ -240,7 +240,7 @@ const def: GuideDefV2 = {
     {
       q: 'How should you prepare a child for a first haircut?',
       variants: [
-        ['Talk about the visit a day or two before, in plain and cheerful words.', 'Look at photos of haircuts together.', 'Tell your child what the cape, the comb and the mirror are for.'],
+        ['Talk about the visit a few days before, in plain and cheerful words.', 'Look at photos of haircuts together.', 'Tell your child what the cape, the comb and the mirror are for.'],
         ['Play barbers at home with a comb and a towel.', 'Let your child take a turn doing the combing.', 'Keep it fun, and stop when your child has had enough.'],
         ['Choose a time when your child is rested and fed.', 'Bring a favourite toy to hold.', 'Tell your child that you will be close the whole time.'],
         ['Good preparation is a short chat and a simple plan.', 'Say that the barber will use a comb and clippers, and that the chair is for sitting still.', 'Keep the talk light and simple.'],
@@ -264,9 +264,9 @@ const def: GuideDefV2 = {
       variants: [
         ['Stay calm and ask for a short break.', 'Let your child hold a toy or sit on your lap.', 'Try again in a few minutes, or finish another day.'],
         ['A first haircut does not have to be finished in one go.', 'The barber can tidy what is done and stop there.', 'Come back when your child feels ready.'],
-        ['Talk in a quiet voice and point to the mirror.', 'Change the tool if the noise is the problem.', 'Praise any moment of sitting still.'],
+        ['Talk in a soft voice and point to the mirror.', 'Change the tool if the noise is the problem.', 'Praise any moment of sitting still.'],
         ['Tell the barber early, and the barber can adjust the pace.', 'Sit within sight of your child at all times.', 'Remember that tears are common at a first visit.'],
-        ['Take your child out of the chair for a minute if you need to.', 'Offer a small treat for trying, and keep it low key.', 'Choose a shorter style next time.'],
+        ['Take your child out of the chair for a short break if you need to.', 'Offer a small treat for trying, and keep it low key.', 'Choose a shorter style next time.'],
         ['Do not argue or rush.', 'Let your child watch the barber at work for a moment.', 'Say that it is fine to stop, and leave on a good note.'],
       ],
     },

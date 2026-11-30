@@ -154,7 +154,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look for {shop} at {address} when you plan the trip.',
-          'Go on a day when you are not in a rush.',
+          'Pick a time when you are not in a rush.',
           'Keep a photo on your phone as a backup.',
         ],
         [
@@ -174,7 +174,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask something before you come in.',
-          'Read about {svc:haircut} on its own page to see what a full cut covers.',
+          'Look at the {svc:haircut} page to see what a full cut covers.',
           'Go when you have room for a big change.',
         ],
       ],

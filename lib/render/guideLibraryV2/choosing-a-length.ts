@@ -8,14 +8,14 @@ const def: GuideDefV2 = {
     'Short, medium or long: picking a length',
     'A guide to haircut length',
     'Length for the sides, back and top',
-    'Deciding on a length before {shop}',
+    'Deciding on a length before you sit down',
   ],
   blurbs: [
     'Read ideas for deciding between short, medium and long.',
     'Learn how to choose a length before a visit in {place}.',
     'See how the sides, the back and the top each shape a cut.',
     'Read how to describe a length in plain words.',
-    'Plan the length you want before you sit down at {shop}.',
+    'Plan the length you want before you sit down.',
     'Learn how length changes the shape of a cut.',
   ],
   descriptions: [
@@ -159,7 +159,7 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Read the {link:services} page to see the cuts you can ask for at {shop}.',
+          'Read the {link:services} page to see the cuts you can ask for.',
           'Settle on a length for each part before you set out.',
           'A photo on your phone makes it easier to show what you mean.',
         ],
@@ -184,9 +184,9 @@ const def: GuideDefV2 = {
           'Say the plan in plain words as soon as you sit down.',
         ],
         [
-          'Read about {svc:haircut} on its own page before you choose a length.',
+          'Look at the {svc:haircut} page before you choose a length.',
           'Read the {link:contact} page if you want to ask a question first.',
-          'Plan the trip to {shop} once you know the length.',
+          'Plan the trip to {shop} in {place} when the length is settled.',
         ],
       ],
     },
@@ -231,7 +231,7 @@ const def: GuideDefV2 = {
       q: 'How do you choose between short, medium and long?',
       variants: [
         [
-          'Think about how much time you want to spend on your hair each day.',
+          'Think about how much time you want to spend on your hair as the weeks go by.',
           'If you want little styling, go short, and if you like to style more, go longer.',
           'Ask your barber which one suits your hair type.',
         ],

@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   titles: [
     'Keeping a line-up tidy',
     'Line-up upkeep in {place}',
-    'Between visits: your line-up at {shop}',
+    'Between visits: your line-up',
     'How to make a line-up last',
     'A line-up upkeep guide',
     'Looking after your edge-up',
@@ -13,18 +13,18 @@ const def: GuideDefV2 = {
   blurbs: [
     'Learn how to keep a line-up tidy between visits.',
     'Learn how to look after a line-up in {place}.',
-    'Read what to do between line-ups at {shop}.',
+    'Read what to do between line-ups.',
     'See which habits help a sharp edge last longer.',
     'Read how to tell when your line-up needs a refresh.',
     'Plan the days after a line-up with a few simple habits.',
   ],
   descriptions: [
     'Learn how to keep a line-up tidy between visits: what to leave alone, what to watch and when to go back.',
-    'Read how to look after a line-up from {shop} in {place}, from the hairline to the neckline.',
+    'Read how to look after a line-up in {place}, from the hairline to the neckline.',
     'A short guide to line-up upkeep in {place}: small habits and a clear idea of when the edge starts to blur.',
     'Keep the edges sharp for longer with simple habits and a quick check in the mirror.',
     'Plan the days after an edge-up: what to do, what to avoid and what to tell your barber next time.',
-    'Read how often to refresh a line-up and what to say when you sit down at {shop}.',
+    'Read how often to refresh a line-up and what to say when you sit down in the chair.',
   ],
   allow: ['line-up'],
   svcGuides: ['line-up'],
@@ -48,7 +48,7 @@ const def: GuideDefV2 = {
           'Take a photo on day one so you can compare later.',
         ],
         [
-          'It is tempting to fix a blurry edge yourself, and it is also the way most mistakes happen.',
+          'It is tempting to fix a blurry edge between visits, but that is where small slips tend to happen.',
           'A line-up depends on a steady hand and a clear view of the hairline.',
           'Leave the edges to your barber and spend the time in between on the habits that help.',
         ],
@@ -75,7 +75,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Do not pick at stray hairs along the hairline.',
-          'Do not run clippers or trimmers over the edge yourself.',
+          'Leave the clippers and trimmers to your barber along the edge.',
           'If a spot bothers you, point it out when you go back and ask for a quick fix.',
           'Be patient with the first few days, because the edge settles as the cut relaxes.',
         ],
@@ -142,7 +142,7 @@ const def: GuideDefV2 = {
         [
           'Pick the shape you want to keep, and say it out loud when you sit in the chair.',
           'After the cut, avoid touching the edges.',
-          'Notice how many days the line stays sharp.',
+          'Notice how long the line stays sharp.',
           'Share that with your barber next time, so the visits match the way your hair grows.',
         ],
       ],
@@ -151,7 +151,7 @@ const def: GuideDefV2 = {
       h: 'Plan the next visit',
       variants: [
         [
-          'Read about {svc:line-up} on its own page before you plan the next visit.',
+          'Open the {svc:line-up} page before you plan the next visit.',
           'Look for {shop} at {address} when you head back.',
           'Plan ahead so the edges do not blur before you go.',
         ],
@@ -176,9 +176,9 @@ const def: GuideDefV2 = {
           'Mention how the edges held up since the last time.',
         ],
         [
-          'Read about {svc:line-up} to see how the edges fit with your usual cut.',
+          'Open the {svc:line-up} page to see how the edges fit with your usual cut.',
           'Look at the {link:hours} page, then plan the visit.',
-          'Tell your barber in {place} how many days the line stayed sharp.',
+          'Tell your barber how long the line stayed sharp.',
         ],
       ],
     },
@@ -186,7 +186,7 @@ const def: GuideDefV2 = {
       h: 'Keep in mind',
       variants: [
         [
-          'The edge softens a little every day, so do not worry if it looks different after a few days.',
+          'The edge softens a little as the hair grows out, so do not worry if it looks different after a few days.',
           'The shape is still there, and a quick visit brings it back.',
           'Compare the mirror with your photo before you decide.',
         ],
@@ -242,14 +242,14 @@ const def: GuideDefV2 = {
       ],
     },
     {
-      q: 'Can you tidy a line-up at home?',
+      q: 'What can you do about a line-up that has softened?',
       variants: [
         ['It is better to leave the edges to your barber.', 'A small slip on the hairline shows clearly.', 'Point out the spot and ask for a quick fix.'],
         ['You can comb the top and brush loose hair off the neck.', 'Leave the hairline and the neckline alone.', 'Ask your barber to even them out when you visit.'],
         ['The edge depends on a steady hand and a clear view.', 'The back is the hardest part to see.', 'Take a photo of any spot that bothers you and show it.'],
-        ['If you really want to try, go slowly and stop early.', 'Taking more off is easy, and putting it back is not.', 'Ask your barber to look it over afterwards.'],
-        ['A quick edge tidy is something many barbers can do between full cuts.', 'Ask if that is an option, and say what you want tidied.', 'Check the {link:contact} page for the way to ask.'],
-        ['Think of home care as the top and the loose ends.', 'Everything else belongs in the chair.', 'Tell your barber what you did, so nobody is surprised.'],
+        ['Start by checking the shape in the mirror and noting what bothers you.', 'Then ask your barber whether a refresh is worth it now or later.', 'Taking more off is easy, and putting it back is not.'],
+        ['A barber can often do a quick edge tidy between full cuts.', 'Ask if that is an option, and say what you want tidied.', 'Check the {link:contact} page for the way to ask.'],
+        ['Think of your own care as the top and the loose ends.', 'Everything else belongs in the chair.', 'Tell your barber what you noticed, so nobody is surprised.'],
       ],
     },
   ],

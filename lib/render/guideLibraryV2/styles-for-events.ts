@@ -8,23 +8,23 @@ const def: GuideDefV2 = {
     'Cuts that suit weddings and photos',
     'Choosing a cut for a formal occasion',
     'A guide to dressy haircuts in {place}',
-    'Dressy styles to ask for at {shop}',
+    'Dressy styles to ask for, from a side part to a crop',
   ],
   blurbs: [
     'Read which cuts and finishes suit formal events and photos.',
     'See dressy haircut ideas for a formal event in {place}.',
     'Learn which styles hold their shape for weddings, dinners and photos.',
     'Find a finish for a formal event and know what to ask for.',
-    'Read what to ask for at {shop} when the cut is for a dressy occasion.',
+    'Read what to ask for when the cut is for a dressy occasion.',
     'Compare a few classic shapes for a formal day.',
   ],
   descriptions: [
     'Read which cuts and finishes suit formal events and photos, and what to say in the chair.',
     'Dressy haircut ideas for weddings and formal dinners in {place}, with tips on the finish.',
-    'Learn which classic shapes hold up for photos and what to ask for at {shop}.',
+    'Learn which classic shapes hold up for photos and what to ask for in the chair.',
     'A short guide to formal event styles: the side part, the slick back, a tidy crop and more.',
     'See how to pick a cut for a formal day in {place} and describe it clearly.',
-    'Choose a formal style and know how to ask for it at {shop} in {place}.',
+    'Choose a formal style and know how to ask for it in {place}.',
   ],
   allow: [],
   svcGuides: ['haircut'],
@@ -53,8 +53,8 @@ const def: GuideDefV2 = {
         ],
         [
           'A formal day usually means a long day, so choose a shape that keeps itself together.',
-          'Hair that stays in place through wind, a hat and a few hours of hugging is a good sign.',
-          'Talk it through with your barber at {shop} and ask which style suits the way your hair grows.',
+          'Hair that stays in place through wind, a hat and a long day of hugging is a good sign.',
+          'Talk it through with your barber and ask which style suits the way your hair grows.',
         ],
         [
           'Think of the style as part of the outfit.',
@@ -150,7 +150,7 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Check the {link:hours} page before you choose a time.',
           'Plan the trip to {shop} in {place} so you arrive on time.',
         ],
@@ -172,7 +172,7 @@ const def: GuideDefV2 = {
         [
           'Plan the trip to {shop} with a little time to spare.',
           'Keep the {link:location} page handy for the way there.',
-          'Read about {svc:haircut} before you decide on the style.',
+          'The {svc:haircut} page is worth a look before you pick the style.',
         ],
         [
           'Think about the whole visit, from the trip to {shop} in {place} to the finish you want.',
@@ -245,7 +245,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Yes, it is worth mentioning, because the neckline shows in every back view.', 'Ask whether you want it rounded or squared, and look at a photo together.', 'Check it in the mirror before you leave.'],
         ['A clean neckline can be the difference between a polished cut and a rough one.', 'Describe the shape you want, or show a photo.', 'Ask your barber how long it will stay tidy.'],
-        ['Most barbers will finish the neckline as part of the cut, but it helps to say what you like.', 'Say if you want it sharp or soft.', 'Mention your collar, because it changes where the line sits.'],
+        ['A barber will often finish the neckline as part of the cut, but it helps to say what you like.', 'Say if you want it sharp or soft.', 'Mention your collar, because it changes where the line sits.'],
         ['Think about how the neckline will look with your outfit.', 'A high collar and an open neck call for slightly different finishes.', 'Ask for what suits your outfit.'],
         ['Ask your barber to explain the options before the cutting starts.', 'Each shape ages differently as the hair grows out.', 'Choose the one you can keep tidy.'],
         ['Say so early if you care about the back of your neck.', 'It is a small detail with a big effect in photos.', 'Confirm the plan, then check the result.'],

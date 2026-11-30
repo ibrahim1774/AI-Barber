@@ -175,7 +175,7 @@ const def: GuideDefV2 = {
         [
           'Use {phone} if you have a question about when to book the next visit.',
           'Describe the signs you have noticed in the mirror.',
-          'Plan the trip to {shop} once you know what you want.',
+          'Plan the trip to {shop} in {place} when you have decided what you want.',
         ],
         [
           'Find the way to {shop} on the {link:location} page.',
@@ -184,7 +184,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask a question before you choose a time.',
-          'Read about {svc:haircut} on its own page, then decide how much change you want.',
+          'Look at the {svc:haircut} page, then decide how much change you want.',
           'Plan the visit for when the shape has slipped.',
         ],
       ],

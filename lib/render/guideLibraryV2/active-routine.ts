@@ -8,20 +8,20 @@ const def: GuideDefV2 = {
     'A low-fuss cut for a busy, active life',
     'Cuts that work with helmets and caps',
     'An active routine haircut guide for {place}',
-    'Active routine cuts at {shop}',
+    'Active routine cuts, from training to work',
   ],
   blurbs: [
     'Read how to choose a cut that suits sport, work and exercise.',
     'See haircut ideas for an active routine in {place}.',
     'Learn which cuts cope with helmets, caps and long days on your feet.',
     'Find a low-fuss cut and know what to say in the chair.',
-    'Read what to ask for at {shop} when you train, play or work hard.',
+    'Read what to ask for when you train, play or work hard.',
     'Compare a few easy shapes for busy, active days.',
   ],
   descriptions: [
     'Read how to choose a cut that suits sport, work and exercise, and what to say in the chair.',
     'Haircut ideas for an active routine in {place}: short sides, a manageable top and a neat neckline.',
-    'Learn how to ask for a cut at {shop} that copes with helmets, caps and hard days.',
+    'Learn how to ask for a cut that copes with helmets, caps and hard days.',
     'A short guide to low-fuss cuts for training, work and play, with plain words to use.',
     'Plan a cut in {place} that stays in place when you move and know how to describe it.',
     'Choose a shape that copes with a helmet or a cap and see how to describe it clearly.',
@@ -33,12 +33,12 @@ const def: GuideDefV2 = {
       variants: [
         [
           'If you move a lot, you want a cut that stays out of the way.',
-          'Short sides, a clean back and a top you can fix in a minute are the usual starting point.',
+          'Short sides, a clean back and a top you can fix with a quick comb are the usual starting point.',
           'Tell your barber what you do, and the cut can be planned around it.',
         ],
         [
           'Sport and hard work ask a lot of your hair.',
-          'A helmet, a cap or a headband presses it down, and sweat and wind push it about.',
+          'A helmet, a cap or a headband presses it down, and wind and movement push it about.',
           'A cut with a simple shape and a bit of texture copes with that better than one that depends on careful styling.',
         ],
         [
@@ -49,10 +49,10 @@ const def: GuideDefV2 = {
         [
           'A good active cut is easy to wash, easy to dry and quick to reshape.',
           'That usually means a length you can handle without a mirror.',
-          'Show your barber at {shop} what you have in mind and ask what suits your hair type.',
+          'Show your barber what you have in mind and ask what suits your hair type.',
         ],
         [
-          'Most people on the move prefer a cut that needs no daily effort.',
+          'People on the move often prefer a cut that needs little effort.',
           'A crew cut, a buzz cut or a short textured crop all fit that description.',
           'A longer cut works too, as long as you can tie it back or push it aside quickly.',
           'Choose the length you actually like, and plan the rest around it.',
@@ -80,7 +80,7 @@ const def: GuideDefV2 = {
           'A short side part is easy to reset with a comb.',
         ],
         [
-          'Think about sweat and wet hair after a workout.',
+          'Think about wet hair after a workout.',
           'A shorter length dries faster and does not cling.',
           'Ask for a shape that looks fine when the hair is damp.',
           'Ask your barber how to wash and dry the cut quickly.',
@@ -151,7 +151,7 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Check the {link:hours} page before you choose a time.',
           'Plan the trip to {shop} in {place} so you arrive without a rush.',
         ],
@@ -177,7 +177,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the {link:hours} page and plan a visit that fits your week.',
-          'Read about {svc:haircut} before you settle on a style.',
+          'Open the {svc:haircut} page before you settle on a style.',
           'Ask your barber how long the cut will hold its shape.',
         ],
       ],
@@ -246,7 +246,7 @@ const def: GuideDefV2 = {
       variants: [
         ['It depends on the style and on how short you wear it.', 'Look at the neckline and the sides in the mirror, because they show the change first.', 'Ask your barber what rhythm suits your cut.'],
         ['Shorter cuts tend to need a visit more often, because the shape shows when it grows out.', 'Longer cuts forgive more.', 'Plan the next visit before you leave.'],
-        ['If you sweat a lot, you will notice the cut losing its shape sooner.', 'That is a good sign it is time for a tidy-up.', 'Say so to your barber.'],
+        ['If you train hard, you will notice the cut losing its shape sooner.', 'That is a good sign it is time for a tidy-up.', 'Say so to your barber.'],
         ['Think about when the cut starts to bother you.', 'That is usually a better guide than a calendar.', 'Ask your barber to tell you what to look for.'],
         ['Set a rough rhythm, such as every few weeks, and adjust it as you learn.', 'A short cut and a hard routine may need a shorter gap.', 'Check the {link:hours} page for a time that fits.'],
         ['Take a photo of the cut when it is fresh.', 'Compare it with how it looks a while later.', 'That shows you how long it holds.'],

@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   titles: [
     'A line-up step by step',
     'How a line-up goes in {place}',
-    'Line-up tutorial for {shop}',
+    'A line-up tutorial in plain words',
     'The steps of a line-up',
     'Hairline, temples and neckline: a line-up guide',
     'What happens in a line-up',
@@ -20,11 +20,11 @@ const def: GuideDefV2 = {
   ],
   descriptions: [
     'Follow a line-up step by step: the hairline, the temples and the neckline, and what to say at each one.',
-    'Read how a line-up goes in the chair at {shop} in {place}, from the first look in the mirror to the last check.',
+    'Read how a line-up goes in the chair in {place}, from the first look in the mirror to the last check.',
     'A short tutorial on the steps of a line-up, with the points where you can ask for a change.',
     'Learn the order of a line-up and how to describe the shape you want at the front, the sides and the neck.',
     'Plan a line-up in {place}: what happens first, what comes next and what to check at the end.',
-    'Read what a barber usually does for an edge-up, then plan what to ask for at {shop}.',
+    'Read what a barber usually does for an edge-up, then plan what to ask for.',
   ],
   allow: ['line-up'],
   svcGuides: ['line-up'],
@@ -44,7 +44,7 @@ const def: GuideDefV2 = {
         [
           'People call it an edge-up or a shape-up, and the steps are the same.',
           'It starts with a look at your hairline, because the shape of the front decides how the rest is done.',
-          'Plan a few words about that shape before you sit down at {shop} in {place}.',
+          'Plan a few words about that shape before the trip to {shop} in {place}.',
         ],
         [
           'A line-up can go on its own, or at the end of a haircut.',
@@ -154,7 +154,7 @@ const def: GuideDefV2 = {
       h: 'Plan your visit',
       variants: [
         [
-          'Read about {svc:line-up} on its own page before you decide.',
+          'Open the {svc:line-up} page before you decide.',
           'Look for {shop} at {address} when you plan the trip.',
           'Check the {link:hours} page before you set out.',
         ],
@@ -175,7 +175,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Keep the {link:location} page handy for the way to {shop}.',
-          'Read about {svc:line-up} to see how the shop describes the edges.',
+          'Open the {svc:line-up} page to see what a line-up covers.',
           'Think about the shape you want before you set out.',
         ],
         [
@@ -228,7 +228,7 @@ const def: GuideDefV2 = {
         ['A line-up is a sharp outline along the hairline, the temples and the neckline.', 'It is also called an edge-up or a shape-up.', 'It frames the cut and gives the edges a clean line.'],
         ['It is a short service that shapes the edges of a cut.', 'A barber often uses trimmers or clippers to draw the outline.', 'It can be done alone or at the end of a haircut.'],
         ['Think of a line-up as a frame around the haircut.', 'The front, the sides and the back of the neck each get a clear edge.', 'Describe the shape you want for each part.'],
-        ['The name covers a few things: the front hairline, the temples and the neck.', 'Different shops use slightly different words, so describe what you want.', 'Show a photo to avoid a mix-up.'],
+        ['The name covers a few things: the front hairline, the temples and the neck.', 'Different people use slightly different words, so describe what you want.', 'Show a photo to avoid a mix-up.'],
         ['A line-up is about edges, not length.', 'You can keep the same length on top and still get a sharper outline.', 'Say whether you want the line-up alone or with a cut.'],
         ['It is a quick way to freshen a cut between full haircuts.', 'Ask your barber if that is an option.', 'Say that you only want the edges.'],
       ],
@@ -249,7 +249,7 @@ const def: GuideDefV2 = {
       variants: [
         ['It is usually quicker than a full haircut.', 'The time depends on the shape you choose and on how careful your barber is.', 'Ask when you book if the timing matters to you.'],
         ['A line-up is a short job, but a good one is not rushed.', 'Allow a little extra time for the mirror check at the end.', 'Plan to arrive without a rush.'],
-        ['The hairline and the temples take the longest, because both sides need to match.', 'The neckline is usually quick.', 'Sit still, and it goes faster.'],
+        ['The hairline and the temples often take the longest, because both sides need to match.', 'The neckline is usually quick.', 'Sit still, and it goes faster.'],
         ['If you have a photo, it saves time at the start.', 'A clear request means fewer changes later.', 'Say what you want in plain words.'],
         ['Timing depends on the shop and the day.', 'Check the {link:hours} page and ask on the {link:contact} page if you need an answer.', 'A call or a message is a good way to check.'],
         ['A line-up on its own is short, and one with a haircut takes longer.', 'Say which you want when you book.', 'Plan your day around that.'],

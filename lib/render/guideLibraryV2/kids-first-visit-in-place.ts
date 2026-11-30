@@ -9,21 +9,21 @@ const def: GuideDefV2 = {
     'A first haircut visit for your child',
     'Your child\'s first haircut in {place}',
     'Preparing a child for a first haircut',
-    'A first haircut at {shop}',
+    'A first haircut for your child',
     'A first haircut guide for parents in {place}',
     'How to plan a first haircut for your child',
   ],
   blurbs: [
     'Learn how to prepare a child for a first haircut.',
     'Read how to plan a first haircut in {place}.',
-    'See what to say and what to bring for a first haircut at {shop}.',
+    'See what to say and what to bring for a first haircut.',
     'Read how to keep a first haircut simple for a child.',
     'Plan a child\'s first haircut with a few simple steps.',
     'Learn what to tell your child before a first haircut.',
   ],
   descriptions: [
     'Learn how to prepare a child for a first haircut: what to say at home, what to bring and what to ask in the chair.',
-    'Read a short guide to a first haircut at {shop} in {place}, with advice for the child and for the parent.',
+    'Read a short guide to a first haircut in {place}, with advice for the child and for the parent.',
     'Plan a first haircut in {place}: talk to your child beforehand, bring a photo and tell the barber what your child likes.',
     'Read what to say to your child before a first haircut, and what to ask when you sit down.',
     'Learn how to make a first haircut simple for a child, from the plan at home to the look in the mirror at the end.',
@@ -34,7 +34,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Plan a first haircut around your child, not around the cut.',
-          'Talk about the visit a day or two before, and keep it short and cheerful.',
+          'Talk about the visit a few days before, and keep it short and cheerful.',
           'Bring a photo of the cut you want, and tell the barber what your child likes.',
         ],
         [
@@ -157,7 +157,7 @@ const def: GuideDefV2 = {
           'Leave early, so your child has time to look around.',
         ],
         [
-          'Read about {svc:kids-cut} on its own page before you decide.',
+          'Open the {svc:kids-cut} page before you decide.',
           'Find the way to {shop} on the {link:location} page.',
           'Choose the cut first, then plan the trip.',
         ],
@@ -173,7 +173,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the {link:location} page for the way to {shop} in {place}.',
-          'Read about {svc:kids-cut} on its own page, and think about the cut your child needs.',
+          'Open the {svc:kids-cut} page, and think about the cut your child needs.',
           'Tell your child about the trip on the way.',
         ],
         [

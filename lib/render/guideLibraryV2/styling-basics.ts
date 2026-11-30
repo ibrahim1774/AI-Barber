@@ -8,22 +8,22 @@ const def: GuideDefV2 = {
     'How to style a haircut at home',
     'A simple morning styling routine',
     'Styling your cut between visits',
-    'Easy styling ideas from {shop}',
+    'Easy styling ideas for a fresh cut',
   ],
   blurbs: [
     'Read general ideas for styling hair at home.',
     'Learn a simple morning routine for the cut you just got in {place}.',
     'See how drying and combing shape a haircut.',
     'Read how much styling a cut really needs.',
-    'Learn what to ask your barber at {shop} about styling.',
+    'Learn what to ask your barber about styling.',
     'Read a short guide to styling without fuss.',
   ],
   descriptions: [
     'Read general ideas for styling hair at home, from drying to combing, and learn what to ask your barber.',
     'A simple styling routine for the cut you get in {place}.',
     'Learn how drying and combing shape a haircut at home.',
-    'Read how much styling a cut needs, and what to ask your barber at {shop}.',
-    'Short, plain styling tips for the days between visits to {shop}.',
+    'Read how much styling a cut needs, and what to ask your barber.',
+    'Short, plain styling tips for the days between visits in {place}.',
     'Read a short guide to everyday styling without fuss.',
   ],
   allow: [],
@@ -38,7 +38,7 @@ const def: GuideDefV2 = {
         [
           'A good cut does half of the styling for you, because the shape falls where it should.',
           'The rest is how you dry it, how you comb it and how much you fuss with it.',
-          'Read the ideas below, then ask your barber at {shop} what suits your hair.',
+          'Read the ideas below, then ask your barber what suits your hair.',
         ],
         [
           'Styling is mostly about which way the hair lies.',
@@ -98,7 +98,7 @@ const def: GuideDefV2 = {
         [
           'Point the dryer from above instead of from below, so the hair lies flat instead of puffing up.',
           'Keep the dryer moving, so no spot gets all the heat.',
-          'Switch to a cooler setting at the end if your dryer has one.',
+          'Switch to a lower heat setting at the end if your dryer has one.',
           'Finish with a comb so the lines stay in place.',
         ],
       ],
@@ -113,7 +113,7 @@ const def: GuideDefV2 = {
           'Finish with a quick comb or a brush, and leave it alone.',
         ],
         [
-          'Check your hair in the mirror and see how it fell overnight.',
+          'Check your hair in the mirror and see how it fell while you slept.',
           'Wet only the parts that need to be reset.',
           'Comb those parts back into place.',
           'Dry them the way you combed.',
@@ -141,7 +141,7 @@ const def: GuideDefV2 = {
           'Ask your barber how they would style your cut.',
           'Watch which way they comb and dry.',
           'Copy that way of working at home, one step at a time.',
-          'Ask if you missed anything the next time you visit {shop}.',
+          'Ask if you missed anything at your next visit.',
         ],
       ],
     },
@@ -149,7 +149,7 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Ask for styling tips when you visit {shop} in {place}.',
+          'Ask for styling tips at your next visit in {place}.',
           'Look at the {link:hours} page before you choose a time.',
           'Show your barber how you style it now, and ask what to change.',
         ],
@@ -159,7 +159,7 @@ const def: GuideDefV2 = {
           'Plan a visit to {shop} in {place} when the shape starts to wear off.',
         ],
         [
-          'Find {shop} at {address} when it is time for a fresh cut.',
+          'Look for {shop} at {address} when it is time for a fresh cut.',
           'Tell your barber how much time you want to spend on your hair each morning.',
           'Ask for a cut that suits that time.',
         ],
@@ -170,11 +170,11 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask a question first.',
-          'Read about {svc:haircut} on its own page before you choose the cut.',
+          'Read the {svc:haircut} page before you choose the cut.',
           'Plan the trip when you have time to chat about styling.',
         ],
         [
-          'Check the {link:hours} page, then visit {shop} in {place} when it suits you.',
+          'Check the {link:hours} page, then plan the trip to {shop} in {place} when it suits you.',
           'Ask your barber how to style your cut on a busy morning.',
           'Ask which tool makes the biggest difference.',
         ],
@@ -205,7 +205,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Keep your routine short, and you are more likely to stick with it.',
-          'A few minutes each morning beats a long effort once a week.',
+          'A few minutes each morning beats a long effort now and then.',
           'Ask your barber what the shortest routine is for your cut.',
         ],
         [
@@ -220,7 +220,7 @@ const def: GuideDefV2 = {
     {
       q: 'How long should styling take each morning?',
       variants: [
-        ['A short cut can take only a couple of minutes.', 'Longer styles need a little more time with a dryer and a brush.', 'Ask your barber how long your cut should take.'],
+        ['A short cut can take only a short while.', 'Longer styles need a little more time with a dryer and a brush.', 'Ask your barber how long your cut should take.'],
         ['It depends on the length and the shape, and most people settle on a quick routine.', 'If it takes more than a few minutes, the cut may be wrong for you.', 'Mention that to your barber at the next visit.'],
         ['Think about the time you are happy to spend, and tell your barber.', 'A good barber can pick a cut that fits that time.', 'Ask what to expect from the style you choose.'],
         ['A quick comb is enough for many cuts.', 'A cut that needs drying and shaping asks for more time.', 'Be honest about your routine when you choose a style.'],

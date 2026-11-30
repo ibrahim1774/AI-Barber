@@ -5,7 +5,7 @@ const def: GuideDefV2 = {
   titles: [
     'How to ask for the cut you want',
     'Asking for a cut in {place}',
-    'Describe the cut you want at {shop}',
+    'Describe the cut you want',
     'Words and photos for your next cut',
     'A guide to describing a cut in {place}',
     'Say what you want from your cut',
@@ -13,16 +13,16 @@ const def: GuideDefV2 = {
   blurbs: [
     'Learn how to describe the cut you have in mind.',
     'Learn how to ask for the cut you want in {place}.',
-    'Read how to explain a cut to your barber at {shop}.',
+    'Read how to explain a cut to your barber.',
     'See which words and photos get your barber on the same page.',
     'Read how to describe the sides, the back and the length.',
     'Plan what to say before you sit down in {place}.',
   ],
   descriptions: [
     'Learn how to ask for the cut you want, with a photo, plain words for the length and a few questions for your barber.',
-    'Read how to describe a cut at {shop} in {place}: the sides, the back, the top and the finish.',
+    'Read how to describe a cut in {place}: the sides, the back, the top and the finish.',
     'Read a short guide to asking for a cut in {place}, with advice on photos and plain words for length.',
-    'Read how to explain the cut you want, one part at a time, before you sit down at {shop}.',
+    'Read how to explain the cut you want, one part at a time, before you sit down in the chair.',
     'Plan what to say about the sides, the back and the neckline before you visit {shop}.',
     'Use photos and plain words to describe the cut you want, then agree the plan before the cutting starts.',
   ],
@@ -35,7 +35,7 @@ const def: GuideDefV2 = {
           'Start with a photo of the cut you want, because a picture shows the shape and the length faster than words do.',
           'Then add a few plain words about the sides, the back and the top.',
           'The photo and the words do more together than either one alone.',
-          'Bring both when you go to {shop} in {place}.',
+          'Bring both when you head out in {place}.',
         ],
         [
           'Words for length mean different things to different people, so point to a spot on your head or on a photo.',
@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
           'A clear request covers the sides, the back, the top and the finish.',
           'The finish is the neckline, the edge around the ears and the edge at the front.',
           'Say each part in turn, and ask your barber to say the plan back to you.',
-          'Treat this page as a checklist before you sit down at {shop}.',
+          'Treat this page as a checklist before you sit down in the chair.',
         ],
         [
           'If you have no photo, describe your current cut and say what you would change.',
@@ -62,7 +62,7 @@ const def: GuideDefV2 = {
           'Keep the plan in plain words that you both can repeat.',
         ],
         [
-          'Plan the cut before you go to {shop} in {place}, so the request is clear when you sit down.',
+          'Plan the cut before you head out in {place}, so the request is clear when you sit down.',
           'Jot down the length you want for each part, and bring the note along.',
           'Save a photo as well, so the words and the picture tell the same story.',
         ],
@@ -134,7 +134,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Save a photo and a short note on your phone.',
-          'Take both to {shop} in {place}.',
+          'Take both along when you head out in {place}.',
           'Show the photo when you sit down, and read the note line by line.',
           'Once the first part is done, look in the mirror and say what to adjust.',
         ],
@@ -162,7 +162,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:services} page to see which cuts you can ask for.',
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Once the cut is chosen, plan the trip to {shop} in {place}.',
         ],
         [
@@ -176,7 +176,7 @@ const def: GuideDefV2 = {
           'A relaxed visit is easier than a rushed one, so leave a little extra time.',
         ],
         [
-          'If you want that cut, read about {svc:fade} on its own page.',
+          'If you want that cut, open the {svc:fade} page.',
           'Look for {shop} at {address}.',
           'Have a photo ready on your phone when you arrive.',
         ],

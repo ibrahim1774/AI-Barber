@@ -99,7 +99,7 @@ const def: GuideDefV2 = {
           'Leave a little extra time, so you arrive without a rush.',
           'Check the details of the trip the day before.',
           'Keep a photo ready on your phone.',
-          'Walk in with the plan in mind and your questions ready.',
+          'Head to the chair with the plan in mind and your questions ready.',
         ],
       ],
     },
@@ -155,7 +155,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Find the way to {shop} on the {link:location} page.',
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Choose the cut first, then plan the trip.',
         ],
         [
@@ -170,7 +170,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look for {shop} at {address}.',
-          'If you want that cut, read about {svc:fade} on its own page.',
+          'If you want that cut, open the {svc:fade} page.',
           'Use the trip to think about what you want to say.',
         ],
         [

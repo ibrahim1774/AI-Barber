@@ -8,14 +8,14 @@ const def: GuideDefV2 = {
     'Trims and layers for long hair',
     'How to trim long hair without losing length',
     'Long hair at the barber',
-    'Long hair shape guide for {shop}',
+    'A plain guide to long hair shape',
     'Tidying long hair in {place}',
   ],
   blurbs: [
     'Read ideas for tidying long hair without losing its length.',
     'Learn how trims and layers keep long hair in shape.',
     'See what to say when you want to keep the length and lose the mess.',
-    'Plan a tidy for long hair before you visit {shop}.',
+    'Plan a tidy for long hair before the visit to {shop}.',
     'Read what to ask for when you want to keep long hair tidy in {place}.',
     'Find simple ways to hold the shape of long hair between visits.',
   ],
@@ -33,10 +33,10 @@ const def: GuideDefV2 = {
         [
           'Long hair still needs a cut now and then, and the point is to keep the length while fixing the shape.',
           'A trim takes a small amount off the ends, so the line stays tidy and the hair hangs evenly.',
-          'You can ask for just a tidy, and a good barber will stop where you say.',
+          'You can ask for just a tidy, and say where you want the barber to stop.',
         ],
         [
-          'Most people with long hair worry that a haircut will take too much.',
+          'If you have long hair, you may worry that a haircut will take too much.',
           'The way around that is to say how much you want to lose, and to show it with your fingers.',
           'Hold the spot you want the barber to cut to, and they can match it.',
         ],
@@ -107,12 +107,12 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read about {svc:haircut} to see what {shop} offers for a trim.',
+          'Read the {svc:haircut} page if you want a plain trim.',
           'Come with your hair the way you usually wear it.',
           'Tell your barber how much length you want to keep.',
         ],
         [
-          'Find {shop} at {address} when you are ready for a tidy.',
+          'Look for {shop} at {address} when you are ready for a tidy.',
           'Bring a photo of the length and shape you want.',
           'Plan a few minutes at the start to talk it through.',
         ],
@@ -132,7 +132,7 @@ const def: GuideDefV2 = {
           'Keep a photo of the cut on the day, to compare later.',
         ],
         [
-          'The {link:services} page shows what {shop} offers.',
+          'The {link:services} page has the full list to look through.',
           'Pick the cut that is closest to a trim, and mention that you are growing it out.',
           'Ask what a tidy would look like on your hair.',
         ],
@@ -169,7 +169,7 @@ const def: GuideDefV2 = {
         [
           'Remember that long hair shows every detail of the cut.',
           'A line that is a little off will be easy to see.',
-          'It is worth taking a minute to check it before you go.',
+          'It is worth taking a moment to check it before you go.',
         ],
       ],
     },

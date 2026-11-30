@@ -6,7 +6,7 @@ const def: GuideDefV2 = {
     'Trying a new barber',
     'Seeing a new barber in {place}',
     'Your first cut with a new barber',
-    'How to start with a new barber at {shop}',
+    'How to start with a new barber',
     'A guide to a new barber in {place}',
     'How to judge a first cut fairly',
   ],
@@ -14,17 +14,17 @@ const def: GuideDefV2 = {
     'Read ideas for a first visit with a new barber.',
     'Learn what to say to a new barber in {place}.',
     'See how to judge a first cut fairly.',
-    'Read what to ask when you sit down at {shop}.',
+    'Read what to ask when you sit down in the chair.',
     'Plan a first visit with a new barber.',
     'Learn how to start a new routine in {place}.',
   ],
   descriptions: [
     'Read ideas for a first visit with a new barber: what to say, what to ask and how to judge the cut fairly.',
-    'Read what to say to a new barber at {shop} in {place}, and what to look at once the cut is done.',
+    'Read what to say to a new barber in {place}, and what to look at once the cut is done.',
     'Learn how to explain your cut to a new barber, and how to judge a first cut with a fair eye.',
     'Read a short guide to sitting down with a new barber in {place}, with questions to ask and photos to bring.',
     'See what a new barber needs to know about your hair, and what to check before you stand up.',
-    'Plan a first cut with a new barber at {shop}: the photo, the notes and the questions.',
+    'Plan a first cut with a new barber: the photo, the notes and the questions.',
   ],
   allow: [],
   blocks: {
@@ -158,7 +158,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:services} page to see the cuts you can ask for.',
-          'Read about {svc:haircut} on its own page before you decide.',
+          'Open the {svc:haircut} page before you decide.',
           'Once the cut is chosen, plan the trip to {shop} in {place}.',
         ],
         [
@@ -172,7 +172,7 @@ const def: GuideDefV2 = {
           'Leave a little room to spare.',
         ],
         [
-          'If you want that cut, read about {svc:fade} on its own page.',
+          'If you want that cut, open the {svc:fade} page.',
           'Look for {shop} at {address}.',
           'Keep a photo ready on your phone when you arrive.',
         ],
