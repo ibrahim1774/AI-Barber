@@ -208,6 +208,10 @@ describe('cleanSeoGuides and stampSeoGuides', () => {
 
 describe('V1 text under the stamp', () => {
   it('is noindex,follow on every guide page and the hub, in no sitemap (V1 has no shop facts), but still counts toward 21', () => {
+    // The written V2 topics are taken out for this test: it is about V1 text only.
+    const saved = { ...GUIDE_LIBRARY_V2 };
+    for (const k of Object.keys(saved)) delete (GUIDE_LIBRARY_V2 as Record<string, unknown>)[k];
+    try {
     for (const spec of [WEB_SIX, IOS_SIX, PRE_V2_SIX]) {
       const d = stampedSite(spec);
       const b = bundle(d);
@@ -217,5 +221,6 @@ describe('V1 text under the stamp', () => {
       expect(b.sitemap ?? '').not.toContain('/guides/');
       expect(b.pages.length).toBe(21);
     }
+    } finally { Object.assign(GUIDE_LIBRARY_V2, saved); }
   });
 });

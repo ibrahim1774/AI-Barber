@@ -1,7 +1,7 @@
 // V2 guide topic `first-visit-in-place`: the MODEL topic for the writers (docs/guide-writer-brief.md). Check it with
 //   npx tsx scripts/check-guide-topic.ts first-visit-in-place
-// Why it reads like this: every sentence is advice for the reader, in an approved shape, with no claim about the shop beyond what a token resolves to. The six wordings of a block are
-// six different ANGLES on the same job (not six rewrites of one text): different order, different lead sentence, different sentence shapes, different details.
+// Why it reads like this: a friendly barber talking to a new customer. Every sentence is advice, with no claim about the shop beyond what a token resolves to. The six wordings of a
+// block are six different ANGLES on the same job (not six rewrites of one text): a different first idea, a different order, different sentence shapes, different details.
 import type { GuideDefV2 } from '../guideLibraryV2.js';
 
 const def: GuideDefV2 = {
@@ -36,40 +36,39 @@ const def: GuideDefV2 = {
         // 0: starts from the cut
         [
           'Plan your first visit to {shop} in {place} with a photo of the cut you want.',
-          'A first visit is simple when you know the cut you want.',
-          'Start with the cut you want, then move on to the details.',
+          'A first visit is simple when you know what you are after.',
+          'Start with the cut, then sort out the details: how short on the sides, how much to keep on top, and how you like to style it.',
         ],
         // 1: starts from the unknown
         [
-          'A first visit means a new chair, a new barber and a few questions you may not have thought about yet.',
-          'Decide on the cut you want before you sit down.',
-          'Think about the sides, the back and the length you want to keep, and note what you like about your current cut.',
-          'Plan the trip to {shop} in {place} when the cut is settled.',
+          'A first visit means a new chair, a new barber and a few questions you might not have thought about yet.',
+          'Decide on the cut before you sit down, and think about what you like and do not like about your current one.',
+          'Then plan the trip to {shop} in {place} so you arrive without a rush.',
         ],
-        // 2: a short definition, then the reader's part
+        // 2: a short chat
         [
           'This page is a short guide to a first visit in {place}.',
-          'A first visit is a conversation between you and your barber.',
-          'Describe the cut you want, and ask your barber the questions you have.',
+          'A haircut is a conversation between you and your barber, and most of the work happens in the first minute.',
+          'Describe the cut you want, mention anything that bothers you about your hair, and ask whatever comes to mind.',
         ],
         // 3: starts from what to bring
         [
-          'Bring a photo of the cut you like and a clear idea of the length.',
-          'Note how you style your hair, and mention it when you sit down.',
-          'These details are what a new barber needs to know first.',
+          'Bring a photo of a cut you like and a rough idea of the length.',
+          'Add a note about how you style your hair, and mention it when you sit down.',
+          'Those details tell a new barber where to start, and the rest is easy to sort out in the chair.',
           'Plan the trip to {shop} before the visit.',
         ],
         // 4: starts from the nerves
         [
-          'Describe what you see in a photo or in the mirror, in plain words.',
-          'Say what you would change, and ask your barber to explain the terms you do not know.',
-          'Ask questions at any point, and say so early if something is not what you pictured.',
+          'Nobody expects you to know the names of every cut.',
+          'Describe what you see in a photo or in the mirror, in plain words, and say what you would change.',
+          'If a term is new to you, ask your barber to explain it, and speak up early if the cut is heading somewhere you did not expect.',
         ],
         // 5: starts from the place
         [
-          'Choose a barber in {place} by reading the page, checking the details and planning ahead.',
-          'Check the {link:hours} page and the {link:location} page before you set out.',
-          'Decide on the cut you want, so the chair time goes to the details.',
+          'Choosing a barber in {place} is easier when you read the page, check the details and plan ahead.',
+          'Look at the {link:hours} page and the {link:location} page before you set out.',
+          'Then decide on the cut, so the time in the chair goes on the details instead of the basics.',
         ],
       ],
     },
@@ -79,44 +78,44 @@ const def: GuideDefV2 = {
         // 0: what to say
         [
           'Say how short you want the sides and the back.',
-          'Tell your barber which cut you want and how you style your hair.',
-          'Mention any spot where the hair sits oddly.',
-          'Confirm the plan with your barber before the cutting starts.',
+          'Tell your barber what you want to keep on top, and how you style it.',
+          'Mention any spot where the hair sits oddly, like a cowlick or a double crown.',
+          'Confirm the plan before the cutting starts.',
         ],
         // 1: photos
         [
           'Bring a photo of the cut you have in mind.',
-          'Show a photo if you can, and say which part of it you like.',
-          'Point out any part of the photo that does not suit your hair type.',
-          'Keep another photo ready in case you want to show a different angle.',
+          'Point out the part of the photo you like, and the part you do not.',
+          'Keep a second photo ready in case you want to show another angle.',
+          'Remember that hair is different from head to head, so treat a photo as a starting point.',
         ],
         // 2: ask the barber
         [
           'Ask your barber to explain any term you do not know.',
-          'Ask which length your barber suggests for your hair type.',
-          'Ask how to care for the cut at home.',
-          'Ask for a change before you stand up if something needs adjusting.',
+          'Ask which length suits your hair type, and why.',
+          'Ask how to style the cut at home.',
+          'Before you stand up, ask for any change you want.',
         ],
         // 3: before you sit down
         [
-          'Decide on the length for the sides, the back and the upper hair.',
+          'Decide how much to take off the sides, the back and the top.',
           'Think about the neckline and the finish around the ears.',
           'Wear a collar that sits low, so the neck stays clear for the cut.',
-          'Choose a cut that suits your hair type, and ask for advice if you are unsure.',
+          'If you are not sure about a style, say so and ask for advice.',
         ],
         // 4: during the cut
         [
           'Speak up during the cut if something is not what you pictured.',
           'Sit still around the ears and the neckline.',
-          'Say if the plan changes, so the cut still matches what you want.',
+          'If your plans change halfway, say so, and your barber can adjust the rest of the cut.',
           'Ask questions at any point.',
         ],
         // 5: at the end
         [
           'Look at the cut in the mirror from the front, the sides and the back.',
-          'Ask about any part you want to adjust before you stand up.',
-          'Ask how to style the cut yourself.',
-          'Say if you want the same cut next time, and ask for the details to be noted.',
+          'Ask about anything you want adjusted before you stand up.',
+          'Ask how to style it yourself, and what to say next time to get the same cut.',
+          'If you like it, say so, and a barber will often note the details for your next visit.',
         ],
       ],
     },
@@ -138,29 +137,29 @@ const def: GuideDefV2 = {
           'Confirm the plan before the cutting starts.',
         ],
         [
-          'Think about how you style your hair, and note it down.',
-          'Plan the trip to {shop} in {place} with a little room to spare.',
+          'Think about how you style your hair, and make a note of it.',
+          'Plan the trip to {shop} in {place} with a little time to spare.',
           'Take a seat and explain the cut, one part at a time.',
-          'Check the cut in the mirror as the work goes on.',
+          'Keep an eye on the mirror as the cut takes shape, and speak up if you want a change.',
         ],
         [
-          'Pick the cut, then write down the details you want to mention.',
+          'Pick the cut, then jot down the details you want to mention.',
           'Look at the {link:location} page for the way to {shop}.',
-          'Tell your barber what you like about your current cut.',
+          'Tell your barber what you like about your current cut and what bugs you about it.',
           'Ask questions while the cut is under way.',
-          'Ask how to care for the cut before you stand up.',
+          'Ask how to look after the cut before you stand up.',
         ],
         [
-          'Start with the sides and the back, and decide how short you want them.',
-          'Decide how much length to keep for the upper hair.',
+          'Start with the sides and the back, and decide how short to go.',
+          'Move on to the top, and decide how much length to keep.',
           'Choose the finish for the neckline and around the ears.',
           'Bring those choices to the chair and say them in that order.',
         ],
         [
           'Arrive with the cut in mind and a photo if you have one.',
           'Describe the cut in your own words before your barber starts.',
-          'Look at the sides and the back in the mirror when the cut is done.',
-          'Say what you would like to change, and ask for the same cut next time if the cut suits you.',
+          'When the cut is done, look at the sides and the back in the mirror.',
+          'Say what you would change, and ask for the same cut next time if you like it.',
         ],
       ],
     },
@@ -175,17 +174,17 @@ const def: GuideDefV2 = {
         [
           'Find the way to {shop} on the {link:location} page.',
           'Read about {svc:haircut} on its own page before you decide.',
-          'Choose the cut, then plan the trip.',
+          'Choose the cut first, then plan the trip.',
         ],
         [
           'Look at the {link:hours} page before you choose a time.',
           'Use {phone} if you have a question about the visit.',
-          'Plan the trip to {shop} in {place} with a little room to spare.',
+          'Plan the trip to {shop} in {place} with a little time to spare.',
         ],
         [
           'Check the {link:location} page, then plan the trip.',
           'Read the {link:services} page to see the cuts you can ask for.',
-          'Think about the visit before you set out.',
+          'Think about the whole visit before you set out, from the way there to the cut you want.',
         ],
         [
           'Read the {link:contact} page if you have a question before the visit.',
@@ -208,9 +207,9 @@ const def: GuideDefV2 = {
           'Ask how to care for the cut at home.',
         ],
         [
-          'Decide on the cut you want before you sit down.',
+          'Decide on the cut before you sit down.',
           'Say how short you want the sides and the back.',
-          'A first visit is also a chance to ask questions.',
+          'A first visit is also a chance to ask questions, so use it.',
         ],
         [
           'Show a photo if you can, and say which part of it you like.',
@@ -219,7 +218,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Bring a photo of the cut you have in mind.',
-          'Use plain words for length, such as short, medium or long.',
+          'Plain words for length work fine: short, medium or long.',
           'Ask your barber to explain any term you do not know.',
         ],
         [
@@ -228,9 +227,9 @@ const def: GuideDefV2 = {
           'Ask which length suits your hair type before you decide.',
         ],
         [
-          'Describe the cut in a few plain sentences.',
-          'Mention the sides, the back, the upper hair and the neckline.',
-          'Speak up early, because small changes are simple to make at the start.',
+          'Be ready to describe the cut in a few plain sentences.',
+          'Mention the sides, the back, the top and the neckline.',
+          'Speak up early, because small changes are easy to make at the start.',
         ],
       ],
     },
@@ -239,21 +238,21 @@ const def: GuideDefV2 = {
     {
       q: 'What should you bring to a first visit?',
       variants: [
-        ['Bring a photo of the cut you have in mind.', 'Bring a clear idea of the length for the sides, the back and the upper hair.', 'Bring a note about how you style your hair.'],
-        ['A photo is a useful thing to bring, because it shows the shape and the length at a glance.', 'If you have no photo, describe the cut in plain words.', 'Describe what you like about your current cut.'],
-        ['Bring yourself and a clear idea of the cut.', 'Note the finish you want around the neckline.', 'Bring any question you want to ask.'],
+        ['Bring a photo of the cut you have in mind.', 'Bring a clear idea of the length for the sides, the back and the top.', 'Bring a note about how you style your hair.'],
+        ['A photo is the most useful thing to bring, because it shows the shape and the length at a glance.', 'If you have no photo, describe the cut in plain words.', 'Add what you like about your current cut.'],
+        ['Bring yourself and a clear idea of the cut.', 'A photo helps, and so does a short note about the finish you want around the neckline.', 'Bring any question you want to ask.'],
         ['Think about the cut, the length and your styling routine.', 'Bring a photo that shows the cut, and say which part of it you like.', 'Keep another photo ready for a different angle.'],
-        ['Start with a photo of a cut you like.', 'Describe the length you want in a few words.', 'Ask your barber what else would help for next time.'],
-        ['The short answer is a photo and a plan.', 'Bring a photo of a cut you like.', 'Plan the sides, the back and the upper hair, and bring any question to ask.'],
+        ['Start with a photo of a cut you like.', 'Add a few words about the length you want.', 'Ask your barber what else would help next time.'],
+        ['The short answer is a photo and a plan.', 'The photo shows the cut, and the plan covers the sides, the back and the top.', 'Anything else you want to ask can wait until you sit down.'],
       ],
     },
     {
       q: 'How should you describe the cut you want?',
       variants: [
-        ['Describe the sides, the back and the upper hair, one at a time.', 'Use plain words for length, such as short, medium or long.', 'Say how you want the neckline finished.'],
+        ['Describe the sides, the back and the top, one at a time.', 'Use plain words for length, such as short, medium or long.', 'Say how you want the neckline finished.'],
         ['Start with a photo, then add words.', 'Say which part of the photo you like and which part you would change.', 'Ask your barber to repeat the plan back to you.'],
         ['Say what you like about your current cut.', 'Say what you would change, and why.', 'Ask your barber to explain any term you do not know.'],
-        ['The clearest description is short and specific.', 'Say the length for each part, and mention how you style your hair.', 'Confirm the plan before the cutting starts.'],
+        ['The clearest description is short and specific.', 'Name the length for each part, and mention how you style your hair.', 'Confirm the plan before the cutting starts.'],
         ['Show the length with your fingers if that helps.', 'Point to the part of the photo you mean.', 'Say so early if the cut is going somewhere you did not expect.'],
         ['Use the mirror to describe what you see.', 'Say what you want to keep and what you want to change.', 'Check the sides and the back at the end, and ask for any adjustment.'],
       ],
