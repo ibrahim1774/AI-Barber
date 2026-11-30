@@ -288,7 +288,7 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
     if (bookingUrl) links.book = { href: bookingUrl, label: plainLabel(d.labels, 'pgBookCta', niche, d), newTab: !isSiteBookLink(bookingUrl) };
     const serviceSlug = (i: number): string | null => set.files.find((f) => f.key === 'services' && f.child?.index === i)?.child?.slug ?? null;
     const env: CopyEnv | undefined = stamped
-      ? { d, place: plainLabel(d.labels, 'pgPlace', niche, d), industry: niche.industry, links, serviceHref: (i) => { const sl = serviceSlug(i); return sl ? `/services/${sl}/` : null; } }
+      ? { d, place: plainLabel(d.labels, 'pgPlace', niche, d), industry: niche.industry, links, areas: seoGuidesOf(d)?.areas, serviceHref: (i) => { const sl = serviceSlug(i); return sl ? `/services/${sl}/` : null; } }
       : undefined;
     const gctx = { d, set, plan: guidesPlan, bookBtn: book, ...(stamped ? { env, pageLinks } : {}) };
     const rendered = guideFiles(guidesPlan).map((f) => ({ f, out: f.id ? renderGuideBody(gctx, f.id) : renderHubBody(gctx) }));

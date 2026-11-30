@@ -246,16 +246,24 @@ describe('what a V2 text resolves to', () => {
   });
 });
 
-describe('the {areas} token (only the owner-typed neighbourhoods of a stamped site)', () => {
-  const env = (seoGuides: unknown) => ({ d: { ...stampedSite(WEB_SIX), seoGuides } as unknown as import('../../types').WebsiteData, place: 'Brooklyn, NY', industry: 'Barbershop', links: {} });
+describe('the {areas} token (the cleaned neighbourhoods of an ACTIVE stamp, passed in env.areas)', () => {
+  const env = (areas?: string[]) => ({ d: stampedSite(WEB_SIX), place: 'Brooklyn, NY', industry: 'Barbershop', links: {}, ...(areas ? { areas } : {}) });
   const r = (e: ReturnType<typeof env>) => resolveSentence(e, 'Plan a trip from {areas} to {shop}.', [], null, true)?.map((s) => (s.t === 'text' ? s.s : s.label)).join('') ?? null;
-  it('joins one, two or three names; drops the sentence with none, with a bad stamp, or on an unstamped site', () => {
-    expect(r(env({ v: 1, seed: 1, areas: ['Park Slope'] }))).toBe('Plan a trip from Park Slope to Fresh Cuts.');
-    expect(r(env({ v: 1, seed: 1, areas: ['Park Slope', 'Williamsburg'] }))).toBe('Plan a trip from Park Slope and Williamsburg to Fresh Cuts.');
-    expect(r(env({ v: 1, seed: 1, areas: ['Park Slope', 'Williamsburg', 'Red Hook', 'Bushwick'] }))).toBe('Plan a trip from Park Slope, Williamsburg and Red Hook to Fresh Cuts.');
-    expect(r(env({ v: 1, seed: 1 }))).toBeNull();
-    expect(r(env({ v: 2, seed: 1, areas: ['Park Slope'] }))).toBeNull();
-    expect(r(env(undefined))).toBeNull();
+  it('joins one, two or three names; drops the sentence with none', () => {
+    expect(r(env(['Park Slope']))).toBe('Plan a trip from Park Slope to Fresh Cuts.');
+    expect(r(env(['Park Slope', 'Williamsburg']))).toBe('Plan a trip from Park Slope and Williamsburg to Fresh Cuts.');
+    expect(r(env(['Park Slope', 'Williamsburg', 'Red Hook', 'Bushwick']))).toBe('Plan a trip from Park Slope, Williamsburg and Red Hook to Fresh Cuts.');
+    expect(r(env([]))).toBeNull();
+    expect(r(env())).toBeNull();
+  });
+  it('site.ts fills env.areas from the cleaned ACTIVE stamp only: an inactive stamp, a raw junk name or an unstamped site gives the page no area', () => {
+    const page = (d: import('../../types').WebsiteData) => renderSiteBundle(d, { siteBaseUrl: 'https://fresh.example.com' }).pages.find((p) => p.path === 'guides/area-guide/index.html')?.html ?? '';
+    const off = installV2({ 'area-guide': fixtureDef({ when: 'areas', blocks: { intro: { variants: Array.from({ length: 6 }, () => ['Plan a trip from {areas} to {shop}.', 'Check the {link:hours} page before you plan the trip.', 'Decide on the cut you want before you sit down.']) }, local: fixtureDef().blocks.local, tip: fixtureDef().blocks.tip } }) });
+    try {
+      const mk = (sg: unknown) => ({ ...stampedSite(WEB_SIX, { sel: ['area-guide'] }), seoGuides: sg }) as import('../../types').WebsiteData;
+      expect(page(mk({ v: 1, seed: 1, areas: ['Park Slope', 'Zone 5', '<b>x</b>'] }))).toContain('Plan a trip from Park Slope to Fresh Cuts.');
+      expect(page(mk({ v: 1, seed: 1, areas: ['Park Slope'], active: false }))).toBe('');
+    } finally { off(); }
   });
 });
 

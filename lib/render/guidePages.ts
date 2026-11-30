@@ -123,13 +123,19 @@ export function cleanSeoGuides(raw: unknown): SeoGuides | null {
   const hidden = idList(r.hidden);
   if (hidden.length) out.hidden = hidden;
   if (r.off === true) out.off = true;
+  if (r.active === false) out.active = false;
   return out;
 }
 
-/** The cleaned `seoGuides` stamp of a site, or null (no stamp: the site renders exactly as it did before the stamp existed). Not cached: the stamp is tiny and a cache keyed on the object would go stale when it is edited. */
-export function seoGuidesOf(d: { seoGuides?: unknown } | null | undefined): SeoGuides | null {
+/** The cleaned stamp as stored, ACTIVE or not (null = no usable stamp). Not cached: the stamp is tiny and a cache keyed on the object would go stale when it is edited. */
+export function seoGuidesRaw(d: { seoGuides?: unknown } | null | undefined): SeoGuides | null {
   const raw = d?.seoGuides;
   return raw && typeof raw === 'object' ? cleanSeoGuides(raw) : null;
+}
+/** The cleaned ACTIVE `seoGuides` stamp of a site, or null (no stamp, or an inactive one: the site renders exactly as it did before the stamp existed). */
+export function seoGuidesOf(d: { seoGuides?: unknown } | null | undefined): SeoGuides | null {
+  const s = seoGuidesRaw(d);
+  return s && s.active !== false ? s : null;
 }
 
 /** The seed that picks wordings and the topic order: the site's `extraPages.seed`, else the stamp's, else 0. */
@@ -145,23 +151,28 @@ export function seedOf(d: Pick<WebsiteData, 'extraPages'> & { seoGuides?: unknow
  * app that does not know the field never wipes what an admin or a newer app set. Off: the stamp is removed, so the owner's next publish rolls the site back. Returns the same object when nothing changes.
  */
 export function stampSeoGuides<T extends { seoGuides?: unknown }>(sd: T, on: boolean, slug: string, previous?: { seoGuides?: unknown } | null): T {
-  if (!on) {
-    if (!('seoGuides' in sd)) return sd;
-    const { seoGuides: _drop, ...rest } = sd;
-    return rest as T;
-  }
   const source = 'seoGuides' in sd ? sd.seoGuides : previous?.seoGuides;
   const prev = cleanSeoGuides({ v: 1, seed: 0, ...(source && typeof source === 'object' && !Array.isArray(source) ? source : {}) });
-  const { v: _v, seed: _seed, ...own } = prev ?? { v: 1 as const, seed: 0 };
+  const { v: _v, seed: _seed, active: _active, ...own } = prev ?? { v: 1 as const, seed: 0 };
+  if (!on) {
+    // Switch off: the stamp stops switching anything on, but the owner's areas / hidden / off are KEPT (inactive stamp), so turning the switch back on loses nothing.
+    const keep = Object.keys(own).length > 0;
+    if (!keep) {
+      if (!('seoGuides' in sd)) return sd;
+      const { seoGuides: _drop, ...rest } = sd;
+      return rest as T;
+    }
+    return { ...sd, seoGuides: { v: 1, seed: fnv1a(slug), ...own, active: false } };
+  }
   return { ...sd, seoGuides: { v: 1, seed: fnv1a(slug), ...own } };
 }
 
 /**
- * For every writer of the stored copy that is NOT an owner publish (the web-edit deploy gate, a fresh checkout copy): the client's `seoGuides` is ignored and the STORED stamp
- * (cleaned) is kept, so a client can neither switch the guides on nor lose the stamp. No environment is read: only an owner publish creates or removes a stamp.
+ * For every writer of the stored copy that is NOT an owner publish (the web-edit deploy gate, a fresh checkout copy, save-pending-site): the client's `seoGuides` is ignored and the
+ * STORED stamp (cleaned, active or inactive) is kept, so a client can neither switch the guides on nor lose the stamp. No environment is read: only an owner publish creates, activates or deactivates a stamp.
  */
 export function inheritSeoGuides<T extends { seoGuides?: unknown }>(sd: T, previous: { seoGuides?: unknown } | null | undefined): T {
-  const prev = seoGuidesOf(previous);
+  const prev = seoGuidesRaw(previous);
   if (prev) return { ...sd, seoGuides: prev };
   if (!('seoGuides' in sd)) return sd;
   const { seoGuides: _drop, ...rest } = sd;
@@ -176,7 +187,7 @@ export interface GuideSettings { sel: GuidePageId[] | null; hidden: Set<GuidePag
 export function guideSettings(d: Pick<WebsiteData, 'extraPages'> & { seoGuides?: unknown }): GuideSettings {
   const ep = d.extraPages as unknown;
   const e = (ep && typeof ep === 'object' && !Array.isArray(ep) ? ep : {}) as Record<string, unknown>;
-  const sg = seoGuidesOf(d);
+  const sg = seoGuidesRaw(d); // an inactive stamp still carries the owner's hidden / off
   const sel = own(e, 'guidesSel') ? idList(e.guidesSel) : [];
   const hidden: GuidePageId[] = own(e, 'guidesHidden') ? idList(e.guidesHidden) : (sg?.hidden as GuidePageId[] | undefined) ?? [];
   const off = own(e, 'guidesOff') ? e.guidesOff === true : sg?.off === true;

@@ -186,7 +186,7 @@ describe('cleanSeoGuides and stampSeoGuides', () => {
     const stored = { seoGuides: { v: 1, seed: 1, off: true, hidden: ['new-barber'], areas: ['Park Slope'] } };
     expect(stampSeoGuides({ shopName: 'x' } as WebsiteData, true, 'fresh-cuts', stored).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), off: true, hidden: ['new-barber'], areas: ['Park Slope'] });
     expect(stampSeoGuides({ seoGuides: { v: 1, seed: 9 } } as unknown as WebsiteData, true, 'fresh-cuts', stored).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts') });
-    expect(stampSeoGuides({ shopName: 'x' } as WebsiteData, false, 'fresh-cuts', stored)).toEqual({ shopName: 'x' });
+    expect(stampSeoGuides({ shopName: 'x' } as WebsiteData, false, 'fresh-cuts', stored).seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), off: true, hidden: ['new-barber'], areas: ['Park Slope'], active: false });
   });
   it('inheritSeoGuides (every non-owner writer): the stored stamp is kept, the client\'s is ignored, no stamp stays no stamp', () => {
     const stored = { seoGuides: { v: 1, seed: 4, off: true } };
@@ -196,6 +196,19 @@ describe('cleanSeoGuides and stampSeoGuides', () => {
     expect('seoGuides' in inheritSeoGuides({ a: 1, seoGuides: { v: 1, seed: 99 } } as any, { seoGuides: 'junk' })).toBe(false);
     const d = { a: 1 } as any;
     expect(inheritSeoGuides(d, null)).toBe(d);
+  });
+  it('stamp off with owner fields: the stamp is KEPT but inactive (areas / hidden / off survive, nothing is switched on); with none it is removed', () => {
+    const owned = stampSeoGuides({ seoGuides: { v: 1, seed: 9, areas: ['Park Slope'], hidden: ['new-barber'], off: true } } as unknown as WebsiteData, false, 'fresh-cuts');
+    expect(owned.seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), areas: ['Park Slope'], hidden: ['new-barber'], off: true, active: false });
+    const back = stampSeoGuides(owned, true, 'fresh-cuts');
+    expect(back.seoGuides).toEqual({ v: 1, seed: fnv1a('fresh-cuts'), areas: ['Park Slope'], hidden: ['new-barber'], off: true });
+    expect(stampSeoGuides({ shopName: 'x' } as WebsiteData, false, 'fresh-cuts', { seoGuides: { v: 1, seed: 1, areas: ['Park Slope'] } }).seoGuides).toMatchObject({ areas: ['Park Slope'], active: false });
+    // an inactive stamp renders like no stamp (the old gate decides), and its off / hidden still apply
+    const d = { ...plainSite(IOS_SIX), seoGuides: { v: 1, seed: 7, areas: ['Park Slope'], active: false } } as WebsiteData;
+    expect(seoGuidesOf(d)).toBeNull();
+    expect(stable(d)).toEqual(stable(plainSite(IOS_SIX)));
+    expect(guideSettings({ seoGuides: { v: 1, seed: 7, hidden: ['new-barber'], off: true, active: false } } as unknown as WebsiteData).off).toBe(true);
+    expect(inheritSeoGuides({ a: 1 } as any, { seoGuides: { v: 1, seed: 4, off: true, active: false } }).seoGuides).toEqual({ v: 1, seed: 4, off: true, active: false });
   });
   it('stamp off: the stamp is removed; a copy with none is returned as is', () => {
     const d = { shopName: 'x' } as WebsiteData;
