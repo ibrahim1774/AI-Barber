@@ -225,7 +225,7 @@ const def: GuideDefV2 = {
         ['Leave the edges alone and style the top away from the hairline.', 'Check the shape in the mirror every few days.', 'Plan the next visit when the line starts to blur.'],
         ['Take a photo on the first day.', 'Compare it with the mirror as the edges fill in.', 'Show the photo to your barber when you go back.'],
         ['Most of it is about timing.', 'A line-up is sharpest in the first days, so plan the next one before it gets too soft.', 'Ask your barber how often suits your style.'],
-        ['Avoid trying to fix the edge yourself.', 'The hairline is hard to see and easy to spoil.', 'Ask for a quick tidy if one spot bothers you.'],
+        ['Leave the edge to your barber.', 'The hairline is hard to see and easy to spoil.', 'Ask for a quick tidy if one spot bothers you.'],
         ['Keep a hat loose and dry the top gently.', 'Pressure on the edges can push them out of shape.', 'Comb the front away from the line.'],
         ['Look at the neckline and the temples first, because they change early.', 'When those look soft, the line-up is ready for a refresh.', 'Mention that when you plan the visit.'],
       ],

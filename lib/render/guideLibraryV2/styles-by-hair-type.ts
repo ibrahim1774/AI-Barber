@@ -70,7 +70,7 @@ const def: GuideDefV2 = {
           'Straight hair holds sharp lines well, so clean shapes like a crew cut, a side part or a slick back suit it.',
           'Wavy hair has natural movement, so a textured crop or a quiff lets the waves show.',
           'Curly hair has spring, so a little length on top keeps the curls from looking flat.',
-          'Coily hair has plenty of shape and volume, so a rounded top with shaped sides is a popular choice.',
+          'Coily hair has plenty of shape and volume, so a rounded top with shaped sides suits it well.',
         ],
         [
           'Straight hair shows every line in a cut, so tell your barber if you want a clean edge.',

@@ -57,7 +57,7 @@ A sentence whose token has no value for a shop is **dropped** (never printed hal
 
 Do NOT use `{service}`, `{price}`, `{duration}`, `{policy}`: they have no value in a guide, so those sentences would never print. Token rules (R12, R13, R15, R17): a token never touches a letter or digit (`{shop}'s` is wrong), two tokens never sit side by side, a `{svc:..}` sentence never contains "it, they, them, these, those, one, ones".
 
-A guide is **indexable** (can appear in Google) only if the shop has a place AND at least one sentence of the `local` block with a FACT token printed. That is why every `local` wording needs a fact-token sentence, and why `local` sentences should use different tokens in different wordings (`{address}`, `{link:hours}`, `{link:location}`, `{link:contact}`, `{link:services}`, `{svc:..}`, `{phone}`). Put 1 or 2 sentences with fact tokens and 1 or 2 plain ones in each `local` wording, so the block still reads sensibly on a shop that lacks some data.
+Every `local` wording needs a sentence with a fact token (an address, a phone, a page link, a service), and `local` sentences should use different tokens in different wordings (`{address}`, `{link:hours}`, `{link:location}`, `{link:contact}`, `{link:services}`, `{svc:..}`, `{phone}`). Put 1 or 2 sentences with fact tokens and 1 or 2 plain ones in each `local` wording, so the block still reads sensibly on a shop that lacks some data.
 
 ## 3. What a sentence may look like (loosened 2026-11-30)
 
@@ -140,7 +140,7 @@ The six wordings of a block are alternatives of ONE job. Two sites with the same
 
 Bad: "Ask your barber to explain a term." / "Request that your barber explain a term." Good: wording A is a checklist of things to say; wording B is a mini-story of the visit in order; wording C starts with a definition, then two conditions ("If ... , ask ..."). The six `titles`, `blurbs` and `descriptions` must also differ in focus, not just wording. Never repeat a sentence across wordings of the same block, and avoid repeating a sentence across blocks.
 
-**Sentences are MIXED per site (2026-11-30).** Unless the owner picked a wording, each block is built per site from the sentences of all six wordings: an opener drawn from the first sentences, a closer from the last, the middle from the rest (lists are drawn from one pool; `steps` keep their original order). So write every sentence so it still reads well next to a sentence from another wording: no "as above", no sentence that depends on the one before it unless it starts with Then / These / Those / Both / Also / It / They (those travel with the sentence before them). Make the FIRST sentence of a wording a good opener and the LAST a good closer. Section headings and FAQ questions also vary per site (the topic's own plus a generic pool), and a page shows two or three of the faq questions. A guide is indexable only with the owner's own text or at least two pieces of the shop's real data (address, phone, an own service, areas): put data tokens in `local`.
+**Sentences are MIXED per site (2026-11-30).** Unless the owner picked a wording, each block is built per site from the sentences of all six wordings: an opener drawn from the first sentences, a closer from the last, the middle from the rest (lists are drawn from one pool; `steps` keep their original order). So write every sentence so it still reads well next to a sentence from another wording: no "as above", no sentence that depends on the one before it unless it starts with Then / These / Those / Both / Also / It / They (those travel with the sentence before them). Make the FIRST sentence of a wording a good opener and the LAST a good closer. Section headings and FAQ questions also vary per site (the topic's own plus a generic pool), and a page shows two or three of the faq questions. Whether a guide is indexable is decided per site, not by its text: the owner's edited guides plus at most 3 seeded guides whose topic matches one of the shop's real services (`svcGuides` / `when`). So set `svcGuides` and `when` correctly; an address, phone, shop name, place or link never makes a guide indexable. Dependent sentences (it, they, this, that, one, both, then, also, next, the same, ...) only ever print right after their original predecessor, so write each sentence to stand alone where you can: the more standalone sentences, the more varied the pages.
 
 How the renderer uses your text, so you can aim well: a site is given one of the six wordings per block by a hash of its seed (the owner can pick another); the blocks print in the order intro, then `points` and `steps` (in one of two orders), then `local`, then the "On this site" links the page adds itself, then `tip`, then `faq`. Titles and descriptions: the first of the six that resolves is used, starting from the site's pick.
 
@@ -169,14 +169,14 @@ Each topic is a file `lib/render/guideLibraryV2/<id>.ts`. For topics that alread
 * `fade-and-taper`: The difference between a fade and a taper, and how to ask for each. (when=fade-or-taper, allow=[fade, taper], svcGuides=[fade, taper])
 * `fade-aftercare`: What to do after a fade to keep its shape between visits. (when=fade-or-taper, allow=[fade, taper], svcGuides=[fade, taper])
 * `line-up-upkeep`: Keeping a line-up (edge-up, shape-up) tidy between visits. (allow=[line-up], svcGuides=[line-up])
-* `line-up-tutorial`: A step-by-step TUTORIAL for a line-up: the hairline, temples and neckline, in order. (tutorial: allow=[line-up], svcGuides=[line-up])
+* `line-up-tutorial`: What a line-up involves and what to ask your barber: the hairline, temples and neckline, in order. Never instructions for doing it yourself. (tutorial: allow=[line-up], svcGuides=[line-up])
 * `cut-aftercare`: General aftercare for any haircut: washing day, styling, sleeping, small habits. Mind the HEALTH list (no skin, scalp, clean, grow).
 
 ### Batch 4: Beard and shave
 
 * `beard-care-basics`: The basics of keeping a beard tidy: shape, length, brushing, trimming rhythm. (when=beard-service, allow=[beard, beard-trim], svcGuides=[beard-trim, cut-beard]; skipped when a real Beard care page exists)
 * `beard-trim-prep`: Getting ready for a beard trim: grow-out advice is banned (no "grow"), so frame it as what to decide and what to say. (when=beard-service, allow=[beard, beard-trim])
-* `beard-trim-tutorial`: A step-by-step TUTORIAL for trimming a beard at home: guide, direction, edges, check. (tutorial: when=beard-service, allow=[beard, beard-trim], svcGuides=[beard-trim, cut-beard])
+* `beard-trim-tutorial`: What a beard trim involves and what to ask your barber: the guide length, the direction, the edges, how to check the result. Never instructions for trimming yourself. (tutorial: when=beard-service, allow=[beard, beard-trim], svcGuides=[beard-trim, cut-beard])
 * `shave-guide`: What a shave involves and how to prepare for one. (when=shave, allow=[shave], svcGuides=[shave])
 * `shave-aftercare`: What to do after a shave. Mind the HEALTH list: no skin, soothe, relief, irritation, sensitive. (when=shave, allow=[shave], svcGuides=[shave])
 
@@ -194,7 +194,7 @@ Each topic is a file `lib/render/guideLibraryV2/<id>.ts`. For topics that alread
 * `styles-by-hair-type`: Which kinds of cut suit straight, wavy, curly and coily hair.
 * `styling-basics`: Styling at home: drying, combing, how much to do. No product names (the product words are banned).
 * `hair-care-basics`: Basic hair care habits between visits. Mind the HEALTH list. (skipped when a real Hair care page exists)
-* `clipper-cut-tutorial`: A step-by-step TUTORIAL for a simple clipper cut: guard, direction, blending, check. (tutorial)
+* `clipper-cut-tutorial`: What a clipper cut involves and what to ask your barber: guard numbers, direction, blending, how to check the result. Never instructions for cutting yourself. (tutorial)
 
 ### Batch 7: Occasions, weather and routine
 
@@ -213,3 +213,6 @@ Each topic is a file `lib/render/guideLibraryV2/<id>.ts`. For topics that alread
 
 `first-visit-in-place` is done and is the model. When your batch is clean, report for each topic: the check command output last line, and anything you could not say because of the lint (so the owner can decide).
 
+
+
+**Owner rule (2026-11-30):** guides never give DIY cutting or trimming instructions and never suggest skipping the barber. A tool (clippers, trimmers, razor, guard) is described only as what a barber does or what to ask for. Styling and care advice (comb, dry, brush, products excluded) is fine. Indexing: only guides the owner edited, plus at most 3 seeded guides whose topic matches one of the shop's real services, are indexable; address, phone, shop name, place and links never make a guide unique.

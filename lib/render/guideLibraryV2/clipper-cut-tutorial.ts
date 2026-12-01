@@ -220,7 +220,7 @@ const def: GuideDefV2 = {
     {
       q: 'Which guard should you start with?',
       variants: [
-        ['Start with a longer guard than you think you need.', 'A barber can go shorter in small steps, and hair cannot be put back.', 'Ask your barber which size matches your cut.'],
+        ['Ask your barber to start with a longer guard than you think you need.', 'A barber can go shorter in small steps, and hair cannot be put back.', 'Ask your barber which size matches your cut.'],
         ['A number four is a gentle starting point for many short cuts.', 'A number two leaves less length.', 'Ask to see the difference on a small patch at the back before you commit.'],
         ['Think about the length you want, and pick the guard that is closest.', 'Then ask to go one size longer for the first pass.', 'Adjust after you see the result in the mirror.'],
         ['Ask your barber which guard was used on your last cut.', 'Write the number down.', 'Use it as a starting point next time.'],

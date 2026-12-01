@@ -50,8 +50,8 @@ const def: GuideDefV2 = {
         ],
         [
           'When the sides start to look fuzzy, the fade is telling you it is time.',
-          'Between visits, the goal is to slow that down and not to fix it yourself.',
-          'Trying to even things out at home is where small slips tend to happen.',
+          'Between visits, the goal is to slow that down and leave the reshaping to your barber.',
+          'A fade is easy to spoil and hard to put back.',
           'Keep your hands off the blend and let your barber handle it.',
         ],
         [

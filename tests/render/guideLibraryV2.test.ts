@@ -141,8 +141,8 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
       'The top is usually the part to decide first.', 'Ask for more length on top and less on the sides.', 'Most people pick a length they can style in the morning.', 'Say how long since your last cut.',
       'Every few weeks, the neckline grows out and loses its shape.', 'A few minutes in the mirror tells you what to change.', 'Book ahead if you can, and plan the next visit before you leave.',
       'Listen to your barber and add a note about the length you like.', 'Follow the shape of the cut as it grows out.', 'A short cut is better than a long one for a busy week.', 'Shorter sides look tidier than longer ones.',
-      'If you feel nervous, stay calm and say so.', 'Treat the first visit as a chat.', 'Praise the parts you like, and say what to change.', 'Use clippers with a number two guard for an even length.',
-      'Trimmers handle the edges, and a razor finishes the neckline.', 'Run a comb through the hair before you pick a guard.', 'A barber often checks the neckline before the finish.', 'Your barber will ask how you style your hair.',
+      'If you feel nervous, stay calm and say so.', 'Treat the first visit as a chat.', 'Praise the parts you like, and say what to change.', 'A barber uses clippers with a number two guard for an even length.',
+      'A barber uses trimmers for the edges, and a razor finishes the neckline.', 'Run a comb through the hair before you pick a guard.', 'A barber often checks the neckline before the finish.', 'Your barber will ask how you style your hair.',
       'The sides are the part most people notice first.', 'Hair that is longer than you remember needs a plan.', 'Leave a little extra length if you are unsure.', 'Feel free to ask about the next visit.',
       'Make an appointment for the next visit before you go.', 'Call ahead if the plan changes.', 'You can ask for a change at any point.',
     ];
@@ -159,6 +159,22 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
       'Most customers ask for the same cut.', 'A cut takes a couple of hours.', 'Wait for half an hour.', 'Try a wait time of a minute.', 'Allow a day or two.', 'Ask about irritation after a shave.',
     ];
     for (const t of probes) expect(bad(t).length, t).toBeGreaterThan(0);
+  });
+  it('final Opus review probes: every one must be blocked (remainder after a navigation phrase, popularity, travel claims, invented local places, equipment, DIY with tools)', () => {
+    const probes: [string, Parameters<typeof guideV2SentenceProblems>[1]][] = [
+      ['Most barbers in {place} cut wet.', []], ['A fade lasts around a fortnight.', []], ['Come back in two to three weeks.', []],
+      ['A hot towel opens the pores before the shave.', ['shave']], ['A sharp line-up makes you look younger.', []], ['The shop around the block is easy to find.', []],
+      ['Use the trimmers on your own neckline between visits.', []], ['Tidy the neckline yourself with a razor between visits.', []], ['Fades are the most popular cut right now.', []],
+      ['Visit {shop} for the sharpest fade in {place}.', ['fade']], ['Visit {shop}, the go-to spot in {place} for a fade.', ['fade']], ['Visit {shop} and leave feeling like a new person.', []],
+      ['Kids sit on a booster seat, so the barber can reach.', []], ['A barber can usually fit you in the same afternoon.', []], ['Touch up the edges with clippers when the line blurs.', []],
+      ['The trip to {shop} takes no time from the train.', []], ['Plan a visit to {shop}, where the barbers listen.', []], ['A skin fade suits almost every face.', []], ['Ask for a lineup before a job interview to make a strong impression.', []],
+      ['Should you cut your own hair between visits?', []], ['Try to fix the edge yourself.', []], ['Trim the cheek line a little at a time with the clippers.', []],
+    ];
+    for (const [t, a] of probes) expect(bad(t, a).length, t).toBeGreaterThan(0);
+  });
+  it('and the everyday sentences next to them still pass (style it yourself, train hard, a favourite toy, looks sharpest, a photo of your own beard)', () => {
+    for (const t of ['Ask how to style the cut yourself.', 'If you train hard, the cut loses its shape sooner.', 'Bring a favourite toy to hold in the chair.', 'A fade looks sharpest straight after the cut.', 'Ask your barber which guard length gives that look.']) expect(bad(t), t).toEqual([]);
+    expect(bad('Take a photo of your own beard on a good day.', ['beard'])).toEqual([]);
   });
   it('a sentence that names {shop} must be a navigation sentence; the navigation forms pass', () => {
     for (const t of ['Plan the trip to {shop} in {place} before the visit.', 'Find the way to {shop} on the {link:location} page.', 'Look for {shop} at {address} when you plan the trip.', 'Plan a first visit to {shop} in {place}.', 'Check the {link:hours} page, then plan the trip to {shop}.', 'Look at the {svc:fade} page before the trip to {shop}.']) expect(bad(t), t).toEqual([]);
@@ -204,14 +220,14 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     expect(bad('Ask for a beard trim at the end.').join(' ')).toMatch(/R8/);
     expect(bad('Ask for a beard trim at the end.', ['beard-trim', 'beard'])).toEqual([]);
     expect(bad('A hot towel shave is a separate service.').join(' ')).toMatch(/R8/);
-    expect(bad('Use a razor for the neckline.')).toEqual([]);
+    expect(bad('A barber finishes the neckline with a razor.')).toEqual([]);
   });
   it('products, other trades and brands stay banned; tool names do not', () => {
-    for (const t of ['Use a little oil for the edges.', 'Use a wax for the top.', 'Ask about a facial.', 'Use a brand you trust for the edges.', 'Use a gel to hold it.']) expect(bad(t).length, t).toBeGreaterThan(0);
-    for (const t of ['Use clippers and a fresh blade for the neckline.', 'Use a guard with the clippers.']) expect(bad(t), t).toEqual([]);
+    for (const t of ['Ask about a little oil for the edges.', 'Ask about a wax for the top.', 'Ask about a facial.', 'Ask about a brand you trust for the edges.', 'Ask about a gel to hold it.']) expect(bad(t).length, t).toBeGreaterThan(0);
+    for (const t of ['A barber uses clippers and a fresh blade for the neckline.', 'Ask for a guard with the clippers.']) expect(bad(t), t).toEqual([]);
   });
   it('allowTools is accepted for old callers and changes nothing (tools are allowed in every guide)', () => {
-    const t = 'Use clippers with a guard to keep the length even.';
+    const t = 'A barber uses clippers with a guard to keep the length even.';
     expect(guideV2SentenceProblems(t, [], [])).toEqual([]);
     expect(guideV2SentenceProblems(t, [], ['clippers'])).toEqual([]);
   });
@@ -329,5 +345,12 @@ describe('link labels inside guide sentences', () => {
       expect(body).not.toMatch(/>SERVICES<|>HOURS</);
       expect(body).toContain('>Services</a> page');
     } finally { off(); }
+  });
+});
+
+describe('instructions to the reader about using tools (owner rule: no DIY)', () => {
+  it('an instruction that makes the reader use clippers, trimmers, a razor or a guard is blocked; describing what a barber does, or what to ask for, is fine', () => {
+    for (const t of ['Use clippers with a number two guard.', 'Use the trimmers along the neckline.', 'Trim the cheek line a little at a time.', 'Run the clippers through again at the same setting.', 'Start with a guard that is too long.', 'Hold the razor at an angle.']) expect(guideV2SentenceProblems(t, [], [], 'sentence').length, t).toBeGreaterThan(0);
+    for (const t of ['A barber uses clippers with a number two guard.', 'Ask your barber which guard length was used.', 'Say that you want trimmers on the neckline.', 'The clippers are flicked out as they move up through the join.']) expect(guideV2SentenceProblems(t, [], [], 'sentence'), t).toEqual([]);
   });
 });

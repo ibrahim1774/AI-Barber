@@ -215,30 +215,30 @@ const def: GuideDefV2 = {
   },
   faq: [
     {
-      q: 'Should you cut your own hair between visits?',
+      q: 'What should you do about stray hairs between visits?',
       variants: [
         [
-          'It is better not to, because a cut is easy to spoil and hard to put back.',
-          'Ask your barber for a quick edge-up instead.',
-          'Show a photo and say which part bothers you.',
-        ],
-        [
-          'If a stray hair bothers you, note where it is.',
-          'Show your barber at the next visit and ask what to do.',
-          'Let your barber do the shaping.',
+          'A stray hair is easy to notice and hard to fix well.',
+          'Note where it is, and show your barber at the next visit.',
+          'Ask for a quick edge-up if the shape is bothering you.',
         ],
         [
           'Think about what you actually want to change.',
           'If it is the neckline or the edges, ask for a tidy of those.',
-          'If it is the length, book a full cut.',
+          'If it is the length, plan a full cut.',
         ],
         [
-          'If a home cut has spoiled the outline, say so when you sit down.',
-          'Mention which part you cut, so your barber can work around it.',
-          'Ask how to avoid the same problem next time.',
+          'Leave the shaping to your barber, because a cut is easy to spoil and hard to put back.',
+          'Show a photo and say which part bothers you.',
+          'Ask for an edge-up if one spot keeps catching your eye.',
         ],
         [
-          'At home, style the hair rather than cut it.',
+          'If the outline has changed since the last visit, say so when you sit down.',
+          'Mention which part bothers you, so your barber can start there.',
+          'Ask what to expect as the cut grows out.',
+        ],
+        [
+          'Between visits, style the hair rather than reshape it.',
           'A comb, your hands and a mirror will hold the shape for a while.',
           'Ask your barber which styling steps suit your hair.',
         ],

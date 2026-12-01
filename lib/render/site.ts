@@ -20,7 +20,7 @@ import { seoKey, seoOverride, seoSvcKey, type SeoEntry } from './seoText.js';
 import { guideJsonLd, jsonLdHtml, type JsonLdContext } from './jsonLd.js';
 import { GUIDES_DIR } from './guideIds.js';
 import { GUIDE_HUB } from './guideLibrary.js';
-import { guideFiles, guideHref, guideSitemapHrefs, guidesV2On, hasOwnerGuideText, planGuides, renderGuideBody, renderHubBody, resolveHub, seoGuidesOf, type RelatedLink } from './guidePages.js';
+import { guideFiles, guideHref, guideSitemapHrefs, guidesV2On, hasOwnerGuideText, indexableGuideIds, planGuides, renderGuideBody, renderHubBody, resolveHub, seoGuidesOf, type RelatedLink } from './guidePages.js';
 import { isSiteBookLink } from './subpages.js';
 import { HERO_EXTRA_PAGES } from './heroes.js';
 import { hasPagesV2, searchPagesOn } from '../pagesV2.js';
@@ -294,7 +294,7 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
       : undefined;
     const gctx = { d, set, plan: guidesPlan, bookBtn: book, ...(stamped ? { env, pageLinks } : {}) };
     const rendered = guideFiles(guidesPlan).map((f) => ({ f, out: f.id ? renderGuideBody(gctx, f.id) : renderHubBody(gctx) }));
-    const anyIndexable = rendered.some((r) => r.f.id && r.out.indexable);
+    const idxSet = stamped ? indexableGuideIds(d, guidesPlan) : new Set<string>();
     if (stamped && !seoV2) {
       // No Phase 1 SEO rules on this site: the real pages never filled the seen sets, so seed them from what was just rendered, and a guide never repeats a real page's title.
       for (const pg of pages) {
@@ -307,7 +307,7 @@ export function renderSiteBundle(rawData: WebsiteData, opts: RenderSiteOptions =
     const hubTitle = stamped ? resolveHub(d, env).title : '';
     for (const { f, out } of rendered) {
       const file: PageFile = { key: GUIDES_DIR as unknown as PageKey, path: f.path, href: f.href };
-      const indexable = stamped && (f.id ? out.indexable : anyIndexable || hasOwnerGuideText(d, 'hub'));
+      const indexable = stamped && (f.id ? idxSet.has(f.id) : idxSet.size > 0 || hasOwnerGuideText(d, 'hub'));
       let title = `${out.heading} · ${shop}`;
       let description = out.description;
       if (stamped) {

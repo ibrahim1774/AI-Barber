@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderSiteBundle } from '../../lib/render/site';
 import { GUIDE_LIBRARY_V2, type GuideDefV2 } from '../../lib/render/guideLibraryV2';
-import { GENERIC_HEADINGS, INDEX_MIN_FACTS, shopFactsOf } from '../../lib/render/guidePages';
+import { GENERIC_HEADINGS, shopFactsOf } from '../../lib/render/guidePages';
 import { guideV2SentenceProblems } from '../../lib/render/guideLint';
 import { fixtureDef, installV2 } from './helpers/guideV2Fixture';
 import { stampedSite, WEB_SIX } from './helpers/guideSites';
@@ -70,56 +70,54 @@ describe('sentence-level mixing', () => {
   });
 });
 
-describe('what makes a guide indexable', () => {
-  const facts = (...t: string[]) => shopFactsOf(t);
-  it('shopFactsOf counts data tokens only: address, phone, open days, areas, each service; links never count', () => {
-    expect(facts('Look for {shop} at {address}.', 'Use {phone} if you have a question.')).toEqual(['address', 'phone']);
-    expect(facts('Check the {link:hours} page.', 'Read the {link:location} page.', 'Open the {link:services} page.', 'Plan the trip to {shop} in {place}.')).toEqual([]);
-    expect(facts('Open the {svc:fade} page.', 'Open the {svc:haircut} page.', 'Open the {svc:fade} page.')).toEqual(['svc:fade', 'svc:haircut']);
-    expect(INDEX_MIN_FACTS).toBe(2);
-  });
-  const withFacts = (local: string[][]) => fixtureDef({ blocks: { ...fixtureDef().blocks, local: { h: 'Plan the trip', variants: local } } });
-  const six = (v: string[]) => Array.from({ length: 6 }, () => v);
-  it('two distinct pieces of real shop data make it indexable (address + phone); the site map and JSON-LD follow', () => {
-    install('first-visit-in-place', withFacts(six(['Look for {shop} at {address} when you plan the trip.', 'Use {phone} if you have a question about the visit.', 'Decide on the cut you want before you sit down.'])));
+describe('what makes a guide indexable (owner decision 2026-11-30, final)', () => {
+  const sixW = (v: string[]) => Array.from({ length: 6 }, () => v);
+  const NAP = withFactsDef(sixW(['Look for {shop} at {address} when you plan the trip.', 'Use {phone} if you have a question about the visit.', 'Decide on the cut you want before you sit down.']));
+  function withFactsDef(local: string[][]) { return fixtureDef({ blocks: { ...fixtureDef().blocks, local: { h: 'Plan the trip', variants: local } } }); }
+  const idx = (b: ReturnType<typeof renderSiteBundle>, id: string) => !/noindex/.test(b.pages.find((p) => p.path === `guides/${id}/index.html`)?.html ?? 'noindex');
+  it('an address, a phone, the shop name, the place and links never make a guide indexable', () => {
+    install('first-visit-in-place', { ...NAP, svcGuides: undefined });
     const b = renderSiteBundle(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), BASE);
-    const h = b.pages.find((p) => p.path === 'guides/first-visit-in-place/index.html')!.html;
-    expect(robots(h)).toBeNull();
+    expect(b.pages.some((p) => p.path === 'guides/first-visit-in-place/index.html')).toBe(true);
+    expect(idx(b, 'first-visit-in-place')).toBe(false);
+    expect(b.sitemap ?? '').not.toContain('/guides/');
+  });
+  it('a guide whose topic matches one of the shop\'s real services can be one of the (at most 3) extra indexable guides; a topic with no match never is', () => {
+    install('first-visit-in-place', { ...NAP, svcGuides: ['haircut'] });
+    const b = renderSiteBundle(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), BASE);
+    expect(idx(b, 'first-visit-in-place')).toBe(true);
     expect(b.sitemap).toContain('/guides/first-visit-in-place/');
+    // the shop has no kids service: a kids-only topic is never chosen
+    install('first-visit-in-place', { ...NAP, svcGuides: ['kids-cut'] });
+    const d = { ...stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), services: [{ title: 'Haircut', subtitle: '', description: '', price: '$30', duration: '30 min', icon: 'scissors', imageUrl: '' }] } as unknown as WebsiteData;
+    expect(idx(renderSiteBundle(d, BASE), 'first-visit-in-place')).toBe(false);
   });
-  it('links alone never count, and neither does one piece of data: noindex,follow, out of the sitemap, still a page', () => {
-    for (const local of [
-      six(['Check the {link:hours} page before you plan the trip.', 'Check the {link:location} page, then plan the trip.', 'Read the {link:services} page before you decide.']),
-      six(['Look for {shop} at {address} when you plan the trip.', 'Check the {link:hours} page before you plan the trip.', 'Decide on the cut you want before you sit down.']),
-    ]) {
-      install('first-visit-in-place', withFacts(local));
-      const b = renderSiteBundle(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), BASE);
-      const h = b.pages.find((p) => p.path === 'guides/first-visit-in-place/index.html')!.html;
-      expect(h).toContain('<h1');
-      expect(robots(h)).toBe('noindex,follow');
-      expect(b.sitemap ?? '').not.toContain('/guides/first-visit-in-place/');
-    }
+  it('at most 3 guides beyond the owner\'s own are indexable, picked by the seed, and the owner\'s edited guides always are', () => {
+    const ids = ['first-visit-in-place', 'haircut-tutorial-asking', 'cut-aftercare', 'styles-by-hair-type', 'fade-aftercare', 'line-up-upkeep'] as const;
+    off(); off = installV2(Object.fromEntries(ids.map((id) => [id, { ...NAP, svcGuides: ['haircut', 'fade'] }])) as never);
+    const mk = (seed: number, copy?: Record<string, string>) => ({ ...stampedSite(WEB_SIX, { sel: [...ids], seed }), ...(copy ? { copy } : {}) }) as WebsiteData;
+    const count = (b: ReturnType<typeof renderSiteBundle>) => ids.filter((id) => idx(b, id));
+    const picks = new Set<string>();
+    for (let seed = 1; seed <= 25; seed++) { const c = count(renderSiteBundle(mk(seed), BASE)); expect(c.length).toBeLessThanOrEqual(3); expect(c.length).toBe(3); picks.add(c.join()); }
+    expect(picks.size).toBeGreaterThan(4);
+    const withOwner = renderSiteBundle(mk(3, { 'guides.cut-aftercare.intro': 'Our own words.', 'guides.fade-aftercare.tip': 'Our own tip.' }), BASE);
+    const c = count(withOwner);
+    expect(c).toContain('cut-aftercare'); expect(c).toContain('fade-aftercare');
+    expect(c.length).toBe(5);
   });
-  it('the owner\'s own text makes a guide indexable on its own, even with no shop facts', () => {
-    install('first-visit-in-place', withFacts(six(['Check the {link:hours} page before you plan the trip.', 'Check the {link:location} page, then plan the trip.', 'Read the {link:services} page before you decide.'])));
-    const d = { ...stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), copy: { 'guides.first-visit-in-place.intro': 'Our own words about a first visit.' } } as WebsiteData;
-    expect(robots(page(d, 'first-visit-in-place'))).toBeNull();
-  });
-  it('the area guide is noindex unless the owner wrote text, however many facts it prints', () => {
-    install('area-guide', withFacts(six(['Look for {shop} at {address} when you plan the trip.', 'Use {phone} if you have a question about the visit.', 'Plan the trip to {shop} from {areas}.'])));
+  it('the area guide is noindex unless the owner wrote text, even when its topic would match', () => {
+    install('area-guide', { ...NAP, svcGuides: ['haircut'] });
     const mk = (copy?: Record<string, string>) => ({ ...stampedSite(WEB_SIX, { sel: ['area-guide'] }), seoGuides: { v: 1, seed: 7, areas: ['Park Slope'] }, ...(copy ? { copy } : {}) }) as unknown as WebsiteData;
-    expect(robots(page(mk(), 'area-guide'))).toBe('noindex,follow');
-    expect(robots(page(mk({ 'guides.area-guide.intro': 'Our own words about the areas we cover.' }), 'area-guide'))).toBeNull();
+    expect(idx(renderSiteBundle(mk(), BASE), 'area-guide')).toBe(false);
+    expect(idx(renderSiteBundle(mk({ 'guides.area-guide.intro': 'Our own words about the areas.' }), BASE), 'area-guide')).toBe(true);
   });
-  it('the hub is indexable when the site has an indexable guide or owner hub text, and noindex otherwise', () => {
-    const noFacts = withFacts(six(['Check the {link:hours} page before you plan the trip.', 'Check the {link:location} page, then plan the trip.', 'Read the {link:services} page before you decide.']));
-    install('first-visit-in-place', noFacts);
-    const d = stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] });
-    expect(robots(page(d, 'first-visit-in-place'))).toBe('noindex,follow');
+  it('the hub is indexable when at least one guide is or the owner wrote hub text, and noindex otherwise', () => {
     const hub = (x: WebsiteData) => renderSiteBundle(x, BASE).pages.find((p) => p.path === 'guides/index.html')!.html;
+    install('first-visit-in-place', { ...NAP, svcGuides: ['kids-cut'] });
+    const d = { ...stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), services: [{ title: 'Haircut', subtitle: '', description: '', price: '$30', duration: '30 min', icon: 'scissors', imageUrl: '' }] } as unknown as WebsiteData;
     expect(robots(hub(d))).toBe('noindex,follow');
     expect(robots(hub({ ...d, copy: { 'guides.hub.intro': 'Our own words for the hub.' } } as WebsiteData))).toBeNull();
-    install('first-visit-in-place', withFacts(six(['Look for {shop} at {address} when you plan the trip.', 'Use {phone} if you have a question about the visit.', 'Decide on the cut you want before you sit down.'])));
-    expect(robots(hub(d))).toBeNull();
+    install('first-visit-in-place', { ...NAP, svcGuides: ['haircut'] });
+    expect(robots(hub(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] })))).toBeNull();
   });
 });

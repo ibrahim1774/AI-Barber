@@ -50,8 +50,8 @@ export function fixtureDef(over: Partial<GuideDefV2> = {}): GuideDefV2 {
 /** A tutorial topic: tool words allowed (owner decision 2026-11-29), linked to the shop's beard-trim service. */
 export function tutorialDef(): GuideDefV2 {
   const STEPS = [
-    'Use the trimmers along the neckline and around the ears.', 'Use clippers with a guard to keep the length even.', 'Use the trimmers for the edges, then check the line in the mirror.',
-    'Start with a guard on the clippers and work in short passes.', 'Check the shape in a mirror after each pass with the trimmers.', 'Use a razor along the neckline.', 'Say how short you want the sides and the back.',
+    'A barber uses the trimmers along the neckline and around the ears.', 'Clippers with a guard keep the length even.', 'The trimmers handle the edges, then the line is checked in the mirror.',
+    'A barber starts with a guard on the clippers and works in short passes.', 'Check the shape in a mirror after each pass.', 'A razor finishes the neckline.', 'Say how short you want the sides and the back.',
   ];
   return fixtureDef({
     titles: ['A trimming tutorial', 'Trimming a beard step by step', 'How to trim with a guard', 'A step by step trimming guide', 'Trimming tips in {place}', 'A trimming tutorial for {place}'].map((t) => t.replace('tips', 'steps')),

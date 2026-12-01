@@ -14,7 +14,7 @@ let remove = () => {};
 const writtenTopics = { ...GUIDE_LIBRARY_V2 };
 beforeAll(() => {
   for (const k of Object.keys(writtenTopics)) delete (GUIDE_LIBRARY_V2 as Record<string, unknown>)[k];
-  remove = installV2({ 'first-visit-in-place': fixtureDef(), 'beard-trim-tutorial': tutorialDef() });
+  remove = installV2({ 'first-visit-in-place': fixtureDef({ svcGuides: ['haircut'] }), 'beard-trim-tutorial': tutorialDef() });
 });
 afterAll(() => { remove(); Object.assign(GUIDE_LIBRARY_V2, writtenTopics); });
 
@@ -107,35 +107,20 @@ describe('the unmarked iPhone site (no seoV2): indexable guides, but no JSON-LD 
   });
 });
 
-describe('a guide that is not worth indexing is noindex,follow, left out of the sitemap, and still counts toward 21', () => {
-  it('no place: the shop has no area and no address', () => {
+describe('a guide that is not indexable is noindex,follow, left out of the sitemap, and still counts toward 21', () => {
+  it('no place does not make a matching guide unindexable or a page disappear: the rule is about the services and the owner\'s text, not the place', () => {
     const d = site(WEB_SIX, { area: '', address: '' });
     const b = render(d);
     expect(page(b, FV)).toContain('<h1');
-    expect(robots(page(b, FV))).toBe('noindex,follow');
-    expect(locs(b.sitemap).some((l) => l.includes('/guides/'))).toBe(false);
-    expect(ld(page(b, FV))).toEqual([]);
     expect(b.pages.length).toBe(21);
   });
-  it('no shop fact: no address, no hours page, no haircut service to name', () => {
-    const d = { ...site(WEB_SIX), services: [svc('Skin Fade'), svc('Beard Trim')], hours: [], phone: '', contact: { address: '', email: '' }, bookingUrl: '' } as unknown as WebsiteData;
+  it('no matching service: a shop with no haircut service gets the haircut topic as noindex,follow, still a page, not in the sitemap', () => {
+    const d = { ...site(WEB_SIX), services: [svc('Skin Fade'), svc('Beard Trim')] } as unknown as WebsiteData;
     const b = render(d);
     expect(page(b, FV)).toContain('<h1');
     expect(robots(page(b, FV))).toBe('noindex,follow');
-    expect(locs(b.sitemap).some((l) => l.includes('/guides/'))).toBe(false);
-    expect(b.pages.filter((p) => !p.path.startsWith('guides/')).length + b.pages.filter((p) => p.path.startsWith('guides/')).length).toBe(b.pages.length);
-  });
-  it('a `local` block with no shop-fact token (only {shop} / {place} or plain advice) does not make a guide indexable', () => {
-    const plain = ['Plan the trip to {shop} in {place} before the visit.', 'Decide on the cut you want before you sit down.', 'Say how short you want the sides and the back.'];
-    const off = installV2({ 'cut-aftercare': fixtureDef({ blocks: { intro: fixtureDef().blocks.intro, local: { variants: Array.from({ length: 6 }, () => plain) } } }) });
-    try {
-      const b = render(stampedSite(WEB_SIX, { sel: ['cut-aftercare'] }));
-      const h = page(b, 'guides/cut-aftercare/index.html');
-      expect(h).toContain('<h1');
-      expect(h.replace(/<[^>]+>/g, ' ')).toContain('Plan the trip to Fresh Cuts in Brooklyn, NY');
-      expect(robots(h)).toBe('noindex,follow');
-      expect(locs(b.sitemap).some((l) => l.includes('cut-aftercare'))).toBe(false);
-    } finally { off(); }
+    expect(locs(b.sitemap).some((l) => l.includes('first-visit-in-place'))).toBe(false);
+    expect(ld(page(b, FV))).toEqual([]);
   });
   it('a V1 guide of the same site stays noindex (it has no shop fact), whatever its neighbours are', () => {
     const b = render(site(WEB_SIX));

@@ -133,7 +133,7 @@ export const GUIDE_HUB_V2: { titles: string[]; intro: string[][]; servicesLine: 
   intro: [
     [
       'These guides are short, plain reads on getting the haircut you want.',
-      'They cover the questions people ask before, during and after a cut.',
+      'They cover the questions people ask when they plan a cut.',
       'Pick the one that fits what you are planning.',
     ],
     [
@@ -143,7 +143,7 @@ export const GUIDE_HUB_V2: { titles: string[]; intro: string[][]; servicesLine: 
     ],
     [
       'A good haircut starts before you sit down.',
-      'These guides help with the parts around the chair: finding the words to ask for a cut, knowing what to expect and keeping the shape as it grows out.',
+      'These guides help with the parts around the chair: finding the words to ask for a cut, knowing what to expect and choosing a length.',
       'Start wherever your question is.',
     ],
     [
@@ -165,7 +165,7 @@ export const GUIDE_HUB_V2: { titles: string[]; intro: string[][]; servicesLine: 
   servicesLine: [
     ['Not sure what to ask for?', 'The guides explain it in plain words.'],
     ['Read the guides for ideas on choosing a cut and asking for it.'],
-    ['Planning a visit?', 'The guides cover what to say, what to bring and how to look after the cut.'],
+    ['Planning a visit?', 'The guides cover what to say and what to bring.'],
     ['New to a barbershop, or just unsure about a term?', 'Start with the guides.'],
     ['The guides answer common questions about haircuts, in short reads.'],
     ['If you want a hand choosing a cut, the guides are a good place to start.'],

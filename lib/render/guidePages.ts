@@ -579,13 +579,25 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
 // built per site from the sentences of all six wordings: an opener drawn from the wordings' first sentences, a closer from their last, and the middle from the rest, in a seeded order
 // (a list block is drawn from one pool; `steps` keep the order of their original positions). A sentence that leans on the one before it ("Then ...", "These ...") travels with it.
 // Sentences whose token has no value are skipped and the next candidate is tried, so a block is never half-filled.
-const DEPENDENT = /^(?:then|these|those|that|this|both|also|it|they|them|so|and|but|do the same|the same)\b/i;
+/**
+ * A sentence that reads as dependent: it points back at something said before it (it, they, them, those, these, that, this, both, one, "the rest", "that part", "if not", "also", "then",
+ * "next", "the same", "which one", "the other", "either way", "that way" ...). Anywhere in the sentence, not only at the start. A dependent sentence is only ever printed right after its
+ * ORIGINAL predecessor (mixUnits merges them); the first sentence of a wording is written as an opener and always stands alone.
+ */
+export const DEPENDENT = new RegExp([
+  // a pronoun or connective that opens the sentence needs the one before it
+  "^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next)\\b",
+  // a reference back, anywhere in the sentence
+  "\\b(?:the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|take those|using both|both|those|these|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\\b",
+  "\\bnext\\.$",
+].join('|'), 'i');
+export const isDependentSentence = (t: string): boolean => DEPENDENT.test(t.replace(/\{[^{}]*\}/g, ' tok '));
 interface MixUnit { tpls: string[]; rel: number }
 function mixUnits(variants: readonly (readonly string[])[]): { first: MixUnit[]; last: MixUnit[]; mid: MixUnit[]; all: MixUnit[] } {
   const first: MixUnit[] = []; const last: MixUnit[] = []; const mid: MixUnit[] = []; const all: MixUnit[] = [];
   for (const w of variants) {
     const units: string[][] = [];
-    w.forEach((t, j) => { if (j > 0 && DEPENDENT.test(t)) units[units.length - 1].push(t); else units.push([t]); });
+    w.forEach((t, j) => { if (j > 0 && isDependentSentence(t)) units[units.length - 1].push(t); else units.push([t]); });
     units.forEach((tpls, k) => {
       const u: MixUnit = { tpls, rel: units.length > 1 ? k / (units.length - 1) : 0 };
       all.push(u);
@@ -596,7 +608,7 @@ function mixUnits(variants: readonly (readonly string[])[]): { first: MixUnit[];
 }
 
 /** The sentences of one block, mixed per site. `kind` p: opener + middle + closer; list / step: one pool (steps ordered by original position). `needFact`: keep at least one fact-token sentence. */
-function v2Mixed(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, kind: 'p' | 'list' | 'step', onTemplate: ((tpl: string) => void) | undefined, needFact = false, avoid: readonly string[] = []): Seg[][] {
+function v2Mixed(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, kind: 'p' | 'list' | 'step', onTemplate: ((tpl: string) => void) | undefined, needFact = false, avoid: readonly string[] = [], page: { texts: Set<string>; facts: Set<string> } = { texts: new Set(), facts: new Set() }): Seg[][] {
   const seed = seedOf(d);
   const h = (label: string, t: string): number => fnv1a(`${seed}:mix:${key}:${label}:${t}`);
   const shuffled = (label: string, us: MixUnit[]): MixUnit[] => [...us].sort((a, b) => h(label, a.tpls[0]) - h(label, b.tpls[0]));
@@ -609,9 +621,14 @@ function v2Mixed(env: CopyEnv, d: SeededSite, key: string, variants: readonly (r
   const take = (label: string, pool: MixUnit[], where: 'first' | 'mid' | 'last', room: number): boolean => {
     for (const u of shuffled(label, pool)) {
       if (u.tpls.some((t) => seen.has(t))) continue;
+      // The same piece of the shop's data (address, phone, open days, areas, one service) is never printed twice on a page, and neither is the same resolved sentence.
+      if (shopFactsOf(u.tpls).some((f) => page.facts.has(f))) continue;
       const segs = resolveUnit(u);
       if (!segs || segs.length > room) continue;
+      if (segs.some((sg) => page.texts.has(segsText(sg)))) continue;
       u.tpls.forEach((t) => seen.add(t));
+      segs.forEach((sg) => page.texts.add(segsText(sg)));
+      shopFactsOf(u.tpls).forEach((f) => page.facts.add(f));
       chosen.push({ u, segs, where });
       return true;
     }
@@ -625,27 +642,20 @@ function v2Mixed(env: CopyEnv, d: SeededSite, key: string, variants: readonly (r
   } else {
     while (count() < target && take(`pool${count()}`, all, 'mid', target - count())) { /* draw */ }
   }
-  if (needFact) {
-    // The local block is where the shop's own data goes: make sure at least INDEX_MIN_FACTS distinct pieces of it (address, phone, open days, areas, a service) are printed when the shop has them.
-    const dataOf = (u: MixUnit): string[] => shopFactsOf(u.tpls);
-    const have = (): Set<string> => new Set(chosen.flatMap((c) => dataOf(c.u)));
-    const factUnits = all.filter((u) => dataOf(u).length);
-    for (let guard = 0; guard < 6 && have().size < INDEX_MIN_FACTS; guard++) {
-      let done = false;
-      for (const u of shuffled(`fact${guard}`, factUnits)) {
-        if (seen.has(u.tpls[0]) || dataOf(u).every((f) => have().has(f))) continue;
-        const segs = resolveUnit(u);
-        if (!segs) continue;
-        const keep = new Set(chosen.filter((c) => dataOf(c.u).length).map((c) => c));
-        const drop = [...chosen].reverse().find((c) => c.where === 'mid' && !keep.has(c)) ?? [...chosen].reverse().find((c) => c.where !== 'first' && !keep.has(c));
-        if (drop && count() - drop.segs.length + segs.length > 5) continue;
-        if (drop) chosen.splice(chosen.indexOf(drop), 1);
-        u.tpls.forEach((t) => seen.add(t));
-        chosen.push({ u, segs, where: 'mid' });
-        done = true;
-        break;
-      }
-      if (!done) break;
+  if (needFact && !chosen.some((c) => c.u.tpls.some((t) => FACT_TOKEN.test(t)))) {
+    // The local block keeps at least one sentence that points at the shop's own pages or data.
+    const factUnits = all.filter((u) => u.tpls.some((t) => FACT_TOKEN.test(t)));
+    const drop = [...chosen].reverse().find((c) => c.where === 'mid') ?? chosen[chosen.length - 1];
+    for (const u of shuffled('fact', factUnits)) {
+      if (shopFactsOf(u.tpls).some((f) => page.facts.has(f))) continue;
+      const segs = resolveUnit(u);
+      if (!segs || seen.has(u.tpls[0]) || segs.some((sg) => page.texts.has(segsText(sg)))) continue;
+      if (drop) chosen.splice(chosen.indexOf(drop), 1);
+      u.tpls.forEach((t) => seen.add(t));
+      segs.forEach((sg) => page.texts.add(segsText(sg)));
+      shopFactsOf(u.tpls).forEach((f) => page.facts.add(f));
+      chosen.push({ u, segs, where: 'mid' });
+      break;
     }
   }
   const order = (c: { u: MixUnit; where: string }): number => (c.where === 'first' ? -1 : c.where === 'last' ? 2 : kind === 'step' ? c.u.rel : kind === 'list' ? h('order', c.u.tpls[0]) / 4294967296 : c.u.rel);
@@ -657,12 +667,12 @@ function v2Mixed(env: CopyEnv, d: SeededSite, key: string, variants: readonly (r
   return segs;
 }
 
-/** Heading pools (varied per site): the topic's own heading plus these neutral ones. All are checked by the V2 lint in the tests. */
+/** Heading pools (varied per site): the topic's own heading plus these neutral ones, each meaning something that fits any body of that block. All are checked by the V2 lint in the tests. */
 export const GENERIC_HEADINGS: Record<'points' | 'steps' | 'local' | 'tip', readonly string[]> = {
-  points: ['Good to know', 'Worth remembering', 'A few pointers', 'Pointers to keep in mind'],
-  steps: ['Step by step', 'How it goes', 'The steps in order', 'Working through it'],
-  local: ['Plan the trip', 'Before you set out', 'Getting there', 'Before you go'],
-  tip: ['Keep in mind', 'One more thing', 'A last word', 'Worth remembering'],
+  points: ['Good to know', 'A few pointers'],
+  steps: ['Step by step', 'The steps in order'],
+  local: [], // the local block keeps the topic's own heading: its sentences differ too much for a shared one to fit
+  tip: ['Keep in mind', 'One more thing', 'A last word'],
 };
 
 /** The distinct real shop data the printed templates carry: {address}, {phone}, {openDays}, {areas} and each {svc:x}. Links to the shop's own pages are navigation, not data, and never count. */
@@ -698,7 +708,8 @@ export function guideBlurbOf(d: SeededSite, id: GuidePageId, env?: CopyEnv): str
 function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuides?: unknown }, id: GuidePageId, def: GuideDefV2, env: CopyEnv): GuideView {
   const ov = guideOverrides(d);
   const blocks: GuideBlockView[] = [];
-  const used: string[] = []; // every template printed, to count the shop's own facts
+  const used: string[] = []; // every template printed
+  const pageState = { texts: new Set<string>(), facts: new Set<string>() }; // resolved sentences and shop data already printed on this page
   const present = (['intro', 'points', 'steps', 'local', 'tip'] as const).filter((b) => def.blocks[b] || (V2_OWN_KEYS.includes(b) && ov.has(`guides.${id}.${b}`)));
   for (const b of present) {
     const blk: GuideBlockV2 | undefined = def.blocks[b];
@@ -714,7 +725,7 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
       const picked = readPick(d, `g2.${key}`);
       const useTpl = (tpl: string): void => { used.push(tpl); };
       // An owner pick keeps its whole wording; otherwise the block is mixed from all six (sentence level).
-      items = asItems(kind, picked !== null && picked < variants.length ? v2Sentences(env, d, key, variants, def, useTpl) : v2Mixed(env, d, key, variants, def, kind, useTpl, b === 'local', [...used]));
+      items = asItems(kind, picked !== null && picked < variants.length ? v2Sentences(env, d, key, variants, def, useTpl) : v2Mixed(env, d, key, variants, def, kind, useTpl, b === 'local', [...used], pageState));
     }
     const hpool = b === 'intro' ? [h] : [h, ...GENERIC_HEADINGS[b]].filter(Boolean);
     const heading = hpool.length > 1 && h !== '' && mine === undefined ? hpool[fnv1a(`${seedOf(d)}:g2.${id}.${b}.h`) % hpool.length] : h;
@@ -731,7 +742,7 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
     const q = v2Resolve(env, f.q, def, 'question');
     const key = `${id}.faq${i}`;
     const picked = readPick(d, `g2.${key}`);
-    const items = q ? asItems('p', picked !== null && picked < f.variants.length ? v2Sentences(env, d, key, f.variants, def, (t) => used.push(t)) : v2Mixed(env, d, key, f.variants, def, 'p', (t) => used.push(t), false, [...used])) : [];
+    const items = q ? asItems('p', picked !== null && picked < f.variants.length ? v2Sentences(env, d, key, f.variants, def, (t) => used.push(t)) : v2Mixed(env, d, key, f.variants, def, 'p', (t) => used.push(t), false, [...used], pageState)) : [];
     return q && items.length ? [{ q: segsText(q).trim(), items }] : [];
   });
   const text = (b: V2BlockId): string[] => blocks.find((x) => x.id === b)?.items.map((it) => segsText(it)) ?? [];
@@ -783,17 +794,35 @@ export function hasOwnerGuideText(d: Pick<WebsiteData, 'copy'>, id: GuidePageId 
   for (const k of guideOverrides(d).keys()) if (k.startsWith(`guides.${id}.`)) return true;
   return false;
 }
-/** How many distinct pieces of the shop's own data a guide must print to be worth indexing when the owner wrote nothing: two (an address and a phone, an address and a service, two services, areas ...). */
-export const INDEX_MIN_FACTS = 2;
+/** The most guides, besides the ones the owner edited, a site may have indexable. */
+export const INDEX_EXTRA_MAX = 3;
+
+/** Does this topic match one of the shop's real services? Through the topic's `svcGuides` (structuralGuide ids of the services it links to) or its `when` condition. General topics match nothing. */
+export function topicMatchesServices(d: Pick<WebsiteData, 'services'>, id: GuidePageId): boolean {
+  const seen = serviceGuideIds(d);
+  const def2 = GUIDE_LIBRARY_V2[id];
+  const sg = def2?.svcGuides?.length ? def2.svcGuides : LEGACY_LINK_SETS[id];
+  if (sg?.some((g) => seen.has(g))) return true;
+  const when = whenOf(id, true);
+  if (when === 'fade-or-taper') return seen.has('fade') || seen.has('taper');
+  if (when === 'kids-cut') return seen.has('kids-cut');
+  if (when === 'shave') return seen.has('shave');
+  if (when === 'beard-service') return hasBeardService(d);
+  return false;
+}
+
 /**
- * Is this guide worth indexing? (owner decision 2026-11-30: only clearly unique guides.) Yes when the owner wrote their own text for it, or when the page prints at least INDEX_MIN_FACTS
- * pieces of the shop's real data ({address}, {phone}, {openDays}, {areas}, the shop's own service names). A link to a page of the site never counts. The area guide needs the owner's text.
- * Everything else is `noindex,follow`, out of the sitemap, and still counts toward 21.
+ * Which guides of a STAMPED site are indexable (owner decision 2026-11-30, final): every guide the owner edited with their own text (copy["guides.<id>.*"]), PLUS at most INDEX_EXTRA_MAX others,
+ * chosen by the site's seed among the planned guides whose topic matches one of the shop's real services. The shop's address, phone, name and place, its links and its service names inside
+ * a sentence never make a guide "unique". The area guide is indexable with the owner's text only. Every other guide is `noindex,follow`, out of the sitemap, and still counts toward 21.
  */
-export function guideIndexable(view: Pick<GuideView, 'v2' | 'id'>, ownerText: boolean): boolean {
-  if (ownerText) return true;
-  if (view.id === 'area-guide') return false;
-  return !!view.v2 && view.v2.facts.length >= INDEX_MIN_FACTS;
+export function indexableGuideIds(d: WebsiteData, plan: GuidePlan): Set<GuidePageId> {
+  const out = new Set<GuidePageId>(plan.shown.filter((id) => hasOwnerGuideText(d, id)));
+  const seed = seedOf(d);
+  // Only guides with V2 text qualify: V1 text is the same on every site.
+  const extra = plan.shown.filter((id) => !out.has(id) && id !== 'area-guide' && !!GUIDE_LIBRARY_V2[id] && topicMatchesServices(d, id)).sort((a, b) => fnv1a(`${seed}:idx:${a}`) - fnv1a(`${seed}:idx:${b}`) || a.localeCompare(b)).slice(0, INDEX_EXTRA_MAX);
+  extra.forEach((id) => out.add(id));
+  return out;
 }
 
 export interface HubView { title: string; intro: string[]; line: string }
@@ -993,7 +1022,7 @@ export function renderGuideBody(ctx: GuideRenderCtx, id: GuidePageId): GuideBody
       heading: v.title,
       description: v.v2.description || clip(v.intro[0] ?? v.title, 155),
       body: shellWrap(`<a class="ab-back" href="${esc(guideHref())}">${esc(GUIDE_UI.back)}</a><h1 class="ab-h1">${esc(v.title)}</h1>${before.map(blockHtmlV2).join('')}${relatedHtml}${tipB ? blockHtmlV2(tipB) : ''}${faqHtml}${tail}`),
-      indexable: guideIndexable(v, !!ctx.env && hasOwnerGuideText(ctx.d, id)),
+      indexable: false,
     };
   }
   const pointsHtml = v.points.length ? `${v.pointsHeading ? `<h3 class="ab-copy-h">${esc(v.pointsHeading)}</h3>` : ''}<ul class="ab-copy">${v.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : '';
@@ -1006,7 +1035,7 @@ export function renderGuideBody(ctx: GuideRenderCtx, id: GuidePageId): GuideBody
       + `<div class="ab-copy ab-prose">${v.intro.map((p) => `<p>${esc(p)}</p>`).join('')}</div>${pointsHtml}${relatedHtml}${tipHtml}`
       + tail,
     ),
-    indexable: guideIndexable(v, !!ctx.env && hasOwnerGuideText(ctx.d, id)),
+    indexable: false,
   };
 }
 

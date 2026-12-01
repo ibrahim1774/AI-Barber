@@ -82,7 +82,7 @@ const def: GuideDefV2 = {
           'Step back and check the whole shape from the front.',
         ],
         [
-          'Start with a guard longer than you think you need.',
+          'Ask your barber to start with a guard longer than you think you need.',
           'One slow pass over the whole beard, with the grain, shows how much length is left.',
           'If it is still too long, go down one guard length and repeat.',
           'Stop when the beard looks even from the front and from each side.',
@@ -223,7 +223,7 @@ const def: GuideDefV2 = {
     {
       q: 'What guard should you ask for on a beard?',
       variants: [
-        ['Start with a longer guard than you think you need.', 'Your barber can always go shorter on the next pass.', 'Ask which number was used, and write it down.'],
+        ['Ask your barber to start with a longer guard than you think you need.', 'Your barber can always go shorter on the next pass.', 'Ask which number was used, and write it down.'],
         ['It depends on the length you want.', 'A short beard often uses a number one or two guard, and a fuller beard uses a longer one.', 'Ask your barber which guard length they used last time.'],
         ['One guard for the whole beard gives an even length.', 'Two guards give shorter sides and a longer chin.', 'Guards change between passes, not in the middle of one.'],
         ['Try the longest guard first and check the result.', 'Go down one setting at a time.', 'Stop when the length matches your photo.'],
