@@ -190,7 +190,7 @@ export function defaultExtraPages(seed?: number): ExtraPagesModel {
 }
 
 /** Largest wording index an owner pick under `g2.<id>.<block>` (the guide V2 key space, guidePages.ts guideVariant) may hold; every other pick key is 0..2. */
-export const G2_PICK_CAP = 7;
+export const G2_PICK_CAP = 15;
 
 /** Longest `pick` key kept: a service page key is `svc.<title key of up to 80 characters>.visit|alt` (90 at most). */
 export const PICK_KEY_MAX = 96;

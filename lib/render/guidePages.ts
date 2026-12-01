@@ -562,110 +562,67 @@ function v2Line(env: CopyEnv, d: SeededSite, key: string, list: readonly string[
   return '';
 }
 
-/** The sentences of one block: the picked wording with every sentence resolved (a sentence with a missing value is dropped); the next wording when none is left. */
-function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void): Seg[][] {
+/** The ideas a template spends on a page: the shop's location, its hours, its contact, its services page. Each idea is mentioned at most once per page (resolved-idea dedupe, not exact text). */
+export function ideasOf(tpl: string): string[] {
+  const out: string[] = [];
+  if (/\{address\}|\{link:location\}|\b(?:way|route)\s+(?:back\s+)?to\s+\{shop\}|\btrips?\s+to\s+\{shop\}|\bvisits?\s+to\s+\{shop\}|\bLook for \{shop\}|\bVisit(?:ing)? \{shop\}/i.test(tpl)) out.push('location');
+  if (/\{link:hours\}|\{openDays\}/.test(tpl)) out.push('hours');
+  if (/\{phone\}|\{link:contact\}/.test(tpl)) out.push('phone');
+  if (/\{link:services\}/.test(tpl)) out.push('services');
+  return out;
+}
+
+/** Page state shared by the blocks of one guide: the ideas already spent and the shop data already printed. */
+interface PageState { ideas: Set<string>; facts: Set<string>; texts: Set<string> }
+
+/**
+ * ONE whole written wording of a block (owner decision 2026-11-30, final: coherence wins over mixing). The wording is chosen per site by the seed (or the owner's pick) and printed in its
+ * written order. Within it, a sentence is dropped when its token has no value, when it repeats an idea (location, hours, contact, services page) the page already spent, or when it is
+ * dependent on a sentence that was dropped. The next wording is tried when nothing is left.
+ */
+function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void, page?: PageState): Seg[][] {
   if (!variants.length) return [];
   for (const i of tryOrder(guideVariant(d, key, variants.length), variants.length)) {
     const out: Seg[][] = [];
     const used: string[] = [];
-    for (const tpl of variants[i]) { const segs = v2Resolve(env, tpl, def, 'sentence'); if (segs) { out.push(segs); used.push(tpl); } }
-    if (out.length) { used.forEach((t) => onTemplate?.(t)); return out; }
+    let prevDropped = false;
+    variants[i].forEach((tpl, j) => {
+      const ideas = ideasOf(tpl);
+      const repeats = !!page && ideas.some((x) => page.ideas.has(x));
+      let segs = repeats || (j > 0 && prevDropped && isDependentSentence(tpl)) ? null : v2Resolve(env, tpl, def, 'sentence');
+      if (segs && page?.texts.has(segsText(segs))) segs = null; // the same resolved sentence is never printed twice on a page
+      prevDropped = !segs;
+      if (segs) { out.push(segs); used.push(tpl); }
+    });
+    if (out.length) { used.forEach((t) => { onTemplate?.(t); if (page) ideasOf(t).forEach((x) => page.ideas.add(x)); }); if (page) out.forEach((sg) => page.texts.add(segsText(sg))); return out; }
   }
   return [];
 }
 
-// ── Sentence-level mixing (owner decision 2026-11-30) ───────────────────────────────────────────
-// Whole wordings made every site with the same wording pick a near-copy of another. So unless the owner PICKED a wording (extraPages.pick["g2.<id>.<block>"]), each block is
-// built per site from the sentences of all six wordings: an opener drawn from the wordings' first sentences, a closer from their last, and the middle from the rest, in a seeded order
-// (a list block is drawn from one pool; `steps` keep the order of their original positions). A sentence that leans on the one before it ("Then ...", "These ...") travels with it.
-// Sentences whose token has no value are skipped and the next candidate is tried, so a block is never half-filled.
-/**
- * A sentence that reads as dependent: it points back at something said before it (it, they, them, those, these, that, this, both, one, "the rest", "that part", "if not", "also", "then",
- * "next", "the same", "which one", "the other", "either way", "that way" ...). Anywhere in the sentence, not only at the start. A dependent sentence is only ever printed right after its
- * ORIGINAL predecessor (mixUnits merges them); the first sentence of a wording is written as an opener and always stands alone.
- */
-export const DEPENDENT = new RegExp([
-  // a pronoun or connective that opens the sentence needs the one before it
-  "^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next)\\b",
-  // a reference back, anywhere in the sentence
-  "\\b(?:the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|take those|using both|both|those|these|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\\b",
-  "\\bnext\\.$",
-].join('|'), 'i');
-export const isDependentSentence = (t: string): boolean => DEPENDENT.test(t.replace(/\{[^{}]*\}/g, ' tok '));
-interface MixUnit { tpls: string[]; rel: number }
-function mixUnits(variants: readonly (readonly string[])[]): { first: MixUnit[]; last: MixUnit[]; mid: MixUnit[]; all: MixUnit[] } {
-  const first: MixUnit[] = []; const last: MixUnit[] = []; const mid: MixUnit[] = []; const all: MixUnit[] = [];
-  for (const w of variants) {
-    const units: string[][] = [];
-    w.forEach((t, j) => { if (j > 0 && isDependentSentence(t)) units[units.length - 1].push(t); else units.push([t]); });
-    units.forEach((tpls, k) => {
-      const u: MixUnit = { tpls, rel: units.length > 1 ? k / (units.length - 1) : 0 };
-      all.push(u);
-      if (k === 0) first.push(u); else if (k === units.length - 1) last.push(u); else mid.push(u);
-    });
+/** `points` with a pool of STANDALONE items: a site draws 3 to 5 of them in a seeded order (an unordered list: no item leans on another). Tokens without a value, repeated ideas and repeated text are skipped. */
+function v2Pool(env: CopyEnv, d: SeededSite, key: string, pool: readonly string[], def: GuideDefV2, onTemplate: ((tpl: string) => void) | undefined, page: PageState): Seg[][] {
+  const seed = seedOf(d);
+  const want = 3 + (fnv1a(`${seed}:g2pool:${key}:n`) % 3);
+  const order = [...pool].sort((a, b) => fnv1a(`${seed}:g2pool:${key}:${a}`) - fnv1a(`${seed}:g2pool:${key}:${b}`));
+  const out: Seg[][] = [];
+  for (const tpl of order) {
+    if (out.length >= want) break;
+    if (ideasOf(tpl).some((x) => page.ideas.has(x))) continue;
+    const segs = v2Resolve(env, tpl, def, 'sentence');
+    if (!segs || page.texts.has(segsText(segs))) continue;
+    out.push(segs); onTemplate?.(tpl); page.texts.add(segsText(segs)); ideasOf(tpl).forEach((x) => page.ideas.add(x));
   }
-  return { first, last, mid, all };
+  return out;
 }
 
-/** The sentences of one block, mixed per site. `kind` p: opener + middle + closer; list / step: one pool (steps ordered by original position). `needFact`: keep at least one fact-token sentence. */
-function v2Mixed(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, kind: 'p' | 'list' | 'step', onTemplate: ((tpl: string) => void) | undefined, needFact = false, avoid: readonly string[] = [], page: { texts: Set<string>; facts: Set<string> } = { texts: new Set(), facts: new Set() }): Seg[][] {
-  const seed = seedOf(d);
-  const h = (label: string, t: string): number => fnv1a(`${seed}:mix:${key}:${label}:${t}`);
-  const shuffled = (label: string, us: MixUnit[]): MixUnit[] => [...us].sort((a, b) => h(label, a.tpls[0]) - h(label, b.tpls[0]));
-  const resolveUnit = (u: MixUnit): Seg[][] | null => { const out: Seg[][] = []; for (const t of u.tpls) { const r = v2Resolve(env, t, def, 'sentence'); if (!r) return null; out.push(r); } return out; };
-  const { first, last, mid, all } = mixUnits(variants);
-  const target = 3 + (h('len', '') % 3);
-  const chosen: { u: MixUnit; segs: Seg[][]; where: 'first' | 'mid' | 'last' }[] = [];
-  const seen = new Set<string>(avoid); // sentences already printed in another block of this page are never repeated
-  const count = () => chosen.reduce((n, c) => n + c.segs.length, 0);
-  const take = (label: string, pool: MixUnit[], where: 'first' | 'mid' | 'last', room: number): boolean => {
-    for (const u of shuffled(label, pool)) {
-      if (u.tpls.some((t) => seen.has(t))) continue;
-      // The same piece of the shop's data (address, phone, open days, areas, one service) is never printed twice on a page, and neither is the same resolved sentence.
-      if (shopFactsOf(u.tpls).some((f) => page.facts.has(f))) continue;
-      const segs = resolveUnit(u);
-      if (!segs || segs.length > room) continue;
-      if (segs.some((sg) => page.texts.has(segsText(sg)))) continue;
-      u.tpls.forEach((t) => seen.add(t));
-      segs.forEach((sg) => page.texts.add(segsText(sg)));
-      shopFactsOf(u.tpls).forEach((f) => page.facts.add(f));
-      chosen.push({ u, segs, where });
-      return true;
-    }
-    return false;
-  };
-  if (kind === 'p') {
-    take('first', first, 'first', target);
-    take('last', last, 'last', target - count());
-    while (count() < target && take(`mid${count()}`, mid, 'mid', target - count())) { /* fill */ }
-    if (count() < 3) while (count() < target && take(`any${count()}`, all, 'mid', target - count())) { /* fall back to any unit */ }
-  } else {
-    while (count() < target && take(`pool${count()}`, all, 'mid', target - count())) { /* draw */ }
-  }
-  if (needFact && !chosen.some((c) => c.u.tpls.some((t) => FACT_TOKEN.test(t)))) {
-    // The local block keeps at least one sentence that points at the shop's own pages or data.
-    const factUnits = all.filter((u) => u.tpls.some((t) => FACT_TOKEN.test(t)));
-    const drop = [...chosen].reverse().find((c) => c.where === 'mid') ?? chosen[chosen.length - 1];
-    for (const u of shuffled('fact', factUnits)) {
-      if (shopFactsOf(u.tpls).some((f) => page.facts.has(f))) continue;
-      const segs = resolveUnit(u);
-      if (!segs || seen.has(u.tpls[0]) || segs.some((sg) => page.texts.has(segsText(sg)))) continue;
-      if (drop) chosen.splice(chosen.indexOf(drop), 1);
-      u.tpls.forEach((t) => seen.add(t));
-      segs.forEach((sg) => page.texts.add(segsText(sg)));
-      shopFactsOf(u.tpls).forEach((f) => page.facts.add(f));
-      chosen.push({ u, segs, where: 'mid' });
-      break;
-    }
-  }
-  const order = (c: { u: MixUnit; where: string }): number => (c.where === 'first' ? -1 : c.where === 'last' ? 2 : kind === 'step' ? c.u.rel : kind === 'list' ? h('order', c.u.tpls[0]) / 4294967296 : c.u.rel);
-  chosen.sort((a, b) => order(a) - order(b));
-  const used = chosen.flatMap((c) => c.u.tpls);
-  const segs = chosen.flatMap((c) => c.segs);
-  if (!segs.length) return v2Sentences(env, d, key, variants, def, onTemplate);
-  used.forEach((t) => onTemplate?.(t));
-  return segs;
-}
+// A sentence that leans on the one before it ("Then ...", "It ...", "This ...", "the rest") is only ever printed after its own predecessor: with whole wordings that is always true, except when the
+// predecessor was dropped (a token with no value, a repeated idea), in which case the dependent sentence goes too.
+export const DEPENDENT = new RegExp([
+  "^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next)\\b",
+  "\\b(?:the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|mention it|read it|write it down|any of them|take those|using both|both|those|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\\b",
+  "\\bnext\\.$",
+].join('|'), 'i');
+export const isDependentSentence = (t: string): boolean => DEPENDENT.test(t);
 
 /** Heading pools (varied per site): the topic's own heading plus these neutral ones, each meaning something that fits any body of that block. All are checked by the V2 lint in the tests. */
 export const GENERIC_HEADINGS: Record<'points' | 'steps' | 'local' | 'tip', readonly string[]> = {
@@ -707,11 +664,14 @@ export function guideBlurbOf(d: SeededSite, id: GuidePageId, env?: CopyEnv): str
 
 function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuides?: unknown }, id: GuidePageId, def: GuideDefV2, env: CopyEnv): GuideView {
   const ov = guideOverrides(d);
-  const blocks: GuideBlockView[] = [];
   const used: string[] = []; // every template printed
-  const pageState = { texts: new Set<string>(), facts: new Set<string>() }; // resolved sentences and shop data already printed on this page
-  const present = (['intro', 'points', 'steps', 'local', 'tip'] as const).filter((b) => def.blocks[b] || (V2_OWN_KEYS.includes(b) && ov.has(`guides.${id}.${b}`)));
-  for (const b of present) {
+  const page: PageState = { ideas: new Set(), facts: new Set(), texts: new Set() };
+  const display = ['intro', 'points', 'steps', 'local', 'tip'] as const;
+  const present = display.filter((b) => def.blocks[b] || (V2_OWN_KEYS.includes(b) && ov.has(`guides.${id}.${b}`)));
+  // Resolution order differs from print order: the local block is resolved first so it keeps the location / hours / contact ideas, and the other blocks drop their repeats.
+  const resolveOrder = (['local', 'intro', 'tip', 'steps', 'points'] as const).filter((b) => present.includes(b));
+  const made = new Map<V2BlockId, GuideBlockView>();
+  for (const b of resolveOrder) {
     const blk: GuideBlockV2 | undefined = def.blocks[b];
     const kind = V2_BLOCK_KIND[b];
     const h = blk?.h ?? (isLegacyGuideId(id) ? GUIDE_LIBRARY[id].blocks.find((x) => x.id === b)?.h ?? '' : '');
@@ -719,30 +679,23 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
     let items: Seg[][];
     if (mine !== undefined) items = (kind === 'list' ? lines(mine) : paragraphs(mine)).map(textSegs);
     else if (isLegacyGuideId(id) && V2_OWN_KEYS.includes(b) && hasLegacyPick(d, id, b)) items = asItems(kind, libraryBlock(d, id, b as 'intro' | 'points' | 'tip').sentences.map(textSegs));
-    else {
-      const key = `${id}.${b}`;
-      const variants = blk?.variants ?? [];
-      const picked = readPick(d, `g2.${key}`);
-      const useTpl = (tpl: string): void => { used.push(tpl); };
-      // An owner pick keeps its whole wording; otherwise the block is mixed from all six (sentence level).
-      items = asItems(kind, picked !== null && picked < variants.length ? v2Sentences(env, d, key, variants, def, useTpl) : v2Mixed(env, d, key, variants, def, kind, useTpl, b === 'local', [...used], pageState));
-    }
+    else if (b === 'points' && blk?.pool?.length && readPick(d, `g2.${id}.points`) === null) items = asItems(kind, v2Pool(env, d, `${id}.points`, blk.pool, def, (t) => used.push(t), page));
+    else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def, (t) => used.push(t), page));
     const hpool = b === 'intro' ? [h] : [h, ...GENERIC_HEADINGS[b]].filter(Boolean);
     const heading = hpool.length > 1 && h !== '' && mine === undefined ? hpool[fnv1a(`${seedOf(d)}:g2.${id}.${b}.h`) % hpool.length] : h;
-    if (items.length) blocks.push({ id: b, h: heading, kind, items });
+    if (items.length) made.set(b, { id: b, h: heading, kind, items });
   }
+  const blocks: GuideBlockView[] = display.flatMap((b) => (made.has(b) ? [made.get(b)!] : []));
   // The order of the two list blocks varies by site (seeded, two orders): points then steps, or steps then points.
   const pi = blocks.findIndex((x) => x.id === 'points');
   const si = blocks.findIndex((x) => x.id === 'steps');
   if (pi >= 0 && si >= 0 && fnv1a(`${seedOf(d)}:g2.${id}.order`) % 2 === 1) [blocks[pi], blocks[si]] = [blocks[si], blocks[pi]];
-  // Which questions a site shows, and in which order, varies by seed (two or three of the topic's questions); each answer is mixed like any block.
+  // Which questions a site shows, and in which order, varies by seed (two or three of the topic's questions); each answer is ONE whole written answer to that question.
   const questions = (def.faq ?? []).map((f, i) => ({ f, i })).sort((a, b) => fnv1a(`${seedOf(d)}:g2.${id}.faqq.${a.i}`) - fnv1a(`${seedOf(d)}:g2.${id}.faqq.${b.i}`));
   const faqCount = questions.length > 2 ? 2 + (fnv1a(`${seedOf(d)}:g2.${id}.faqn`) % 2) : questions.length;
   const faq = questions.slice(0, faqCount).flatMap(({ f, i }) => {
     const q = v2Resolve(env, f.q, def, 'question');
-    const key = `${id}.faq${i}`;
-    const picked = readPick(d, `g2.${key}`);
-    const items = q ? asItems('p', picked !== null && picked < f.variants.length ? v2Sentences(env, d, key, f.variants, def, (t) => used.push(t)) : v2Mixed(env, d, key, f.variants, def, 'p', (t) => used.push(t), false, [...used], pageState)) : [];
+    const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page)) : [];
     return q && items.length ? [{ q: segsText(q).trim(), items }] : [];
   });
   const text = (b: V2BlockId): string[] => blocks.find((x) => x.id === b)?.items.map((it) => segsText(it)) ?? [];

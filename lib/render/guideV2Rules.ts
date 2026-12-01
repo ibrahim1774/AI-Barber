@@ -23,7 +23,7 @@ const RULES: { id: string; re: RegExp }[] = [
   // R1 voice
   { id: 'R1', re: w("we|we're|we've|we'll|we'd|our|ours|ourselves|us|i|i'm|i've|i'll|i'd|my|mine|myself|me") },
   // R2 awards, rankings, superlatives of the best kind, claims of skill
-  { id: 'R2', re: /#1|\b(?:best|finest|greatest|number one|leading|premier|ultimate|top[\s-](?:rated|notch|tier|quality|class|barbers?|shops?|choice|pick|spot)|world-?class|unmatched|unrivall?ed|second to none|awards?|award-winning|voted|renowned|famous|legendary|iconic|elite|premium|luxury|luxurious|perfect|perfectly|flawless|amazing|incredible|outstanding|superb|fantastic|wonderful|awesome|exceptional|excellence|expert|experts|expertise|professional|professionals|skilled|talented|passionate|high-?quality|quality|precision|artisan|craftsmanship|crafted|state-of-the-art|trusted|reliable|recommended?|recommendations?|friendly|welcom\w*|cozy|atmosphere|ambien\w*|vibes?|go-to|popular|impress\w*|where (?:the|our|your) barbers?)\b/i },
+  { id: 'R2', re: /#1|\b(?:best|finest|greatest|number one|leading|premier|ultimate|top[\s-](?:rated|notch|tier|quality|class|barbers?|shops?|choice|pick|spot)|world-?class|unmatched|unrivall?ed|second to none|awards?|award-winning|voted|renowned|famous|legendary|iconic|elite|premium|luxury|luxurious|perfect|perfectly|flawless|amazing|incredible|outstanding|superb|fantastic|wonderful|awesome|exceptional|excellence|expert|experts|expertise|professional|professionals|skilled|talented|passionate|high-?quality|quality|precision|artisan|craftsmanship|crafted|state-of-the-art|trusted|reliable|recommended?|recommendations?|friendly|welcom\w*|cozy|atmosphere|ambien\w*|vibes?|go-to|popular|everyone wants|look of the year|(?:years|year) off|worth it|quick and easy|walk(?:s|ed)? out with|right by|where every barber|impress\w*|where (?:the|our|your) barbers?)\b/i },
   { id: 'R2s', re: /\b(?:the|a|an)\s+(?:sharpest|cleanest|smoothest|freshest|neatest|nicest|coolest|slickest|tightest|smartest)\s+\w+/i },
   // R3 tenure and credentials
   { id: 'R3', re: /\b(?:established|est\.|decades?|generations?|family[\s-]owned|licen[cs]\w*|certif\w*|accredit\w*|qualif\w*|insured|bonded|veterans?|seasoned|experienc\w*|trained|reput\w*|specialist\w*|master barbers?|(?:many|several|over|for) years)\b/i },
@@ -46,11 +46,25 @@ const RULES: { id: string; re: RegExp }[] = [
   // Encouraging the reader to cut hair at home: a tool and "at home" in one sentence
   { id: 'R3b', re: /\b(?:clippers?|trimmers?|razors?|scissors|shears)\b[^.?]*\b(?:at home|yourself|your own (?:neckline|hair|edges|sides|line|hairline|cut)|touch[\s-]?up|tidy up)\b|\b(?:at home|yourself|your own (?:neckline|hair|edges|sides|line|hairline|cut)|touch[\s-]?up|tidy up)\b[^.?]*\b(?:clippers?|trimmers?|razors?|scissors|shears)\b|(?<!the |a |your |that |this )\b(?:cut|trim|shave|clip|fix|neaten|tidy)\b(?:\s+\w+){0,3}\s+yourself\b|\b(?:cut|trim|shave|clip|fix|neaten|tidy)\b[^.?]*\byour own (?:hair|beard|neckline|edges|sides|line|hairline)\b|\byour own (?:neckline|edges|sides|hairline|line-?up)\b|\bdo it yourself\b|\bdiy\b|\bbetween visits\b[^.?]*\b(?:use|run|reach for|pick up)\b[^.?]*\b(?:clippers?|trimmers?|razors?|scissors|shears)\b/i },
   // The reader operating a tool: an instruction that starts with a cutting verb or "use the clippers" (what a barber does or what to ask for is written from the chair, never as an instruction to the reader)
+  { id: 'R3d', re: /\b(?:scissors|(?<!thinning )shears)\b|\buneven pass\b|\bplan to trim\b|\breceding\b|^grab\b|^try (?:the|a|your) guard\b/i },
   { id: 'R3c', re: /^(?:trim|cut|shave|clip|run|hold|switch|attach|pick up|reach for|go over|work)\b[^.?]*\b(?:clippers?|trimmers?|razors?|scissors|shears)\b|^(?:start with|switch to|attach|put on)\s+(?:a|an|the|your)\s+(?:\w+\s+)?guard\b|^use (?:the |a |an |your |some )?(?:clippers?|trimmers?|razors?|scissors|shears|guards?)\b|^(?:trim|cut|shave|clip)\s+(?:the|your|a)\s+(?:cheek line|neckline|sides|beard|edges|length|hairline|line)\b/i },
   // Money amounts and specific durations as claims: a number word before a unit of time, and counted amounts
   { id: 'R6e', re: /\b(?:a|an|one|each|every|per)\s+(?:other\s+)?(?:minute|hour|day|week|month|year|fortnight)\b|\b(?:minute|hour|day|week|month|year)s?\s+or\s+(?:so|two|three|more|less)\b|\b(?:a|the)\s+(?:couple|pair)\s+of\s+(?:minutes|hours|days|weeks|months|years)\b|\b(?:half|quarter)\s+(?:an?|of an?)\s+(?:hour|day)\b|\b(?:next|following|same)\s+day\b|\b(?:daily|weekly|monthly|hourly|annually|overnight|fortnightly)\b/i },
   { id: 'R6d', re: /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred|a dozen|dozens?|half an?)\s+(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|dollars?|percent)\b|\b(?:hundreds|thousands|millions|percent\w*)\b/i },
 ];
+
+// The only sentences that may name the shop: a navigation phrase, an optional leading clause ("Once the cut is chosen, ...") and an optional plain place / route tail. Anything after it is a claim.
+const NAV_TAIL = '(?:\\s+(?:in \\{place\\}|from \\{areas\\}|at \\{address\\}|on the \\{link:[a-z]+\\} page|before the visit|before you set out|when you plan the trip))*';
+const NAV_PHRASE = [
+  '(?:plan|planning|make) (?:the|your|a)(?: first)?(?: haircut)? (?:trip|visit) to \\{shop\\}',
+  '(?:find|look up) the way (?:back )?to \\{shop\\}',
+  'look for \\{shop\\} at \\{address\\}',
+  'the \\{link:[a-z]+\\} page shows the way (?:back )?to \\{shop\\}',
+  'keep the \\{link:[a-z]+\\} page handy for the way (?:back )?to \\{shop\\}',
+  'check the \\{link:[a-z]+\\} page, then plan the trip to \\{shop\\}',
+  'visit(?:ing)? \\{shop\\}',
+].join('|');
+const NAV_SENTENCE = new RegExp(`^(?:(?:once|when|after|before|if) [^,{}.?]{3,60}, |then |next, )?(?:${NAV_PHRASE})${NAV_TAIL}\\.?$`, 'i');
 
 const properNouns = (text: string): string[] => {
   const out: string[] = [];
@@ -90,13 +104,8 @@ export function guideV2CopyProblems(text: string, opts: { allow?: readonly Vocab
   for (const { id, re } of RULES) { const m = re.exec(bare); if (m) out.push(`${id}: ${m[0].trim()}`); }
   // A sentence that names the shop may only be a fixed NAVIGATION sentence (plan the trip to {shop}, find the way to {shop}, visit, read about, check the hours / location page): anything else
   // would be a claim about THIS shop that no token supplies ("{shop} opens early", "At {shop} every barber ...", "Walk-ins are fine at {shop}").
-  if (/\{shop\}/.test(raw)) {
-    // Allowed forms only: "<trip | visit | way | route> to {shop}", "Look for {shop} at {address}", "Visit {shop}" / "Visiting {shop}". After those are taken out no {shop} may be left.
-    const navForms = /\b(?:trip|trips|visit|visits|way|way back|way there|route)\s+to\s+\{shop\}|\bLook for \{shop\} at \{address\}|\bVisit(?:ing)? \{shop\}/gi;
-    const rest = raw.replace(navForms, ' ');
-    if (/\{shop\}/.test(rest) || /\{shop\}[^.?]*\b(?:always|never|offers?|knows?|opens?|serves?|provides?|specialis\w*)\b/i.test(raw)) {
-      out.push('R4s: {shop} may only appear in a navigation phrase ("the trip to {shop}", "the way to {shop}", "a visit to {shop}", "Look for {shop} at {address}"), never in a claim about the shop or what it offers');
-    }
+  if (/\{shop\}/.test(raw) && !NAV_SENTENCE.test(raw.trim())) {
+    out.push('R4s: {shop} may only appear in a plain navigation sentence ("Plan the trip to {shop} in {place}.", "Find the way to {shop}.", "Look for {shop} at {address}.", "The {link:location} page shows the way to {shop}.", "Visit {shop}."), with nothing else claimed about the shop');
   }
   const digit = /\d/.exec(bare);
   if (digit) out.push(`R6: digit "${digit[0]}"`);

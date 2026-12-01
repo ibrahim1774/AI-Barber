@@ -22,6 +22,13 @@ import { WRITTEN_TOPICS } from './guideLibraryV2/index.js';
 
 /** How many wordings every V2 text has. */
 export const V2_WORDINGS = 6;
+/** Whole written wordings per prose block (owner decision 2026-11-30: coherence wins over sentence mixing, so variety between sites comes from MORE whole wordings): at least this many, at most V2_MAX_WORDINGS. */
+export const V2_MIN_WORDINGS = 10;
+export const V2_MAX_WORDINGS = 16;
+/** Whole answers per FAQ question, questions per topic, and standalone items in a points pool. */
+export const V2_MIN_FAQ_ANSWERS = 8;
+export const V2_MIN_FAQ_QUESTIONS = 5;
+export const V2_MIN_POOL = 12;
 
 /** The stored-selection / eligibility conditions of a V2 topic: the V1 ones, or `areas` (the owner typed neighbourhoods: seoGuides.areas). */
 export type GuideWhenV2 = GuideWhen | 'areas';
@@ -30,8 +37,10 @@ export type V2BlockId = 'intro' | 'points' | 'steps' | 'local' | 'tip';
 export interface GuideBlockV2 {
   /** Heading printed over the block (none for intro). One fixed wording, deny-checked as a heading. */
   h?: string;
-  /** V2_WORDINGS wordings, each a list of 3 to 5 sentence templates. */
+  /** Whole wordings, each a list of 3 to 5 sentence templates, printed in written order (V2_MIN_WORDINGS to V2_MAX_WORDINGS of them). One is chosen per site by the seed. */
   variants: string[][];
+  /** `points` only: standalone items (each makes sense with nothing around it: no it, they, this, that, one, both, then, also, the same, the photo ...) from which a site draws 3 to 5 in a seeded order. At least V2_MIN_POOL. */
+  pool?: string[];
 }
 export interface GuideFaqV2 { q: string; variants: string[][] }
 
@@ -68,6 +77,8 @@ export const GUIDE_UI_V2 = {
 // ── Shape rules (used by the writer check and by tests/render/guideLibraryV2.test.ts) ──────────────
 
 /** A template that carries a fact of the SHOP; the same pattern as guidePages.FACT_TOKEN (kept here so this file imports nothing at run time but the topic files). */
+/** Words that point back at something said before. Kept in step with guidePages.DEPENDENT (this file imports nothing from it). */
+const DEPENDENT_RE = /^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next)\b|\b(?:the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|mention it|read it|write it down|any of them|take those|using both|both|those|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\b|\bnext\.$/i;
 const FACT = /\{(?:address|phone|openDays|areas|svc:[a-z-]+|link:[a-z]+)\}/;
 
 /** Every shape rule a topic breaks, as short messages; empty = the shape is right. */
@@ -83,17 +94,25 @@ export function guideV2ShapeProblems(def: GuideDefV2): string[] {
   if (!blocks.points && !blocks.steps) out.push('blocks: needs `points` (a list of advice) or `steps` (a how-to), or both');
   for (const [id, b] of Object.entries(blocks)) {
     if (!b) continue;
-    if (b.variants.length !== V2_WORDINGS) out.push(`${id}: ${b.variants.length} wordings instead of ${V2_WORDINGS}`);
+    const prose = id === 'intro' || id === 'steps' || id === 'local' || id === 'tip';
+    const min = prose ? V2_MIN_WORDINGS : V2_WORDINGS;
+    if (b.variants.length < min || b.variants.length > V2_MAX_WORDINGS) out.push(`${id}: ${b.variants.length} wordings (${min} to ${V2_MAX_WORDINGS} needed)`);
     b.variants.forEach((v, i) => { if (v.length < 3 || v.length > 5) out.push(`${id}#${i}: ${v.length} sentences (3 to 5 needed)`); });
     if (new Set(b.variants.map((v) => v.join(' '))).size !== b.variants.length) out.push(`${id}: two wordings are identical`);
     if (id === 'local') b.variants.forEach((v, i) => { if (!v.some((t) => FACT.test(t))) out.push(`local#${i}: no sentence with a shop-fact token ({address} {phone} {openDays} {svc:..} {link:..})`); });
     if (id !== 'steps' && id !== 'points' && b.h === undefined && id !== 'intro') out.push(`${id}: needs a heading \`h\` (two or more words, no final stop)`);
+    if (id === 'points') {
+      if ((b.pool?.length ?? 0) < V2_MIN_POOL) out.push(`points: a pool of at least ${V2_MIN_POOL} standalone items is needed`);
+      (b.pool ?? []).forEach((t, i) => { if (DEPENDENT_RE.test(t)) out.push(`points.pool[${i}]: not standalone (refers back with it / they / this / that / one / both / then / also / the same ...): ${t}`); });
+      if (new Set(b.pool ?? []).size !== (b.pool ?? []).length) out.push('points.pool: two items are identical');
+    }
   }
   const faq = def.faq ?? [];
-  if (faq.length < 2) out.push('faq: at least 2 questions');
+  if (faq.length < V2_MIN_FAQ_QUESTIONS) out.push(`faq: at least ${V2_MIN_FAQ_QUESTIONS} questions`);
   faq.forEach((f, i) => {
-    if (f.variants.length !== V2_WORDINGS) out.push(`faq[${i}]: ${f.variants.length} wordings instead of ${V2_WORDINGS}`);
+    if (f.variants.length < V2_MIN_FAQ_ANSWERS || f.variants.length > V2_MAX_WORDINGS) out.push(`faq[${i}]: ${f.variants.length} whole answers (${V2_MIN_FAQ_ANSWERS} to ${V2_MAX_WORDINGS} needed)`);
     f.variants.forEach((v, j) => { if (v.length < 3 || v.length > 5) out.push(`faq[${i}]#${j}: ${v.length} sentences (3 to 5 needed)`); });
+    if (new Set(f.variants.map((v) => v.join(' '))).size !== f.variants.length) out.push(`faq[${i}]: two answers are identical`);
   });
   return out;
 }
@@ -109,6 +128,7 @@ export function guideV2Templates(def: GuideDefV2): { where: string; kind: V2Temp
     if (!b) continue;
     if (b.h) out.push({ where: `${id}.h`, kind: 'heading', text: b.h });
     b.variants.forEach((v, i) => v.forEach((text, j) => out.push({ where: `${id}#${i}[${j}]`, kind: 'sentence', text })));
+    (b.pool ?? []).forEach((text, i) => out.push({ where: `${id}.pool[${i}]`, kind: 'sentence', text }));
   }
   (def.faq ?? []).forEach((f, i) => {
     out.push({ where: `faq[${i}].q`, kind: 'question', text: f.q });
