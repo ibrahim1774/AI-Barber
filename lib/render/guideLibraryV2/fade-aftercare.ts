@@ -655,7 +655,7 @@ const def: GuideDefV2 = {
           'A short visit is usually enough when the shape is still there.',
         ],
         [
-          'You can comb the top and tidy loose hair at the neck.',
+          'You can comb the top into place and brush stray hairs off your neck and collar.',
           'Leave the sides and the edges alone.',
           'Ask your barber to even them out at the next visit.',
         ],

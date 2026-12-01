@@ -34,7 +34,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'A sharp beard trim comes from a set order of work: length first, edges second, check last.',
-          'Clippers with a guard set the length, and trimmers draw the edges.',
+          'A barber sets the length with clippers and a guard, then draws the edges with trimmers.',
           'Knowing that order helps you describe the trim you want and spot when the shape starts to drift.',
         ],
         [
@@ -44,7 +44,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A beard trim has two jobs: even out the length and tidy the outline.',
-          'Clippers with a guard do the first job, and trimmers do the second.',
+          'A barber does the first job with clippers and a guard, and the second with trimmers.',
           'Keep the two jobs apart in your mind and the request you make in the chair gets much clearer.',
         ],
         [
@@ -119,7 +119,7 @@ const def: GuideDefV2 = {
         ],
         [
           'You do not have to know the tools by name to ask for a trim.',
-          'Clippers cut the length, a guard sets how much stays, and trimmers draw the edges.',
+          'A barber cuts the length with clippers, a guard sets how much stays, and trimmers draw the edges.',
           'Say what you want in plain words, such as shorter on the cheeks, and your barber can pick the right setting.',
         ],
       ],
@@ -217,7 +217,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Your barber sets the neckline before the length, because the neckline frames the whole beard.',
-          'Picture a soft curve from just behind the ears to a point above the throat, with everything below the curve taken away by your barber.',
+          'Picture a soft curve from just behind the ears to a point above the throat, with your barber taking away everything below the curve.',
           'The cheek line follows in a soft curve, and your barber removes only the hair that strays below the curve.',
           'The length is judged once the edges are in place.',
         ],
@@ -270,8 +270,8 @@ const def: GuideDefV2 = {
         [
           'A barber begins by looking at the beard from the front and from each side.',
           'The hair is combed down, and the barber marks out the longest areas first.',
-          'The barber draws the cheek line and the neckline next, with trimmers.',
-          'The barber blends in the moustache and the sideburns.',
+          'The cheek line and the neckline come next, drawn by your barber with trimmers.',
+          'Last come the moustache and the sideburns, which the barber blends in.',
           'Finally, loose hair is brushed away and you check the shape in a mirror.',
         ],
         [
@@ -296,15 +296,15 @@ const def: GuideDefV2 = {
         [
           'Begin with the area that matters most to you, such as the chin or the cheeks, and say so.',
           'Your barber sets a guard for the cheeks and works toward the chin, keeping each pass light.',
-          'Your barber can switch to a different guard for the chin if you want it longer or shorter.',
-          'Your barber then sets the lines with trimmers along the cheeks and under the jaw.',
+          'If you want the chin longer or shorter, your barber can switch to a different guard.',
+          'The lines along the cheeks and under the jaw come last, set by your barber with trimmers.',
           'At the end, hold a mirror up and check that both sides look the same.',
         ],
         [
           'Start by pointing out what bothers you most about the beard right now, such as a patch or a loose line.',
           'A barber looks closely at that spot before choosing a guard.',
-          'The guard goes on, and the passes begin longer than you asked for, so you can say when to stop.',
-          'The edges are drawn once the length looks even.',
+          'Your barber puts the guard on and starts longer than you asked for, so you can say when to stop.',
+          'The edges come last, once the length looks even.',
           'Look at the front and both sides in the mirror, and ask for a last tweak to the spot you named.',
         ],
       ],
@@ -513,7 +513,7 @@ const def: GuideDefV2 = {
         ['A number two guard is a common place to begin for a short, tidy beard.', 'A number four or longer suits a fuller look.', 'Say the look in words too, because guard numbers can mean slightly different lengths on different clippers.'],
         ['It depends on the shape you want and the density of the hair.', 'A thick beard may look full on a short guard, and a thin one may need a longer guard to look even.', 'Ask your barber what suits your beard.'],
         ['Ask for the guard that matches the look you want, and let your barber check it against the real beard.', 'Different parts of the beard can take different guards.', 'The cheeks are often shorter than the chin.'],
-        ['Ask for the guard that matches the look you want, and start one setting longer than you think you need.', 'Your barber can try it on one cheek, so you can judge the length before the rest of the beard follows.', 'Go shorter only if the test looks too long.'],
+        ['Ask for the guard that matches the look you want, and start one setting longer than you think you need.', 'Your barber can try it on one cheek, so you can judge the length before the rest of the beard follows.', 'Ask for a shorter guard only if the test looks too long.'],
         ['There is no single right guard, because it depends on how long you want the beard and how thick the hair is.', 'A short stubble look and a full beard need very different settings.', 'Describe the look in words, and let your barber suggest the number.'],
         ['A good starting point is the longest guard that still gives the look you want.', 'Going shorter later is easy, and going longer is not.', 'Ask your barber to say the number out loud, and keep a note of it.'],
       ],
@@ -549,7 +549,7 @@ const def: GuideDefV2 = {
         ['Tell your barber early, and the fix is usually simple.', 'A barber can change the guard length over the patch, which often hides the step.', 'Ask to see the result from the front and from the side.'],
         ['Start by telling your barber, because an uneven spot can often be blended rather than redone.', 'A barber can take the longer areas down to match the short one, in small steps.', 'Show the spot in the mirror and say what bothers you.'],
         ['Wait until the hair has settled before you judge it, because a fresh trim can look more uneven than it is.', 'Brush the beard, look from the front and from both sides, and note any spot that still stands out.', 'Then ask your barber to look at that spot.'],
-        ['Point out whether the uneven spot is too short or too long, because the fix is different for each.', 'A short spot calls for your barber to blend the hair around it down to it.', 'A long spot is simply taken down to match.', 'Say which one you see.'],
+        ['Point out whether the uneven spot is too short or too long, because the fix is different for each.', 'For a short spot, your barber blends the hair around it down to match.', 'For a long spot, your barber simply takes it down to match.', 'Say which one you see.'],
       ],
     },
     {

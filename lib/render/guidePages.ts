@@ -628,7 +628,7 @@ const seenOnPage = (page: PageState | undefined, extra: readonly SentenceKey[], 
  * written order. Within it, a sentence is dropped when its token has no value, when it repeats an idea (location, hours, contact, services page) the page already spent, or when it is
  * dependent on a sentence that was dropped. The next wording is tried when nothing is left.
  */
-function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void, page?: PageState, opts: { min?: number; firstRequired?: boolean; question?: string } = {}): Seg[][] {
+function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void, page?: PageState, opts: { min?: number; firstRequired?: boolean; preferFull?: boolean; question?: string } = {}): Seg[][] {
   if (!variants.length) return [];
   // The owner's pick is honoured as it is: the picked wording alone prints even when some of its sentences had to go (same validity as guideVariant: a whole number below the count and within G2_PICK_CAP).
   const pk = readPick(d, `g2.${key}`);
@@ -655,7 +655,8 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
     if (opts.firstRequired && out.length && used[0] !== variants[i][0]) continue;
     const need = i === picked ? 1 : opts.min ?? 1;
     if (out.length && (!best || out.length > best.out.length)) best = { out, used, need };
-    if (out.length >= need) { best = { out, used, need }; break; }
+    // An answer that lost a middle sentence to the page's other blocks is a poorer answer: a wording that survives whole is preferred, the best partial one is the fallback.
+    if (i === picked || !opts.preferFull ? out.length >= need : out.length === variants[i].length) { best = { out, used, need }; break; }
   }
   if (!best || best.out.length < best.need) return [];
   best.used.forEach((t) => { onTemplate?.(t); if (page) ideasOf(t).forEach((x) => page.ideas.add(x)); });
@@ -763,7 +764,7 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
   for (const { f, i } of questions) {
     if (faq.length >= 3) break; // three of the topic's questions; the next one steps in when a question has no answer for this shop
     const q = v2Resolve(env, f.q, def, 'question');
-    const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page, { firstRequired: true, min: 2, question: q ? segsText(q) : '' })) : [];
+    const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page, { firstRequired: true, preferFull: true, min: 2, question: q ? segsText(q) : '' })) : [];
     if (q && items.length) faq.push({ q: segsText(q).trim(), items });
   }
   const text = (b: V2BlockId): string[] => blocks.find((x) => x.id === b)?.items.map((it) => segsText(it)) ?? [];

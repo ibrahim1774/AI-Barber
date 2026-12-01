@@ -189,7 +189,7 @@ const def: GuideDefV2 = {
         'Mention any glasses, cap or helmet you wear, because gear can change what works.',
         'Say how you style your hair, and ask whether the length supports the style.',
         'Ask which length sits well with your hair type.',
-        'Leave room to adjust the length at a later visit.',
+        'Leave room to ask for a change in length at a later visit.',
         'Say what you want to keep as well as what you want to change.',
         'Think about work, sport and nights out when you pick a length.',
       ],
@@ -251,7 +251,7 @@ const def: GuideDefV2 = {
           'Think about the gear you wear, such as a cap, a helmet or glasses.',
           'Decide what length sits well with that gear.',
           'Tell your barber about the gear when you describe the cut.',
-          'Ask whether the length works with it, and adjust the length if it does not.',
+          'Ask whether the length works with it, and ask your barber to change it if it does not.',
         ],
         [
           'Pick a cut in a photo that is close to what you want.',

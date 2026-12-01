@@ -747,7 +747,7 @@ const def: GuideDefV2 = {
         [
           "It depends, so try a small change first if you are unsure.",
           "Ask for a slightly shorter front and see how the cut sits during a session.",
-          "Take more off at the next visit if you like it."
+          "Ask your barber for a little more off at the next visit if you like it."
         ],
         [
           "Yes, if the front keeps blocking your eyes, and no, if you like the look and can push the front aside.",

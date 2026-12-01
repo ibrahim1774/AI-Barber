@@ -777,7 +777,7 @@ const def: GuideDefV2 = {
         [
           'It is time when the cut no longer looks the way you chose it.',
           'Check the neckline, the sides and the top in the mirror.',
-          'If two of the three look loose, plan a full visit.',
+          'If two of those areas look loose, plan a full visit.',
         ],
         [
           'It is time when your routine stops working.',
@@ -800,7 +800,7 @@ const def: GuideDefV2 = {
           'Your barber can tell you, from your hair type, how soon a cut like yours needs attention.',
         ],
         [
-          'It is time when you feel the need to adjust the shape every morning.',
+          'It is time when you feel the need to rework the shape every morning.',
           'That feeling is a sign the cut has moved on.',
           'Tell your barber which part you keep adjusting, and ask for a plan that keeps it in line.',
         ],

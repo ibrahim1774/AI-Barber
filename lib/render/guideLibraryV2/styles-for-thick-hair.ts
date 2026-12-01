@@ -102,7 +102,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A cut for thick hair is a balance between a tidy outline and a full top.',
-          'Take too much off the sides and the top looks bulky, and leave too much and the outline widens.',
+          'If a barber takes too much off the sides, the top looks bulky, and if too much stays, the outline widens.',
           'Ask your barber how to find the middle for your hair.',
         ],
         [
@@ -128,7 +128,7 @@ const def: GuideDefV2 = {
         [
           'Ask your barber to take some weight out, and say where it feels heaviest.',
           'Short sides, such as a taper or a number two guard, keep thick hair from flaring out and keep a clean line around the edge.',
-          'Leave more length on top if you like volume, and trim it back if it feels like too much.',
+          'Ask for more length on top if you like volume, and ask your barber to take it back if it feels like too much.',
           'Say whether you want to style it up or let it fall.',
         ],
         [

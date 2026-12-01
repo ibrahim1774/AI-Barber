@@ -398,7 +398,7 @@ const def: GuideDefV2 = {
       ],
     },
     {
-      q: 'How often should you trim waves and curls?',
+      q: 'How often should you book a trim for waves and curls?',
       variants: [
         ['Book a trim when the shape starts to lose its outline.', 'Look for a wide or uneven bottom, or curls that sit heavy on one side.', 'Ask your barber what rhythm suits your style.'],
         ['Short cuts need a refresh sooner than longer ones.', 'Longer waves can go longer between visits as long as the ends look tidy.', 'Ask what to watch in the mirror.'],
@@ -440,7 +440,7 @@ const def: GuideDefV2 = {
         ['Yes, as long as you say how you want the hair to behave.', 'A barber can leave enough length for the curl to show, or cut closer for a tidy look.', 'Decide which look you want before you sit down.'],
         ['Yes, and a shorter cut leaves less length to pull the curl down.', 'The shape tends to spring up and sit closer to the head.', 'Ask your barber how soon the outline will need a refresh.'],
         ['Yes, and the decision comes down to the shape you want.', 'A very short cut shows less curl, while a medium length shows more.', 'Ask your barber to explain what each length will look like on your hair.'],
-        ['Yes, curls can go short, and going in stages is a sensible way to start.', 'Take a little off, judge the result dry, and ask for more if you want.', 'It is easy to cut more and impossible to put hair back.'],
+        ['Yes, curls can go short, and going in stages is a sensible way to start.', 'Ask your barber to take a little off first, judge the result dry, and ask for more if you want.', 'It is easy for a barber to cut more and impossible to put hair back.'],
         ['Yes, so say how short you want the sides, the back and the top.', 'Curls on top and a closer finish at the sides give a clear, tidy outline.', 'Ask your barber how the two parts will blend.'],
         ['Yes, and some people prefer it that way.', 'A short length keeps the curl close and tidy, and it needs a shape that suits the head.', 'Show your barber a photo, and ask what length keeps the curl you like.'],
         ['Yes, though it helps to know how short is too short for your curl.', 'Very short lengths can hide the curl, while a bit more length shows it.', 'Ask your barber to start longer and judge the length dry.'],

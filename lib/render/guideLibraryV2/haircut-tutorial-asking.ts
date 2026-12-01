@@ -32,7 +32,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Asking for a haircut comes down to a few steps, and they are easy to learn.',
-          'Prepare the request at home, describe it in the chair, agree a plan, then look at the cut and adjust it.',
+          'Prepare the request at home, describe it in the chair, agree a plan, then look at the cut and ask for any change.',
           'Follow that order, and the time in the chair goes on the details.',
         ],
         [
@@ -74,7 +74,7 @@ const def: GuideDefV2 = {
         [
           'Nobody sits down knowing exactly what to say, and a routine fills the gap.',
           'The routine here is simple: a photo, a few notes, a plain request and a look in the mirror.',
-          'Try it on your next cut and adjust it to suit you.',
+          'Try it on your next cut and tell your barber what to change.',
         ],
         [
           'A good request is built before the chair, not in it.',

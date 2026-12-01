@@ -436,7 +436,7 @@ const def: GuideDefV2 = {
         [
           'Every hairline is different, so a photo of someone else is only a guide.',
           'Ask your barber how the shape sits on your head.',
-          'Say yes or no to your request before the cutting starts.',
+          'Say yes or no to the shape your barber suggests before the cutting starts.',
         ],
         [
           'The line-up is quick, so the whole visit is a short chat and a short cut.',

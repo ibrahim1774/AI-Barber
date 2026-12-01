@@ -187,7 +187,7 @@ const def: GuideDefV2 = {
       h: 'Plan the visit',
       variants: [
         [
-          'Read the {svc:haircut} page if you want a plain trim.',
+          'Read the {svc:haircut} page to see what the service covers.',
           'Come with your hair the way you usually wear it.',
           'Tell your barber how much length you want to keep.',
         ],
@@ -380,7 +380,7 @@ const def: GuideDefV2 = {
   },
   faq: [
     {
-      q: 'How do you trim long hair without losing length?',
+      q: 'How do you get long hair trimmed without losing length?',
       variants: [
         ['Tell your barber how much you are happy to lose, and show the spot with your fingers.', 'Ask for a light tidy of the ends only.', 'Check the line in the mirror before the cut is finished.'],
         ['Ask for a dusting, which is a very small trim of the ends.', 'It keeps the shape and leaves the length almost as it was.', 'Say so again if the cut seems to be going shorter than you planned.'],
@@ -392,7 +392,7 @@ const def: GuideDefV2 = {
         ['Say how much you can lose in a measure you can see, such as the width of a finger.', 'A hand held against the hair shows the spot clearly.', 'Your barber can then keep to that limit.'],
         ['Ask for the ends only, and set a small limit that your barber keeps to.', 'Show that limit with your fingers against the hair.', 'A short check partway through keeps the cut from going further than planned.'],
         ['Say clearly that length matters more to you than shape.', 'That tells your barber to work on the ends and the line, and to leave the rest alone.', 'Add where the hair should stop on your shoulder or back.'],
-        ['Choose a cautious first pass, then ask for more if you want it.', 'A cut that is too short cannot be undone, while a cut that is too long can be adjusted straight away.', 'Say that you would rather start light.'],
+        ['Ask your barber for a cautious first pass, then ask for more if you want it.', 'A cut that is too short cannot be undone, while a cut that is too long can be shortened straight away.', 'Say that you would rather start light.'],
         ['Ask for a blunt line across the ends instead of lots of layers.', 'A single line takes off only the amount you agree on, and the length above it stays untouched.', 'Look at the back in a second mirror before you stand up.'],
       ],
     },

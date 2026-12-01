@@ -448,7 +448,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Try a style you like at an ordinary visit before you wear it to a formal day.',
-          'That gives you time to adjust the length or the shape.',
+          'That gives you time to ask for a change in the length or the shape.',
           'Tell your barber what you would change.',
         ],
         [

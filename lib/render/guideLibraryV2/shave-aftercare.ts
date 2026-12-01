@@ -630,32 +630,32 @@ const def: GuideDefV2 = {
       q: 'Can you tidy a shave between visits?',
       variants: [
         [
-          'It is better to leave the lines to your barber, because a small slip along the jaw shows clearly.',
+          'No, leave the lines to your barber, because a small slip along the jaw shows clearly.',
           'Point out the spot and ask for a quick fix.',
           'Take a photo to make the request easy.',
         ],
         [
-          'Mostly no: check the finish in the mirror and take a photo of any spot you want fixed, but leave the edges alone.',
+          'No, leave the edges to your barber, but do check the finish in the mirror and take a photo of any spot you want fixed.',
           'Ask your barber to even them out when you visit.',
           'A short visit may be possible.',
         ],
         [
-          'Mostly no, because the lines depend on steady razor work, which is a job for the chair.',
+          'No, because the lines depend on steady razor work, which is a job for your barber.',
           'The back of the neck is the hardest part to see.',
           'Take a photo and show it.',
         ],
         [
-          'Mostly no, but if a spot really bothers you, point it out and ask for a quick fix.',
+          'No, but if a spot really bothers you, point it out and ask your barber for a quick fix.',
           'Ask your barber to look it over, and say what you would like changed.',
           'Go slowly with any request.',
         ],
         [
-          'Mostly no, but a quick tidy is something a barber can often do between full visits.',
+          'No, but a quick tidy is something a barber can often do between full visits.',
           'Ask if that is an option, and say what you want tidied.',
           'A short question before you go can save time.',
         ],
         [
-          'Mostly no, so think of aftercare as watching the finish and noting what changes.',
+          'No, so think of aftercare as watching the finish and noting what changes.',
           'Everything else belongs in the chair.',
           'Tell your barber what you noticed, so your request is clear.',
         ],
@@ -665,22 +665,22 @@ const def: GuideDefV2 = {
           'Ask what is possible.',
         ],
         [
-          'Mostly no, and for good reason.',
+          'No, and for good reason.',
           'A barber shave relies on slow, even strokes.',
           'A short visit is the better answer for any small change.',
         ],
         [
-          'It is wiser not to, because the edges depend on steady, careful razor work.',
+          'No, because the edges depend on steady, careful razor work from your barber.',
           'Mark the spot you mean with a photo, and show it at the next visit.',
           'Ask whether a short visit is possible for a quick fix.',
         ],
         [
-          'Mostly no, and a better plan is to ask your barber for a quick tidy of the lines between full visits.',
+          'No, and a better plan is to ask your barber for a quick tidy of the lines between full visits.',
           'That keeps the shape without a whole new shave.',
           'Say which areas you want tidied when you ask.',
         ],
         [
-          'Mostly no, so leave the edges to the chair, and use the time between visits to notice what changes.',
+          'No, so leave the edges to your barber, and use the time between visits to notice what changes.',
           'The neck and the jaw are hard to see, so a mirror check alone can mislead.',
           'A photo from behind, taken by a friend, makes the spot easier to describe.',
         ],

@@ -355,7 +355,7 @@ const def: GuideDefV2 = {
         ],
         [
           'See the {svc:cut-beard} page if you want the cut and the beard done together.',
-          'Think about how much of each you want, and say so in the chair.',
+          'Think about the length you want for the beard and for the hair, and say so in the chair.',
           'Bring a photo of the cut and the beard you like.',
         ],
         [
@@ -817,9 +817,9 @@ const def: GuideDefV2 = {
           'Pick the one you are happy to look after.',
         ],
         [
-          'Yes, a little, and the neckline and the cheek line are the easiest places to adjust.',
+          'Yes, a little, and the neckline and the cheek line are the easiest places to change.',
           'A higher neckline or a softer cheek line changes the look.',
-          'Try a small change first and see how it feels.',
+          'Ask your barber for a small change first and see how it feels.',
         ],
         [
           'Face shape is one clue, not a rule.',

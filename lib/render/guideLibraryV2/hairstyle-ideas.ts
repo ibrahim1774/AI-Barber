@@ -40,7 +40,7 @@ const def: GuideDefV2 = {
         ],
         [
           'If you cannot decide on a style, start with how much time you want to spend on it each morning.',
-          'Some cuts take a comb and a quick pass, and others need a little more effort with a dryer.',
+          'Some cuts take only a comb, and others need a little more effort with a dryer.',
           'Read the styles below, and keep the ones that match the way you like to get ready.',
         ],
         [
@@ -131,7 +131,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'A crew cut is short on the sides and the back, with the top kept a little longer and easy to comb forward.',
-          'A buzz cut is the same short length all over, cut with clippers and a single guard.',
+          'A buzz cut is the same short length all over, which a barber does with clippers and a single guard.',
           'A side part is a classic shape with a clear parting on one side and the hair combed neatly across.',
           'A comb over sweeps the top across to one side, usually with shorter sides to frame it.',
         ],

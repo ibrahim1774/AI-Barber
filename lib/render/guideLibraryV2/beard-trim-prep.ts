@@ -577,7 +577,7 @@ const def: GuideDefV2 = {
       ],
     },
     {
-      q: 'Should you trim your beard before a visit?',
+      q: 'Should you tidy your beard before a visit?',
       variants: [
         [
           'Usually not, because your barber needs length to work with.',

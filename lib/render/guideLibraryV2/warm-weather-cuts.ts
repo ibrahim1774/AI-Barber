@@ -629,7 +629,7 @@ const def: GuideDefV2 = {
         [
           "For a first try, a small step is usually the right size.",
           "Slightly shorter sides show the change without a big risk.",
-          "Take more off at the next visit if you like the feel."
+          "Ask your barber to take a little more off at the next visit if you like the feel."
         ],
         [
           "A buzz cut sits at the shortest end of the range, so choose it only if you like very short hair.",

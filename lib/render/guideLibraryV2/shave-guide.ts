@@ -49,7 +49,7 @@ const def: GuideDefV2 = {
         ],
         [
           'If you have never had a barber shave, it helps to know what is coming.',
-          'Expect a warm towel, a slow pass with the razor and a lot of checking.',
+          'Expect a warm towel, slow strokes with the razor and a lot of checking.',
           'It takes longer than a quick shave, and that is the point.',
           'Nothing about it needs preparation beyond a calm head and a clear idea of the finish.',
         ],
@@ -60,7 +60,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Think of a shave as a short routine with a few clear stages.',
-          'Your barber softens the hair with warmth, covers it with lather, shaves in slow strokes and checks.',
+          'Your barber softens the hair with warmth, covers it with lather, shaves in slow strokes and checks the finish.',
           'You only need to talk at the start and at the end.',
         ],
         [
@@ -105,7 +105,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The words around a shave can sound strange the first time.',
-          'Lather is the soft white layer that goes on first, a pass is one trip of the razor over an area, and the grain is the way the hair lies.',
+          'Lather is the soft white layer that goes on first, a stroke is one trip of the razor over an area, and the grain is the way the hair lies.',
           'Once you know those three, the visit is easy to follow.',
         ],
         [
@@ -196,21 +196,21 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Your barber starts with a warm towel over the face to soften the hair.',
-          'Your barber applies a thick lather next, with a brush in small circles.',
+          'A thick lather follows, which your barber applies with a brush in small circles.',
           'Then the barber shaves in slow, even strokes, with the grain first.',
           'A final check in the mirror shows whether any spots need a second pass.',
         ],
         [
           'You sit back as the chair tilts, so your barber can get at the jaw and the neck.',
           'Your barber warms the hair and covers it with lather.',
-          'Your barber makes the first pass with the grain, and a second pass across it for a closer finish if you ask.',
+          'The first pass from your barber goes with the grain, and a second pass across it follows for a closer finish if you ask.',
           'Your barber looks over the edges and tidies any last spots.',
           'A damp towel often ends the visit.',
         ],
         [
           'The barber begins by checking your beard and asking what you want.',
           'Your barber puts on warm towels and lather next, which soften the hair before the razor touches it.',
-          'Your barber shaves in short, careful strokes, section by section.',
+          'Short, careful strokes follow from your barber, section by section.',
           'The edges and neckline get the last attention, so the outline gets a clean finish.',
         ],
         [
@@ -279,7 +279,7 @@ const def: GuideDefV2 = {
         [
           'Sit down and say whether you want the whole face, the neck only or just the edges.',
           'Lean back as the chair tilts, and let a hot towel rest over the area.',
-          'Keep your head still while the lather goes on and the razor starts its first pass.',
+          'Keep your head still while your barber puts the lather on and starts the first strokes.',
           'Ask for a second pass on any spot you want closer.',
           'Finally, look in the mirror and say if anything needs a touch more.',
         ],
@@ -684,7 +684,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Yes, and the difference shows in the pace.',
-          'A trim is quick passes with a guard, and a shave is slow work with a warm towel and a razor.',
+          'A trim is quick work for a barber with clippers and a guard, and a shave is slow work with a warm towel and a razor.',
           'Say which one you want so your barber can plan the visit.',
         ],
         [

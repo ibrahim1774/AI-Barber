@@ -620,7 +620,7 @@ const def: GuideDefV2 = {
         [
           'Begin with hair that is dry or only slightly damp.',
           'Comb the top in the direction of the cut, then check the parting and the sides.',
-          'A few quick passes with your fingers usually finish the job.',
+          'A few strokes of your fingers usually finish the job.',
         ],
         [
           'Start with hair that is slightly damp, then comb the top in the direction it was cut.',

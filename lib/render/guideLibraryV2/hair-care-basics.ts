@@ -541,7 +541,7 @@ const def: GuideDefV2 = {
         ['Not always, because some styles hold up well between visits.', 'A longer, relaxed style forgives more.', 'Ask your barber which kind of style you have.'],
         ['Usually less often than you fear, if the cut was made to grow out well.', 'Ask your barber for a cut with that in mind.', 'Say how much upkeep you want.'],
         ['It depends on how closely you want the cut to keep its outline.', 'Sharp, short styles show their edges soften sooner, while longer styles stay tidy for longer.', 'Ask your barber what rhythm suits your style.'],
-        ['Only as often as you want the look you like.', 'There is no rule, and some people go back when the outline softens, and others go back when they feel like a change.', 'Pick a rhythm that suits your style and adjust it as you go.'],
+        ['Only as often as you want the look you like.', 'There is no rule, and some people go back when the outline softens, and others go back when they feel like a change.', 'Pick a rhythm that suits your style and change it as you go.'],
         ['Not necessarily, because the answer depends on the haircut and your routine.', 'Watch the mirror, since the neckline and the sides show the change first.', 'When those look soft, the time has come.'],
         ['It depends on the cut, and the easiest way to find out is to ask your barber at the end of a visit.', 'They have just seen your hair up close and can suggest a rhythm.', 'Note the answer and use it to plan your next visit.'],
       ],
