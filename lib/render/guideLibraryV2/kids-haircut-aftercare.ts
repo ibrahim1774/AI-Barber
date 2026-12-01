@@ -570,7 +570,7 @@ const def: GuideDefV2 = {
       ],
     },
     {
-      q: "What should you do if a child's haircut turns out different from the plan?",
+      q: "What should you do if a child's haircut turns out different from what you asked for?",
       variants: [
         ['Tell the barber before you leave the chair, because small changes are easiest to make then.', 'Describe what looks different, in plain words.', 'Point to a photo of the cut you had in mind.'],
         ['Look at the cut from the front, the sides and the back before you stand up.', 'Say which part is not what you pictured.', 'Ask the barber what can be adjusted.'],

@@ -760,7 +760,7 @@ const def: GuideDefV2 = {
       q: 'What should you tell your barber about your last shave?',
       variants: [
         [
-          'Say how long the finish looked right, because the timing guides the next plan.',
+          'Say how long the finish looked right, because the timing guides the next visit.',
           'Mention which line softened first.',
           'Add what you liked and what you would change.',
         ],

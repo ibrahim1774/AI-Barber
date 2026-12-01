@@ -321,7 +321,7 @@ const def: GuideDefV2 = {
         [
           'See the {svc:beard-trim} page before you decide what to ask for.',
           'Look at the {link:hours} page to choose a time that suits you.',
-          'Plan to arrive a few minutes early so you can talk through the plan.',
+          'Arrive a few minutes early so you have time to talk through what you want.',
         ],
         [
           'Find the way to {shop} on the {link:location} page.',
@@ -518,7 +518,7 @@ const def: GuideDefV2 = {
         [
           'Think about the length and the neckline, and plan a few words to describe the look.',
           'Leave the beard as it is, so your barber has something to work with.',
-          'Arrive a few minutes early to talk through the plan.',
+          'Arrive a few minutes early to talk through the look you want.',
         ],
         [
           'Decide whether you want a small tidy or a bigger change.',

@@ -313,7 +313,7 @@ const def: GuideDefV2 = {
           'Decide how fresh you want to look for them.',
           'Plan the visit a little ahead, so the cut has time to settle.',
           'After the visit, note how the cut felt.',
-          'Use the note for the next plan.',
+          'Use the note when you plan the next visit.',
         ],
       ],
     },

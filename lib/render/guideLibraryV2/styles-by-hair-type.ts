@@ -227,14 +227,14 @@ const def: GuideDefV2 = {
           'Make a short list of the cuts you like.',
           'Choose the one closest to the style you have in mind.',
           'Describe your hair type and how it sits.',
-          'Ask your barber to confirm whatever plan you agree before the cutting starts.',
+          'Ask your barber to confirm the cut before the cutting starts.',
         ],
         [
           'Take a photo of your hair after it dries on its own.',
           'Look at the photo and decide whether the hair is straight, wavy, curly or coily.',
           'Pick two styles that suit that type and note the length of each.',
           'Tell your barber which type you think you have and which styles you like.',
-          'Ask your barber to confirm whatever plan you agree before the cutting starts.',
+          'Ask your barber to confirm the cut before the cutting starts.',
         ],
         [
           'Decide how you want your hair to look on a normal morning.',
@@ -415,7 +415,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Hair type is a guide, not a rule, and a mix is possible.',
-          'Say how your hair behaves, and let your barber adjust a plan.',
+          'Say how your hair behaves, and let your barber adjust the cut.',
           'Ask which cuts suit it before you decide.',
         ],
         [
@@ -431,7 +431,7 @@ const def: GuideDefV2 = {
         [
           'If you want to keep your natural shape, say so at the start.',
           'If you want it smoother or shorter, say that too.',
-          'Either way, a plan is easier when you say it early.',
+          'Either way, the cut is easier to get right when you say it early.',
         ],
         [
           'Give a new cut a few days to settle before you decide how you feel.',
@@ -461,12 +461,12 @@ const def: GuideDefV2 = {
         [
           'Hair type is only one part of a good cut, and the shape of your head and your routine matter too.',
           'Tell your barber about all three.',
-          'Ask which part of a plan to adjust first.',
+          'Ask which of the three to adjust first.',
         ],
         [
           'Words travel better than style names, so describe the shape you want.',
           'Say sharp, soft, rounded or loose, and add the length.',
-          'Your barber can usually turn plain words into a plan.',
+          'Your barber can usually turn plain words into a cut.',
         ],
         [
           'Hair looks different from one morning to the next, and that is normal.',

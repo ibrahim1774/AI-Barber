@@ -766,7 +766,7 @@ const def: GuideDefV2 = {
         [
           'Both are fine, and the direction matters more than the tool.',
           'Follow the way the hair lies from the cheeks down to the chin.',
-          'Stop when the beard looks flat and even.',
+          'Brush until the beard looks flat and even.',
           'If it keeps pointing the wrong way, mention that to your barber, who can shape around it.',
         ],
         [

@@ -204,7 +204,7 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     const fine = [
       'Ask for a clean neckline and a clean line at the temples.', 'A clean finish comes from a steady hand and a good mirror.', 'Thinning shears blend the top without taking off length.',
       'A fade blends short sides into longer hair on top.', 'A taper keeps a little length at the neckline.', 'A line-up sharpens the hairline, and a shape-up or an edge-up is the same idea.',
-      'A hot towel softens the hair before the cut.', 'Pay attention to how the hair sits in the mirror.', 'Comb the hair in the direction it grows, then against it.', 'Trim the hair near the ears last.',
+      'A hot towel softens the hair before the cut.', 'Pay attention to how the hair sits in the mirror.', 'Comb the hair in the direction it grows, then against it.', 'Ask for the hair near the ears to be done last.',
       'Wear a scarf if the neck feels cold.', 'Feel free to ask what a term means.', 'Frizz-free hair needs a plan too.', 'A short cut works best with a clear part.', 'Ask for a number one guard on the sides, or a number two for more length.',
       'Which part of the cut matters most to you?', 'Say what you want, and ask if you are unsure?',
     ];

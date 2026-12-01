@@ -47,8 +47,8 @@ const def: GuideDefV2 = {
         ],
         [
           'Before you sit down, decide whether you want your old cut back or something new.',
-          'Tell your barber early, because a plan is different for each.',
-          'Ask your barber to run through the plan before the cutting starts.',
+          'Tell your barber early, because the cut is different for each.',
+          'Ask your barber to run through the steps before the cutting starts.',
         ],
         [
           'Treat the first visit after a long break as a fresh start for your cut.',
@@ -68,7 +68,7 @@ const def: GuideDefV2 = {
         [
           'Long hair gives a barber more to work with, and short hair gives a barber a fresh start.',
           'Decide which direction you want to go before you leave the house.',
-          'A photo of the result you have in mind makes a plan clear in a few seconds.',
+          'A photo of the result you have in mind makes the request clear in a few seconds.',
         ],
         [
           'Hair that has gone a long time without a cut often loses its shape in a few places at once.',
@@ -180,7 +180,7 @@ const def: GuideDefV2 = {
         'Say how you plan to style your hair every morning.',
         'Tell your barber what bothers you most about your hair right now.',
         'Look in the mirror and name the part of your hair you like most.',
-        'Ask your barber to repeat whatever plan you agree before the cutting starts.',
+        'Ask your barber to repeat your request before the cutting starts.',
         'Speak up during the cut if the length looks shorter than you pictured.',
         'Ask which neckline finish suits your hair.',
         'Write down the length and the finish you liked, so a future visit starts easily.',
@@ -195,7 +195,7 @@ const def: GuideDefV2 = {
           'Pick a photo of the cut you want.',
           'Tell your barber it has been a long gap between cuts.',
           'Describe the sides, the back and the top, one at a time.',
-          'Go over a plan together before the cutting starts.',
+          'Go over the cut together before the cutting starts.',
         ],
         [
           'Sit down and take a look at your hair in the mirror.',
@@ -224,7 +224,7 @@ const def: GuideDefV2 = {
         [
           'Take photos of your hair from the front, the side and the back before you go.',
           'Point out what you want to keep and what you want to change.',
-          'Show the photos when you sit down and give whatever plan you agree in order.',
+          'Show the photos when you sit down and go through the parts in order.',
           'Ask for a look in the mirror before the cut is finished.',
         ],
         [
@@ -292,7 +292,7 @@ const def: GuideDefV2 = {
           'Tell your barber that your hair has grown out a lot.',
           'Describe the shape you want, starting with the sides.',
           'Add what you want on top.',
-          'Run through a plan together, and ask for it to be repeated.',
+          'Run through the cut together, and ask for it to be repeated.',
         ],
         [
           'Pick one word for the feeling you want from the cut, such as neat, easy or bold.',
@@ -336,7 +336,7 @@ const def: GuideDefV2 = {
         [
           'The {link:location} page shows the way to {shop}.',
           'Leave a little time to spare.',
-          'Think about the cut on the way, and keep a plan simple.',
+          'Think about the cut on the way, and keep the request simple.',
         ],
         [
           'Read the {link:contact} page if you want to ask something before you come in.',
@@ -360,7 +360,7 @@ const def: GuideDefV2 = {
           'Show a photo of your hair as it sits now.',
         ],
         [
-          'Use {phone} to ask any question about a plan before you arrive.',
+          'Use {phone} to ask any question about the visit before you arrive.',
           'Describe how long it has been, and what you would like to change.',
           'Bring a photo of the cut you picture.',
         ],
@@ -411,8 +411,8 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Say plainly that it has been a long gap.',
-          'Start with a plan, then fill in the details.',
-          'Ask your barber to repeat the plan back to you.',
+          'Start with the cut you want, then fill in the details.',
+          'Ask your barber to repeat the cut back to you.',
         ],
         [
           'A big change is easy to start and hard to undo, so describe it with care.',
@@ -442,7 +442,7 @@ const def: GuideDefV2 = {
         [
           'A long gap does not need an apology.',
           'Say how long it has been, and move straight on to the cut you want.',
-          'Barbers care more about any plan you agree than about the gap.',
+          'Barbers care more about what you want than about the gap.',
         ],
         [
           'Look at your hair in the mirror before the cutting starts.',
@@ -461,7 +461,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Keep notes on what you liked about the cut.',
-          'Bring the notes to your following visit, so a plan starts from there.',
+          'Bring the notes to your following visit, so the next request starts from there.',
           'A short list of what worked saves time in the chair.',
         ],
         [
@@ -524,7 +524,7 @@ const def: GuideDefV2 = {
         [
           'Describe how your hair sits now and what you would like to change.',
           'Use plain words for length, like short, medium or long.',
-          'Ask your barber to repeat back to you whatever plan you agree.',
+          'Ask your barber to repeat your request back to you.',
         ],
         [
           'Mention your routine, like a cap, a helmet or a simple style.',
@@ -544,12 +544,12 @@ const def: GuideDefV2 = {
         [
           'Name the length you want on the sides, the back and the top.',
           'Add what you want to do with the neckline.',
-          'Ask your barber to say back whatever plan you agree before the cutting starts.',
+          'Ask your barber to say your request back before the cutting starts.',
         ],
         [
           'Say it has been a while, and say what you want from the cut.',
           'That one sentence tells your barber where to start.',
-          'Add a photo and the length you have in mind, and a plan is clear.',
+          'Add a photo and the length you have in mind, and the request is clear.',
         ],
         [
           'Begin with the thing that bothers you most, such as the length or the way the hair falls.',
@@ -564,7 +564,7 @@ const def: GuideDefV2 = {
         [
           'Describe the cut in three parts: the sides, the back and the top.',
           'Give a length or a look for each one.',
-          'Ask your barber to repeat whatever plan you agree before the cutting starts.',
+          'Ask your barber to repeat your request before the cutting starts.',
         ],
         [
           'Say how you want to feel when you leave, such as neat, easy to style or noticeably different.',
@@ -608,7 +608,7 @@ const def: GuideDefV2 = {
         ],
         [
           'It depends on the look you picture, so say it and ask your barber how to get there.',
-          'Decide whether a plan takes one visit or a few.',
+          'Decide whether the change takes one visit or a few.',
           'Go over the steps before the cutting starts.',
         ],
         [
@@ -619,7 +619,7 @@ const def: GuideDefV2 = {
         [
           'Ask for a big change when the old shape no longer works for you.',
           'Ask for a gradual change when you like parts of the old shape.',
-          'Tell your barber which parts you like, and a plan follows from that.',
+          'Tell your barber which parts you like, and the cut follows from that.',
         ],
         [
           'Ask for a big change if you are sure about the new shape, and a gradual one if you want to ease in.',
@@ -634,7 +634,7 @@ const def: GuideDefV2 = {
         [
           'Go big if the old shape has stopped working and you have a clear picture of the new one.',
           'Show that picture in the chair.',
-          'Ask your barber to check whatever plan you agree against your hair type before the cutting starts.',
+          'Ask your barber to check your request against your hair type before the cutting starts.',
         ],
         [
           'It depends on your hair, your schedule and how you feel about change.',
@@ -648,7 +648,7 @@ const def: GuideDefV2 = {
         ],
         [
           'It depends on how different you want to look, from a little to a lot.',
-          'Your barber can match a plan to your answer.',
+          'Your barber can match the cut to your answer.',
           'You can always adjust at the next visit.',
         ],
       ],
@@ -674,7 +674,7 @@ const def: GuideDefV2 = {
         [
           'Bring a short note of what you like and what you want to change.',
           'Say it in plain words when you sit down.',
-          'Ask for a plan to be repeated back.',
+          'Ask for your request to be repeated back.',
         ],
         [
           'Think about your routine and bring a note of it.',
@@ -739,7 +739,7 @@ const def: GuideDefV2 = {
         [
           'Yes, a barber can work from the length you have, as long as you describe the goal.',
           'Say the shape you want, and point out the parts that bother you.',
-          'Ask for a plan to be repeated back.',
+          'Ask for your request to be repeated back.',
         ],
         [
           'Usually yes, and it helps to give clear guidance, so say what you want from the cut.',
@@ -757,7 +757,7 @@ const def: GuideDefV2 = {
           'Ask for changes during the cut if the shape drifts.',
         ],
         [
-          'Yes, but a plan works well only when you say what you want.',
+          'Yes, but the result works well only when you say what you want.',
           'Name the length, the shape and the finish.',
           'Check the sides in the mirror before the last pass.',
         ],
@@ -779,12 +779,12 @@ const def: GuideDefV2 = {
         [
           'Usually yes, and your words and photos help a lot.',
           'Describe the parts that bother you, such as the weight on top or the line at the neck.',
-          'A plan is easier to build from clear details.',
+          'A cut is easier to shape from clear details.',
         ],
         [
           'Yes, but the result depends on how clearly you describe what you want.',
           'A photo from the side and a few plain words about length do the job.',
-          'Ask for a plan to be repeated before the cutting starts.',
+          'Ask for your request to be repeated before the cutting starts.',
         ],
         [
           'Almost certainly, and long hair gives more options, not fewer.',
@@ -794,12 +794,12 @@ const def: GuideDefV2 = {
         [
           'Yes, and you can help by saying how long it has been.',
           'That tells your barber how much to expect.',
-          'Add what you want to keep, and a plan takes shape.',
+          'Add what you want to keep, and the cut takes shape.',
         ],
         [
           'It should be fine, and a short chat first makes it better.',
           'Ask your barber what the cut involves and how it will look.',
-          'If a plan sounds different from the look you imagined, say so before the first cut.',
+          'If the suggestion sounds different from the look you imagined, say so before the first cut.',
         ],
       ],
     },
@@ -844,7 +844,7 @@ const def: GuideDefV2 = {
         [
           'Choose the first change you want to see, and ask for that one.',
           'Ask your barber how the rest can follow at later visits.',
-          'Write a plan down, so you can pick it up again.',
+          'Write your request down, so you can pick it up again.',
         ],
         [
           'Pick a photo of the cut you want and show it first.',

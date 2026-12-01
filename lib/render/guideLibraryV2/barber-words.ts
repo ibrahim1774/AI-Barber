@@ -287,8 +287,8 @@ const def: GuideDefV2 = {
       variants: [
         [
           'A word can mean a slightly different thing from one barber to the next.',
-          'Go over a plan in plain terms before the cutting starts.',
-          'Ask your barber to repeat the plan back to you.',
+          'Go over the cut in plain terms before the cutting starts.',
+          'Ask your barber to repeat the cut back to you.',
         ],
         [
           'A photo and a word work well together, because each backs up the other.',
@@ -338,7 +338,7 @@ const def: GuideDefV2 = {
         [
           'Say the part first, then the word: the sides, a low fade.',
           'That order keeps the request clear and short.',
-          'Add the top and the neckline in the same way, and confirm whatever plan you agree before the clippers start.',
+          'Add the top and the neckline in the same way, and confirm the whole cut before the clippers start.',
         ],
         [
           'If your barber uses a word you do not know, ask about it straight away.',
@@ -353,7 +353,7 @@ const def: GuideDefV2 = {
         [
           'Say the result you want, then the word, such as soft at the neckline, so a taper.',
           'That pairing teaches you the word and keeps the request clear.',
-          'Your barber can correct the word without changing a plan.',
+          'Your barber can correct the word without changing the cut.',
         ],
         [
           'Take one new word from each visit.',
@@ -405,7 +405,7 @@ const def: GuideDefV2 = {
         [
           'A taper is the usual pick for a small change at the neckline, and a fade is the usual pick for a clear change in length up the sides.',
           'Both can be soft or sharp, depending on how you ask.',
-          'Check a plan with your barber before the cutting starts.',
+          'Check the cut with your barber before the cutting starts.',
         ],
         [
           'A taper keeps most of the length and trims the edges, and a fade shortens the hair much further.',
@@ -420,7 +420,7 @@ const def: GuideDefV2 = {
         [
           'A taper is the gentler change and a fade the bolder one, though the two words overlap and barbers use them slightly differently.',
           'Describe the length you want at the bottom of the sides and how high it should blend.',
-          'That description works with either word, and it keeps a plan clear.',
+          'That description works with either word, and it keeps the request clear.',
         ],
         [
           'A taper stops sooner and a fade goes further, and that is the plain difference.',
@@ -589,7 +589,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Not at all, because short, medium and long cover most of a request.',
-          'Add a few words for the edges, such as neckline and sideburns, and a plan is clear.',
+          'Add a few words for the edges, such as neckline and sideburns, and the request is clear.',
           'Ask about any word you hear and do not know.',
         ],
         [
@@ -605,7 +605,7 @@ const def: GuideDefV2 = {
         [
           'You do not need them, though a few words help you ask for the same cut again.',
           'After the visit, note the words your barber used for each part.',
-          'Use those words at the next visit, and a plan stays steady.',
+          'Use those words at the next visit, and the cut stays steady.',
         ],
         [
           'No, because a calm chat covers what a list of terms would.',
@@ -615,7 +615,7 @@ const def: GuideDefV2 = {
         [
           'No, though guessing a word can lead to the wrong cut.',
           'Describe the shape in plain terms when you are not sure of a word.',
-          'Check a plan in the mirror before the cutting starts.',
+          'Check the shape in the mirror before the cutting starts.',
         ],
         [
           'No, a clear picture in words works as well as a technical term.',

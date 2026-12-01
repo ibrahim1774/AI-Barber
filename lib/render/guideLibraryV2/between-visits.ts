@@ -350,7 +350,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Plan the trip to {shop} in {place}.',
-          'Choose a time when you can talk through the plan without a rush.',
+          'Choose a time when you can talk through what you want without a rush.',
           'Read the {link:services} page to see the cuts you can ask for.',
           'Bring a few notes on what changed first.',
         ],
@@ -461,7 +461,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Long gaps between visits make the shape harder to read.',
-          'Short gaps keep the edges tidy and a plan simple.',
+          'Short gaps keep the edges tidy and the routine simple.',
           'Pick the rhythm that suits your style, and tell your barber what it is.',
         ],
         [
@@ -675,7 +675,7 @@ const def: GuideDefV2 = {
           'Ask what to say when you come back.',
         ],
         [
-          'Ask the question that matters most to you before you sit down, so the answer shapes a plan.',
+          'Ask the question that matters most to you before you sit down, so the answer shapes the cut.',
           'Ask about home care again at the end of the visit.',
           'Write down what you hear.',
         ],

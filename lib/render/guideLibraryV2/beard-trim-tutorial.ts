@@ -507,7 +507,7 @@ const def: GuideDefV2 = {
         ['Ask for a guard longer than you think you need, because a barber can always go shorter on the next pass.', 'Ask which number was used, and note it for next time.', 'A longer number leaves more length, and a shorter number leaves less.'],
         ['It depends on the length you want.', 'A short beard often uses a number one or two guard, and a fuller beard uses a longer one.', 'Ask your barber which guard length was used last time.'],
         ['One guard for the whole beard gives an even length, and two guards give shorter sides and a longer chin.', 'Say which look you want before the passes begin.', 'Guards change between passes, not in the middle of a pass.'],
-        ['Ask for the longest guard first and check the result in the mirror.', 'Your barber can go down one setting at a time.', 'Stop when the length matches the look you want.'],
+        ['Ask for the longest guard first and check the result in the mirror.', 'Your barber can go down one setting at a time.', 'Tell your barber to stop when the length matches the look you want.'],
         ['The guard is only a starting point, so bring a photo of the beard you want.', 'Compare the photo with the mirror after the first pass.', 'The mirror tells you when to stop.'],
         ['Ask your barber to suggest a guard, because the right one depends on your beard.', 'A barber can see how your beard sits and how the hair lies.', 'Use that suggestion as your starting point from then on.'],
         ['A number two guard is a common place to begin for a short, tidy beard.', 'A number four or longer suits a fuller look.', 'Say the look in words too, because guard numbers can mean slightly different lengths on different clippers.'],
@@ -540,7 +540,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Ask your barber to even out the rest to match, a little at a time, because a big move rarely helps.', 'A barber can often blend a short patch into the rest of the beard.', 'Show the spot and say what bothers you.'],
         ['Take a photo and look at it with fresh eyes, since some uneven spots look worse in the mirror than they are.', 'If the spot still bothers you, ask your barber to look at it.', 'A light pass around the spot can blend it in.'],
-        ['A longer guard around a short patch can blend the step into the rest.', 'Light passes with frequent checks work well.', 'A barber stops as soon as the step disappears.'],
+        ['Ask your barber to blend the step, using a longer guard around the short patch.', 'A barber can use light passes and check the mirror often.', 'A barber stops as soon as the step disappears.'],
         ['A barber can usually blend an uneven trim, so ask for a visit rather than waiting.', 'Show the spot and say what happened.', 'Your barber may suggest a slightly shorter overall length.'],
         ['Give the hair some time if you can, because the beard keeps filling in and a patch often evens out.', 'Then ask for the edges to be tidied once the beard has settled.', 'Tell your barber which spot bothered you.'],
         ['Look at the neckline and the cheek line first, because a sharp edge makes small uneven spots less noticeable.', 'Ask your barber to set the lines before touching the length.', 'Then judge the length again.'],

@@ -721,7 +721,7 @@ const def: GuideDefV2 = {
         ],
         [
           "It depends on how you wear your hair, since a longer front can be swept back or tied.",
-          "If the front keeps falling forward, shorten it.",
+          "If the front keeps falling forward, ask your barber to shorten it.",
           "Ask your barber to show how the front will sit."
         ],
         [
@@ -811,7 +811,7 @@ const def: GuideDefV2 = {
           "Show a photo."
         ],
         [
-          "Yes, with a plan for tying it back or holding it in place.",
+          "Yes, as long as you have a way of tying it back or holding it in place.",
           "A barber can shape the cut so the tied hair looks tidy.",
           "Describe your routine."
         ],

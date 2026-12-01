@@ -56,7 +56,7 @@ const def: GuideDefV2 = {
           'Note what you like and what bugs you, and bring those notes along.',
         ],
         [
-          'The visit starts with a plan, well before you sit in the chair.',
+          'The visit starts well before you sit in the chair.',
           'Write down the cut you want, save a photo and think about how you style your hair.',
           'Once the cut is settled, plan the trip.',
         ],

@@ -197,7 +197,7 @@ const def: GuideDefV2 = {
         [
           'Read the {svc:haircut} page before you go.',
           'Ask your barber how the sides and top will frame your face.',
-          'Take a photo of the finished cut, so you can compare it with a plan.',
+          'Take a photo of the finished cut, so you can compare it with the look you wanted.',
         ],
         [
           'Look for {shop} at {address}.',
@@ -232,7 +232,7 @@ const def: GuideDefV2 = {
         [
           'Use {phone} if you want to ask whether a style suits your face.',
           'Describe the widest part of your face, and say what you would like to change.',
-          'A short call is enough to start a plan.',
+          'A short call is enough to get started.',
         ],
         [
           'Read the {svc:haircut} page when you are choosing a cut.',
@@ -264,7 +264,7 @@ const def: GuideDefV2 = {
         [
           'Visit {shop} in {place}.',
           'Bring a photo of a cut you like and a photo of your own face from the front.',
-          'Seeing both together makes a plan easier to explain.',
+          'Seeing both together makes your request easier to explain.',
           'Read about {svc:haircut} first if you want to choose the style in advance.',
         ],
         [
@@ -278,7 +278,7 @@ const def: GuideDefV2 = {
           'Bring the ones you like most.',
         ],
         [
-          'If the outline looks different from a plan once the cut settles, call {phone} to ask about a small change.',
+          'If the outline looks different from what you wanted once the cut settles, call {phone} to ask about a small change.',
           'Take a photo from the front and the side so you can point to what you mean.',
           'Say whether you want the sides, the top or the front adjusted.',
         ],
@@ -412,7 +412,7 @@ const def: GuideDefV2 = {
         ['It can guide the choice, but your taste should have the last word.', 'If a cut feels right on you, that matters more than any shape chart.', 'Use the shape to explore a few ideas, then trust the mirror.'],
         ['Not on its own, since the same shape can suit very different cuts.', 'A round face can wear a tall top or a close crop, depending on the look you like.', 'Pick the style you enjoy first, and ask your barber how to adapt it.'],
         ['No, think of it as a filter, not a decision.', 'It helps you drop a few cuts that clash with your outline, and it leaves plenty of choices.', 'Choose from what is left by what you like.'],
-        ['It should lead a plan only if you want it to.', 'If you like the idea of balancing your outline, give it more weight, and if you just like a style, give it less.', 'Say which you prefer, and your barber can plan around it.'],
+        ['It should lead your choice only if you want it to.', 'If you like the idea of balancing your outline, give it more weight, and if you just like a style, give it less.', 'Say which you prefer, and your barber can plan around it.'],
       ],
     },
     {
@@ -458,7 +458,7 @@ const def: GuideDefV2 = {
         ['It can, but taste matters most.', 'Some people like to show the forehead and others like to cover part of it.', 'Ask your barber to try the front at a length that suits you.'],
         ['Yes, since the front of a cut frames the forehead.', 'A side part, a fringe or a swept-back front each change how much shows.', 'Ask your barber to hold the hair in place and show you the options.'],
         ['Often yes, and the front is the first place to look.', 'A longer front can sit across the forehead, while a shorter front lifts away from it.', 'Describe the look you want and let your barber suggest the length.'],
-        ['It can change a plan for the front and the top.', 'A taller top adds height above a high forehead, so a barber may keep the top moderate.', 'Say if you would like more or less height.'],
+        ['It can change what you ask for at the front and the top.', 'A taller top adds height above a high forehead, so a barber may keep the top moderate.', 'Say if you would like more or less height.'],
         ['Yes, in how much length you leave at the front.', 'Mention the forehead at the start of the chat, and say how you like to wear your hair.', 'A barber can use that to pick a front that suits you.'],
         ['It can, because the front of the cut decides how much of the forehead shows.', 'A fringe or a longer front covers part of it, and a swept-back front shows it in full.', 'Pick the look you prefer, and ask your barber to set the front length to match.'],
         ['Yes, but it is a question of taste more than a rule.', 'Some people like a high forehead on show, and others like it softened.', 'Tell your barber which look you want, and a plan for the top and the front comes from there.'],

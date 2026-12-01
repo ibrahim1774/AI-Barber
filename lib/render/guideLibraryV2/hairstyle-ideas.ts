@@ -821,7 +821,7 @@ const def: GuideDefV2 = {
         [
           'Bring more than one photo if you are unsure, and say what each one shows.',
           'One may show the top, and another may show the sides.',
-          'Your barber can combine them into a plan.',
+          'Your barber can combine them into one cut.',
         ],
       ],
     },

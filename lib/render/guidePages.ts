@@ -637,15 +637,15 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
     const mine: SentenceKey[] = [];
     const printed: string[] = [];
     const taken = new Set(page?.ideas ?? []); // ideas spent so far, on the page and earlier in this wording
-    let prevDropped = false;
+    let anyDropped = false; // a sentence that leans on an earlier one (them / it / this / that / the first part) is only printed while every earlier sentence of the wording is
     variants[i].forEach((tpl, j) => {
       const ideas = ideasOf(tpl);
       const repeats = !!page && ideas.some((x) => taken.has(x));
-      let segs = repeats || (j > 0 && prevDropped && isDependentSentence(tpl)) ? null : v2Resolve(env, tpl, def, 'sentence');
+      let segs = repeats || (j > 0 && anyDropped && isDependentSentence(tpl)) ? null : v2Resolve(env, tpl, def, 'sentence');
       if (segs && page?.texts.has(segsText(segs))) segs = null; // the same resolved sentence is never printed twice on a page
       if (segs && seenOnPage(page, mine, segsText(segs))) segs = null; // nor one that says nearly the same thing as a sentence already printed
       if (segs && danglingReferences([...printed, segsText(segs)], opts.question).length) segs = null; // "the photo" with no sentence left that named a photo
-      prevDropped = !segs;
+      if (!segs) anyDropped = true;
       if (segs) { out.push(segs); used.push(tpl); printed.push(segsText(segs)); mine.push(keyOf(segsText(segs))); ideas.forEach((x) => taken.add(x)); }
     });
     // An answer starts with the sentence that answers: a wording that lost its first sentence is not used.
@@ -680,6 +680,7 @@ function v2Pool(env: CopyEnv, d: SeededSite, key: string, pool: readonly string[
 export const DEPENDENT = new RegExp([
   "^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next|the reason|the difference|the gap|the change|the note|the photo|the result|the slope|the blend)\\b",
   "\\b(?:that change|that line|that look|that length|that shape|this photo|the note|it better|avoid it|any of them|the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|mention it|read it|write it down|any of them|take those|using both|both|those|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\\b",
+  "^(?:show|give|tell|bring|hand|thank|let|ask) (?:them|him|her)\\b|\\bhow to (?:style|care for|use|wear|keep|comb|dry) (?:it|them)\\b|\\b(?:once|after|when) (?:that|this|the first (?:part|step|one))\\b|\\b(?:the first|the second|the last) (?:part|step|one)\\b|\\b(?:compare|check|keep|use|try|mix|combine|pick|choose|ask about|look at|show|bring|add|note) (?:them|those|these)\\b",
   "\\bnext\\.$|\\bit\\.$",
 ].join('|'), 'i');
 export const isDependentSentence = (t: string): boolean => DEPENDENT.test(t);
@@ -740,7 +741,7 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
     if (mine !== undefined) items = (kind === 'list' ? lines(mine) : paragraphs(mine)).map(textSegs);
     else if (isLegacyGuideId(id) && V2_OWN_KEYS.includes(b) && hasLegacyPick(d, id, b)) items = asItems(kind, libraryBlock(d, id, b as 'intro' | 'points' | 'tip').sentences.map(textSegs));
     else if (b === 'points' && blk?.pool?.length && readPick(d, `g2.${id}.points`) === null) items = asItems(kind, v2Pool(env, d, `${id}.points`, blk.pool, def, (t) => used.push(t), page));
-    else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def, (t) => used.push(t), page, b === 'local' ? { min: 2 } : {}));
+    else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def, (t) => used.push(t), page, b === 'local' || b === 'intro' || b === 'tip' ? { min: 2 } : b === 'steps' ? { min: 3 } : {}));
     // A drawn list of standalone points (a pool) gets a GENERIC heading only: the topic's own heading ("The four types") would promise a content the 3 to 5 drawn items do not all fit.
     const pooled = b === 'points' && !!blk?.pool?.length && mine === undefined && readPick(d, `g2.${id}.points`) === null;
     const hpool = b === 'intro' ? [h] : pooled ? [...GENERIC_HEADINGS.points] : [h, ...GENERIC_HEADINGS[b]].filter(Boolean);
@@ -758,7 +759,7 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
   for (const { f, i } of questions) {
     if (faq.length >= 3) break; // three of the topic's questions; the next one steps in when a question has no answer for this shop
     const q = v2Resolve(env, f.q, def, 'question');
-    const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page, { firstRequired: true, question: q ? segsText(q) : '' })) : [];
+    const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page, { firstRequired: true, min: 2, question: q ? segsText(q) : '' })) : [];
     if (q && items.length) faq.push({ q: segsText(q).trim(), items });
   }
   const text = (b: V2BlockId): string[] => blocks.find((x) => x.id === b)?.items.map((it) => segsText(it)) ?? [];
@@ -834,7 +835,7 @@ export function topicMatchesServices(d: Pick<WebsiteData, 'services'>, id: Guide
 const BEARD_TITLE = /\bbeard\b|\bgoatee\b|\bmou?stache\b/i;
 const STRICT_SERVICE_TITLE: Partial<Record<GuidePageId, RegExp>> = {
   'beard-care-basics': BEARD_TITLE, 'beard-trim-prep': BEARD_TITLE, 'beard-trim-tutorial': BEARD_TITLE,
-  'long-hair-shape': /\blong\b|\bscissor|\bshears?\b/i,
+  'long-hair-shape': /\blong\b/i,
 };
 
 /**
