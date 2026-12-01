@@ -216,3 +216,64 @@ describe('paraphrases of the reader cutting, and plain styling', () => {
   for (const s of STYLING) it(`styling is fine: ${s}`, () => { expect(guideV2CopyProblems(s).filter((x) => /^R(?:3|4o)/.test(x))).toEqual([]); expect(readerActorHits(s)).toEqual([]); });
   for (const s of ['When to ask a barber', 'If you need a barber, book a time.', 'A barber is optional for a simple trim.']) it(`barber optional: ${s}`, () => { expect(guideV2CopyProblems(s).filter((x) => /^R4o/.test(x)).length).toBeGreaterThan(0); });
 });
+
+// Round 12: the styling exemption needs a styling word and no cutting tool, target or verb; the hand-off "... and tell your barber what you did" excuses nothing; wider verbs (buzz, square off, crop, freshen, clear the fuzz,
+// knock back, mow down ...) and the barber-optional phrasings (skip the barber, not always needed, save the barber for, handle the rest, maintained at home).
+import { guideV2SentenceProblems } from '../../lib/render/guideLint';
+const ALL = ['fade', 'taper', 'lineup', 'shave', 'beard', 'kids'] as never;
+const ESCAPED12 = [
+  'Use the comb to guide the trimmers along the neckline.',
+  'Each morning, trim the edges with the trimmers.',
+  'Trim the edges each morning.',
+  'Trim the sides as part of your routine.',
+  'Comb the beard out, then trim the stray hairs.',
+  'Comb the beard out and trim the stray hairs.',
+  'Hold the comb flat and cut along it.',
+  'Shave the neckline in the morning.',
+  'Neaten the edges with your fingers as a guide.',
+  'Take a little off the top with the comb as a guide.',
+  'Clean up the neckline after your morning shower.',
+  'Trim any hair that sticks out of the cap line.',
+  'Use a comb and the trimmers to tidy the beard.',
+  'Make trimming the neckline part of your morning habits.',
+  'Shorten the fringe with a comb and a steady hand.',
+  'Snip the stray hairs over the towel.',
+  'A quick pass of the trimmers each morning keeps the line sharp.',
+  'Run the trimmers along the parting to sharpen it.',
+  'Go a little shorter on the sides with the comb as a guide.',
+  'Start a little shorter on the sides, and tell your barber what you did.',
+  'Start shorter on the sides, then ask your barber to fix the back.',
+  'Buzz the sides down when they get fuzzy.',
+  'Run over the back of the neck now and then to keep it neat.',
+  'Clear the fuzz from the neckline every few days.',
+  'Keep the moustache off your lip by snipping it back.',
+  'When the sides puff out, knock them back down a notch.',
+  'Square off the beard under the jaw before an event.',
+  'A cordless trimmer makes the neckline easy between cuts.',
+  'Mow down the stubble on the cheeks to keep it crisp.',
+  'Get rid of the stray hairs along the cheek line.',
+  'Freshen the outline yourself the night before.',
+  'Keeping the edges crisp between cuts takes a steady hand.',
+  'Sideburns are easy to keep level with a little practice.',
+  'Crop the back down so it sits above the collar.',
+  'The fade can be maintained at home with a little care.',
+  'Pick up a trimmer for the neckline between appointments.',
+  'You can skip the barber for a simple neckline.',
+  'A barber is not always needed for upkeep.',
+  'There is no need to book for a small tidy.',
+  'Many small jobs can wait, or be done without a visit.',
+  'Save the barber for the full cut and handle the rest.',
+];
+const FINE12 = [
+  'Comb the top into place each morning.',
+  'Use a comb to set the parting.',
+  'Dry the hair with a towel, then comb it.',
+  'Check the neckline in a hand mirror each morning.',
+  'Ask your barber to trim the edges.',
+  'Your barber can tidy the neckline between cuts.',
+  'Settle any hair that stands up with a wet comb.',
+];
+describe('round 12 net', () => {
+  for (const s of ESCAPED12) it(`caught: ${s}`, () => { expect(guideV2SentenceProblems(s, ALL, [], 'sentence').length + readerActorHits(s).length).toBeGreaterThan(0); });
+  for (const s of FINE12) it(`fine: ${s}`, () => { expect(guideV2SentenceProblems(s, ALL, [], 'sentence')).toEqual([]); expect(readerActorHits(s)).toEqual([]); });
+});

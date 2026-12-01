@@ -310,7 +310,7 @@ const def: GuideDefV2 = {
       ],
     },
     local: {
-      h: 'What your barber can do',
+      h: 'Plan your visit',
       variants: [
         [
           'See the {svc:beard-trim} page for what your barber can do with the shape.',
