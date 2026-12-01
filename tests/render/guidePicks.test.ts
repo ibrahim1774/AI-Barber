@@ -65,9 +65,9 @@ describe('the V2 key space g2.<id>.<block>', () => {
     expect(seen.size).toBe(6);
     expect(guideVariant(withSel('first-visit-in-place', { seed: 3 }), 'x.y', 6)).toBe(guideVariant(withSel('first-visit-in-place', { seed: 3 }), 'x.y', 6));
   });
-  it('the g2 pick is kept by cleanExtraPages up to 7; every other key keeps 0..2', () => {
-    const c = cleanExtraPages({ on: [], pick: { [key]: 5, 'g2.a.b': 7, 'g2.a.c': 8, 'guides.a.intro': 3, 'guides.a.tip': 2, [`g2.${'x'.repeat(PICK_KEY_MAX)}`]: 1 } });
-    expect(c.pick).toEqual({ [key]: 5, 'g2.a.b': 7, 'guides.a.tip': 2 });
+  it('the g2 pick is kept by cleanExtraPages up to 15; every other key keeps 0..2', () => {
+    const c = cleanExtraPages({ on: [], pick: { [key]: 5, 'g2.a.b': 15, 'g2.a.c': 16, 'guides.a.intro': 3, 'guides.a.tip': 2, [`g2.${'x'.repeat(PICK_KEY_MAX)}`]: 1 } });
+    expect(c.pick).toEqual({ [key]: 5, 'g2.a.b': 15, 'guides.a.tip': 2 });
   });
 });
 

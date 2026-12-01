@@ -475,4 +475,184 @@ def.faq!.push(
   },
 );
 
+// Added 2026-12: more whole wordings (guide-writer-brief, measured near-twins).
+def.blocks.intro!.variants.push(
+  [
+    'A short list in your head makes a first visit easier.',
+    'Put the length for the sides first, the shape on top second, and the finish at the neckline third.',
+    'Say them in that order, and your barber can follow along without guessing.',
+    'If something is missing, a quick question sorts it out.',
+  ],
+  [
+    'One small habit helps on a first visit: saying the plan out loud before the cutting starts.',
+    'Tell your barber the cut, the length and the way you wear your hair.',
+    'Ask your barber to say the plan back in plain words.',
+    'If their version sounds different from yours, fix it while the hair is still long.',
+  ],
+  [
+    'Think back to the last cut you liked and the last one you did not.',
+    'The difference between them is a very useful clue for a new barber.',
+    'Say what made the good one good, such as short sides or a tidy neckline.',
+    'Say what went wrong with the other, and ask how to avoid it this time.',
+  ],
+  [
+    'A first visit has a little pause at the start, when your barber looks at your hair and listens.',
+    'Use that pause to say what you want rather than what you do not.',
+    'Name the cut, the length and the finish, and add a word about your morning routine.',
+    'Ask questions after that, whenever you like.',
+  ],
+  [
+    'If you cannot name the cut, describe the shape instead.',
+    'Say the sides are tight, the top is long enough to comb, or the back is square.',
+    'Words like those give a clear picture, and a photo adds the shape.',
+    'A barber can turn that picture into the right length and the right technique.',
+  ],
+  [
+    'A calm first visit starts before you leave.',
+    'Choose a photo, write two lines about the length, and pick one question to ask.',
+    'Put those on your phone, so they are easy to find.',
+    'In the chair, read them out if your mind goes blank.',
+  ],
+);
+def.blocks.steps!.variants.push(
+  [
+    'Decide whether you want the same cut as before or something new.',
+    'Find a photo that matches the cut you picked.',
+    'Sit down, say that it is your first visit, and describe the cut.',
+    'Listen to the ideas your barber gives, and agree on the plan.',
+    'Look at the sides and the back in the mirror before you stand up.',
+  ],
+  [
+    'Think about how much time you usually give your hair each morning.',
+    'Tell your barber that when you sit down, so the cut suits your routine.',
+    'Describe the length for the sides, the back and the top.',
+    'Say yes to the plan only when it sounds right.',
+    'When the cut is done, ask how to style it and what to say next time.',
+  ],
+  [
+    'Choose a word or two for the look you want, such as tidy, short or relaxed.',
+    'Say those words to your barber, and show a photo if you have one.',
+    'Ask what the cut involves and how long the sides will be.',
+    'Watch the mirror while the cut takes shape, and speak up if you want a change.',
+    'Check the neckline and the edges around the ears before you leave the chair.',
+  ],
+  [
+    'Gather a photo and a note about the length you want.',
+    'Tell your barber what you liked and disliked about your last cut.',
+    'Ask which length suits your hair type.',
+    'Agree the plan, then let the cutting begin.',
+    'Ask for the details to be noted, so the next visit is easier to plan.',
+  ],
+  [
+    'Pick the part of your hair that matters most to you, such as the sides or the top.',
+    'Say that part first when you sit down.',
+    'Add the other parts one at a time, ending with the neckline.',
+    'Pause the cut with a polite word if you notice a surprise.',
+    'Look at the cut from the back with a hand mirror, and say what to adjust.',
+  ],
+  [
+    'Think of one question you want to ask a barber, such as which length suits your hair.',
+    'Greet your barber and say that you are new.',
+    'Describe the cut you want, then ask your question.',
+    'Follow the cut in the mirror, and say so if something is off.',
+    'Say thanks, and ask for the details of the cut to be noted for next time.',
+  ],
+);
+def.blocks.local!.variants.push(
+  [
+    'When your photo is saved, plan the trip to {shop} in {place}.',
+    'Look at the {link:services} page to see what you can ask for.',
+    'Think about your request on the way, so it is ready when you sit down.',
+  ],
+  [
+    'Before you set out, look for {shop} at {address}.',
+    'Use {phone} if you would like to check a detail before you go.',
+    'Leave a little extra time for a chat about the cut.',
+  ],
+  [
+    'Read the {svc:fade} page if the sides are the part you care about most.',
+    'Once the cut is chosen, plan a first visit to {shop}.',
+    'Pack a photo and a note with the length you want.',
+  ],
+  [
+    'Look at the {link:hours} page when you decide which day suits you.',
+    'Find the way to {shop} before you set out.',
+    'Pack a photo and a note with the length you want for each part.',
+  ],
+  [
+    'Write your questions down before the visit.',
+    'Send one through the {link:contact} page if you want an answer early.',
+    'The {link:location} page is worth saving on your phone before you set out.',
+  ],
+  [
+    'Read the {svc:haircut} page to see how the cut is listed.',
+    'When the details are settled, plan the trip to {shop} in {place}.',
+    'Arrive a few minutes early, so the visit starts without a rush.',
+  ],
+);
+def.blocks.tip!.variants.push(
+  [
+    'A first visit is a good time to learn what works for your hair.',
+    'Ask your barber to point out what suits the shape of your head.',
+    'Note the answer, and use it the next time you describe a cut.',
+  ],
+  [
+    'Hold back a little on length if you are unsure.',
+    'A barber can always take more off, but cannot put it back.',
+    'Ask to start longer on the sides, look in the mirror, and say if you want more off.',
+  ],
+  [
+    'A photo shows the finished shape, and your words show how you wear it.',
+    'Use both, and say which one matters more to you.',
+    'If the two disagree, mention that early.',
+  ],
+  [
+    'Be honest at the end of the cut.',
+    'If something bothers you, say it while you are still in the chair.',
+    'A small adjustment is easy at that point.',
+    'If you like the cut, say that as well, and note what you liked.',
+  ],
+  [
+    'Pick one question that matters to you and ask it early.',
+    'It could be about the length, the finish or how to style the cut.',
+    'The answer often shapes the rest of the visit.',
+  ],
+  [
+    'Bring your usual way of wearing your hair to the chair.',
+    'Comb it the way you normally do, so your barber sees how it falls.',
+    'Mention the part, the fringe and any spot that sticks up.',
+    'That picture tells your barber more than a photo can.',
+  ],
+);
+def.faq![0].variants.push(
+  ['Bring a photo, a few notes about the length and one question you want to ask.', 'The photo shows the shape, the notes cover the sides, the back and the top, and the question gets the chat going.', 'Keep all three on your phone, so they are easy to find in the chair.'],
+  ['The main thing to bring is a clear idea of the cut, and a photo is the easiest way to show it.', 'If you have no photo, bring a few plain words about the length you want.', 'A note about how your hair behaves is a useful extra, such as a cowlick or a part that always falls the same way.'],
+  ['Bring the cut you want, in a photo or in words, and a short history of your last cut.', 'Say how long it has been, and what you liked or did not like.', 'That gives your barber a starting point for the new cut.'],
+  ['Not much: a photo, a plan and a few questions.', 'Write the plan as one line for each part, the sides, the back and the top.', 'Add a line about how you style your hair, and you are ready.'],
+);
+def.faq![1].variants.push(
+  ['Describe it as a picture first: how the sides, the back and the top should look when it is done.', 'Then add the length for each part in plain words.', 'If your barber asks a question, answer it as plainly as you can.'],
+  ['Compare it with your current cut, because that gives your barber a clear starting point.', 'Say what stays the same, such as the part, and what changes, such as shorter sides.', 'Add a photo if you can, and say which part of it you mean.'],
+  ['Use your hands: show the length with your fingers and point to where the sides should end.', 'Add a plain word or two, such as tight, neat or relaxed.', 'Ask your barber to repeat the plan before the cutting starts.'],
+  ['Keep it short and cover one part at a time.', 'Say the sides, the back, the top and the neckline, and use a photo for the shape.', 'If a word is new to you, ask for it to be explained.'],
+);
+def.faq![2].variants.push(
+  ['Ask what the cut involves from start to finish, because that sets the picture for the visit.', 'Ask which length suits your hair, and why.', 'Ask how to style the cut so it looks the same after you leave.'],
+  ['Ask the question that worries you most, whatever it is.', 'It might be about a spot where the hair sits oddly, or about the shape of the neckline.', 'A calm question early on makes the rest of the visit easier.'],
+  ['Ask how often the cut needs a visit to keep its shape.', 'Ask which parts lose their shape first, so you know what to expect.', 'Ask what to say next time, so the request stays short.'],
+  ['Ask your barber for a few options if you are unsure about the cut.', 'Ask what each option looks like when it is styled, and what the sides would look like.', 'Choose one, and ask your barber to say the plan back.'],
+);
+def.faq![3].variants.push(
+  ['Yes, a short mention is enough, and it takes only a few words.', 'Say it when you sit down, then go on to describe the cut.', 'You can also say what you hope to find out, such as which length suits your hair.'],
+  ['Yes, because it lets your barber know to start from the basics.', 'Say how long you have worn your hair this way, and how you style it.', 'Keep it relaxed, and add questions whenever they come.'],
+  ['It is a good idea, especially if you have a clear picture of the cut.', 'Say it, show the picture and describe the length.', 'If you are not sure what you want, say that too, and ask for suggestions.'],
+  ['Yes, and one plain line is plenty.', 'Try saying that it is your first visit and you would like to talk through the cut.', 'From there, a barber will often ask about your hair and your routine.'],
+);
+def.faq![4].variants.push(
+  ['Yes, and a small, clear change is the easiest kind.', 'Say which part you mean, for example the sides, and how you want it to be different.', 'Ask your barber to check the plan with you before going on.'],
+  ['Yes, though it is easier early on than late.', 'If the cut is only just starting, almost any plan can change.', 'If most of it is done, ask what is still possible, such as a neater neckline.'],
+  ['Usually yes, and a polite pause is a good way to start.', 'Say what you have noticed in the mirror, and what you would like instead.', 'Ask your barber how the change affects the rest of the cut.'],
+  ['Yes, it is better to say so than to leave with a cut you doubt.', 'Speak up when the doubt appears, not at the end.', 'Say what you are unsure about, and ask for advice on how to move forward.'],
+);
+
 export default def;

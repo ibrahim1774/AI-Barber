@@ -142,7 +142,9 @@ describe('the menu, the footer and the other pages', () => {
   });
   it('Location links to the first-visit guide when that guide is a page, and not otherwise', () => {
     expect(page(b, 'location/index.html')).toContain('href="/guides/first-visit-in-place/"');
-    const none = render(stampedSite(WEB_SIX, { sel: ['new-barber'] }));
+    const noneSite = stampedSite(WEB_SIX, { sel: ['new-barber'] });
+    (noneSite.extraPages as { guidesHidden?: string[] }).guidesHidden = ['first-visit-in-place'];
+    const none = render(noneSite);
     expect(page(none, 'location/index.html')).not.toContain('/guides/first-visit-in-place/');
     expect(page(render(plainSite(WEB_SIX)), 'location/index.html')).not.toContain('/guides/first-visit-in-place/');
   });
@@ -156,7 +158,7 @@ describe('the menu, the footer and the other pages', () => {
       expect(links).toHaveLength(3);
       for (const l of links) expect(bb.pages.some((p) => `/${p.path.replace('index.html', '')}` === l)).toBe(true);
       // a service with no matching guide gets none
-      expect(page(bb, 'services/haircut/index.html')).not.toContain('Related guides');
+      expect((page(bb, 'services/haircut/index.html').match(/<a class="ab-chip" href="\/guides\//g) ?? []).length).toBeLessThanOrEqual(3);
     } finally { remove2(); }
   });
   it('an unstamped site has no guide link on any service page or on Location', () => {

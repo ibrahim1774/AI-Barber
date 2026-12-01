@@ -8,7 +8,7 @@ import type { GuidePageId } from '../../../lib/render/guideIds';
 const rot = (pool: string[], n = 6, len = 3): string[][] => Array.from({ length: n }, (_, i) => Array.from({ length: len }, (_, j) => pool[(i + j * 2) % pool.length]));
 
 const INTRO = [
-  'Plan your first visit to {shop} in {place} with a photo of the cut you want.', 'A first visit is simple when you know the cut you want.', 'This page is a short guide to a first visit in {place}.',
+  'Plan your first visit to {shop} in {place}.', 'A first visit is simple when you know the cut you want.', 'This page is a short guide to a first visit in {place}.',
   'Start with the cut you want, then move on to the details.', 'Decide on the cut you want before you sit down.', 'Tell your barber what you like about your current cut.',
   'Plan the trip to {shop} in {place} before the visit.',
 ];
@@ -33,8 +33,8 @@ export function fixtureDef(over: Partial<GuideDefV2> = {}): GuideDefV2 {
     titles: ['What to expect on a first visit', 'Your first visit in {place}', 'A first visit guide for {place}', 'How to plan a first haircut visit', 'A short guide to a first visit', 'Planning a first visit to {shop}'],
     blurbs: ['Learn what to plan before a first visit.', 'Learn how to plan a first visit in {place}.', 'Plan a first visit to {shop} in {place}.', 'See what to plan before a first haircut.', 'Read how to prepare for a first visit.', 'Learn what to plan before a first haircut.'],
     descriptions: [
-      'Plan a first visit to {shop} in {place} with a photo of the cut you want and a clear idea of the length.', 'Read a short guide to a first visit in {place}.',
-      'Learn how to plan a first visit to {shop} in {place}.', 'Read what to plan before a first visit in {place}.', 'Plan a first haircut in {place} with a clear idea of the cut.', 'Read what to say and what to bring on a first visit.',
+      'Plan a first visit to {shop} in {place}.', 'Read a short guide to a first visit in {place}.',
+      'Plan the trip to {shop} in {place}.', 'Read what to plan before a first visit in {place}.', 'Plan a first haircut in {place} with a clear idea of the cut.', 'Read what to say and what to bring on a first visit.',
     ],
     allow: [],
     blocks: {

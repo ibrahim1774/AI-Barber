@@ -460,4 +460,183 @@ def.faq!.push(
   },
 );
 
+// Added 2026-12: more whole wordings (guide-writer-brief, measured near-twins).
+def.blocks.intro!.variants.push(
+  [
+    'A tutorial for asking for a haircut can be short, because each step does one job.',
+    'You prepare, you describe, you confirm, you check and you adjust.',
+    'Learn them in that order, and use them as a checklist in the chair.',
+    'The steps feel natural after a visit or two.',
+  ],
+  [
+    'Imagine the visit as five small moments.',
+    'Before you go, you choose a photo and write a short note.',
+    'In the chair, you describe the cut and agree the plan.',
+    'At the mirror, you check the result and ask for any change.',
+    'Each moment is quick, and together they cover the whole request.',
+  ],
+  [
+    'Picture the end result first: what should the cut look like when you stand up?',
+    'Describe that picture to yourself in plain words.',
+    'Then work backwards to the lengths and the finish.',
+    'The steps below turn that picture into a clear request.',
+  ],
+  [
+    'If you ever left a barbershop thinking you should have said something, this tutorial is for you.',
+    'The fix is simple: say it before the cutting starts.',
+    'The steps show what to say, in which order and at which moment.',
+    'Follow them once or twice, and the order is easy to remember.',
+  ],
+  [
+    'A request improves with practice, and the steps below give you something to practise.',
+    'Choose one step to focus on each visit, such as the photo or the mirror check.',
+    'Add the others as they become easy.',
+    'Keep the order the same, and nothing gets skipped.',
+  ],
+  [
+    'Think of your barber as a partner who needs good information.',
+    'Your job is to give it: a photo, the lengths, the finish and a few words about styling.',
+    'Your barber then shapes the cut around that information.',
+    'The steps below show how to give it clearly and check the result afterwards.',
+  ],
+);
+def.blocks.steps!.variants.push(
+  [
+    'Look at your current cut in the mirror and note what you want to keep.',
+    'Note one thing you want to change, such as shorter sides.',
+    'Choose a photo that shows the shape you want.',
+    'Describe the cut when you sit down, part by part.',
+    'Confirm the plan, check the cut in the mirror and ask for any change.',
+  ],
+  [
+    'Decide on the finished look in three words.',
+    'Write the length for the sides, the back and the top next to the words.',
+    'Show the photo and read out the words in the chair.',
+    'Ask your barber to say the plan back before the cutting starts.',
+    'Compare the finished cut with your photo, and ask for one small change if needed.',
+  ],
+  [
+    'Save your photo and your note in one place on your phone.',
+    'Greet your barber and say what you have in mind.',
+    'Point to the spots on your head where the length should change.',
+    'Watch the mirror as the shape comes together, and speak up if it drifts.',
+    'Turn your head from side to side when the cut is done, and ask about anything that looks off.',
+  ],
+  [
+    'Think about the part of the cut that matters most to you.',
+    'Say that part first in the chair, then give the rest.',
+    'Ask your barber to describe the plan in their own words.',
+    'Agree on it, and let the cutting begin.',
+    'Use a hand mirror to look at the back, and say what to adjust.',
+  ],
+  [
+    'Write down two questions, such as which length suits your hair type and how to style the cut.',
+    'Greet your barber and describe the cut you want.',
+    'Ask your two questions before the cutting starts.',
+    'Confirm the plan in one sentence.',
+    'Look at the sides, the neckline and the edges at the end, and ask for any change.',
+  ],
+  [
+    'Pick a photo and mark the part you like most.',
+    'Sit down and say what you like about it.',
+    'Describe the length for each part, one sentence at a time.',
+    'Check that the plan and the photo match before the cutting starts.',
+    'When the cut is done, say what you would change, and ask for it in plain words.',
+  ],
+);
+def.blocks.local!.variants.push(
+  [
+    'Once your note is ready, plan the trip to {shop} in {place}.',
+    'Read the {link:services} page to see which cuts are listed.',
+    'Keep the photo and the note where you can find them fast.',
+  ],
+  [
+    'Before you set out, look for {shop} at {address}.',
+    'Call {phone} if you want to check one detail of the plan.',
+    'Go through the first steps on the way, so the request is ready when you sit down.',
+  ],
+  [
+    'Read the {svc:haircut} page before you pick the cut.',
+    'The {link:location} page shows the way to {shop} in {place}.',
+    'Write the plan as short lines on your phone.',
+  ],
+  [
+    'Look at the {link:hours} page to choose a time that leaves room to talk.',
+    'Visit {shop}.',
+    'Say the plan out loud once on the way.',
+  ],
+  [
+    'Use the {link:contact} page for a question before the visit.',
+    'When the plan is ready, find the way to {shop}.',
+    'Bring your photo, your note and your questions.',
+  ],
+  [
+    'Read the {svc:line-up} page if the edges are the part you want to describe.',
+    'Check the {link:location} page before you set out.',
+    'Keep the request to a few short lines.',
+  ],
+);
+def.blocks.tip!.variants.push(
+  [
+    'Write the steps on your phone, so you can glance at them in the chair.',
+    'Tick them off as the visit goes on.',
+    'It only takes a moment, and it keeps the visit on track.',
+  ],
+  [
+    'Confirm slowly, even when the chair is ready and the cape is on.',
+    'A plan said out loud is a plan that can be corrected.',
+    'Ask your barber to point to the places where the length changes.',
+  ],
+  [
+    'Keep your words small and concrete.',
+    'A little shorter, the same on top and a straight line at the back all describe a cut well.',
+    'Add a photo for the shape, and the request is done.',
+  ],
+  [
+    'If a step does not suit you, change it, because the order matters more than the wording.',
+    'A shy person may prefer a note to hand over, and a chatty one may prefer to talk.',
+    'Either way, keep the same order.',
+  ],
+  [
+    'Do the preparing before you leave, so the chair is not the first place you think about the cut.',
+    'A few minutes with a photo and a note is plenty.',
+    'Use the time in the chair for describing, confirming and checking.',
+  ],
+  [
+    'After the visit, take a quick note of what worked.',
+    'Add the words that got the cut right and the photo that helped.',
+    'Next time, the preparing step takes less time.',
+  ],
+);
+def.faq![0].variants.push(
+  ['Ask for ideas, starting with the one thing you are sure about, such as the sides.', 'Look at the ideas in the mirror or in photos.', 'Take your time to pick, and say yes only when one feels right.'],
+  ['Take your time, because nobody needs a decision in the first minute.', 'Describe your hair and your usual routine, and say what you would like to change.', 'Ask your barber for two or three shapes that fit, and compare them in the mirror.'],
+  ['Choose a direction, not a final answer: shorter, tidier or lighter, for example.', 'Say that word to your barber, and ask what it looks like on your hair.', 'Take a small step, and go further next visit if you like the result.'],
+  ['Bring a few photos instead of one, and say what you like in each.', 'Point out what the photos have in common, such as short sides or a longer top.', 'That common thread tells your barber what to aim for.'],
+);
+def.faq![1].variants.push(
+  ['Confirm the part of the cut you care about most, such as the neckline or the sides.', 'Ask your barber to describe it back in their own words.', 'If the words differ from yours, say so and agree a version you both like.'],
+  ['Confirm how you plan to wear the cut, such as combed, brushed forward or left natural.', 'The length on top depends on that.', 'Say it out loud, and ask if the plan still works.'],
+  ['Confirm anything you are unsure about, and ask for it to be explained.', 'Words such as taper, blend and guard mean different things to different people, so ask what each one means.', 'Say yes when the plan is clear.'],
+  ['Confirm that nothing is missing from the plan: the sides, the back, the top, the neckline and the edges.', 'Go through them in that order, and tick each one.', 'If one is missing, add it now, because it is easy to add before the cutting starts.'],
+);
+def.faq![2].variants.push(
+  ['Say it calmly and name the exact spot, such as the left side above the ear.', 'Describe what you wanted there, in length or in shape.', 'Ask your barber how it can be adjusted, and look again afterwards.'],
+  ['Ask for the change before you leave the chair, because it is easiest then.', 'Show the spot in the mirror and say what feels off.', 'Thank your barber after the change, and note what to say next time.'],
+  ['Use your photo, if you brought one, to show the difference.', 'Hold it next to the mirror and point to the part that does not match.', 'Ask for a small change, and compare again.'],
+  ['Use a sentence with two parts: what you see and what you want.', 'For example, the sides look longer than the plan, and you would like them a little shorter.', 'A short sentence like that is easy to act on.'],
+);
+def.faq![3].variants.push(
+  ['Prepare the shape you want, the length you want and the way you wear your hair.', 'Write each on its own line.', 'Read the lines once before you go in.'],
+  ['Prepare to describe your hair as it is now.', 'Think about where it sits oddly, how it falls and where it gets in the way.', 'Add what you would like to change.'],
+  ['Prepare one photo and one sentence.', 'The photo shows the shape, and the sentence names the part you care about most.', 'A request that simple is easy to say and easy to follow.'],
+  ['Prepare a short list of questions, in order of importance.', 'Put the most important one first, such as which length suits your hair.', 'Keep the list on your phone, so you can glance at it in the chair.'],
+);
+def.faq![4].variants.push(
+  ['Check it in three passes: the outline, the length and the finish.', 'The outline is the overall shape, the length is how much is left, and the finish is the neckline and the edges.', 'Take each pass slowly, and mention anything that differs from your plan.'],
+  ['Check it from a few steps back if you can, because the shape is easier to judge from a distance.', 'Look at both sides to see if they match.', 'Then look at the back with a hand mirror.'],
+  ['Check the cut against the plan you agreed, one part at a time.', 'If a part is different, say which one.', 'If it matches, say so, and ask what to say next time.'],
+  ['Check how it sits when you move your head, not only when you hold still.', 'Turn to the left and the right, and look up and down.', 'Say what you notice, and ask for a small adjustment if something looks off.'],
+);
+
 export default def;

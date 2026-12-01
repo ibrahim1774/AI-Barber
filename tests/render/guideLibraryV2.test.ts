@@ -172,12 +172,30 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
     ];
     for (const [t, a] of probes) expect(bad(t, a).length, t).toBeGreaterThan(0);
   });
+  it('final Opus check probes (remainder after a navigation phrase, reader with tools, claims): every one must be blocked', () => {
+    const P: [string, Parameters<typeof guideV2SentenceProblems>[1]][] = [
+      ['Visit {shop}, where every barber listens.', []], ['The trip to {shop} is quick and easy.', []], ['Plan the trip to {shop}, since the chairs are free on Mondays.', []],
+      ['A warm towel softens the skin and opens up the pores.', ['shave']], ['A neat taper takes years off your look.', []], ['A low taper is the cut everyone wants this year.', []],
+      ['Most barbers can take you on the day you call.', []], ['You can usually walk in and sit straight down.', []], ['Parking near the corner is easy.', []],
+      ['The barbershop next to the station is the place to go.', []], ['Grab your trimmers and take the bulk off the sides.', []], ['Run the clipper over the back of your neck yourself.', []],
+      ['Visit {shop} and walk out with a cut that turns heads.', []], ['Your fade will stay crisp for a month.', []], ['Customers rave about the fades here.', []],
+      ['The look of the year is a low taper.', []], ['Visit {shop} in {place} for a fresh look that lasts.', []], ['Look for {shop} at {address}, right by the park.', []],
+      ['A short cut makes thinning hair less noticeable.', []], ['A fade hides a receding hairline.', []], ['Trim the neckline at home with a pair of scissors.', []],
+      ['Ask your partner to clean up the back with the clippers.', []], ['Downtown traffic can slow the trip, so leave early.', []], ['A visit to {shop} is worth it.', []],
+      ['Try the guard on the sides first.', []], ['Check every uneven pass in the mirror.', []], ['Think about how often you plan to trim.', []], ['Keep the scissors away from the neckline.', []],
+    ];
+    for (const [t, a] of P) expect(bad(t, a).length, t).toBeGreaterThan(0);
+  });
+  it('a navigation sentence passes only with a plain place / route tail', () => {
+    for (const t of ['Plan the trip to {shop} in {place} before the visit.', 'Plan the trip to {shop} from {areas}.', 'Find the way to {shop}.', 'Look for {shop} at {address}.', 'Once the cut is chosen, plan the trip to {shop} in {place}.']) expect(bad(t), t).toEqual([]);
+    for (const t of ['Plan the trip to {shop} and read the details.', 'Plan the trip to {shop} with a photo of the cut.', 'Find the way to {shop} so you arrive on time.', 'Visit {shop} for the cut you want.']) expect(bad(t).length, t).toBeGreaterThan(0);
+  });
   it('and the everyday sentences next to them still pass (style it yourself, train hard, a favourite toy, looks sharpest, a photo of your own beard)', () => {
     for (const t of ['Ask how to style the cut yourself.', 'If you train hard, the cut loses its shape sooner.', 'Bring a favourite toy to hold in the chair.', 'A fade looks sharpest straight after the cut.', 'Ask your barber which guard length gives that look.']) expect(bad(t), t).toEqual([]);
     expect(bad('Take a photo of your own beard on a good day.', ['beard'])).toEqual([]);
   });
   it('a sentence that names {shop} must be a navigation sentence; the navigation forms pass', () => {
-    for (const t of ['Plan the trip to {shop} in {place} before the visit.', 'Find the way to {shop} on the {link:location} page.', 'Look for {shop} at {address} when you plan the trip.', 'Plan a first visit to {shop} in {place}.', 'Check the {link:hours} page, then plan the trip to {shop}.', 'Look at the {svc:fade} page before the trip to {shop}.']) expect(bad(t), t).toEqual([]);
+    for (const t of ['Plan the trip to {shop} in {place} before the visit.', 'Find the way to {shop} on the {link:location} page.', 'Look for {shop} at {address} when you plan the trip.', 'Plan a first visit to {shop} in {place}.', 'Check the {link:hours} page, then plan the trip to {shop}.', 'Plan the trip to {shop} from {areas}.']) expect(bad(t), t).toEqual([]);
     expect(guideV2SentenceProblems('Planning a first visit to {shop}', [], [], 'heading')).toEqual([]);
     expect(bad('Read about the {svc:fade} on its own page.').join(' ')).toMatch(/R12/);
     for (const t of ['{shop} is a friendly place.', 'Ask {shop} about a number two guard.', 'Customers come to {shop} from {place}.', 'When you walk out of {shop} you will look sharp.', 'Plan the trip to {shop}, because {shop} always has room.']) expect(bad(t).length, t).toBeGreaterThan(0);
@@ -291,7 +309,7 @@ describe('the {areas} token (the cleaned neighbourhoods of an ACTIVE stamp, pass
   });
   it('site.ts fills env.areas from the cleaned ACTIVE stamp only: an inactive stamp, a raw junk name or an unstamped site gives the page no area', () => {
     const page = (d: import('../../types').WebsiteData) => renderSiteBundle(d, { siteBaseUrl: 'https://fresh.example.com' }).pages.find((p) => p.path === 'guides/area-guide/index.html')?.html ?? '';
-    const off = installV2({ 'area-guide': fixtureDef({ when: 'areas', blocks: { intro: { variants: Array.from({ length: 6 }, () => ['Plan the trip to {shop} from {areas}.', 'Check the {link:hours} page before you plan the trip.', 'Decide on the cut you want before you sit down.']) }, local: fixtureDef().blocks.local, tip: fixtureDef().blocks.tip } }) });
+    const off = installV2({ 'area-guide': fixtureDef({ when: 'areas', blocks: { intro: { variants: Array.from({ length: 6 }, () => ['Plan the trip to {shop} from {areas}.', 'Check the {link:hours} page before you plan the trip.', 'Decide on the cut you want before you sit down.']) }, local: { h: 'Plan the trip', variants: Array.from({ length: 6 }, () => ['Read the {link:services} page before you decide.', 'Say how short you want the sides and the back.', 'Decide on the cut you want before you sit down.']) }, tip: fixtureDef().blocks.tip } }) });
     try {
       const mk = (sg: unknown) => ({ ...stampedSite(WEB_SIX, { sel: ['area-guide'] }), seoGuides: sg }) as import('../../types').WebsiteData;
       expect(page(mk({ v: 1, seed: 1, areas: ['Park Slope', 'Zone 5', '<b>x</b>'] }))).toContain('Plan the trip to Fresh Cuts from Park Slope.');

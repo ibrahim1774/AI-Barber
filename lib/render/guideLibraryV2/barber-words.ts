@@ -90,6 +90,36 @@ const def: GuideDefV2 = {
           'Look up a word before you sit down, or keep this page on your phone in the chair.',
           'The more of these words you know, the less you have to explain.',
         ],
+        [
+          'Every trade has its own shorthand, and haircuts are no exception.',
+          'The words are short because they save time in the chair.',
+          'Once you know the handful that match your cut, a request takes one breath.',
+        ],
+        [
+          'A photo shows the shape, and a word names it.',
+          'Together they leave very little room for a mix-up.',
+          'Learn the word for the part you care about most, and let the photo cover the rest.',
+        ],
+        [
+          'Imagine describing a house without the words for door, roof or window.',
+          'That is what asking for a cut feels like without a few terms.',
+          'The list below gives you the main ones, one plain sentence each.',
+        ],
+        [
+          'Some barber words sound fancy, but most of them are plain ideas with a short name.',
+          'A fade is a gradual change, and a line-up is a clean edge.',
+          'Read through the words below and you will see how simple they are.',
+        ],
+        [
+          'It is common to ask for a cut by saying one name, such as a fade or a taper, and then wait to see what comes out.',
+          'A name alone leaves gaps, because each word covers a range of looks.',
+          'Use the words below to say what you mean, and add where the length starts and stops.',
+        ],
+        [
+          'Reading about a cut is one thing, and saying it out loud is another.',
+          'Try the words quietly before the visit, so they feel natural when you sit down.',
+          'A few you can say with confidence beat a long list you have half learned.',
+        ],
       ],
     },
     points: {
@@ -217,6 +247,39 @@ const def: GuideDefV2 = {
           'After the cut, note the words your barber used for each part.',
           'Use them again at the next visit, and the cut will come out the same.',
         ],
+        [
+          'Browse the {link:services} page for the cut closest to the one you have in mind.',
+          'Note the one or two words that describe it well.',
+          'Your barber can fill in the rest as the work goes on.',
+        ],
+        [
+          'Visit {shop}.',
+          'Bring two or three words you are sure of, and a photo for the rest.',
+          'Plain words are enough, so there is no need to prepare a speech.',
+          'Check the {link:hours} page to choose a time.',
+        ],
+        [
+          'Find the way to {shop}.',
+          'Read the words once more on the way, and keep the photo ready.',
+          'Once you are in the chair, say the sides first and the top last.',
+          'Use {phone} if a word is still unclear on the day.',
+        ],
+        [
+          'Use {phone} if you want to check what a word means before you go.',
+          'Write the answer next to the word in your notes.',
+          'You will have it ready the next time you sit down.',
+        ],
+        [
+          'Look for {shop} at {address}.',
+          'Spend the trip picking the three words that matter most for your cut.',
+          'Your barber will help with the others in the chair.',
+        ],
+        [
+          'Plan a first visit to {shop}.',
+          'Learn the words for the sides and the neckline beforehand.',
+          'Everything else can be said in plain terms, so the list does not have to be complete.',
+          'Read the {link:services} page to see the cuts you can ask for.',
+        ],
       ],
     },
     tip: {
@@ -282,6 +345,36 @@ const def: GuideDefV2 = {
           'A short question is easy to ask, and a wrong guess can shape the whole cut.',
           'Write the word down afterwards, so it is yours for the next visit.',
         ],
+        [
+          'The names of the parts are the easiest words to learn: sides, back, top and neckline.',
+          'Those mean the same thing to everyone.',
+          'Add the fancier words once those four feel natural.',
+        ],
+        [
+          'Say the result you want, then the word, such as soft at the neckline, so a taper.',
+          'That pairing teaches you the word and keeps the request clear.',
+          'Your barber can correct the word without changing the plan.',
+        ],
+        [
+          'Take one new word from each visit.',
+          'After a few visits, you will have a small vocabulary that is all your own.',
+          'Nobody needs the whole list at once.',
+        ],
+        [
+          'Words are a way to save time, not a test you can fail.',
+          'If you use one wrongly, your barber will simply ask what you meant.',
+          'Then you both get on with the cut.',
+        ],
+        [
+          'Short words for length and barber words for edges make a good split.',
+          'Use short, medium or long for the length.',
+          'Save the technical terms for the edges and the blend, where plain words are harder to find.',
+        ],
+        [
+          'A glossary is easier to learn with a mirror in front of you.',
+          'Look at your own head, and find the nape, the temples and the crown.',
+          'Knowing where they are makes every word on the list easier to picture.',
+        ],
       ],
     },
   },
@@ -329,6 +422,26 @@ const def: GuideDefV2 = {
           'Describe the length you want at the bottom of the sides and how high it should blend.',
           'That description works with either word, and it keeps the plan clear.',
         ],
+        [
+          'A taper stops sooner and a fade goes further, and that is the plain difference.',
+          'In both, the hair gets shorter toward the neck and the ears.',
+          'Ask your barber which word fits the look in your photo, and say it back at the next visit.',
+        ],
+        [
+          'A fade usually goes down to very short hair at the bottom, while a taper usually leaves some length there.',
+          'That bottom length is the easiest thing to check in a photo.',
+          'Point at it, and say whether you want it very short or with a little hair left.',
+        ],
+        [
+          'They are close cousins, since both mean short sides that blend into more length above.',
+          'The difference is how far the shortening goes, with a fade going further.',
+          'Describe how high you want the change to climb, and the right word follows.',
+        ],
+        [
+          'A fade tends to make a strong, visible change across the sides, and a taper tends to look neat and soft.',
+          'Choose by how noticeable you want the change to be.',
+          'If you are unsure, ask for a taper first, since it is easy to go bolder at a later visit.',
+        ],
       ],
     },
     {
@@ -373,6 +486,26 @@ const def: GuideDefV2 = {
           'A line-up is the part of a cut that sets the edges, so it changes the look more than you might expect.',
           'Tell your barber how straight you want the hairline and how far to go at the temples.',
           'A small request at the start beats a big change at the end.',
+        ],
+        [
+          'A line-up is a crisp, straight edge drawn along the front hairline and the temples.',
+          'It gives the cut a defined border, like the outline of a drawing.',
+          'Say how straight and how far back you want the edge to sit.',
+        ],
+        [
+          'A line-up is the finishing touch that sharpens the edges of a cut.',
+          'It makes sense at the end, once the length is settled.',
+          'Ask for it when you want the cut to look finished, and skip it when you prefer a natural edge.',
+        ],
+        [
+          'A line-up means your barber tidies the hairline so it has a clear, even edge.',
+          'You can ask for it with a haircut or by itself.',
+          'Describe the shape you like, such as a straight line across the front or a softer curve.',
+        ],
+        [
+          'A line-up is the word for tidying the edges, and it works on the forehead, the temples and the sideburns.',
+          'Ask for it if the edges look ragged and the rest of the cut still looks good.',
+          'Check each side in the mirror to see that both match.',
         ],
       ],
     },
@@ -419,6 +552,26 @@ const def: GuideDefV2 = {
           'Say how short you want the sides at the bottom, and where the length should start to grow.',
           'Check the sides in the mirror before the work is finished.',
         ],
+        [
+          'A guard number is a size on the comb attachment, and each size leaves a different amount of hair.',
+          'Low numbers leave very little, and high numbers leave more.',
+          'If a number is on your mind, say it, and add a plain description to go with it.',
+        ],
+        [
+          'A guard number names how short the hair will be, and it is most useful for the sides and the back.',
+          'The top is often described in plain words instead.',
+          'Say a number for the sides if you know one, and describe the top in your own words.',
+        ],
+        [
+          'A guard number stands for a set length, and the same number can look different on thick and fine hair.',
+          'That is why a photo and a plain description help.',
+          'Say the number, then say what you want it to look like.',
+        ],
+        [
+          'A guard number names the length the guard leaves, so a higher number means longer hair.',
+          'You do not need to memorize any of it.',
+          'After a cut you like, ask which guard went on the sides and the back, and save the numbers in your phone.',
+        ],
       ],
     },
     {
@@ -464,6 +617,26 @@ const def: GuideDefV2 = {
           'Describe the shape in plain terms when you are not sure of a word.',
           'Check the plan in the mirror before the cutting starts.',
         ],
+        [
+          'No, a clear picture in words works as well as a technical term.',
+          'Say where the hair should be short, where it should be long, and how smooth the change should look.',
+          'Your barber turns that into the right cut.',
+        ],
+        [
+          'No, and a few words you already know can do the job.',
+          'Short, long, a little off and the same as this photo all work.',
+          'Learn extra words slowly, and only if you enjoy it.',
+        ],
+        [
+          'No, though a few words make you feel more at ease in the chair.',
+          'Start with fade, taper and line-up, since those names are easy to remember.',
+          'Learn what each one means, and the rest of the list can wait.',
+        ],
+        [
+          'No, you can ask for a cut by saying what you want to see in the mirror.',
+          'Describe the sides, the top and the edges in plain terms, and your barber will do the translating.',
+          'Ask for the word afterwards, if you are curious.',
+        ],
       ],
     },
     {
@@ -508,6 +681,26 @@ const def: GuideDefV2 = {
           'A blend is the way a barber links one length to another so the join does not show.',
           'Tell your barber whether you want the join to stay low or to climb higher.',
           'Ask for a change at any point if the shape is not what you pictured.',
+        ],
+        [
+          'A blend is where two lengths meet, and a good one is hard to spot because there is no visible line.',
+          'Ask for a smooth blend if you want the cut to look natural.',
+          'Say where you would like it to start and end.',
+        ],
+        [
+          'A blend is the transition between a short part and a longer part of the hair.',
+          'In a fade it covers a long stretch, and in a classic short back and sides it covers a small one.',
+          'Tell your barber how gradual you want it.',
+        ],
+        [
+          'In a haircut, a blend is the part that makes the change in length look smooth rather than abrupt.',
+          'Without it, short sides sit next to a long top with a visible step.',
+          'Ask your barber to blend if you want a softer look.',
+        ],
+        [
+          'A blend is how the length moves from one area to another, and you can ask for it tighter or looser.',
+          'Tighter means a quick change, and looser means a slow one.',
+          'Pick the one that suits the shape in your photo.',
         ],
       ],
     },

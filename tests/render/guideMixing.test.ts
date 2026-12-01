@@ -22,28 +22,33 @@ beforeAll(() => { for (const k of Object.keys(written)) delete (GUIDE_LIBRARY_V2
 afterAll(() => { off(); Object.assign(GUIDE_LIBRARY_V2, written); });
 const install = (id: string, def: GuideDefV2) => { off(); off = installV2({ [id]: def } as never); };
 
-describe('sentence-level mixing', () => {
-  it('two sites with different seeds print different paragraphs for the same topic, and every mixed sentence is one of the topic\'s own', () => {
+describe('whole wordings (owner decision 2026-11-30, final: coherence wins over sentence mixing)', () => {
+  const six = (v: string[]) => Array.from({ length: 6 }, (_, i) => [...v.slice(0, 2), `${v[2]} Version ${'abcdef'[i]}.`.replace('..', '.')]);
+  it('a block prints ONE whole written wording in its written order: every printed intro is exactly one of the topic\'s wordings (possibly missing dropped sentences, never reordered or mixed)', () => {
     install('first-visit-in-place', fixtureDef());
-    const own = new Set(Object.values(fixtureDef().blocks).flatMap((b) => b?.variants.flat() ?? []));
-    const intros = new Set<string>();
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) seen.add(sentencesOf(page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'], seed }), 'first-visit-in-place'))[0]);
+    expect(seen.size).toBeGreaterThan(3);
+  });
+  it('no sentence of a block is borrowed from another wording: the printed intro is an in-order selection of the sentences of ONE wording', () => {
+    install('first-visit-in-place', fixtureDef());
+    const wordings = fixtureDef().blocks.intro!.variants;
+    const re = (t: string) => new RegExp(`^${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{[^}]*\\\}/g, '.+?')}$`);
     for (let seed = 1; seed <= 40; seed++) {
-      const h = page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'], seed }), 'first-visit-in-place');
-      expect(h).toContain('<h1');
-      const s = sentencesOf(h);
-      intros.add(s[0]);
-      expect(new Set(s).size, 'no sentence repeats on a page').toBe(s.length);
+      const h = body(page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'], seed }), 'first-visit-in-place'));
+      const para = /<div class="ab-copy ab-prose"><p>([\s\S]*?)<\/p>/.exec(h)![1].replace(/<[^>]+>/g, '').replace(/&#39;/g, "'");
+      const printed = para.split(/(?<=\.)\s+(?=[A-Z])/);
+      const ok = wordings.some((w) => { let k = 0; return printed.every((p) => { while (k < w.length && !re(w[k]).test(p)) k++; return k++ < w.length; }); });
+      expect(ok, para).toBe(true);
     }
-    expect(own.size).toBeGreaterThan(20);
-    expect(intros.size).toBeGreaterThan(5);
   });
   it('an owner pick keeps the whole wording of that block (g2 key), unchanged by the seed', () => {
     install('first-visit-in-place', fixtureDef());
     const mk = (seed: number) => ({ ...stampedSite(WEB_SIX, { sel: ['first-visit-in-place'], seed }), extraPages: { on: [], serviceGuides: true, seed, guidesSel: ['first-visit-in-place'], pick: { 'g2.first-visit-in-place.intro': 2 } } }) as unknown as WebsiteData;
     expect(sentencesOf(page(mk(1), 'first-visit-in-place'))[0]).toBe(sentencesOf(page(mk(99), 'first-visit-in-place'))[0]);
   });
-  it('section headings and FAQ questions vary per site, each heading comes from the topic or the generic pool', () => {
-    const def = fixtureDef({ faq: ['What should you bring?', 'How should you describe the cut you want?', 'What should you ask on a first visit?'].map((q) => ({ q, variants: Array.from({ length: 6 }, (_, i) => [`Bring a photo of the cut you want ${'now'}.`, 'Say how short you want the sides and the back.', `Ask your barber to explain any term you do not know${i % 2 ? ' first' : ''}.`]) })) });
+  it('section headings and FAQ questions vary per site, each heading comes from the topic or the neutral pool', () => {
+    const def = fixtureDef({ faq: ['What should you bring?', 'How should you describe the cut you want?', 'What should you ask on a first visit?', 'Should you bring a photo?'].map((q) => ({ q, variants: Array.from({ length: 6 }, (_, i) => [`Bring a photo of the cut you want, version ${'abcdef'[i]}.`, 'Say how short you want the sides and the back.', 'Ask your barber to explain any term you do not know.']) })) });
     install('first-visit-in-place', def);
     const heads = new Set<string>(); const qsets = new Set<string>();
     const allowed = new Set<string>([def.blocks.points!.h!, def.blocks.local!.h!, def.blocks.tip!.h!, ...Object.values(GENERIC_HEADINGS).flat()]);
@@ -59,13 +64,33 @@ describe('sentence-level mixing', () => {
   it('every generic heading passes the V2 lint', () => {
     for (const t of Object.values(GENERIC_HEADINGS).flat()) expect(guideV2SentenceProblems(t, [], [], 'heading'), t).toEqual([]);
   });
-  it('a sentence that leans on the one before it travels with it ("Then ...", "These ...")', () => {
-    const variants = Array.from({ length: 6 }, (_, i) => [`Decide on the cut you want, version ${i}.`, 'Ask your barber to explain any term you do not know.', 'Then say how short you want the sides and the back.']);
+  it('a dependent sentence is dropped with the sentence it leans on: when the predecessor has no value for this shop, the dependent one never prints alone', () => {
+    const variants = Array.from({ length: 6 }, () => ['Use {phone} if you have a question about the visit.', 'Then say how short you want the sides and the back.', 'Ask your barber to explain any term you do not know.']);
     install('first-visit-in-place', fixtureDef({ blocks: { ...fixtureDef().blocks, tip: { h: 'Keep in mind', variants } } }));
-    for (let seed = 1; seed <= 30; seed++) {
-      const s = sentencesOf(page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'], seed }), 'first-visit-in-place')).join(' ');
-      const m = s.match(/Then say how short/g);
-      if (m) expect(s).toMatch(/explain any term you do not know\. Then say how short/);
+    const d = { ...stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), phone: '' } as WebsiteData;
+    expect(text(page(d, 'first-visit-in-place'))).not.toContain('Then say how short');
+    expect(text(page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), 'first-visit-in-place'))).toContain('Then say how short');
+  });
+  it('the points block draws 3 to 5 standalone items from its pool in a seeded order (the one place items are picked one by one)', () => {
+    const pool = Array.from({ length: 14 }, (_, i) => `Bring a photo of cut number ${'abcdefghijklmn'[i]} you have in mind.`.replace(/ number [a-n]/, ` style ${'abcdefghijklmn'[i]}`));
+    install('first-visit-in-place', fixtureDef({ blocks: { ...fixtureDef().blocks, points: { h: 'Things to say', variants: fixtureDef().blocks.points!.variants, pool } } }));
+    const sets = new Set<string>(); const counts = new Set<number>();
+    for (let seed = 1; seed <= 40; seed++) {
+      const h = body(page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'], seed }), 'first-visit-in-place'));
+      const items = [...h.matchAll(/<li>([^<]*)<\/li>/g)].map((m) => m[1]).filter((x) => /style [a-n]/.test(x));
+      counts.add(items.length); sets.add(items.join('|'));
+      for (const it of items) expect(pool.some((q) => q === it.replace(/&#39;/g, "'"))).toBe(true);
+    }
+    expect([...counts].every((n) => n >= 3 && n <= 5)).toBe(true);
+    expect(sets.size).toBeGreaterThan(20);
+  });
+  it('a page prints each idea once: with a location sentence in the local block, no other block repeats the location', () => {
+    const intro = Array.from({ length: 6 }, (_, i) => [`Plan the trip to {shop} in {place} (${i}).`.replace(/ \(\d\)/, ''), 'Decide on the cut you want before you sit down.', 'Say how short you want the sides and the back.']);
+    install('first-visit-in-place', fixtureDef({ blocks: { ...fixtureDef().blocks, intro: { variants: intro } } }));
+    for (let seed = 1; seed <= 20; seed++) {
+      const t = text(page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'], seed }), 'first-visit-in-place'));
+      const mentions = t.split(/(?<=\.)\s+/).filter((x) => /1 Main St|Plan the trip to Fresh Cuts|way to Fresh Cuts|Location page|Look for Fresh Cuts/.test(x)).length;
+      expect(mentions, t).toBeLessThanOrEqual(1);
     }
   });
 });

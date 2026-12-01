@@ -597,14 +597,15 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
   for (const i of tryOrder(guideVariant(d, key, variants.length), variants.length)) {
     const out: Seg[][] = [];
     const used: string[] = [];
+    const taken = new Set(page?.ideas ?? []); // ideas spent so far, on the page and earlier in this wording
     let prevDropped = false;
     variants[i].forEach((tpl, j) => {
       const ideas = ideasOf(tpl);
-      const repeats = !!page && ideas.some((x) => page.ideas.has(x));
+      const repeats = !!page && ideas.some((x) => taken.has(x));
       let segs = repeats || (j > 0 && prevDropped && isDependentSentence(tpl)) ? null : v2Resolve(env, tpl, def, 'sentence');
       if (segs && page?.texts.has(segsText(segs))) segs = null; // the same resolved sentence is never printed twice on a page
       prevDropped = !segs;
-      if (segs) { out.push(segs); used.push(tpl); }
+      if (segs) { out.push(segs); used.push(tpl); ideas.forEach((x) => taken.add(x)); }
     });
     if (out.length) { used.forEach((t) => { onTemplate?.(t); if (page) ideasOf(t).forEach((x) => page.ideas.add(x)); }); if (page) out.forEach((sg) => page.texts.add(segsText(sg))); return out; }
   }
@@ -630,9 +631,9 @@ function v2Pool(env: CopyEnv, d: SeededSite, key: string, pool: readonly string[
 // A sentence that leans on the one before it ("Then ...", "It ...", "This ...", "the rest") is only ever printed after its own predecessor: with whole wordings that is always true, except when the
 // predecessor was dropped (a token with no value, a repeated idea), in which case the dependent sentence goes too.
 export const DEPENDENT = new RegExp([
-  "^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next)\\b",
-  "\\b(?:the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|mention it|read it|write it down|any of them|take those|using both|both|those|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\\b",
-  "\\bnext\\.$",
+  "^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next|the reason|the difference|the gap|the change|the note|the photo|the result|the slope|the blend)\\b",
+  "\\b(?:that change|that line|that look|that length|that shape|this photo|the note|it better|avoid it|any of them|the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|mention it|read it|write it down|any of them|take those|using both|both|those|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\\b",
+  "\\bnext\\.$|\\bit\\.$",
 ].join('|'), 'i');
 export const isDependentSentence = (t: string): boolean => DEPENDENT.test(t);
 
