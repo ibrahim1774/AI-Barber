@@ -219,7 +219,6 @@ describe('paraphrases of the reader cutting, and plain styling', () => {
 
 // Round 12: the styling exemption needs a styling word and no cutting tool, target or verb; the hand-off "... and tell your barber what you did" excuses nothing; wider verbs (buzz, square off, crop, freshen, clear the fuzz,
 // knock back, mow down ...) and the barber-optional phrasings (skip the barber, not always needed, save the barber for, handle the rest, maintained at home).
-import { guideV2SentenceProblems } from '../../lib/render/guideLint';
 const ALL = ['fade', 'taper', 'lineup', 'shave', 'beard', 'kids'] as never;
 const ESCAPED12 = [
   'Use the comb to guide the trimmers along the neckline.',
