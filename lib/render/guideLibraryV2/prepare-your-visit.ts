@@ -13,7 +13,7 @@ const def: GuideDefV2 = {
   blurbs: [
     'Read a short checklist to use before you arrive.',
     'Read what to prepare before a visit in {place}.',
-    'Once the cut is chosen, plan the trip to {shop} in {place}.',
+    'Find out what to settle before the visit, from the cut to the questions.',
     'Learn what to decide before you sit in the chair.',
     'See which details to settle before you set out.',
     'Plan the cut and the trip before you sit down.',
@@ -36,7 +36,7 @@ const def: GuideDefV2 = {
           'A clear plan also gives your barber something solid to work from.',
         ],
         [
-          'Think of the visit as three small jobs: the cut, the photo and the trip.',
+          'Think of the visit as three small jobs: the cut, a photo and the trip.',
           'Do them before you leave, and you will not be making decisions on the spot.',
           'Tick each one off before you head out.',
         ],
@@ -48,7 +48,7 @@ const def: GuideDefV2 = {
         [
           'A short list beats a good memory when you are in the chair.',
           'Write down the cut, the length, how you style your hair and any question you have.',
-          'Keep the list with your photo, so both are ready when you sit down.',
+          'Keep a list with a photo, so both are ready when you sit down.',
         ],
         [
           'Before a visit, stand in front of the mirror and take a proper look.',
@@ -63,7 +63,7 @@ const def: GuideDefV2 = {
         [
           'Some people prepare for a haircut by thinking about the sides first.',
           'Decide how short you want them, then move on to the back and the top.',
-          'Add a photo, and the plan is ready to say out loud.',
+          'Add a photo, and your request is ready to say out loud.',
         ],
         [
           'A good plan for a haircut fits on the back of an envelope.',
@@ -103,7 +103,7 @@ const def: GuideDefV2 = {
         [
           'Look at your current cut in daylight, because a dim bathroom mirror hides a lot.',
           'Notice where it has lost its shape, and where it still looks right.',
-          'Take that to the chair along with a photo, and the plan is half done.',
+          'Take that to the chair along with a photo, and your request is half done.',
         ],
         [
           'One saved photo can do more than a long speech.',
@@ -142,7 +142,7 @@ const def: GuideDefV2 = {
           'Wear a collar that sits low, so the neck is clear for the cut.',
           'Dress in something you can sit in comfortably for a while.',
           'Pack only what you need.',
-          'Bring your photo and your notes.',
+          'Bring a photo and notes.',
         ],
         [
           'Think about how you style your hair on a normal morning.',
@@ -159,7 +159,7 @@ const def: GuideDefV2 = {
         [
           'Leave a little extra time, so you arrive without a rush.',
           'Keep a photo ready on your phone.',
-          'Head to the chair with the plan in mind and your questions ready.',
+          'Head to the chair with your request in mind and your questions ready.',
           'Take a last look at your hair in the mirror before you go.',
         ],
       ],
@@ -175,7 +175,7 @@ const def: GuideDefV2 = {
         'Leave a little time to spare, so you arrive without a rush.',
         'Think about how long it has been since your last cut, and what you would change.',
         'Pick the finish you want at the neckline before you sit down.',
-        'Save your photos where you can find them on your phone.',
+        'Save photos where you can find them on your phone.',
         'Choose an outfit you can sit in comfortably for a while.',
         'Describe the cut you want in plain words before you go.',
         'List what you like and what you dislike about your current cut.',
@@ -198,13 +198,13 @@ const def: GuideDefV2 = {
           'Pick the cut, then pick the details: the sides, the back, the top and the neckline.',
           'Make a note of how you style your hair.',
           'Write down the question that matters most to you.',
-          'Put the photo and the notes in one place.',
+          'Put a photo and notes in one place.',
         ],
         [
           'Think about what matters most to you in a cut.',
           'Write it down in plain words.',
           'Save a photo that shows it.',
-          'Say the plan out loud once, so the words come easily.',
+          'Say your request out loud once, so the words come easily.',
           'Sit down and say it to your barber.',
         ],
         [
@@ -223,11 +223,11 @@ const def: GuideDefV2 = {
         [
           'Settle the cut before the visit.',
           'Check the length you want for the sides, the back and the top.',
-          'Gather the photo, the notes and a question.',
-          'Arrive a few minutes early, and say the plan when you sit down.',
+          'Gather a photo, notes and a question.',
+          'Arrive a few minutes early, and say your request when you sit down.',
         ],
         [
-          'Look through the photos on your phone for a cut you like.',
+          'Look through photos on your phone for a cut you like.',
           'Delete the ones that do not suit your hair type.',
           'Pick the cut you keep coming back to.',
           'Write down what you would change about it.',
@@ -263,10 +263,10 @@ const def: GuideDefV2 = {
           'Pick the details you agree on.',
           'Write them in a note with a photo.',
           'Bring both to the chair.',
-          'Ask your barber to repeat the plan before the cutting starts.',
+          'Ask your barber to repeat your request before the cutting starts.',
         ],
         [
-          'Open your photos, and pick the cut you want.',
+          'Open photos, and pick the cut you want.',
           'Look at your hair in the mirror, and compare it with the photo.',
           'Write down the differences, like shorter sides or a tidier neckline.',
           'Plan how you will get there, and set out a little early.',
@@ -329,12 +329,12 @@ const def: GuideDefV2 = {
         ],
         [
           'If you want to ask something before you arrive, read the {link:contact} page.',
-          'Keep your photo handy on the way there.',
+          'Keep a photo handy on the way there.',
           'Leave a little room to spare.',
         ],
         [
           'Look for {shop} at {address}.',
-          'Open the {svc:fade} page if a fade is on your list.',
+          'Open the {svc:fade} page if you are thinking about a fade.',
           'Use the trip to think about what you want to say.',
         ],
         [
@@ -350,27 +350,27 @@ const def: GuideDefV2 = {
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
           'Think about the cut on the way there.',
-          'Keep your photo handy.',
+          'Keep a photo handy.',
         ],
         [
           'Open the {svc:haircut} page before you settle on the cut.',
           'Keep the {link:location} page handy for the way back to {shop}.',
-          'Check your photo and your notes once more before you go.',
+          'Check a photo and notes once more before you go.',
         ],
         [
           'Call {phone} if a question comes up before the visit.',
           'Plan the trip to {shop} in {place} before the visit.',
-          'Keep your notes where you can find them.',
+          'Keep notes where you can find them.',
         ],
         [
           'Once the cut is chosen, visit {shop}.',
           'Read the {link:contact} page if you have a question.',
-          'Take the photo and the notes along.',
+          'Take a photo and notes along.',
         ],
         [
           'Find the way to {shop} before you set out.',
           'Check the {link:hours} page for a time that suits you.',
-          'Keep the plan short, and arrive with a little time to spare.',
+          'Keep your request short, and arrive with a little time to spare.',
         ],
         [
           'The {link:location} page shows the way to {shop}.',
@@ -380,7 +380,7 @@ const def: GuideDefV2 = {
         [
           'Look for {shop} at {address}.',
           'Call {phone} if you want to ask something before the visit.',
-          'Keep your photo on your phone, where you can find it quickly.',
+          'Keep a photo on your phone, where you can find it quickly.',
         ],
         [
           'Check the {link:hours} page for a time that suits you.',
@@ -389,7 +389,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Open the {svc:haircut} page to see how the cut is described.',
-          'Once the photo is saved, plan the trip to {shop} in {place}.',
+          'Once a photo is saved, plan the trip to {shop} in {place}.',
           'Use the way there to think through what you want to say.',
         ],
         [
@@ -399,7 +399,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The address is {address}, so put it in your phone before you leave.',
-          'Open the {svc:fade} page if a fade is on your list.',
+          'Open the {svc:fade} page if you are thinking about a fade.',
           'Spend the trip thinking about the length you want.',
         ],
       ],
@@ -408,9 +408,9 @@ const def: GuideDefV2 = {
       h: 'Keep in mind',
       variants: [
         [
-          'Keep the plan short: the cut, the photo and the trip.',
+          'Keep your request short: the cut, a photo and the trip.',
           'Write your notes in plain words.',
-          'Before the cutting starts, ask your barber to repeat the plan back.',
+          'Before the cutting starts, ask your barber to repeat your request back.',
         ],
         [
           'Decide on the cut before the visit, not in the chair.',
@@ -420,7 +420,7 @@ const def: GuideDefV2 = {
         [
           'A photo and a few notes are usually all the request you need.',
           'If you have a doubt, say it early.',
-          'Confirm the plan before the cutting starts.',
+          'Confirm your request before the cutting starts.',
         ],
         [
           'Treat the visit as a chat, not a test.',
@@ -430,10 +430,10 @@ const def: GuideDefV2 = {
         [
           'Give yourself time to arrive without a rush.',
           'Take a last look at your hair in the mirror before you go.',
-          'Keep your photo handy.',
+          'Keep a photo handy.',
         ],
         [
-          'Sort out the small things before the visit, like the photo and the notes.',
+          'Sort out the small things before the visit, like a photo and notes.',
           'Leave the finer details for the chair, where you have a mirror.',
           'Say what you see, and adjust as you go.',
         ],
@@ -468,7 +468,7 @@ const def: GuideDefV2 = {
           'Say what you would change while changes are still easy to make.',
         ],
         [
-          'Save the photo where you can open it with one tap.',
+          'Save a photo where you can open it with one tap.',
           'A search through a long camera roll in the chair eats into the time you have to talk.',
           'Put it in a favourites folder before you go.',
         ],
@@ -504,86 +504,326 @@ const def: GuideDefV2 = {
     {
       q: 'What should you do before a haircut visit?',
       variants: [
-        ['Decide on the cut, and save a photo of it.', 'Write down how short you want the sides, the back and the top.', 'Plan the trip so you arrive without a rush.'],
-        ['Look at your hair in the mirror and note what you want to change.', 'Think about how you style it.', 'Bring a question or a note along.'],
-        ['Start with the cut, then the photo, then the trip.', 'Keep the plan short and in plain words.', 'Check the details of the visit before you leave.'],
-        ['A short list is enough: the cut you want, a photo and a question.', 'Mention how you style your hair.', 'When you sit down, confirm the plan with your barber.'],
-        ['Settle the cut before you leave, while you have time to think.', 'Save a photo and write a few words.', 'Then arrive with time to talk.'],
-        ['Think about what to keep, what to change and what to ask.', 'Jot each one down on a short note.', 'Show the note when you sit down.'],
-        ['Pick the cut you want and describe it in a sentence or two.', 'Add a photo, and note how short each part should be.', 'Pack your questions, and leave a little time to spare.'],
-        ['Look at your last cut first, and decide what worked and what did not.', 'Choose whether you want a tidy-up or a change.', 'Bring a photo that shows the result you have in mind.'],
-        ['Choose the cut you want, and save a photo of it.', 'Look at your hair in the mirror, and note what you would keep or change.', 'Plan the trip, and leave a few minutes to spare.'],
-        ['Settle three things: the cut, the length for each part and how you style your hair.', 'Put them in a short note on your phone.', 'Read the note over once before you set out.'],
-        ['Get your plan in order, and keep it short.', 'A photo, a sentence about the length and one question are plenty.', 'Then leave early enough to arrive without hurrying.'],
-        ['Spend a few minutes with your current cut in the mirror.', 'Decide whether you want a tidy-up or a change, and look for a photo that matches.', 'Keep that photo and your questions on your phone, and you are ready.'],
+        [
+          'Decide on the cut, and save a photo of it.',
+          'Write down how short you want the sides, the back and the top.',
+          'Plan the trip so you arrive without a rush.',
+        ],
+        [
+          'Look at your hair in the mirror and note what you want to change.',
+          'Think about how you style it.',
+          'Bring a question or a note along.',
+        ],
+        [
+          'Start with the cut, then a photo, then the trip.',
+          'Keep your request short and in plain words.',
+          'Check the details of the visit before you leave.',
+        ],
+        [
+          'A short list is enough: the cut you want, a photo and a question.',
+          'Mention how you style your hair.',
+          'When you sit down, confirm your request with your barber.',
+        ],
+        [
+          'Settle the cut before you leave, while you have time to think.',
+          'Save a photo and write a few words.',
+          'Then arrive with time to talk.',
+        ],
+        [
+          'Think about what to keep, what to change and what to ask.',
+          'Jot each one down on a short note.',
+          'Show the note when you sit down.',
+        ],
+        [
+          'Pick the cut you want and describe it in a sentence or two.',
+          'Add a photo, and note how short each part should be.',
+          'Pack your questions, and leave a little time to spare.',
+        ],
+        [
+          'Look at your last cut first, and decide what worked and what did not.',
+          'Choose whether you want a tidy-up or a change.',
+          'Bring a photo that shows the result you have in mind.',
+        ],
+        [
+          'Choose the cut you want, and save a photo of it.',
+          'Look at your hair in the mirror, and note what you would keep or change.',
+          'Plan the trip, and leave a few minutes to spare.',
+        ],
+        [
+          'Settle three things: the cut, the length for each part and how you style your hair.',
+          'Put them in a short note on your phone.',
+          'Read the note over once before you set out.',
+        ],
+        [
+          'Get your plan in order, and keep it short.',
+          'A photo, a sentence about the length and one question are plenty.',
+          'Then leave early enough to arrive without hurrying.',
+        ],
+        [
+          'Spend a few minutes with your current cut in the mirror.',
+          'Decide whether you want a tidy-up or a change, and look for a photo that matches.',
+          'Keep that photo and your questions on your phone, and you are ready.',
+        ],
       ],
     },
     {
       q: 'What should you bring to a haircut?',
       variants: [
-        ['Bring a photo of the cut you have in mind.', 'Bring a note with the length for each part.', 'If you have a question, bring that too.'],
-        ['A photo and a note are the most useful things to bring.', 'Keep both on your phone, where you can find them.', 'Add a clear idea of how you style your hair.'],
-        ['Bring yourself and a plan.', 'A photo of the cut and a few words about it will do.', 'If something is on your mind, bring that along as well.'],
-        ['A photo that shows the cut from the front and the side helps a lot.', 'Keep another photo ready for the back.', 'Add a few words about the length you want.'],
-        ['Start with a photo of a cut you like.', 'Describe the length you want in a few words.', 'Ask your barber what else would help on your next visit.'],
-        ['Bring the photo, the notes and a low collar.', 'Pack only what you need.', 'Look over the list once more before you go.'],
-        ['Bring a clear idea of what you want, and one photo that shows it.', 'A second photo of the back is a bonus.', 'Think about the questions you want to ask, and bring them in a short note.'],
-        ['A phone with a few saved photos is usually enough.', 'Add a note about how you style your hair and any spot that sits oddly.', 'Bring your questions, and your barber can answer them as the cut goes on.'],
-        ['Bring a photo of the cut you want, saved on your phone.', 'Add a short note about the length for the sides, the back and the top.', 'A question or two for your barber rounds it out.'],
-        ['Your phone with a photo on it is the one thing worth packing.', 'A few notes in the same place help.', 'Anything beyond that is optional.'],
-        ['Bring a clear idea of the cut, because it matters more than any object.', 'A photo makes the idea easy to share.', 'Add a short description of how you style your hair.'],
-        ['Take two photos if you can, one of the front and one of the back.', 'Bring words for the length you want too.', 'If you wear a cap or glasses often, take them along so your barber can see how they sit with the cut.'],
+        [
+          'Bring a photo of the cut you have in mind.',
+          'Bring a note with the length for each part.',
+          'If you have a question, bring that too.',
+        ],
+        [
+          'A photo and a note are the most useful things to bring.',
+          'Keep both on your phone, where you can find them.',
+          'Add a clear idea of how you style your hair.',
+        ],
+        [
+          'Bring yourself and a plan.',
+          'A photo of the cut and a few words about it will do.',
+          'If something is on your mind, bring that along as well.',
+        ],
+        [
+          'A photo that shows the cut from the front and the side helps a lot.',
+          'Keep another photo ready for the back.',
+          'Add a few words about the length you want.',
+        ],
+        [
+          'Start with a photo of a cut you like.',
+          'Describe the length you want in a few words.',
+          'Ask your barber what else would help on your next visit.',
+        ],
+        [
+          'Bring a photo, notes and a low collar.',
+          'Pack only what you need.',
+          'Look over the list once more before you go.',
+        ],
+        [
+          'Bring a clear idea of what you want, and one photo that shows it.',
+          'A second photo of the back is a bonus.',
+          'Think about the questions you want to ask, and bring them in a short note.',
+        ],
+        [
+          'A phone with a few saved photos is usually enough.',
+          'Add a note about how you style your hair and any spot that sits oddly.',
+          'Bring your questions, and your barber can answer them as the cut goes on.',
+        ],
+        [
+          'Bring a photo of the cut you want, saved on your phone.',
+          'Add a short note about the length for the sides, the back and the top.',
+          'A question or two for your barber rounds it out.',
+        ],
+        [
+          'Your phone with a photo on it is the one thing worth packing.',
+          'A few notes in the same place help.',
+          'Anything beyond that is optional.',
+        ],
+        [
+          'Bring a clear idea of the cut, because it matters more than any object.',
+          'A photo makes the idea easy to share.',
+          'Add a short description of how you style your hair.',
+        ],
+        [
+          'Take two photos if you can, one of the front and one of the back.',
+          'Bring words for the length you want too.',
+          'If you wear a cap or glasses often, take them along so your barber can see how they sit with the cut.',
+        ],
       ],
     },
     {
       q: 'How do you choose the cut before a visit?',
       variants: [
-        ['Look at photos of cuts you like, and pick the one you keep coming back to.', 'Check that it suits your hair type.', 'Ask your barber for advice when you sit down.'],
-        ['Start with your current cut, and decide what to keep.', 'Then decide what to change.', 'Pick a photo that shows the change.'],
-        ['Think about how you style your hair, and choose a cut that fits that routine.', 'Ask your barber whether it does.', 'Adjust the plan if the answer is no.'],
-        ['A cut is easy to choose once you know the length you want.', 'Decide on the sides, the back and the top.', 'Then choose the finish for the neckline.'],
-        ['Look at a few photos, and note what the cuts you like have in common.', 'Describe that shape in plain words.', 'Bring the photos along as a reference.'],
-        ['If you are undecided, say so in the chair.', 'Ask for advice on the length and the shape.', 'Choose a cut, then confirm the plan before the cutting starts.'],
-        ['Choose by the length you can live with, not only by the look in a photo.', 'Think about how much time you want to spend styling.', 'Say that to your barber, and ask what suits your hair.'],
-        ['Begin with what bothers you about your current cut.', 'Choose a cut that fixes that part, and keep the parts you like.', 'Show a photo and describe the change in plain words.'],
-        ['Begin with how you want your hair to look on a normal morning.', 'Pick a cut that suits that look, and check it against a photo.', 'Ask your barber if it suits your hair, and adjust the plan together.'],
-        ['Look at photos until the same features keep catching your eye.', 'Maybe you keep choosing short sides, or a longer top.', 'Name those features in plain words, and use them as your request.'],
-        ['Choose by what you want to change, not only by what you want to copy.', 'List the parts of your cut you like and the parts you do not.', 'Then pick a photo that keeps the first list and fixes the second.'],
-        ['Think about how much time you want to spend styling.', 'A shorter, simpler cut takes less work, and a longer shape asks for more.', 'Pick the one that fits your mornings, and say so in the chair.'],
+        [
+          'Look at photos of cuts you like, and pick the one you keep coming back to.',
+          'Check that it suits your hair type.',
+          'Ask your barber for advice when you sit down.',
+        ],
+        [
+          'Start with your current cut, and decide what to keep.',
+          'Then decide what to change.',
+          'Pick a photo that shows the change.',
+        ],
+        [
+          'Think about how you style your hair, and choose a cut that fits that routine.',
+          'Ask your barber whether it does.',
+          'Adjust your request if the answer is no.',
+        ],
+        [
+          'A cut is easy to choose once you know the length you want.',
+          'Decide on the sides, the back and the top.',
+          'Then choose the finish for the neckline.',
+        ],
+        [
+          'Look at a few photos, and note what the cuts you like have in common.',
+          'Describe that shape in plain words.',
+          'Bring the photos along as a reference.',
+        ],
+        [
+          'Start with a direction you like, and say so in the chair if you are still undecided.',
+          'Ask for advice on the length and the shape.',
+          'Choose a cut, then confirm your request before the cutting starts.',
+        ],
+        [
+          'Choose by the length you can live with, not only by the look in a photo.',
+          'Think about how much time you want to spend styling.',
+          'Say that to your barber, and ask what suits your hair.',
+        ],
+        [
+          'Begin with what bothers you about your current cut.',
+          'Choose a cut that fixes that part, and keep the parts you like.',
+          'Show a photo and describe the change in plain words.',
+        ],
+        [
+          'Begin with how you want your hair to look on a normal morning.',
+          'Pick a cut that suits that look, and check it against a photo.',
+          'Ask your barber if it suits your hair, and adjust your request together.',
+        ],
+        [
+          'Look at photos until the same features keep catching your eye.',
+          'Maybe you keep choosing short sides, or a longer top.',
+          'Name those features in plain words, and use them as your request.',
+        ],
+        [
+          'Choose by what you want to change, not only by what you want to copy.',
+          'List the parts of your cut you like and the parts you do not.',
+          'Then pick a photo that keeps the first list and fixes the second.',
+        ],
+        [
+          'Think about how much time you want to spend styling.',
+          'A shorter, simpler cut takes less work, and a longer shape asks for more.',
+          'Pick the one that fits your mornings, and say so in the chair.',
+        ],
       ],
     },
     {
       q: 'Should you bring a photo to a haircut?',
       variants: [
-        ['Yes, a photo is the quickest way to show the cut you want.', 'It shows the shape and the length at a glance.', 'Keep it on your phone, and say which part of it you like.'],
-        ['Yes, if you can, bring one clear photo.', 'Pick a picture that shows the cut from the front and the side.', 'Add a few words about the length for each part.'],
-        ['A photo helps, but it is not required.', 'If you have none, describe the cut in plain words and point to the length on your head.', 'Your barber can build a plan from that.'],
-        ['Yes, because words about hair can mean different things to different people.', 'A picture removes the guesswork.', 'Treat it as a starting point, since hair differs from head to head.'],
-        ['It is a good idea, and one photo is plenty.', 'Choose a photo of a person whose hair type is close to yours.', 'Ask your barber how the cut would look on your hair.'],
-        ['Yes, and a second photo of the back is useful too.', 'Say which parts you like and which parts you would change.', 'Ask your barber to repeat the plan before the cutting starts.'],
-        ['Usually yes, because a photo saves a lot of explaining.', 'If you only have a photo of your own old cut, that works as well.', 'Add a few words about what you would change.'],
-        ['Yes, bring a photo, and keep it easy to find on your phone.', 'Show it as soon as you sit down.', 'Mention if your hair is different from the hair in the picture.'],
-        ['Yes, one clear photo is worth bringing.', 'It shows the length and the shape faster than a description.', 'Keep it on your phone, and show it as you sit down.'],
-        ['It helps a lot, though you can do without it.', 'If you have no photo, describe the length for each part and point to where you want it.', 'A mirror and a few plain words go a long way.'],
-        ['Yes, and pick a photo of hair like yours if you can.', 'Hair type changes how a cut falls, so a similar match tells you more.', 'Say which part of the picture you want most.'],
-        ['Yes, since a picture avoids a lot of misunderstanding.', 'Show the front, and add a second photo of the back if you have one.', 'Treat the photos as a starting point, and let your barber adjust them to your hair.'],
+        [
+          'Yes, a photo is the quickest way to show the cut you want.',
+          'It shows the shape and the length at a glance.',
+          'Keep it on your phone, and say which part of it you like.',
+        ],
+        [
+          'Yes, if you can, bring one clear photo.',
+          'Pick a picture that shows the cut from the front and the side.',
+          'Add a few words about the length for each part.',
+        ],
+        [
+          'Yes, a photo helps, but it is not required.',
+          'If you have none, describe the cut in plain words and point to the length on your head.',
+          'Your barber can build a plan from that.',
+        ],
+        [
+          'Yes, because words about hair can mean different things to different people.',
+          'A picture removes the guesswork.',
+          'Treat it as a starting point, since hair differs from head to head.',
+        ],
+        [
+          'It is a good idea, and one photo is plenty.',
+          'Choose a photo of a person whose hair type is close to yours.',
+          'Ask your barber how the cut would look on your hair.',
+        ],
+        [
+          'Yes, and a second photo of the back is useful too.',
+          'Say which parts you like and which parts you would change.',
+          'Ask your barber to repeat your request before the cutting starts.',
+        ],
+        [
+          'Usually yes, because a photo saves a lot of explaining.',
+          'If you only have a photo of your own old cut, that works as well.',
+          'Add a few words about what you would change.',
+        ],
+        [
+          'Yes, bring a photo, and keep it easy to find on your phone.',
+          'Show it as soon as you sit down.',
+          'Mention if your hair is different from the hair in the picture.',
+        ],
+        [
+          'Yes, one clear photo is worth bringing.',
+          'It shows the length and the shape faster than a description.',
+          'Keep it on your phone, and show it as you sit down.',
+        ],
+        [
+          'Yes, it helps a lot, though you can do without it.',
+          'If you have no photo, describe the length for each part and point to where you want it.',
+          'A mirror and a few plain words go a long way.',
+        ],
+        [
+          'Yes, and pick a photo of hair like yours if you can.',
+          'Hair type changes how a cut falls, so a similar match tells you more.',
+          'Say which part of the picture you want most.',
+        ],
+        [
+          'Yes, since a picture avoids a lot of misunderstanding.',
+          'Show the front, and add a second photo of the back if you have one.',
+          'Treat the photos as a starting point, and let your barber adjust them to your hair.',
+        ],
       ],
     },
     {
       q: 'Do you need to know the name of the cut you want?',
       variants: [
-        ['No, you do not need the name of a cut.', 'Describe the sides, the back and the top in plain words.', 'A photo fills in whatever the words leave out.'],
-        ['Not at all, because the length for each part matters more than the name.', 'Say short, medium or long for the sides, the back and the top.', 'Your barber can translate that into the right cut.'],
-        ['No, names change from place to place, so plain words work better.', 'Say what you like about your current cut and what you would change.', 'Add a photo, and the plan is clear.'],
-        ['It helps to know a name, but it is not necessary.', 'If you know one, say it and add a short description.', 'If you do not, describe what you see in the photo.'],
-        ['No, and many people do not know the names of cuts.', 'Point out the part of a photo you like, and say how short you want the sides.', 'Ask your barber to name the cut so you can use the name on another visit.'],
-        ['You can skip the name and talk about the result.', 'Say how you want your hair to look and how you style it.', 'Ask your barber to suggest a cut that fits, and check it against your photo.'],
-        ['No, a clear description beats a name.', 'Say how short, how much on top, and how you want the neckline finished.', 'Confirm the plan before the cutting starts.'],
-        ['You do not need the name, only a clear idea of the shape.', 'Bring a photo, or describe your hair in a few plain sentences.', 'Ask what the cut is called, and write the name down for later.'],
-        ['No, plain words and a photo are enough.', 'Say how short you want each part, and how you style it.', 'Your barber can supply the name.'],
-        ['Not really, because the same name can mean different cuts.', 'Describe the sides, the back and the top instead.', 'Ask for the name at the end if you want to use it next time.'],
-        ['No, and a good description is more useful than a name.', 'Say what you like about the cut in a photo and what you would change.', 'Add how you style your hair, and the plan is complete.'],
-        ['It does not matter, so skip the worry.', 'Talk about the result you want: short and tidy, longer and shaped, or somewhere between.', 'Your barber will ask follow-up questions if something is unclear.'],
+        [
+          'No, you do not need the name of a cut.',
+          'Describe the sides, the back and the top in plain words.',
+          'A photo fills in whatever the words leave out.',
+        ],
+        [
+          'Not at all, because the length for each part matters more than the name.',
+          'Say short, medium or long for the sides, the back and the top.',
+          'Your barber can translate that into the right cut.',
+        ],
+        [
+          'No, names change from place to place, so plain words work better.',
+          'Say what you like about your current cut and what you would change.',
+          'Add a photo, and your request is clear.',
+        ],
+        [
+          'No, it helps to know a name, but it is not necessary.',
+          'If you know one, say it and add a short description.',
+          'If you do not, describe what you see in a photo.',
+        ],
+        [
+          'No, and not knowing the names of cuts is fine.',
+          'Point out the part of a photo you like, and say how short you want the sides.',
+          'Ask your barber to name the cut so you can use the name on another visit.',
+        ],
+        [
+          'No, you can skip the name and talk about the result.',
+          'Say how you want your hair to look and how you style it.',
+          'Ask your barber to suggest a cut that fits, and check it against a photo.',
+        ],
+        [
+          'No, a clear description beats a name.',
+          'Say how short, how much on top, and how you want the neckline finished.',
+          'Confirm your request before the cutting starts.',
+        ],
+        [
+          'No, you do not need the name, only a clear idea of the shape.',
+          'Bring a photo, or describe your hair in a few plain sentences.',
+          'Ask what the cut is called, and write the name down for later.',
+        ],
+        [
+          'No, plain words and a photo are enough.',
+          'Say how short you want each part, and how you style it.',
+          'Your barber can supply the name.',
+        ],
+        [
+          'Not really, because the same name can mean different cuts.',
+          'Describe the sides, the back and the top instead.',
+          'Ask for the name at the end if you want to use it next time.',
+        ],
+        [
+          'No, and a good description is more useful than a name.',
+          'Say what you like about the cut in a photo and what you would change.',
+          'Add how you style your hair, and your request is complete.',
+        ],
+        [
+          'No, it does not matter, so skip the worry.',
+          'Talk about the result you want: short and tidy, longer and shaped, or somewhere between.',
+          'Your barber will ask follow-up questions if something is unclear.',
+        ],
       ],
     },
   ],

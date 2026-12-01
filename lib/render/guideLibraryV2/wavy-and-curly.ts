@@ -15,7 +15,7 @@ const def: GuideDefV2 = {
     'Read ideas for asking for a cut that suits waves and curls.',
     'Learn what to say and what to avoid when your hair bends or curls.',
     'See how length, shape and timing change a cut on wavy and curly hair.',
-    'Once you know the cut you want for waves or curls, plan the trip to {shop} in {place}.',
+    'Find out which cut works with the way your waves or curls move.',
     'Read what to tell a barber in {place} about the way your hair curls.',
     'Find simple ways to keep waves and curls in shape between visits.',
   ],
@@ -23,7 +23,7 @@ const def: GuideDefV2 = {
     'Ideas for asking for a cut that suits wavy and curly hair, including length, shape, what to say and what to avoid.',
     'Read how to describe your waves or curls to a barber, and which questions to ask before the first cut.',
     'A short guide to cutting wavy and curly hair: how length changes the shape and how to keep it tidy as it grows.',
-    'Once you know what to ask for with waves or curls, plan the trip to {shop} in {place}.',
+    'Waves and curls need a plan: read how to describe your waves or curls, choose a length and say what to leave alone.',
     'Waves and curls shrink as they dry. Read why that matters and how to ask for the length you want.',
     'Learn what to bring, what to say and how to spot when waves and curls need a trim in {place}.',
   ],
@@ -263,7 +263,7 @@ const def: GuideDefV2 = {
         [
           'Visit {shop} in {place}.',
           'Bring a photo of the back and the sides of a cut you like.',
-          'Curls look different from behind, so the extra photo helps the plan.',
+          'Curls look different from behind, so the extra photo helps your barber.',
           'Browse the {link:services} page to pick the cut closest to your idea.',
         ],
         [
@@ -445,7 +445,7 @@ const def: GuideDefV2 = {
         ['Yes, and some people prefer it that way.', 'A short length keeps the curl close and tidy, and it needs a shape that suits the head.', 'Show your barber a photo, and ask what length keeps the curl you like.'],
         ['Yes, though it helps to know how short is too short for your curl.', 'Very short lengths can hide the curl, while a bit more length shows it.', 'Ask your barber to start longer and judge the length dry.'],
         ['Yes, and the sides and back can go much shorter than the top.', 'That keeps the curl on top and gives a tidy outline around the head.', 'Ask how the short parts will blend into the longer ones.'],
-        ['Yes, curly hair takes a short cut well, as long as the plan is clear.', 'Decide whether you want the curl to show, to sit flat or to stay tidy.', 'A barber can pick the length and the shape for that goal.'],
+        ['Yes, curly hair takes a short cut well, as long as you say what you want.', 'Decide whether you want the curl to show, to sit flat or to stay tidy.', 'A barber can pick the length and the shape for that goal.'],
       ],
     },
     {

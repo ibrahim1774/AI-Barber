@@ -82,12 +82,34 @@ const DEPENDENT_RE = /^(?:it|its|they|them|those|these|that|this|both|either|the
 const FACT = /\{(?:address|phone|openDays|areas|svc:[a-z-]+|link:[a-z]+)\}/;
 
 /** Every shape rule a topic breaks, as short messages; empty = the shape is right. */
+/**
+ * Every block is self-contained: a definite reference ("the photo", "your note", "the plan", "the occasion") is only used when the same wording (or the same question, for an answer) has already
+ * named the thing. A page prints ONE wording per block, and a block can be printed without the others, so a reference to something another block introduced would dangle.
+ */
+const DEFINITE: [string, RegExp, RegExp][] = [
+  ['photo', /\b(?:the|your|that|this) (?:photo|picture)s?\b/i, /\b(?:photos?|pictures?)\b/i],
+  ['note', /\b(?:the|your|that|this) (?:notes?|list)\b/i, /\b(?:notes?|list|write|written|jot)\b/i],
+  ['plan', /\bthe plan\b/i, /\bplan\b/i],
+  ['occasion', /\bthe (?:occasion|event|date)\b/i, /\b(?:occasion|event|date|wedding|party)\b/i],
+];
+export function danglingReferences(sentences: readonly string[], question = ''): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const [k, , intro] of DEFINITE) if (question && intro.test(question)) seen.add(k);
+  for (const s of sentences) {
+    for (const [k, ref, intro] of DEFINITE) if (ref.test(s) && !seen.has(k) && !intro.test(s.replace(new RegExp(ref.source, 'gi'), ''))) out.push(`"${s}" refers to "the ${k}" before anything named it`);
+    for (const [k, , intro] of DEFINITE) if (intro.test(s)) seen.add(k);
+  }
+  return out;
+}
+
 export function guideV2ShapeProblems(def: GuideDefV2): string[] {
   const out: string[] = [];
   for (const k of ['titles', 'blurbs', 'descriptions'] as const) if (def[k].length !== V2_WORDINGS) out.push(`${k}: ${def[k].length} entries instead of ${V2_WORDINGS}`);
   for (const k of ['titles', 'blurbs', 'descriptions'] as const) {
     if (!def[k].some((t) => !t.includes('{'))) out.push(`${k}: at least one entry must have no token (a shop without a place still needs one)`);
     if (new Set(def[k]).size !== def[k].length) out.push(`${k}: two entries are identical`);
+    def[k].forEach((t, i) => { if (t.includes('{shop}')) out.push(`${k}[${i}]: a title, blurb or description is never a navigation line ({shop} only in the local block)`); });
   }
   const blocks = def.blocks;
   for (const need of ['intro', 'local', 'tip'] as const) if (!blocks[need]) out.push(`blocks.${need}: missing`);
@@ -99,12 +121,14 @@ export function guideV2ShapeProblems(def: GuideDefV2): string[] {
     if (b.variants.length < min || b.variants.length > V2_MAX_WORDINGS) out.push(`${id}: ${b.variants.length} wordings (${min} to ${V2_MAX_WORDINGS} needed)`);
     b.variants.forEach((v, i) => { if (v.length < 3 || v.length > 5) out.push(`${id}#${i}: ${v.length} sentences (3 to 5 needed)`); });
     if (new Set(b.variants.map((v) => v.join(' '))).size !== b.variants.length) out.push(`${id}: two wordings are identical`);
+    b.variants.forEach((v, i) => danglingReferences(v).forEach((m) => out.push(`${id}#${i}: ${m}`)));
     if (id === 'local') b.variants.forEach((v, i) => { if (!v.some((t) => FACT.test(t))) out.push(`local#${i}: no sentence with a shop-fact token ({address} {phone} {openDays} {svc:..} {link:..})`); });
     if (id !== 'steps' && id !== 'points' && b.h === undefined && id !== 'intro') out.push(`${id}: needs a heading \`h\` (two or more words, no final stop)`);
     if (id === 'points') {
       if ((b.pool?.length ?? 0) < V2_MIN_POOL) out.push(`points: a pool of at least ${V2_MIN_POOL} standalone items is needed`);
       (b.pool ?? []).forEach((t, i) => { if (DEPENDENT_RE.test(t)) out.push(`points.pool[${i}]: not standalone (refers back with it / they / this / that / one / both / then / also / the same ...): ${t}`); });
       if (new Set(b.pool ?? []).size !== (b.pool ?? []).length) out.push('points.pool: two items are identical');
+      (b.pool ?? []).forEach((t, i) => danglingReferences([t]).forEach((m) => out.push(`points.pool[${i}]: ${m}`)));
     }
   }
   const faq = def.faq ?? [];
@@ -113,6 +137,7 @@ export function guideV2ShapeProblems(def: GuideDefV2): string[] {
     if (f.variants.length < V2_MIN_FAQ_ANSWERS || f.variants.length > V2_MAX_WORDINGS) out.push(`faq[${i}]: ${f.variants.length} whole answers (${V2_MIN_FAQ_ANSWERS} to ${V2_MAX_WORDINGS} needed)`);
     f.variants.forEach((v, j) => { if (v.length < 3 || v.length > 5) out.push(`faq[${i}]#${j}: ${v.length} sentences (3 to 5 needed)`); });
     if (new Set(f.variants.map((v) => v.join(' '))).size !== f.variants.length) out.push(`faq[${i}]: two answers are identical`);
+    f.variants.forEach((v, j) => danglingReferences(v, f.q).forEach((m) => out.push(`faq[${i}]#${j}: ${m}`)));
   });
   return out;
 }

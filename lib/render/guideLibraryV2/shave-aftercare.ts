@@ -27,8 +27,12 @@ const def: GuideDefV2 = {
     'Read how the finish changes after a shave, and how to decide when to go back.',
   ],
   when: 'shave',
-  allow: ['shave'],
-  svcGuides: ['shave'],
+  allow: [
+    'shave',
+  ],
+  svcGuides: [
+    'shave',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -182,7 +186,7 @@ const def: GuideDefV2 = {
         'Think about the next big event and plan the visit around the date.',
         'Ask whether a quick tidy of the lines is possible between full visits.',
         'Write down the timing that worked for you.',
-        'Compare the mirror with your photo before you decide it is time to go back.',
+        'Compare the mirror with a photo before you decide it is time to go back.',
         'Ask for a lighter finish next time if a close one softens too fast for you.',
         'Choose the finish that fits how often you want to visit.',
       ],
@@ -210,7 +214,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Notice the first signs of stubble.',
-          'Compare the mirror with your photo.',
+          'Compare the mirror with a photo.',
           'Decide whether you want a full shave again or just the lines tidied.',
           'Tell your barber what you noticed.',
         ],
@@ -246,7 +250,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Check the neckline in the mirror the next morning.',
-          'Compare the finish with the photo you took.',
+          'Compare the finish with a photo you took.',
           'Notice whether the edges or the stubble changed first.',
           'Plan a visit as soon as the look no longer fits what you want.',
         ],
@@ -271,7 +275,7 @@ const def: GuideDefV2 = {
         [
           'Ask your barber how long the finish tends to hold for your hair.',
           'Take a photo of the finish before you leave.',
-          'Write the answer in your phone, next to the date of the shave.',
+          'Write the answer in your phone, next to the day of the shave.',
           'When the lines begin to soften, compare them with the photo.',
           'Plan the visit and read out your note when you sit down.',
         ],
@@ -279,7 +283,7 @@ const def: GuideDefV2 = {
           'Decide what matters most to you: a very sharp edge or a relaxed finish.',
           'Tell your barber, so the finish and the timing fit that choice.',
           'Check the neckline now and then, and note how long the edge stays crisp.',
-          'Use that note to pick the date of the next visit.',
+          'Use that note to pick the day of the next visit.',
         ],
         [
           'Leave the finish alone for the first few days and let it settle.',
@@ -325,7 +329,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
-          'Take the photo you saved to your next visit.',
+          'Take a photo you saved to your next visit.',
           'Say how the lines held up since the last time.',
         ],
         [
@@ -341,7 +345,7 @@ const def: GuideDefV2 = {
         [
           'Use {phone} to ask about a quick tidy between shaves.',
           'Think about the date of any big event when you pick a time.',
-          'Bring the photo of the finish you liked.',
+          'Bring a photo of the finish you liked.',
         ],
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
@@ -356,7 +360,7 @@ const def: GuideDefV2 = {
         [
           'Read the {link:contact} page to ask how soon to come back.',
           'Visit {shop}.',
-          'Show your photo and say what you liked.',
+          'Show a photo and say what you liked.',
         ],
         [
           'Open the {svc:shave} page to see the shave options again.',
@@ -401,7 +405,7 @@ const def: GuideDefV2 = {
         [
           'The finish softens a little as it settles, so do not worry if it looks different after a few days.',
           'The shape is still there, and a quick visit brings it back.',
-          'Compare the mirror with your photo before you decide.',
+          'Compare the mirror with a photo before you decide.',
         ],
         [
           'Leave the razor work on the edges to your barber.',
@@ -454,7 +458,7 @@ const def: GuideDefV2 = {
           'Tell your barber which area you notice first.',
         ],
         [
-          'Keep the photo and the note together in one place.',
+          'Keep a photo and a note together in one place.',
           'Both are useful the next time you sit down.',
           'A barber can read them in a few seconds and plan the work.',
         ],
@@ -495,86 +499,326 @@ const def: GuideDefV2 = {
     {
       q: 'What should you do after a shave?',
       variants: [
-        ['Leave the lines alone at first, take a photo and plan the next visit.', 'The photo lets you compare as the finish softens.', 'Plan the next visit when the lines start to blur.'],
-        ['Check the neckline and the cheek line in the mirror, because those are the first places to change.', 'Mention any spot that bothers you at the next visit.', 'A note on your phone is enough.'],
-        ['Keep it simple and avoid touching up the lines between visits.', 'A small slip is hard to hide.', 'Ask your barber for a quick tidy if you need one.'],
-        ['Notice how the finish changes over a few days, because that tells you how often to come back.', 'Tell your barber what you noticed.', 'The timing can then be planned around you.'],
-        ['Decide whether you want the same finish next time.', 'Say what you liked and what you would change.', 'Ask how long the look should hold.'],
-        ['Think about your next big event, and plan the visit around it.', 'A shave closer to the date keeps the finish fresh for it.', 'Say so when you book.'],
-        ['Look at the finish in daylight and take a photo.', 'That gives you a clear record to compare against later.', 'Show it to your barber at the next visit.'],
-        ['Mostly watch and wait.', 'The finish changes slowly, and the lines go soft before anything else.', 'Leave the fixing to the chair.'],
-        ['Make a short note of what you liked and what you would change, while the finish is fresh.', 'A few words such as closer on the neck or lighter on the cheeks are enough.', 'Keep the note for your next visit.'],
-        ['Mostly plan ahead.', 'Think about when you need the finish to look right, and work back from that date.', 'Say it to your barber, so the visit is set for the right moment.'],
-        ['Before you leave the chair, ask how long the finish usually holds for your hair.', 'Then, over the next few days, compare the mirror with what you were told.', 'Use the difference to plan the next visit.'],
-        ['Notice how the finish looks over the next few days, and tell your barber what you saw.', 'Pay attention to which line changes first.', 'That detail helps your barber plan the next shave.'],
+        [
+          'Leave the lines alone at first, take a photo and plan the next visit.',
+          'The photo lets you compare as the finish softens.',
+          'Plan the next visit when the lines start to blur.',
+        ],
+        [
+          'Check the neckline and the cheek line in the mirror, because those are the first places to change.',
+          'Mention any spot that bothers you at the next visit.',
+          'A note on your phone is enough.',
+        ],
+        [
+          'Keep it simple and avoid touching up the lines between visits.',
+          'A small slip is hard to hide.',
+          'Ask your barber for a quick tidy if you need one.',
+        ],
+        [
+          'Notice how the finish changes over a few days, because that tells you how often to come back.',
+          'Tell your barber what you noticed.',
+          'The timing can then be planned around you.',
+        ],
+        [
+          'Decide whether you want the same finish next time.',
+          'Say what you liked and what you would change.',
+          'Ask how long the look should hold.',
+        ],
+        [
+          'Think about your next big event, and plan the visit around it.',
+          'A shave closer to the date keeps the finish fresh for it.',
+          'Say so when you book.',
+        ],
+        [
+          'Look at the finish in daylight and take a photo.',
+          'That gives you a clear record to compare against later.',
+          'Show it to your barber at the next visit.',
+        ],
+        [
+          'Mostly watch and wait.',
+          'The finish changes slowly, and the lines go soft before anything else.',
+          'Leave the fixing to the chair.',
+        ],
+        [
+          'Make a short note of what you liked and what you would change, while the finish is fresh.',
+          'A few words such as closer on the neck or lighter on the cheeks are enough.',
+          'Keep the note for your next visit.',
+        ],
+        [
+          'Mostly plan ahead.',
+          'Think about when you need the finish to look right, and work back from that date.',
+          'Say it to your barber, so the visit is set for the right moment.',
+        ],
+        [
+          'Before you leave the chair, ask how long the finish usually holds for your hair.',
+          'Then, over the next few days, compare the mirror with what you were told.',
+          'Use the difference to plan the next visit.',
+        ],
+        [
+          'Notice how the finish looks over the next few days, and tell your barber what you saw.',
+          'Pay attention to which line changes first.',
+          'That detail helps your barber plan the next shave.',
+        ],
       ],
     },
     {
       q: 'How long does a shave look fresh?',
       variants: [
-        ['It depends on how quickly your hair comes back and how close the finish was.', 'The lines start to soften first.', 'Use a photo to compare as time goes by.'],
-        ['A close finish softens sooner than a lighter one, because stubble shows up in the smooth spots first.', 'Ask your barber what to expect for your hair.', 'Note your own timing for next time.'],
-        ['It depends on the finish, and the neckline and the cheek line show the answer.', 'When they look blurry, the shave is ready for a refresh.', 'Mention that when you plan the visit.'],
-        ['Everyone is different, so use the mirror and not the calendar.', 'Write down how long the finish looked right.', 'Tell your barber next time.'],
-        ['It depends on the occasion coming up.', 'If a photo or an event is on the way, go a little closer to the date.', 'A fresh finish is easy to plan ahead.'],
-        ['A lighter finish lasts longer to the eye, and a close one needs a quicker rhythm if you like it sharp.', 'Choose the one that matches how often you want to visit.', 'Tell your barber which you prefer.'],
-        ['It varies, and your own hair is the biggest factor.', 'A person with fast stubble sees the change sooner.', 'Ask your barber what usually happens with your hair.'],
-        ['It depends on how sharp you like the lines.', 'A person who wants crisp edges will notice the first softening, and a person who likes a relaxed look will wait longer.', 'Say which one you are.'],
-        ['There is no single answer, since stubble returns at a different pace for everyone.', 'Your own routine and your own hair decide the timing more than anything else.', 'Note how long it looks right for you, and use that as your guide.'],
-        ['The edges tell you, because the finish looks fresh as long as the neckline and the cheek line stay crisp.', 'A blurry neckline means the look is fading.', 'Use that signal to plan the next visit.'],
-        ['It looks fresh until the lines begin to blur, and that moment is different for everyone.', 'A photo from right after the visit helps you spot it.', 'Ask your barber for a rough idea, then adjust from your own notes.'],
-        ['It stays fresh for as long as the lines look the way they did in the chair.', 'Check them against a photo to see small changes.', 'When the edge loses its crispness, it is time to think about the next visit.'],
+        [
+          'It depends on how quickly your hair comes back and how close the finish was.',
+          'The lines start to soften first.',
+          'Use a photo to compare as time goes by.',
+        ],
+        [
+          'A close finish softens sooner than a lighter one, because stubble shows up in the smooth spots first.',
+          'Ask your barber what to expect for your hair.',
+          'Note your own timing for next time.',
+        ],
+        [
+          'It depends on the finish, and the neckline and the cheek line show the answer.',
+          'When they look blurry, the shave is ready for a refresh.',
+          'Mention that when you plan the visit.',
+        ],
+        [
+          'Everyone is different, so use the mirror and not the calendar.',
+          'Write down how long the finish looked right.',
+          'Tell your barber next time.',
+        ],
+        [
+          'It depends on how quickly your hair comes back, and a special day coming up is a reason to go sooner.',
+          'If a photo or an event is on the way, go a little closer to the date.',
+          'A fresh finish is easy to plan ahead.',
+        ],
+        [
+          'A lighter finish lasts longer to the eye, and a close one needs a quicker rhythm if you like it sharp.',
+          'Choose the one that matches how often you want to visit.',
+          'Tell your barber which you prefer.',
+        ],
+        [
+          'It varies, and your own hair is the biggest factor.',
+          'A person with fast stubble sees the change sooner.',
+          'Ask your barber what usually happens with your hair.',
+        ],
+        [
+          'It depends on how sharp you like the lines.',
+          'A person who wants crisp edges will notice the first softening, and a person who likes a relaxed look will wait longer.',
+          'Say which one you are.',
+        ],
+        [
+          'There is no single answer, since stubble returns at a different pace for everyone.',
+          'Your own routine and your own hair decide the timing more than anything else.',
+          'Note how long it looks right for you, and use that as your guide.',
+        ],
+        [
+          'The edges tell you, because the finish looks fresh as long as the neckline and the cheek line stay crisp.',
+          'A blurry neckline means the look is fading.',
+          'Use that signal to plan the next visit.',
+        ],
+        [
+          'It looks fresh until the lines begin to blur, and that moment is different for everyone.',
+          'A photo from right after the visit helps you spot it.',
+          'Ask your barber for a rough idea, then adjust from your own notes.',
+        ],
+        [
+          'It stays fresh for as long as the lines look the way they did in the chair.',
+          'Check them against a photo to see small changes.',
+          'When the edge loses its crispness, it is time to think about the next visit.',
+        ],
       ],
     },
     {
       q: 'Can you tidy a shave between visits?',
       variants: [
-        ['It is better to leave the lines to your barber, because a small slip along the jaw shows clearly.', 'Point out the spot and ask for a quick fix.', 'Take a photo to make the request easy.'],
-        ['Check the finish in the mirror and take a photo of any spot you want fixed, but leave the edges alone.', 'Ask your barber to even them out when you visit.', 'A short visit may be possible.'],
-        ['The lines depend on steady razor work, which is a job for the chair.', 'The back of the neck is the hardest part to see.', 'Take a photo and show it.'],
-        ['If a spot really bothers you, point it out and ask for a quick fix.', 'Ask your barber to look it over, and say what you would like changed.', 'Go slowly with any request.'],
-        ['A quick tidy is something a barber can often do between full visits.', 'Ask if that is an option, and say what you want tidied.', 'A short question before you go can save time.'],
-        ['Think of aftercare as watching the finish and noting what changes.', 'Everything else belongs in the chair.', 'Tell your barber what you noticed, so the plan is clear.'],
-        ['Leave the edges to a barber, because the neck and the jaw are hard to see well.', 'A quick tidy keeps the shape without a full shave.', 'Ask what is possible.'],
-        ['Mostly no, and for good reason.', 'A barber shave relies on slow, even strokes.', 'A short visit is the better answer for any small change.'],
-        ['It is wiser not to, because the edges depend on steady, careful razor work.', 'Mark the spot you mean with a photo, and show it at the next visit.', 'Ask whether a short visit is possible for a quick fix.'],
-        ['A better plan is to ask your barber for a quick tidy of the lines between full visits.', 'That keeps the shape without a whole new shave.', 'Say which areas you want tidied when you ask.'],
-        ['Leave the edges to the chair, and use the time between visits to notice what changes.', 'The neck and the jaw are hard to see, so a mirror check alone can mislead.', 'A photo from behind, taken by a friend, makes the spot easier to describe.'],
-        ['Usually not, because a small slip along the jaw or the neck is hard to hide.', 'A short visit is the better answer for any spot that bothers you.', 'Show your barber a photo of the spot to make the request clear.'],
+        [
+          'It is better to leave the lines to your barber, because a small slip along the jaw shows clearly.',
+          'Point out the spot and ask for a quick fix.',
+          'Take a photo to make the request easy.',
+        ],
+        [
+          'Mostly no: check the finish in the mirror and take a photo of any spot you want fixed, but leave the edges alone.',
+          'Ask your barber to even them out when you visit.',
+          'A short visit may be possible.',
+        ],
+        [
+          'Mostly no, because the lines depend on steady razor work, which is a job for the chair.',
+          'The back of the neck is the hardest part to see.',
+          'Take a photo and show it.',
+        ],
+        [
+          'Mostly no, but if a spot really bothers you, point it out and ask for a quick fix.',
+          'Ask your barber to look it over, and say what you would like changed.',
+          'Go slowly with any request.',
+        ],
+        [
+          'Mostly no, but a quick tidy is something a barber can often do between full visits.',
+          'Ask if that is an option, and say what you want tidied.',
+          'A short question before you go can save time.',
+        ],
+        [
+          'Mostly no, so think of aftercare as watching the finish and noting what changes.',
+          'Everything else belongs in the chair.',
+          'Tell your barber what you noticed, so your request is clear.',
+        ],
+        [
+          'Leave the edges to a barber, because the neck and the jaw are hard to see well.',
+          'A quick tidy keeps the shape without a full shave.',
+          'Ask what is possible.',
+        ],
+        [
+          'Mostly no, and for good reason.',
+          'A barber shave relies on slow, even strokes.',
+          'A short visit is the better answer for any small change.',
+        ],
+        [
+          'It is wiser not to, because the edges depend on steady, careful razor work.',
+          'Mark the spot you mean with a photo, and show it at the next visit.',
+          'Ask whether a short visit is possible for a quick fix.',
+        ],
+        [
+          'Mostly no, and a better plan is to ask your barber for a quick tidy of the lines between full visits.',
+          'That keeps the shape without a whole new shave.',
+          'Say which areas you want tidied when you ask.',
+        ],
+        [
+          'Mostly no, so leave the edges to the chair, and use the time between visits to notice what changes.',
+          'The neck and the jaw are hard to see, so a mirror check alone can mislead.',
+          'A photo from behind, taken by a friend, makes the spot easier to describe.',
+        ],
+        [
+          'Usually not, because a small slip along the jaw or the neck is hard to hide.',
+          'A short visit is the better answer for any spot that bothers you.',
+          'Show your barber a photo of the spot to make the request clear.',
+        ],
       ],
     },
     {
       q: 'How often should you go back for a shave?',
       variants: [
-        ['It depends on how sharp you like the finish, and every few weeks is a common rhythm.', 'A close finish softens sooner than a light one.', 'Ask your barber what suits your hair.'],
-        ['Go back when the lines start to blur, which is the plainest signal.', 'The neckline usually shows it first.', 'Take a photo so you can compare.'],
-        ['There is no fixed rule, so use the mirror.', 'A person who likes a very sharp look may come more often.', 'Plan the rhythm with your barber.'],
-        ['It depends on how fast your stubble returns and how neat you want to look.', 'Note how long the last finish held.', 'Use that as your guide.'],
-        ['A big event is a good reason to visit sooner.', 'Otherwise, let the finish decide.', 'Say what you noticed at the visit.'],
-        ['Most people settle into a rhythm after a few visits.', 'Write down how long the finish looked right, and plan around that.', 'Say it to your barber, and the plan gets easier each time.'],
-        ['Usually every few weeks for a regular shave, though the right gap varies.', 'A lighter finish stretches the gap.', 'Ask your barber for a suggestion.'],
-        ['It varies from person to person, and your own routine matters.', 'If you like a very sharp look, plan more often.', 'If a softer look is fine, wait longer.'],
-        ['It depends on the look you want, and a sharp finish asks for visits more often than a relaxed one.', 'A barber can suggest a rhythm once the way your hair returns is clear.', 'Note how long the last finish held.'],
-        ['Go back when the neckline or the cheek line no longer looks the way you like.', 'That moment arrives at a different time for each person.', 'Take a photo after each visit so you can see it coming.'],
-        ['A common rhythm is every few weeks, though the mirror is the better guide.', 'Before a big event, plan a visit a little earlier.', 'Say what you want from the finish, and your barber can set the gap.'],
-        ['It depends on how long you want the finish to stay crisp.', 'Some people like a sharp edge and visit sooner, and others wait for a softer look.', 'Tell your barber which you prefer, and ask for a rhythm to match.'],
+        [
+          'It depends on how sharp you like the finish, and every few weeks is a common rhythm.',
+          'A close finish softens sooner than a light one.',
+          'Ask your barber what suits your hair.',
+        ],
+        [
+          'Go back when the lines start to blur, which is the plainest signal.',
+          'The neckline usually shows it first.',
+          'Take a photo so you can compare.',
+        ],
+        [
+          'Every few weeks is a common rhythm, but there is no fixed rule, so use the mirror.',
+          'A person who likes a very sharp look may come more often.',
+          'Plan the rhythm with your barber.',
+        ],
+        [
+          'It depends on how fast your stubble returns and how neat you want to look.',
+          'Note how long the last finish held.',
+          'Use that as your guide.',
+        ],
+        [
+          'Usually every few weeks, and a big event is a good reason to visit sooner.',
+          'Otherwise, let the finish decide.',
+          'Say what you noticed at the visit.',
+        ],
+        [
+          'Usually every few weeks, and a rhythm tends to settle after a few visits.',
+          'Write down how long the finish looked right, and plan around that.',
+          'Say it to your barber, and the plan gets easier each time.',
+        ],
+        [
+          'Usually every few weeks for a regular shave, though the right gap varies.',
+          'A lighter finish stretches the gap.',
+          'Ask your barber for a suggestion.',
+        ],
+        [
+          'Usually every few weeks, though it varies from person to person and your own routine matters.',
+          'If you like a very sharp look, plan more often.',
+          'If a softer look is fine, wait longer.',
+        ],
+        [
+          'It depends on the look you want, and a sharp finish asks for visits more often than a relaxed one.',
+          'A barber can suggest a rhythm once the way your hair returns is clear.',
+          'Note how long the last finish held.',
+        ],
+        [
+          'Go back when the neckline or the cheek line no longer looks the way you like.',
+          'That moment arrives at a different time for each person.',
+          'Take a photo after each visit so you can see it coming.',
+        ],
+        [
+          'A common rhythm is every few weeks, though the mirror is the better guide.',
+          'Before a big event, plan a visit a little earlier.',
+          'Say what you want from the finish, and your barber can set the gap.',
+        ],
+        [
+          'Every few weeks is common, but it depends on how long you want the finish to stay crisp.',
+          'Some people like a sharp edge and visit sooner, and others wait for a softer look.',
+          'Tell your barber which you prefer, and ask for a rhythm to match.',
+        ],
       ],
     },
     {
       q: 'What should you tell your barber about your last shave?',
       variants: [
-        ['Say how long the finish looked right, because the timing guides the next plan.', 'Mention which line softened first.', 'Add what you liked and what you would change.'],
-        ['Tell your barber whether the finish was too close or too light.', 'That single answer shapes the next shave.', 'Say it in plain words.'],
-        ['Mention any spot that bothered you, such as the neck or under the chin.', 'A barber can take extra care there.', 'Point to the spot in the mirror.'],
-        ['Share a photo from right after the visit and one from later.', 'The two photos show how the finish changed.', 'Say which parts you want kept the same.'],
-        ['Say what you liked first, and then what you would change.', 'A positive start makes the request clear and easy to follow.', 'Add the timing that worked for you.'],
-        ['Tell your barber if you would like the same finish again.', 'A barber can often note the details for next time.', 'Ask for a short note to be kept.'],
-        ['Describe how the lines held up as the finish softened.', 'That tells your barber where the finish is strongest.', 'Add if a big event was involved.'],
-        ['Mention anything you wanted to ask and did not.', 'It is fine to ask at the next visit.', 'Say what you would like to try next.'],
-        ['Tell your barber whether the finish matched what you asked for, in a few plain words.', 'Add which area worked well and which worked less well.', 'Those two details are the most useful ones to share at the next visit.'],
-        ['Say how the edges looked after a few days, because that shows how well the lines held.', 'Name the line that went first, such as the neckline.', 'Ask what could slow that down next time.'],
-        ['Give your barber the timing and the occasion, such as how long it looked right and what you wanted it for.', 'A photo from right after the visit adds a clear picture.', 'Ask whether to change the finish next time.'],
-        ['Say whether you would pick the same finish again.', 'If the answer is no, add what you would change, such as closer or lighter.', 'Your barber can plan the next shave around that answer.'],
+        [
+          'Say how long the finish looked right, because the timing guides the next plan.',
+          'Mention which line softened first.',
+          'Add what you liked and what you would change.',
+        ],
+        [
+          'Tell your barber whether the finish was too close or too light.',
+          'That single answer shapes the next shave.',
+          'Say it in plain words.',
+        ],
+        [
+          'Mention any spot that bothered you, such as the neck or under the chin.',
+          'A barber can take extra care there.',
+          'Point to the spot in the mirror.',
+        ],
+        [
+          'Share a photo from right after the visit and one from later.',
+          'The two photos show how the finish changed.',
+          'Say which parts you want kept the same.',
+        ],
+        [
+          'Say what you liked first, and then what you would change.',
+          'A positive start makes the request clear and easy to follow.',
+          'Add the timing that worked for you.',
+        ],
+        [
+          'Tell your barber if you would like the same finish again.',
+          'A barber can often note the details for next time.',
+          'Ask for a short note to be kept.',
+        ],
+        [
+          'Describe how the lines held up as the finish softened.',
+          'That tells your barber where the finish is strongest.',
+          'Add if a big event was involved.',
+        ],
+        [
+          'Mention anything you wanted to ask and did not.',
+          'It is fine to ask at the next visit.',
+          'Say what you would like to try next.',
+        ],
+        [
+          'Tell your barber whether the finish matched what you asked for, in a few plain words.',
+          'Add which area worked well and which worked less well.',
+          'Those two details are the most useful ones to share at the next visit.',
+        ],
+        [
+          'Say how the edges looked after a few days, because that shows how well the lines held.',
+          'Name the line that went first, such as the neckline.',
+          'Ask what could slow that down next time.',
+        ],
+        [
+          'Give your barber the timing and your occasion, such as how long it looked right and what you wanted it for.',
+          'A photo from right after the visit adds a clear picture.',
+          'Ask whether to change the finish next time.',
+        ],
+        [
+          'Say whether you would pick the same finish again.',
+          'If the answer is no, add what you would change, such as closer or lighter.',
+          'Your barber can plan the next shave around that answer.',
+        ],
       ],
     },
   ],

@@ -565,7 +565,7 @@ const def: GuideDefV2 = {
         [
           "It depends on what your routine asks of your hair, so start by naming it.",
           "A helmet suits short sides and a modest top, while a headband suits a front you can sweep back.",
-          "Tell your barber what you wear and the plan follows."
+          "Tell your barber what you wear and the cut follows."
         ],
         [
           "A cut that is low fuss and easy to reset is the right answer.",
@@ -745,7 +745,7 @@ const def: GuideDefV2 = {
           "Ask for a neat, even line."
         ],
         [
-          "Try a small change first if you are unsure.",
+          "It depends, so try a small change first if you are unsure.",
           "Ask for a slightly shorter front and see how the cut sits during a session.",
           "Take more off at the next visit if you like it."
         ],

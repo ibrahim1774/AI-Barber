@@ -15,13 +15,13 @@ const def: GuideDefV2 = {
     'Read how to tell in the mirror that it is time for a cut.',
     'See the signs that a cut has lost its shape.',
     'Learn how style and hair type change the gap between visits.',
-    'After a look at the shape in the mirror, plan the trip to {shop} in {place}.',
+    'Find out what a cut looks like when it is ready for a tidy.',
     'Read how to time a haircut in {place}.',
   ],
   descriptions: [
     'Learn how to tell when it is time for another cut, with signs to look for in the mirror and no set rule.',
     'Read what shapes the gap between haircuts, from the style you wear to the way your hair sits.',
-    'Once you see the signs that a cut has lost its shape, plan the trip to {shop} in {place}.',
+    'See what a cut looks like when it is ready for a tidy, and what to say at the next visit.',
     'See how style and hair type shape the gap between cuts, and what to say at the next visit.',
     'Read a short guide to timing a haircut in {place}, based on what you see in the mirror.',
     'Learn how to judge the gap between haircuts by looking at the sides, the neckline and the top.',
@@ -72,7 +72,7 @@ const def: GuideDefV2 = {
           'Watching your own cut is a better guide than any rule.',
         ],
         [
-          'Most people can name the moment a cut stops feeling right.',
+          'You can usually name the moment a cut stops feeling right.',
           'Maybe the neckline fuzzes up, or the sides sit out over the ears, or the top will not hold its shape.',
           'Note which sign shows up first for you, and plan around it.',
         ],
@@ -84,7 +84,7 @@ const def: GuideDefV2 = {
         [
           'A calendar can help you set a gap.',
           'Think about the dates when you want your hair looking sharp, and count back from them.',
-          'Leave a little room for the cut to settle before the date arrives.',
+          'Leave a little room for the cut to settle before the big day arrives.',
         ],
         [
           'Between visits, look at your hair in the mirror from the front, the side and the back.',
@@ -343,7 +343,7 @@ const def: GuideDefV2 = {
         [
           'Find the way to {shop} on the {link:location} page.',
           'Leave yourself a little room to spare.',
-          'Keep the photo from your last visit handy on your phone.',
+          'Keep any photo from your last visit handy on your phone.',
         ],
         [
           'Read the {link:contact} page if you want to ask a question before you choose a time.',
@@ -367,18 +367,18 @@ const def: GuideDefV2 = {
         ],
         [
           'The {link:location} page shows the way to {shop}.',
-          'Make a note of the date, so the gap stays steady from one cut to the next.',
+          'Make a note of when each cut happens, so the gap stays steady from one cut to the next.',
           'Bring a photo of the cut you want.',
         ],
         [
-          'Open the {svc:haircut} page to see the cut you wear.',
+          'Open the {svc:haircut} page to see what you can ask for.',
           'Use {phone} if you want to ask whether a full cut or a lighter visit suits your hair.',
           'Say what you have noticed in the mirror, and ask for a plan.',
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
           'Before you leave the chair, ask what to watch for before the next visit.',
-          'Plan the date around the first sign you named.',
+          'Plan the next visit around the first sign you named.',
         ],
         [
           'See the {link:services} page to find a visit that matches the change you want.',
@@ -525,7 +525,7 @@ const def: GuideDefV2 = {
           'Plan the visit around that part.',
         ],
         [
-          'Think about how the hair falls when you style it.',
+          'It is time when the hair no longer falls the way it does when you style it.',
           'If it takes more effort to hold the shape, a visit is probably due.',
           'Tell your barber what you noticed.',
         ],
@@ -591,7 +591,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Partly, because the style you wear matters as much as the hair type.',
-          'Describe the cut you wear, and ask for a suggestion.',
+          'Describe your current cut, and ask for a suggestion.',
           'Make a note of the answer for next time.',
         ],
         [
@@ -655,7 +655,7 @@ const def: GuideDefV2 = {
           'Ask your barber what suits your cut.',
         ],
         [
-          'If you like a clean line, go in before the edges go soft.',
+          'It depends: if you like a clean line, go in before the edges go soft.',
           'If you prefer a looser shape, allow more time.',
           'Say which one you want when you sit down.',
         ],
@@ -697,7 +697,7 @@ const def: GuideDefV2 = {
         [
           'It depends on whether you want a change, so decide that first.',
           'If you are happy with the shape, a visit before it grows out keeps it.',
-          'If you want a new look, letting it grow can be the plan.',
+          'If you want a new look, letting it grow can be a plan.',
         ],
         [
           'Yes, if you want to see how the cut looks with more length and you can live with the in-between look.',
@@ -756,7 +756,7 @@ const def: GuideDefV2 = {
         ],
         [
           'There is no single answer, but you can build your own.',
-          'Note the date of each cut, and note when you first noticed it slipping.',
+          'Write down when each cut happened, and when you first noticed it slipping.',
           'After a few visits, you will see a rhythm you can plan around.',
         ],
         [
@@ -810,7 +810,7 @@ const def: GuideDefV2 = {
           'Make a note of how it worked, and plan the next one around it.',
         ],
         [
-          'Ask your barber, because the answer depends on your style and how much has changed.',
+          'It depends on your style and how much has changed, so ask your barber.',
           'An edge-up suits a style with a firm outline.',
           'A looser style may need a full cut instead.',
         ],

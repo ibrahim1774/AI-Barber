@@ -34,7 +34,7 @@ const def: GuideDefV2 = {
     "intro": {
       "variants": [
         [
-          "When the days get warm, a lot of people want less hair on their head.",
+          "When the days get warm, you may want less hair on your head.",
           "The usual answer is shorter sides and back, with enough length left on top to style.",
           "Tell your barber that the cut is for warm weather and describe how short you want to go."
         ],
@@ -111,7 +111,7 @@ const def: GuideDefV2 = {
           "Thick hair can feel heavy on a hot day, so it often gains the most from a lighter top.",
           "Fine hair already feels light, so a small trim and a tidy neckline may be all it needs.",
           "Tell your barber which of the two sounds like your hair.",
-          "The plan for the length can start from there."
+          "The right length can start from there."
         ],
         [
           "A photo of a short cut you like saves a lot of guessing.",
@@ -309,7 +309,7 @@ const def: GuideDefV2 = {
           "Last of all, ask how often the shape needs a visit."
         ],
         [
-          "Pick the cut name or the photo you want to start from.",
+          "Pick a cut name or a photo to start from.",
           "Say which parts you want to keep, such as the length on top.",
           "Say which parts you want lighter, such as the back and the sides.",
           "Look at both sides in the mirror and ask for any change before the cut is finished.",
@@ -556,7 +556,7 @@ const def: GuideDefV2 = {
           "Say what you want to keep."
         ],
         [
-          "A neat neckline matters as much as the length in warm weather.",
+          "A shorter cut with a neat neckline suits warm weather, and the neckline matters as much as the length.",
           "The back of the neck is on show, so ask for a clean line there.",
           "Pair it with tidy sides and a top you can style quickly."
         ],

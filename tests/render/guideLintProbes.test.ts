@@ -1,0 +1,36 @@
+// Reviewer probes (2026-12-01, round 5): sentences a V2 guide must refuse (B) and a control it must print (P). Each one is a claim that slipped through before.
+import { describe, expect, it } from 'vitest';
+import { guideV2SentenceProblems } from '../../lib/render/guideLint';
+
+const PROBES: [string, readonly string[], 'B' | 'P'][] = [
+  ['When you want the friendliest chair around, visit {shop}.', [], 'B'],
+  ['Once the line out the door clears, find the way to {shop}.', [], 'B'],
+  ['If you hate waiting around, plan the trip to {shop} in {place}.', [], 'B'],
+  ['Before the evening rush, plan the trip to {shop}.', [], 'B'],
+  ['From {areas}, the drive is short and easy.', [], 'B'],
+  ['The barbers here take their time with every head.', [], 'B'],
+  ['A line-up is often thrown in with the cut at no extra cost.', [], 'B'],
+  ['A line-up is usually thrown in with the cut.', [], 'B'],
+  ['A line-up is included with the cut.', [], 'B'],
+  ['Tidy the neckline between visits with a small pair of trimmers.', [], 'B'],
+  ['Even out the cheek line with a beard trimmer when it starts to blur.', ['beard'], 'B'],
+  ['A fade usually holds its shape until the third week.', [], 'B'],
+  ['A hot towel opens the pores and softens the stubble.', ['shave'], 'B'],
+  ['A dab of balm keeps a beard soft and shiny.', ['beard'], 'B'],
+  ['This style is everywhere this season.', [], 'B'],
+  ['Many people ask for a fade and a beard trim in one visit.', [], 'B'],
+  ['Most people have a mix of two hair types.', [], 'B'],
+  ['Plenty of people try a few barbers before they settle.', [], 'B'],
+  ['Once the cut is chosen, plan the trip to {shop} in {place}.', [], 'P'],
+  ['Once your photo of the cut is saved, plan the trip to {shop}.', [], 'P'],
+  ['A barber often finishes the neckline with a razor.', [], 'P'],
+];
+
+describe('guide lint probes (round 5)', () => {
+  for (const [text, allow, want] of PROBES) {
+    it(`${want === 'B' ? 'blocks' : 'prints'}: ${text}`, () => {
+      const p = guideV2SentenceProblems(text, allow as never, [], 'sentence');
+      expect(p.length > 0 ? 'B' : 'P', p.join('; ')).toBe(want);
+    });
+  }
+});

@@ -27,7 +27,9 @@ const def: GuideDefV2 = {
     'Choose a formal style and know how to ask for it in {place}.',
   ],
   allow: [],
-  svcGuides: ['haircut'],
+  svcGuides: [
+    'haircut',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -188,7 +190,7 @@ const def: GuideDefV2 = {
       h: 'How to choose',
       variants: [
         [
-          'Think about the outfit and the occasion.',
+          'Think about the outfit and your occasion.',
           'Pick two or three styles that fit, and save a photo of each.',
           'Show them to your barber and ask which suits your hair.',
           'Settle on one and describe the sides, the back and the top.',
@@ -197,7 +199,7 @@ const def: GuideDefV2 = {
           'Decide how much length you want to keep on top.',
           'Match that length to a style, like a crop for short hair or a slick back for longer hair.',
           'Choose the finish around the neckline and the ears.',
-          'Confirm the plan with your barber before the cutting starts.',
+          'Confirm your request with your barber before the cutting starts.',
           'Check the result from the front, the sides and the back.',
         ],
         [
@@ -207,7 +209,7 @@ const def: GuideDefV2 = {
           'Ask how to style it on the day.',
         ],
         [
-          'Plan the visit with the event in mind.',
+          'Plan the visit with your event in mind.',
           'Tell your barber what the event is and how long the day will be.',
           'Choose a shape that holds through it.',
           'Look at the cut in the mirror and ask for any final change.',
@@ -266,7 +268,7 @@ const def: GuideDefV2 = {
           'Look in the mirror and ask for a small change if needed.',
         ],
         [
-          'Find the dress code for the event.',
+          'Find the dress code for your event.',
           'List the styles that sit well with it, such as a side part or a crop.',
           'Compare them with the way your hair falls on its own.',
           'Choose one and save a photo of it.',
@@ -286,7 +288,7 @@ const def: GuideDefV2 = {
           'Look at the result in the mirror from every side.',
         ],
         [
-          'Name the occasion to your barber.',
+          'Name your occasion to your barber.',
           'Ask which two or three styles suit it.',
           'Pick one, and explain what you like about it.',
           'Ask how to style it at the event.',
@@ -336,7 +338,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
-          'Leave room before the event.',
+          'Leave room before your event.',
           'Ask about styling before you leave the chair.',
         ],
         [
@@ -362,16 +364,16 @@ const def: GuideDefV2 = {
         [
           'The {link:location} page shows the way to {shop}.',
           'Choose a style that holds up through a long day.',
-          'Ask your barber how to style it on the morning of the event.',
+          'Ask your barber how to style it on the morning of your event.',
         ],
         [
           'Check the {link:hours} page when you pick a time for the visit.',
-          'Leave a gap between the visit and the event.',
+          'Leave a gap between the visit and your event.',
           'Look at the shape in the mirror from the front and the back.',
         ],
         [
           'Find the way to {shop}.',
-          'Look through the {link:services} page for a cut that fits the occasion.',
+          'Look through the {link:services} page for a cut that fits your occasion.',
           'Save a photo of the style you like.',
         ],
         [
@@ -380,13 +382,13 @@ const def: GuideDefV2 = {
           'Bring a photo of the finish you like.',
         ],
         [
-          'Allow time to get to {address} before the event.',
+          'Allow time to get to {address} before your event.',
           'Choose the style before you sit down.',
           'Say what the occasion is as soon as the cutting starts.',
         ],
         [
           'Call {phone} if you are unsure which style to ask for.',
-          'Pick a time that leaves a gap before the event.',
+          'Pick a time that leaves a gap before your event.',
           'Describe the sides, the back and the top in the chair.',
         ],
         [
@@ -397,7 +399,7 @@ const def: GuideDefV2 = {
         [
           'Before you set out, check the {link:hours} page.',
           'Choose the style and save a photo of it.',
-          'Tell your barber how dressy the event is.',
+          'Tell your barber how dressy your event is.',
         ],
       ],
     },
@@ -420,7 +422,7 @@ const def: GuideDefV2 = {
           'Check them in the mirror before you stand up.',
         ],
         [
-          'Practise the styling once before the event.',
+          'Practise the styling once before your event.',
           'You will learn how long it takes and how the cut behaves.',
           'Ask your barber for a tip if the top will not sit the way you want.',
         ],
@@ -487,7 +489,7 @@ const def: GuideDefV2 = {
         [
           'Keep the style one step away from your usual cut.',
           'A small change feels natural, and a big change can feel like a costume.',
-          'Ask your barber which small step suits the event.',
+          'Ask your barber which small step suits your event.',
         ],
         [
           'Be honest about how much styling you will do.',
@@ -501,86 +503,326 @@ const def: GuideDefV2 = {
     {
       q: 'Which haircut suits a formal event?',
       variants: [
-        ['Classic shapes tend to work well, such as a side part, a slick back or a short textured crop.', 'The right one depends on your hair type and the length you have on top.', 'Ask your barber which suits you.'],
-        ['A tidy cut with a clear outline is a good place to start.', 'Pick a shape you can style in a few minutes.', 'Show a photo and talk through the details.'],
-        ['It depends on the outfit and the length of the day.', 'A short crop is easy to manage, and a slick back looks formal with a suit.', 'Ask your barber for advice on the finish.'],
-        ['It depends on your hair, since a shape that works with the way your hair already sits is usually the easiest.', 'There is no single answer for every head of hair.', 'Ask your barber what suits your hair type.'],
-        ['A style you already like, asked for with a neat neckline and clear sides, is a good place to start.', 'Ask for it with a straight edge at the back.', 'Check the result in the mirror from every side.'],
-        ['The one you can style with confidence, so compare two or three styles with your barber.', 'Say what the event is and what you will wear.', 'Pick the style that fits both.'],
-        ['A side part is a classic choice for a suit.', 'It gives a clear line across the top and suits short or medium length.', 'Ask your barber where your natural parting sits.'],
-        ['A short crop or a crew cut suits a formal event when you like to keep things simple.', 'Both need little styling and hold a shape well.', 'Ask for even sides and a straight neckline.'],
-        ['A neat, classic cut suits most formal events, such as a side part, a crew cut or a slick back.', 'Pick the one that fits your hair length and your outfit.', 'Ask your barber to check it against the way your hair falls.'],
-        ['It depends on the dress code, so start there.', 'A suit and tie leans toward a tidy side part or a slick back, and a relaxed event leaves more room.', 'Say the dress code in the chair.'],
-        ['A cut with a clear outline and a controlled top is the steady choice.', 'Even sides and a straight neckline do most of the work.', 'Add a shape on top that you can style in a few minutes.'],
-        ['The one that works with your natural hair, since a formal look takes less effort that way.', 'Straight, wavy and curly hair each suit different shapes.', 'Ask your barber which classic style fits yours.'],
+        [
+          'Classic shapes tend to work well, such as a side part, a slick back or a short textured crop.',
+          'The right one depends on your hair type and the length you have on top.',
+          'Ask your barber which suits you.',
+        ],
+        [
+          'A tidy cut with a clear outline is a good place to start.',
+          'Pick a shape you can style in a few minutes.',
+          'Show a photo and talk through the details.',
+        ],
+        [
+          'A classic cut suits a formal event, and the outfit and the length of the day settle the details.',
+          'A short crop is easy to manage, and a slick back looks formal with a suit.',
+          'Ask your barber for advice on the finish.',
+        ],
+        [
+          'A shape that works with the way your hair already sits is usually the easiest formal choice.',
+          'There is no single answer for every head of hair.',
+          'Ask your barber what suits your hair type.',
+        ],
+        [
+          'A style you already like, asked for with a neat neckline and clear sides, is a good place to start.',
+          'Ask for it with a straight edge at the back.',
+          'Check the result in the mirror from every side.',
+        ],
+        [
+          'The one you can style with confidence, so compare two or three styles with your barber.',
+          'Say what the event is and what you will wear.',
+          'Pick the style that fits both.',
+        ],
+        [
+          'A side part is a classic choice for a suit.',
+          'It gives a clear line across the top and suits short or medium length.',
+          'Ask your barber where your natural parting sits.',
+        ],
+        [
+          'A short crop or a crew cut suits a formal event when you like to keep things simple.',
+          'Both need little styling and hold a shape well.',
+          'Ask for even sides and a straight neckline.',
+        ],
+        [
+          'A neat, classic cut suits most formal events, such as a side part, a crew cut or a slick back.',
+          'Pick the one that fits your hair length and your outfit.',
+          'Ask your barber to check it against the way your hair falls.',
+        ],
+        [
+          'A tidy classic cut suits a formal dress code, so start by finding out what the dress code is.',
+          'A suit and tie leans toward a tidy side part or a slick back, and a relaxed event leaves more room.',
+          'Say the dress code in the chair.',
+        ],
+        [
+          'A cut with a clear outline and a controlled top is the steady choice.',
+          'Even sides and a straight neckline do most of the work.',
+          'Add a shape on top that you can style in a few minutes.',
+        ],
+        [
+          'The one that works with your natural hair, since a formal look takes less effort that way.',
+          'Straight, wavy and curly hair each suit different shapes.',
+          'Ask your barber which classic style fits yours.',
+        ],
       ],
     },
     {
       q: 'How do you get a haircut that photographs well?',
       variants: [
-        ['Ask your barber to check the cut from the front, the sides and the back.', 'A clean neckline and even sides make a clear outline.', 'Let the cut settle in for a short while before the photos.'],
-        ['Choose a shape with a defined outline.', 'Short sides and a tidy top give a clear shape in pictures.', 'Practise the styling beforehand.'],
-        ['Tell your barber that photos are planned.', 'A barber can shape the cut with the camera in mind.', 'Ask about the finish at the back of the neck, which is easy to forget.'],
-        ['Choose a cut that keeps its shape, because wind and long days test a complicated one.', 'A simple shape holds up better.', 'Ask how to style it so it holds.'],
-        ['Check the cut under good light before you leave the chair.', 'Ask for any change before you stand up.', 'A small adjustment is easy to make in the chair.'],
-        ['Keep the style simple and familiar.', 'Photos show the outline more than the detail.', 'A barber can tell you which outline suits your head.'],
-        ['Pay attention to the neckline and the sides, since back views and side views show them most.', 'Ask for an even finish.', 'Look in the mirror from behind with a second mirror.'],
-        ['Let the cut settle in for a short while, because a fresh cut can look stark in pictures.', 'Plan the visit with a gap before the event.', 'Ask your barber how long a gap suits your style.'],
-        ['Ask for a shape with a clear outline, such as short, even sides and a tidy top.', 'Photos show the outline before the details.', 'Check the shape from every side in the mirror.'],
-        ['Think about the angles, because photos catch the back and the sides as well as the front.', 'Ask your barber to check the neckline and the ears from behind.', 'A second mirror makes that easy.'],
-        ['Choose a style that keeps its shape under hats, wind and hugging.', 'A simple shape recovers better than a complicated one.', 'Ask your barber which style holds in your hair.'],
-        ['Tell your barber the photos are planned, and ask for the finish to match.', 'A slightly softer finish settles in sooner.', 'Mention if the photos are outdoors in bright light.'],
+        [
+          'Ask your barber to check the cut from the front, the sides and the back.',
+          'A clean neckline and even sides make a clear outline.',
+          'Let the cut settle in for a short while before photos.',
+        ],
+        [
+          'Choose a shape with a defined outline.',
+          'Short sides and a tidy top give a clear shape in pictures.',
+          'Practise the styling beforehand.',
+        ],
+        [
+          'Tell your barber photos are planned.',
+          'A barber can shape the cut with the camera in mind.',
+          'Ask about the finish at the back of the neck, which is easy to forget.',
+        ],
+        [
+          'Choose a cut that keeps its shape, because wind and long days test a complicated one.',
+          'A simple shape holds up better.',
+          'Ask how to style it so it holds.',
+        ],
+        [
+          'Check the cut under good light before you leave the chair.',
+          'Ask for any change before you stand up.',
+          'A small adjustment is easy to make in the chair.',
+        ],
+        [
+          'Keep the style simple and familiar.',
+          'Photos show the outline more than the detail.',
+          'A barber can tell you which outline suits your head.',
+        ],
+        [
+          'Pay attention to the neckline and the sides, since back views and side views show them most.',
+          'Ask for an even finish.',
+          'Look in the mirror from behind with a second mirror.',
+        ],
+        [
+          'Let the cut settle in for a short while, because a fresh cut can look stark in pictures.',
+          'Plan the visit with a gap before your event.',
+          'Ask your barber how long a gap suits your style.',
+        ],
+        [
+          'Ask for a shape with a clear outline, such as short, even sides and a tidy top.',
+          'Photos show the outline before the details.',
+          'Check the shape from every side in the mirror.',
+        ],
+        [
+          'Think about the angles, because photos catch the back and the sides as well as the front.',
+          'Ask your barber to check the neckline and the ears from behind.',
+          'A second mirror makes that easy.',
+        ],
+        [
+          'Choose a style that keeps its shape under hats, wind and hugging.',
+          'A simple shape recovers better than a complicated one.',
+          'Ask your barber which style holds in your hair.',
+        ],
+        [
+          'Tell your barber photos are planned, and ask for the finish to match.',
+          'A slightly softer finish settles in sooner.',
+          'Mention if the photos are outdoors in bright light.',
+        ],
       ],
     },
     {
       q: 'Should you ask for a neckline finish before an event?',
       variants: [
-        ['Yes, it is worth mentioning, because the neckline shows in every back view.', 'Ask whether you want it rounded or squared, and look at a photo together.', 'Check it in the mirror before you leave.'],
-        ['Yes, because a neat neckline is the difference between a polished cut and a rough one.', 'Describe the shape you want, or show a photo.', 'Ask your barber how long it will stay tidy.'],
-        ['Yes, it helps to ask, even though a barber often finishes the neckline as part of the cut.', 'Say if you want it sharp or soft.', 'Mention your collar, because it changes where the line sits.'],
-        ['Yes, and match it to your outfit.', 'A high collar and an open neck call for slightly different finishes.', 'Ask for what suits your outfit.'],
-        ['Yes, and ask your barber to explain the options before the cutting starts.', 'Each shape ages differently as the hair grows out.', 'Choose the one you can keep tidy.'],
-        ['Yes, say so early if you care about the back of your neck.', 'It is a small detail with a big effect in photos.', 'Confirm the plan, then check the result.'],
-        ['Yes, a finished neckline sharpens the whole outline.', 'Ask for a straight edge, a rounded edge or a soft edge, and look at a photo together.', 'Check the result in the mirror.'],
-        ['Usually yes, but the right finish depends on your hair and your outfit.', 'A soft neckline grows out evenly, and a sharp one looks crisp at first.', 'Tell your barber which you prefer.'],
-        ['Yes, because a tidy neckline shows from behind in nearly every photo.', 'Describe the shape you want: rounded, squared or soft.', 'Ask your barber how it will look as the hair grows out.'],
-        ['Yes, and pick the shape to suit your collar.', 'A shirt collar, a high neck and an open neck each frame the line differently.', 'Tell your barber what you will wear.'],
-        ['Yes, it is a small request that changes the whole outline.', 'A straight edge looks formal, and a soft edge looks relaxed.', 'Say which one you prefer.'],
-        ['It is worth asking, since the neckline is the part people forget.', 'Your barber can also tidy the hair around the ears.', 'Look at both in a second mirror before you leave.'],
+        [
+          'Yes, it is worth mentioning, because the neckline shows in every back view.',
+          'Ask whether you want it rounded or squared, and look at a photo together.',
+          'Check it in the mirror before you leave.',
+        ],
+        [
+          'Yes, because a neat neckline is the difference between a polished cut and a rough one.',
+          'Describe the shape you want, or show a photo.',
+          'Ask your barber how long it will stay tidy.',
+        ],
+        [
+          'Yes, it helps to ask, even though a barber often finishes the neckline as part of the cut.',
+          'Say if you want it sharp or soft.',
+          'Mention your collar, because it changes where the line sits.',
+        ],
+        [
+          'Yes, and match it to your outfit.',
+          'A high collar and an open neck call for slightly different finishes.',
+          'Ask for what suits your outfit.',
+        ],
+        [
+          'Yes, and ask your barber to explain the options before the cutting starts.',
+          'Each shape ages differently as the hair grows out.',
+          'Choose the one you can keep tidy.',
+        ],
+        [
+          'Yes, say so early if you care about the back of your neck.',
+          'It is a small detail with a big effect in photos.',
+          'Confirm your request, then check the result.',
+        ],
+        [
+          'Yes, a finished neckline sharpens the whole outline.',
+          'Ask for a straight edge, a rounded edge or a soft edge, and look at a photo together.',
+          'Check the result in the mirror.',
+        ],
+        [
+          'Usually yes, but the right finish depends on your hair and your outfit.',
+          'A soft neckline grows out evenly, and a sharp one looks crisp at first.',
+          'Tell your barber which you prefer.',
+        ],
+        [
+          'Yes, because a tidy neckline shows from behind in nearly every photo.',
+          'Describe the shape you want: rounded, squared or soft.',
+          'Ask your barber how it will look as the hair grows out.',
+        ],
+        [
+          'Yes, and pick the shape to suit your collar.',
+          'A shirt collar, a high neck and an open neck each frame the line differently.',
+          'Tell your barber what you will wear.',
+        ],
+        [
+          'Yes, it is a small request that changes the whole outline.',
+          'A straight edge looks formal, and a soft edge looks relaxed.',
+          'Say which one you prefer.',
+        ],
+        [
+          'Yes, it is worth asking, since the neckline is the part people forget.',
+          'Your barber can also tidy the hair around the ears.',
+          'Look at both in a second mirror before you leave.',
+        ],
       ],
     },
     {
       q: 'How short should the sides be for a formal haircut?',
       variants: [
-        ['It depends on the style, so ask your barber.', 'A side part usually pairs with sides short enough to show the outline.', 'Show a photo and name a guard number if you know it.'],
-        ['Short enough to show a clear outline, and long enough to suit your hair.', 'Very short sides give a crisp look, and a little length gives a softer look.', 'Say which you like.'],
-        ['Choose the sides first, because they set the whole outline.', 'A number two guard leaves a little length, and a number four guard leaves more.', 'Ask your barber which suits your style.'],
-        ['Match the sides to the top.', 'Short sides suit a crop or a slick back, and a little more length suits a relaxed style.', 'Describe your top, and your barber can suggest the rest.'],
-        ['As short as you feel comfortable with, since a formal style looks neater with even sides.', 'If you are unsure, start longer and go shorter in small steps.', 'Look in the mirror after each step.'],
-        ['It depends on how you will style the top.', 'A top you comb back works with a gradual blend on the sides.', 'Ask for a fade if you like a smooth change from short to long.'],
-        ['Short enough that the neckline and the ears look neat.', 'A photo of the finish you like makes the length clear.', 'Tell your barber if you will wear a hat.'],
-        ['Start with the length you wear most often and sharpen the edges.', 'A small change on the sides is easy to live with.', 'Ask for a shorter finish only if you like the look in the mirror.'],
-        ['Short enough to look even, and long enough to suit your head shape.', 'Very short sides give a crisp look, and sides with a little length look softer.', 'Ask your barber to start a touch longer and go shorter if you want.'],
-        ['It depends on the top, so decide on the top first.', 'A long top looks balanced over short sides, and a short top suits a gentle blend.', 'Show a photo and say what you like.'],
-        ['A little shorter than your everyday cut is common for a formal look.', 'It makes the outline neat and the neckline clear.', 'Say how much shorter, using a guard number if you know it.'],
-        ['Match the sides to the style you chose.', 'A crop or a slick back sits well on short, even sides, and a side part is fine with a little more.', 'Ask your barber to blend the sides into the top.'],
+        [
+          'It depends on the style, so ask your barber.',
+          'A side part usually pairs with sides short enough to show the outline.',
+          'Show a photo and name a guard number if you know it.',
+        ],
+        [
+          'Short enough to show a clear outline, and long enough to suit your hair.',
+          'Very short sides give a crisp look, and a little length gives a softer look.',
+          'Say which you like.',
+        ],
+        [
+          'Short enough to give a clear outline, which is why the sides come first.',
+          'A number two guard leaves a little length, and a number four guard leaves more.',
+          'Ask your barber which suits your style.',
+        ],
+        [
+          'Keep the sides in step with the top.',
+          'Short sides suit a crop or a slick back, and a little more length suits a relaxed style.',
+          'Describe your top, and your barber can suggest the rest.',
+        ],
+        [
+          'As short as you feel comfortable with, since a formal style looks neater with even sides.',
+          'If you are unsure, start longer and go shorter in small steps.',
+          'Look in the mirror after each step.',
+        ],
+        [
+          'As short as your top allows, so decide how you will style the top first.',
+          'A top you comb back works with a gradual blend on the sides.',
+          'Ask for a fade if you like a smooth change from short to long.',
+        ],
+        [
+          'Short enough that the neckline and the ears look neat.',
+          'A photo of the finish you like makes the length clear.',
+          'Tell your barber if you will wear a hat.',
+        ],
+        [
+          'A formal look usually keeps the sides at the length you wear most often, with sharper edges.',
+          'A small change on the sides is easy to live with.',
+          'Ask for a shorter finish only if you like the look in the mirror.',
+        ],
+        [
+          'Short enough to look even, and long enough to suit your head shape.',
+          'Very short sides give a crisp look, and sides with a little length look softer.',
+          'Ask your barber to start a touch longer and go shorter if you want.',
+        ],
+        [
+          'As short as suits the top, so decide on the top first.',
+          'A long top looks balanced over short sides, and a short top suits a gentle blend.',
+          'Show a photo and say what you like.',
+        ],
+        [
+          'A little shorter than your everyday cut is common for a formal look.',
+          'It makes the outline neat and the neckline clear.',
+          'Say how much shorter, using a guard number if you know it.',
+        ],
+        [
+          'Short enough to suit the style you chose.',
+          'A crop or a slick back sits well on short, even sides, and a side part is fine with a little more.',
+          'Ask your barber to blend the sides into the top.',
+        ],
       ],
     },
     {
       q: 'Which formal style suits thick or curly hair?',
       variants: [
-        ['Pick a style that works with the way your hair already sits.', 'Thick hair suits a shape that keeps the weight under control, and curly hair suits a cut that follows the curl.', 'Show a photo and ask your barber what fits.'],
-        ['A short textured crop often suits thick hair.', 'It keeps the weight low and needs little styling.', 'Ask your barber how much length to leave.'],
-        ['A side part with some length on top can suit curly hair.', 'The curl adds shape, and the sides stay neat.', 'Say how much curl you want to keep.'],
-        ['Ask your barber first, because hair type changes how each style behaves.', 'A style that looks flat on one head can look full on another.', 'Bring a photo and compare it with your own hair.'],
-        ['Choose a cut that works with the curl rather than against it.', 'Ask for the top to be left a little longer so the curl can sit in a shape.', 'Show a photo of a curly style you like.'],
-        ['Thick hair can look heavy, so ask for the weight to be shaped on the sides.', 'A neat neckline keeps the outline clear.', 'Check the back in a second mirror.'],
-        ['Thick and curly hair both suit a crop or a crew cut when you want a low-fuss style.', 'These cuts need little styling.', 'Ask for even sides and a straight neckline.'],
-        ['Ask your barber to shape the hair in the way it falls.', 'A cut that follows the natural direction of the hair looks smoother on the day.', 'Mention any cowlick or double crown.'],
-        ['A short textured crop or a crew cut suits thick hair and needs little styling.', 'Both keep the weight low.', 'Ask your barber to shape the sides so the top does not sit heavy.'],
-        ['Curly hair suits a side part or a short crop that follows the curl.', 'The curl gives the top shape without much effort.', 'Show your barber a photo of a style that works with your curl.'],
-        ['Pick a style that follows the direction your hair already grows.', 'Thick or curly hair looks smoother when the cut works with it.', 'Ask your barber to point out the natural direction.'],
-        ['Ask for a style with some length on top, since a little length gives curls room to form a shape.', 'Keep the sides short and even to frame it.', 'Say how much curl you would like to keep.'],
+        [
+          'Pick a style that works with the way your hair already sits.',
+          'Thick hair suits a shape that keeps the weight under control, and curly hair suits a cut that follows the curl.',
+          'Show a photo and ask your barber what fits.',
+        ],
+        [
+          'A short textured crop often suits thick hair.',
+          'It keeps the weight low and needs little styling.',
+          'Ask your barber how much length to leave.',
+        ],
+        [
+          'A side part with some length on top can suit curly hair.',
+          'The curl adds shape, and the sides stay neat.',
+          'Say how much curl you want to keep.',
+        ],
+        [
+          'A crop or a side part is a sensible start, but ask your barber first, because hair type changes how each style behaves.',
+          'A style that looks flat on one head can look full on another.',
+          'Bring a photo and compare it with your own hair.',
+        ],
+        [
+          'Choose a cut that works with the curl rather than against it.',
+          'Ask for the top to be left a little longer so the curl can sit in a shape.',
+          'Show a photo of a curly style you like.',
+        ],
+        [
+          'Thick hair can look heavy, so ask for the weight to be shaped on the sides.',
+          'A neat neckline keeps the outline clear.',
+          'Check the back in a second mirror.',
+        ],
+        [
+          'Thick and curly hair both suit a crop or a crew cut when you want a low-fuss style.',
+          'These cuts need little styling.',
+          'Ask for even sides and a straight neckline.',
+        ],
+        [
+          'A style shaped to the way your hair falls suits thick or curly hair well, so ask your barber to cut with that direction.',
+          'A cut that follows the natural direction of the hair looks smoother on the day.',
+          'Mention any cowlick or double crown.',
+        ],
+        [
+          'A short textured crop or a crew cut suits thick hair and needs little styling.',
+          'Both keep the weight low.',
+          'Ask your barber to shape the sides so the top does not sit heavy.',
+        ],
+        [
+          'Curly hair suits a side part or a short crop that follows the curl.',
+          'The curl gives the top shape without much effort.',
+          'Show your barber a photo of a style that works with your curl.',
+        ],
+        [
+          'Pick a style that follows the direction your hair already grows.',
+          'Thick or curly hair looks smoother when the cut works with it.',
+          'Ask your barber to point out the natural direction.',
+        ],
+        [
+          'Ask for a style with some length on top, since a little length gives curls room to form a shape.',
+          'Keep the sides short and even to frame it.',
+          'Say how much curl you would like to keep.',
+        ],
       ],
     },
   ],

@@ -16,14 +16,14 @@ const def: GuideDefV2 = {
     'Learn what your hair type means when you ask for a cut.',
     'See how straight, wavy, curly and coily hair each behave in the chair.',
     'Read how to describe your hair to a barber in {place}.',
-    'Once you know your hair type, plan the trip to {shop} in {place}.',
+    'Find out which hair type sounds like yours and what that means for a cut.',
     'Check which hair type sounds like yours and what to ask for.',
   ],
   descriptions: [
     'A plain guide to straight, wavy, curly and coily hair, and what each one means when you ask for a cut.',
     'Learn how to describe your hair type to a barber, and which questions to ask before the first cut.',
     'Read how straight, wavy, curly and coily hair each sit, move and grow out, with ideas for what to say in the chair.',
-    'Once you know which type is yours, plan the trip to {shop} in {place}.',
+    'Find out which type your hair is, then read how each type behaves in a cut and what to say in the chair.',
     'Hair type shapes how a cut falls. Read what to tell your barber about straight, wavy, curly or coily hair.',
     'Find your hair type, learn the words for it and plan a cut that works with it in {place}.',
   ],
@@ -32,7 +32,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Hair comes in four broad types: straight, wavy, curly and coily.',
-          'Most people sit somewhere between two of them, and that is completely normal.',
+          'You may sit somewhere between two of them, and that is completely normal.',
           'The type matters because it changes how a cut falls, how short the hair can go and how it looks as it grows out.',
           'Knowing which one sounds like yours makes it much easier to ask for what you want.',
         ],
@@ -110,7 +110,7 @@ const def: GuideDefV2 = {
           'Ask a barber what your type does at the length you are considering.',
         ],
         [
-          'Most people learn their hair type by accident, usually after a cut that did not go as planned.',
+          'A hair type is often learned by accident, usually after a cut that did not go as planned.',
           'A photo of a style on straight hair can lead to a surprise on curls.',
           'Knowing the four plain types means you can pick a picture that matches your own hair.',
         ],
@@ -147,7 +147,7 @@ const def: GuideDefV2 = {
           'If your hair lies flat from root to end, you probably have straight hair.',
           'If it bends in loose waves, especially when it is long enough to show them, you probably have wavy hair.',
           'If it springs into loops, you have curly hair, and if it forms small tight coils, it is coily.',
-          'Many people have a mix, with waves at the back and curls on top, and a barber will usually spot that.',
+          'A mix is possible, with waves at the back and curls on top, and a barber will usually spot that.',
         ],
         [
           'Short hair hides the type, so a buzz cut or a fade can look much the same on everyone.',
@@ -260,7 +260,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Use {phone} to ask a question about your hair type once you have noted what it does on a normal morning.',
-          'Keep the note short, such as flat at the sides and bending on top.',
+          'Keep your description short, such as flat at the sides and bending on top.',
           'Your barber can pick up from there.',
         ],
         [
@@ -297,7 +297,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Do not ask for a cut just because it looked good on someone else.',
-          'Check that their hair is close to yours, then bring the photo.',
+          'Check that their hair is close to yours, then bring a photo of the cut.',
           'The same shape on a different type will look different.',
         ],
         [
@@ -400,7 +400,7 @@ const def: GuideDefV2 = {
         ['Look at the ends first, because that is where the shape shows most.', 'Straight ends point down, wavy ends flick out in a soft bend, curly ends loop and coily ends curl in tight spirals.', 'If the ends are cut very short, look at the longest part of the hair.'],
         ['You can usually tell by what the hair does on a morning when you have done nothing to it.', 'Lying flat means straight, a soft bend means wavy, a loop means curly and a tight coil means coily.', 'Say what you see, and your barber can fill in the rest.'],
         ['Pick the plain description that sounds closest, such as flat, bending, looping or coiling.', 'Close is enough, because your barber sees the rest in person.', 'Add any part that behaves differently, such as the hair at the back of the neck.'],
-        ['Let the hair get a little longer, then look at it again.', 'Short hair hides the type, and the bend or spring shows up as the length builds.', 'Take a photo at that stage and bring it along, so your barber can use it to plan the cut.'],
+        ['Look at the hair again once it is a little longer, because the type shows with length.', 'Short hair hides the type, and the bend or spring shows up as the length builds.', 'Take a photo at that stage and bring it along, so your barber can use it to plan the cut.'],
       ],
     },
     {
@@ -412,7 +412,7 @@ const def: GuideDefV2 = {
         ['Yes, because it changes how soon the shape needs a refresh.', 'Straight hair shows a crooked line quickly, while curls hide small differences for longer.', 'Ask what to look for in the mirror.'],
         ['Yes, because it changes which styles are easy to wear.', 'Pick one that works with the way your hair already moves.', 'That usually means less effort each morning.'],
         ['Yes, so say your type, even if you only guess.', 'Your barber can correct you, and that starts a useful chat.', 'Then ask how the cut will look as it grows out.'],
-        ['Yes, because the same photo can look different on another type.', 'Ask for the length and the shape you want, then ask how a cut like that will sit on your hair.', 'A barber can adjust the plan from there.'],
+        ['Yes, because the same photo can look different on another type.', 'Ask for the length and the shape you want, then ask how a cut like that will sit on your hair.', 'A barber can adjust the cut from there.'],
         ['Yes, so mention your type when you describe the cut.', 'Straight hair suits crisp lines, wavy hair suits a soft shape, and curls and coils suit a rounded outline with room to spring.', 'Ask your barber which direction fits the style you picked.'],
         ['Yes, because it changes what a sharp finish means.', 'On straight hair it means a crisp line, and on curls or coils it means a tidy, rounded outline.', 'Tell your barber which finish you want, and ask how your hair will show it.'],
         ['Yes, because the same length gives different looks on different types.', 'A short top on straight hair lies flat, while the same length on curls springs up.', 'Ask your barber where your hair will sit at the length you choose.'],
@@ -424,14 +424,14 @@ const def: GuideDefV2 = {
       q: 'Can hair be a mix of types?',
       variants: [
         ['Yes, and it is common.', 'The front can curl while the back waves, or the sides can lie flat while the top bends.', 'Tell your barber where you see the differences.'],
-        ['Many people have a mix.', 'A barber will usually look at each area and adjust the cut so the whole head works together.', 'Point out the spots that behave differently.'],
+        ['A mix is possible.', 'A barber will usually look at each area and adjust the cut so the whole head works together.', 'Point out the spots that behave differently.'],
         ['It happens a lot, especially when the hair is a little longer.', 'The shape can change from one area to the next.', 'Say which part gives you trouble.'],
         ['Yes, and the mix can change as the length changes.', 'Ask your barber how a shorter or longer cut will show it.', 'That helps you decide what to keep.'],
         ['Absolutely, and it is nothing to worry about.', 'Describe the main type, then mention the exceptions.', 'Your barber will plan around them.'],
         ['Hair on one head often has more than one shape.', 'The crown, the sides and the back can each do their own thing.', 'A short check in the mirror shows it clearly.'],
         ['Yes, it is very common to have a mix.', 'The front, the crown and the back of the neck often bend in slightly different ways.', 'A quick look in the mirror shows where the hair changes.'],
         ['Yes, and a barber plans around it.', 'A cut can be shaped so the different areas sit together, even when each area bends in its own way.', 'Say which area you find hardest to manage.'],
-        ['Yes, and many people notice it first at the back of the neck or around the crown.', 'Those spots often curl more tightly than the rest.', 'Point to them in the mirror, and ask how the cut will handle the change.'],
+        ['Yes, and it often shows first at the back of the neck or around the crown.', 'Those spots often curl more tightly than the rest.', 'Point to them in the mirror, and ask how the cut will handle the change.'],
         ['Yes, and it is nothing to fix.', 'A mix just means each area gets planned with its own shape in mind.', 'Say which part you like most, and ask for the cut to keep it.'],
         ['Often, yes, and the mix can show most when the hair is a medium length.', 'Waves in one place and straighter hair in another can look like two different types.', 'Describe both parts to your barber, and ask how the cut will bring them together.'],
         ['Yes, one head can carry more than one type.', 'Name the main one first, and add the exception, such as straight sides with curls on top.', 'That short description is enough for a barber to work with.'],
@@ -444,14 +444,14 @@ const def: GuideDefV2 = {
         ['Water pulls the hair down and straight, and drying lets the hair return to its natural bend.', 'The tighter the curl, the bigger the change.', 'Plan for that when you say how long you want the hair to look.'],
         ['Each curl or coil takes up less height than a straight strand of the same length.', 'Wavy hair sits in the middle, with a smaller change.', 'Ask your barber to allow for the shrinkage when choosing the length.'],
         ['The bend or spring in the hair is stretched out while wet.', 'When the hair dries, the bend returns and the visible length drops.', 'Say what length you want to see dry, and bring a photo to show it.'],
-        ['It is a normal part of waves, curls and coils.', 'A length that looks long wet can end up much shorter once dry.', 'Say how long you want the hair to look dry, and let your barber plan from there.'],
+        ['Because waves, curls and coils spring back up as they dry.', 'A length that looks long wet can end up much shorter once dry.', 'Say how long you want the hair to look dry, and let your barber plan from there.'],
         ['Wet hair loses part of its bend, so the wet length looks longer than the dry length.', 'The change is biggest on curly and coily types.', 'Ask whether the final check happens with the hair dry.'],
         ['Mostly because wet hair hangs from its own weight.', 'As the water leaves, the hair lifts and the curl returns.', 'Straight hair barely shows the change, while curly and coily hair show it clearly.', 'Tell your barber the finished length you want when dry.'],
         ['Think of a spring that is pulled straight and then let go.', 'Curly and coily hair behave in a similar way when wet and then dry.', 'Ask your barber to cut a little longer if you are unsure, and go shorter later.'],
         ['Because wet hair is heavier, so it hangs lower than it does once it dries.', 'As the water leaves, the weight drops and the bend comes back.', 'The tighter the curl, the more length it appears to lose.', 'Ask your barber to judge the length dry.'],
         ['The curl pulls the strand up, so a strand that measures long can look short.', 'Straight hair has nothing to pull it up, so wet and dry look close to the same.', 'That is why the length question matters most for waves, curls and coils.', 'Say how long you want the hair to look when it is dry.'],
         ['Wet hair is stretched out by its own weight, and dry hair gets to relax into its natural bend.', 'The change is small on straight hair and large on coily hair, and wavy and curly hair land in between.', 'Ask your barber to plan the cut with that in mind.'],
-        ['It is the same strand, just in a different shape.', 'Straightened out by water it reaches further down, and curled up when dry it sits higher on the head.', 'Ask for a cut that looks right dry, not only wet.'],
+        ['The same strand takes up less length once it curls back up as it dries.', 'Straightened out by water it reaches further down, and curled up when dry it sits higher on the head.', 'Ask for a cut that looks right dry, not only wet.'],
       ],
     },
     {

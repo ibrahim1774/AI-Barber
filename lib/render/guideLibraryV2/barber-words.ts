@@ -21,7 +21,7 @@ const def: GuideDefV2 = {
   descriptions: [
     'Read plain definitions of the words barbers use, from taper and blend to guard and neckline.',
     'Learn the barber words you may hear in {place}, each explained in one sentence.',
-    'Once the haircut words are clear, plan the trip to {shop} in {place}.',
+    'Barber words made simple: a short list of terms, each with a plain meaning and an example of how to say it.',
     'Learn what blend, guard, neckline and line-up mean, so you can describe the cut you want.',
     'Read a plain list of barber terms, with advice on how to use them in the chair.',
     'Read what common barber words mean, then use them in the chair in {place}.',
@@ -38,7 +38,7 @@ const def: GuideDefV2 = {
         [
           'If a word in the chair sounds new, you are not alone.',
           'This page is a plain guide to the common words.',
-          'Read the list before a visit, then use the words that fit your cut.',
+          'Read these words before a visit, then use the ones that fit your cut.',
         ],
         [
           'A list of words only helps if it changes what you say in the chair.',
@@ -56,9 +56,9 @@ const def: GuideDefV2 = {
           'If a word still sounds odd, ask for a plain explanation.',
         ],
         [
-          'The list below is short, and it covers the words you are most likely to hear in {place}.',
+          'This short set covers the words you are most likely to hear in {place}.',
           'Each word gets one sentence.',
-          'Read the list once, then come back to it before your next visit.',
+          'Read a list once, then come back to it before your next visit.',
         ],
         [
           'A barber word is a short name for a part of a cut, a length or a finish.',
@@ -72,7 +72,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Some words describe a length, some describe an edge, and some describe the way hair blends from one part to another.',
-          'Sorting them into those three groups makes the list easy to remember.',
+          'Sorting them into those three groups makes the words easy to remember.',
           'Read each definition once, and use the ones that match the cut you have in mind.',
         ],
         [
@@ -103,7 +103,7 @@ const def: GuideDefV2 = {
         [
           'Imagine describing a house without the words for door, roof or window.',
           'That is what asking for a cut feels like without a few terms.',
-          'The list below gives you the main ones, one plain sentence each.',
+          'Here are the main ones, one plain sentence each.',
         ],
         [
           'Some barber words sound fancy, but most of them are plain ideas with a short name.',
@@ -194,7 +194,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
-          'Keep this list on your phone, and point at the words you mean.',
+          'Keep these words on your phone, and point at the ones you mean.',
           'Ask your barber to confirm each word before the cutting starts.',
         ],
         [
@@ -215,7 +215,7 @@ const def: GuideDefV2 = {
         [
           'Read the {link:contact} page if you want to send a question about the cut before you visit.',
           'Once you know the words you want, plan the trip to {shop} in {place}.',
-          'Keep the list handy on the day.',
+          'Keep these words handy on the day.',
         ],
         [
           'Look for {shop} at {address}.',
@@ -235,11 +235,11 @@ const def: GuideDefV2 = {
         [
           'Use the {link:contact} page to send a question about a word you do not know.',
           'A short message before the visit is easier than a long chat in the chair.',
-          'Keep the answer in your notes for next time.',
+          'Keep the answer in a note on your phone for next time.',
         ],
         [
           'Open the {svc:taper} page if a taper is the cut you want.',
-          'Compare the words there with the list on this page.',
+          'Compare the words there with the ones on this page.',
           'Check the {link:hours} page before you choose a time.',
         ],
         [
@@ -260,7 +260,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Find the way to {shop}.',
-          'Read the words once more on the way, and keep the photo ready.',
+          'Read the words once more on the way, and keep a photo ready.',
           'Once you are in the chair, say the sides first and the top last.',
           'Use {phone} if a word is still unclear on the day.',
         ],
@@ -277,7 +277,7 @@ const def: GuideDefV2 = {
         [
           'Plan a first visit to {shop}.',
           'Learn the words for the sides and the neckline beforehand.',
-          'Everything else can be said in plain terms, so the list does not have to be complete.',
+          'Everything else can be said in plain terms, so you do not need to know every term.',
           'Read the {link:services} page to see the cuts you can ask for.',
         ],
       ],
@@ -287,7 +287,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'A word can mean a slightly different thing from one barber to the next.',
-          'Go over the plan in plain terms before the cutting starts.',
+          'Go over a plan in plain terms before the cutting starts.',
           'Ask your barber to repeat the plan back to you.',
         ],
         [
@@ -332,13 +332,13 @@ const def: GuideDefV2 = {
         ],
         [
           'Terms for length, edges and blends cover most requests.',
-          'Learn those three groups first, and the rest of the list is a bonus.',
+          'Learn those three groups first, and the remaining words are a bonus.',
           'Keep a short note on your phone with your own favourites.',
         ],
         [
           'Say the part first, then the word: the sides, a low fade.',
           'That order keeps the request clear and short.',
-          'Add the top and the neckline in the same way, and confirm the plan before the clippers start.',
+          'Add the top and the neckline in the same way, and confirm whatever plan you agree before the clippers start.',
         ],
         [
           'If your barber uses a word you do not know, ask about it straight away.',
@@ -353,7 +353,7 @@ const def: GuideDefV2 = {
         [
           'Say the result you want, then the word, such as soft at the neckline, so a taper.',
           'That pairing teaches you the word and keeps the request clear.',
-          'Your barber can correct the word without changing the plan.',
+          'Your barber can correct the word without changing a plan.',
         ],
         [
           'Take one new word from each visit.',
@@ -373,7 +373,7 @@ const def: GuideDefV2 = {
         [
           'A glossary is easier to learn with a mirror in front of you.',
           'Look at your own head, and find the nape, the temples and the crown.',
-          'Knowing where they are makes every word on the list easier to picture.',
+          'Knowing where they are makes every word easier to picture.',
         ],
       ],
     },
@@ -405,7 +405,7 @@ const def: GuideDefV2 = {
         [
           'A taper is the usual pick for a small change at the neckline, and a fade is the usual pick for a clear change in length up the sides.',
           'Both can be soft or sharp, depending on how you ask.',
-          'Check the plan with your barber before the cutting starts.',
+          'Check a plan with your barber before the cutting starts.',
         ],
         [
           'A taper keeps most of the length and trims the edges, and a fade shortens the hair much further.',
@@ -414,18 +414,18 @@ const def: GuideDefV2 = {
         ],
         [
           'A taper changes the length gently at the edges, and a fade changes it quickly and goes higher.',
-          'Many people describe a fade as a short bottom that blends into more length above.',
+          'A fade is often described as a short bottom that blends into more length above.',
           'If you want a cut that grows out softly, say so, and ask which option fits.',
         ],
         [
-          'The two words overlap, and a barber may use them in a slightly different way.',
+          'A taper is the gentler change and a fade the bolder one, though the two words overlap and barbers use them slightly differently.',
           'Describe the length you want at the bottom of the sides and how high it should blend.',
-          'That description works with either word, and it keeps the plan clear.',
+          'That description works with either word, and it keeps a plan clear.',
         ],
         [
           'A taper stops sooner and a fade goes further, and that is the plain difference.',
           'In both, the hair gets shorter toward the neck and the ears.',
-          'Ask your barber which word fits the look in your photo, and say it back at the next visit.',
+          'Ask your barber which word fits the look in a photo, and say it back at the next visit.',
         ],
         [
           'A fade usually goes down to very short hair at the bottom, while a taper usually leaves some length there.',
@@ -433,7 +433,7 @@ const def: GuideDefV2 = {
           'Point at it, and say whether you want it very short or with a little hair left.',
         ],
         [
-          'They are close cousins, since both mean short sides that blend into more length above.',
+          'A fade goes shorter and higher than a taper, though both mean short sides that blend into more length above.',
           'The difference is how far the shortening goes, with a fade going further.',
           'Describe how high you want the change to climb, and the right word follows.',
         ],
@@ -589,7 +589,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Not at all, because short, medium and long cover most of a request.',
-          'Add a few words for the edges, such as neckline and sideburns, and the plan is clear.',
+          'Add a few words for the edges, such as neckline and sideburns, and a plan is clear.',
           'Ask about any word you hear and do not know.',
         ],
         [
@@ -605,7 +605,7 @@ const def: GuideDefV2 = {
         [
           'You do not need them, though a few words help you ask for the same cut again.',
           'After the visit, note the words your barber used for each part.',
-          'Use those words at the next visit, and the plan stays steady.',
+          'Use those words at the next visit, and a plan stays steady.',
         ],
         [
           'No, because a calm chat covers what a list of terms would.',
@@ -615,7 +615,7 @@ const def: GuideDefV2 = {
         [
           'No, though guessing a word can lead to the wrong cut.',
           'Describe the shape in plain terms when you are not sure of a word.',
-          'Check the plan in the mirror before the cutting starts.',
+          'Check a plan in the mirror before the cutting starts.',
         ],
         [
           'No, a clear picture in words works as well as a technical term.',
@@ -624,13 +624,13 @@ const def: GuideDefV2 = {
         ],
         [
           'No, and a few words you already know can do the job.',
-          'Short, long, a little off and the same as this photo all work.',
+          'Short, long, a little off and the same as a photo all work.',
           'Learn extra words slowly, and only if you enjoy it.',
         ],
         [
           'No, though a few words make you feel more at ease in the chair.',
           'Start with fade, taper and line-up, since those names are easy to remember.',
-          'Learn what each one means, and the rest of the list can wait.',
+          'Learn what each one means, and the remaining words can wait.',
         ],
         [
           'No, you can ask for a cut by saying what you want to see in the mirror.',
@@ -700,7 +700,7 @@ const def: GuideDefV2 = {
         [
           'A blend is how the length moves from one area to another, and you can ask for it tighter or looser.',
           'Tighter means a quick change, and looser means a slow one.',
-          'Pick the one that suits the shape in your photo.',
+          'Pick the one that suits the shape in a photo.',
         ],
       ],
     },

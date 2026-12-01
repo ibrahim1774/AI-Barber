@@ -13,7 +13,7 @@ const def: GuideDefV2 = {
   blurbs: [
     'Learn how to keep a fade in shape between visits.',
     'Learn how to look after a fade or a taper in {place}.',
-    'Once the blend softens, plan the trip to {shop} in {place}.',
+    'Find out which signs say a fade is ready for a refresh.',
     'See which habits help a fade stay tidy for longer.',
     'Read how to spot when a fade needs a refresh.',
     'Plan the days after a fade with a few simple habits.',
@@ -24,11 +24,17 @@ const def: GuideDefV2 = {
     'A short guide to fade aftercare in {place}: small habits, what to leave alone and when to go back.',
     'Keep the blend tidy between visits with simple habits and a clear idea of when the shape starts to soften.',
     'Plan the days after a fade or a taper: what to do, what to avoid and what to say next time.',
-    'After a fade, plan the trip to {shop} in {place}.',
+    'After a fade, small habits help: read what to do, what to avoid and what to say when the blend starts to soften.',
   ],
   when: 'fade-or-taper',
-  allow: ['fade', 'taper'],
-  svcGuides: ['fade', 'taper'],
+  allow: [
+    'fade',
+    'taper',
+  ],
+  svcGuides: [
+    'fade',
+    'taper',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -206,7 +212,7 @@ const def: GuideDefV2 = {
           'Dry and comb the top into place.',
           'Check the neckline in a mirror.',
           'Leave the sides alone, even when a few hairs stick out.',
-          'Go back to your barber when the shape no longer matches the photo.',
+          'Go back to your barber when the shape no longer matches how it looked after the cut.',
         ],
         [
           'Look at the blend in good light every now and then.',
@@ -218,7 +224,7 @@ const def: GuideDefV2 = {
           'Style the top gently in the morning.',
           'Keep a hat loose.',
           'Notice the first signs of a fuzzy edge.',
-          'Compare the mirror with your photo, and decide if it is time.',
+          'Compare the mirror with a photo from the day of the cut, and decide if it is time.',
           'Tell your barber what you noticed.',
         ],
         [
@@ -343,7 +349,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
-          'Take the photo you saved to your next visit.',
+          'Take a photo you saved after the cut to your next visit.',
           'Mention how the blend held up since the last time.',
         ],
         [
@@ -383,7 +389,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Pick a time for the refresh from the {link:hours} page.',
-          'Bring the photo from the day of the cut.',
+          'Bring a photo from the day of the cut.',
           'Say which part of the blend has softened most.',
         ],
         [
@@ -403,7 +409,7 @@ const def: GuideDefV2 = {
         ],
         [
           'With a time chosen, check {address} before you set out.',
-          'Take the photo you saved after the last cut.',
+          'Take a photo you saved after the last cut.',
           'Tell your barber how the blend changed as it grew out.',
         ],
         [
@@ -419,7 +425,7 @@ const def: GuideDefV2 = {
         [
           'The blend softens a little as the hair grows out, so do not worry if it looks different after a few days.',
           'The shape is still there, and a quick visit brings it back.',
-          'Compare the mirror with your photo before you decide.',
+          'Compare the mirror with a photo from the day of the cut before you decide.',
         ],
         [
           'Leave the evening out of the blend to your barber.',
@@ -499,7 +505,7 @@ const def: GuideDefV2 = {
         [
           'Treat the first few days as a settling period rather than a verdict.',
           'Hair sits differently once the cut has dried and relaxed into place.',
-          'Judge the blend after it has settled, and take your photo then as well.',
+          'Judge the blend after it has settled, and take a photo then as well.',
         ],
         [
           'Next time, say how the last cut held up.',
@@ -513,86 +519,326 @@ const def: GuideDefV2 = {
     {
       q: 'How do you keep a fade looking sharp between visits?',
       variants: [
-        ['Style the top gently and leave the sides and the neckline alone.', 'Check the shape in the mirror every few days.', 'Plan the next visit when the blend starts to look soft.'],
-        ['Start by taking a photo on the day you leave the chair, so you have something to compare with.', 'Check the mirror against the photo as the hair grows out.', 'Show the photo to your barber when you go back.'],
-        ['Most of it comes down to timing, because a fade looks sharpest early on.', 'Plan the next visit before the blend gets too soft.', 'Ask your barber how often suits your style.'],
-        ['Leave the sides to your barber and spend your effort on the top.', 'A small mistake around the ears is easy to make and hard to hide.', 'Ask your barber for a quick tidy if one spot bothers you.'],
-        ['Keep the top neat, and it will frame the sides.', 'A well combed top makes the blend easier to see.', 'Keep a hat loose so it does not flatten the edges.'],
-        ['Look at the back of the neck, because it changes first.', 'When the edge there looks fuzzy, the fade is ready for a refresh.', 'Mention that when you plan the visit.'],
-        ['Keep the routine light: comb the top, brush loose hair off the neck and leave the edges alone.', 'A blend holds its shape when nothing pushes on it.', 'Check the mirror often, and ask for a refresh when the shape softens.'],
-        ['Sharp comes mostly from timing and restraint.', 'Plan the next visit while the cut still looks good, and avoid pulling at the sides or pressing them flat with a tight hat.', 'Tell your barber what worked, so the next cut can be planned around it.'],
-        ['Keep your hands off the edges and put your effort into the top.', 'A fade depends on even short hair on the sides, and one small slip shows.', 'If a spot bothers you, point it out in the chair and ask for a quick tidy.'],
-        ['Check the blend in good light and from more than one angle.', 'A second mirror shows the back and the neckline, which soften early.', 'Catching a fuzzy patch early makes the refresh simple.'],
-        ['Treat the top gently and the rest follows.', 'Combing the top into place each morning gives the sides a neat frame.', 'A loose hat and a soft towel at the neck stop the edges getting pressed or rubbed.'],
-        ['Sharp comes from a steady rhythm of visits, so plan the next one while the cut still looks good.', 'Short sides soften sooner, so say how short you like them.', 'Your barber can then suggest a gap that fits.'],
+        [
+          'Style the top gently and leave the sides and the neckline alone.',
+          'Check the shape in the mirror every few days.',
+          'Plan the next visit when the blend starts to look soft.',
+        ],
+        [
+          'Start by taking a photo on the day you leave the chair, so you have something to compare with.',
+          'Check the mirror against the photo as the hair grows out.',
+          'Show the photo to your barber when you go back.',
+        ],
+        [
+          'Most of it comes down to timing, because a fade looks sharpest early on.',
+          'Plan the next visit before the blend gets too soft.',
+          'Ask your barber how often suits your style.',
+        ],
+        [
+          'Leave the sides to your barber and spend your effort on the top.',
+          'A small mistake around the ears is easy to make and hard to hide.',
+          'Ask your barber for a quick tidy if one spot bothers you.',
+        ],
+        [
+          'Keep the top neat, and it will frame the sides.',
+          'A well combed top makes the blend easier to see.',
+          'Keep a hat loose so it does not flatten the edges.',
+        ],
+        [
+          'Look at the back of the neck, because it changes first.',
+          'When the edge there looks fuzzy, the fade is ready for a refresh.',
+          'Mention that when you plan the visit.',
+        ],
+        [
+          'Keep the routine light: comb the top, brush loose hair off the neck and leave the edges alone.',
+          'A blend holds its shape when nothing pushes on it.',
+          'Check the mirror often, and ask for a refresh when the shape softens.',
+        ],
+        [
+          'Sharp comes mostly from timing and restraint.',
+          'Plan the next visit while the cut still looks good, and avoid pulling at the sides or pressing them flat with a tight hat.',
+          'Tell your barber what worked, so the next cut can be planned around it.',
+        ],
+        [
+          'Keep your hands off the edges and put your effort into the top.',
+          'A fade depends on even short hair on the sides, and one small slip shows.',
+          'If a spot bothers you, point it out in the chair and ask for a quick tidy.',
+        ],
+        [
+          'Check the blend in good light and from more than one angle.',
+          'A second mirror shows the back and the neckline, which soften early.',
+          'Catching a fuzzy patch early makes the refresh simple.',
+        ],
+        [
+          'Treat the top gently and the rest follows.',
+          'Combing the top into place each morning gives the sides a neat frame.',
+          'A loose hat and a soft towel at the neck stop the edges getting pressed or rubbed.',
+        ],
+        [
+          'Sharp comes from a steady rhythm of visits, so plan the next one while the cut still looks good.',
+          'Short sides soften sooner, so say how short you like them.',
+          'Your barber can then suggest a gap that fits.',
+        ],
       ],
     },
     {
       q: 'When should you go back for the next fade?',
       variants: [
-        ['Go back when the blend stops looking the way you like.', 'Look at the sides, the neckline and the way the top sits.', 'Use a photo from the day of the cut to compare.'],
-        ['It depends on your hair and on how short you like the sides, so watch the mirror instead of counting days.', 'Short sides soften sooner than longer ones.', 'Ask your barber what to expect for your style.'],
-        ['Go back before the cut looks too soft, because waiting too long leaves your barber more to do.', 'Say how long the cut looked right last time.', 'That gives you a good rhythm for the following visit.'],
-        ['Go back a little early when an event or a photo is coming up.', 'A fresh blend is easy to book if you plan ahead.', 'Mention the date when you ask for a time.'],
-        ['Go back when the neckline and the area around the ears start to look fuzzy.', 'They show the change first.', 'When you see it, plan the visit.'],
-        ['Go back when the blend loses its edge, and expect a taper to hold its shape a little longer than a fade, because the change in length is gentler.', 'A fade needs a quicker rhythm if you like it sharp.', 'Choose the one that matches how often you want to visit.'],
-        ['Go back when the mirror stops matching the photo you took after the cut.', 'Check the sides, the back and the neckline, and not only the top.', 'If two of them look soft, it is time.'],
-        ['The right moment is personal, so rely on your eyes more than the calendar.', 'Some people like the sides very short and go back sooner, while others are happy with a softer blend.', 'Tell your barber which group you are in.'],
-        ['Go back when the sides look longer than you like.', 'The photo from the day you left the chair is the easiest guide.', 'If the mirror no longer matches it, plan the visit.'],
-        ['Go back a little earlier than you think, because a soft blend takes more work to put right.', 'Early visits keep the shape easy to match.', 'Say how long the cut looked right last time to find your rhythm.'],
-        ['It depends on how short and sharp you like the fade, so let your eyes decide.', 'Very short sides show new length quickly, while a longer blend can wait.', 'Tell your barber which you prefer.'],
-        ['Go back when two of three spots look soft: the sides, the neckline and the area around the ears.', 'A single soft spot can wait a little.', 'Check each in good light before you decide.'],
+        [
+          'Go back when the blend stops looking the way you like.',
+          'Look at the sides, the neckline and the way the top sits.',
+          'Use a photo from the day of the cut to compare.',
+        ],
+        [
+          'It depends on your hair and on how short you like the sides, so watch the mirror instead of counting days.',
+          'Short sides soften sooner than longer ones.',
+          'Ask your barber what to expect for your style.',
+        ],
+        [
+          'Go back before the cut looks too soft, because waiting too long leaves your barber more to do.',
+          'Say how long the cut looked right last time.',
+          'That gives you a good rhythm for the following visit.',
+        ],
+        [
+          'Go back a little early when an event or a photo is coming up.',
+          'A fresh blend is easy to book if you plan ahead.',
+          'Mention the date when you ask for a time.',
+        ],
+        [
+          'Go back when the neckline and the area around the ears start to look fuzzy.',
+          'They show the change first.',
+          'When you see it, plan the visit.',
+        ],
+        [
+          'Go back when the blend loses its edge, and expect a taper to hold its shape a little longer than a fade, because the change in length is gentler.',
+          'A fade needs a quicker rhythm if you like it sharp.',
+          'Choose the one that matches how often you want to visit.',
+        ],
+        [
+          'Go back when the mirror stops matching a photo you took after the cut.',
+          'Check the sides, the back and the neckline, and not only the top.',
+          'If two of them look soft, it is time.',
+        ],
+        [
+          'The right moment is personal, so rely on your eyes more than the calendar.',
+          'Some people like the sides very short and go back sooner, while others are happy with a softer blend.',
+          'Tell your barber which group you are in.',
+        ],
+        [
+          'Go back when the sides look longer than you like.',
+          'A photo from the day you left the chair is the easiest guide.',
+          'If the mirror no longer matches it, plan the visit.',
+        ],
+        [
+          'Go back a little earlier than you think, because a soft blend takes more work to put right.',
+          'Early visits keep the shape easy to match.',
+          'Say how long the cut looked right last time to find your rhythm.',
+        ],
+        [
+          'It depends on how short and sharp you like the fade, so let your eyes decide.',
+          'Very short sides show new length quickly, while a longer blend can wait.',
+          'Tell your barber which you prefer.',
+        ],
+        [
+          'Go back when two of three spots look soft: the sides, the neckline and the area around the ears.',
+          'A single soft spot can wait a little.',
+          'Check each in good light before you decide.',
+        ],
       ],
     },
     {
       q: 'What can you do about a fade that has softened?',
       variants: [
-        ['Leave the blend to your barber, because a small slip around the ears shows clearly.', 'Point out the spot and ask for a quick fix.', 'A short visit is usually enough when the shape is still there.'],
-        ['You can comb the top and tidy loose hair at the neck.', 'Leave the sides and the edges alone.', 'Ask your barber to even them out at the next visit.'],
-        ['Leave the blend work to your barber, because it depends on even clipper work.', 'The back is the hardest part to see.', 'Take a photo of any spot that bothers you and show it.'],
-        ['Start by checking the shape in the mirror and noting what bothers you.', 'Then ask your barber whether a refresh makes sense now or later.', 'Taking more off is easy, and putting it back is not.'],
-        ['Ask your barber for a quick tidy between full cuts, because a barber can often do one.', 'Say what you want tidied, such as the neckline or the sides.', 'A short request is easy to follow.'],
-        ['Style the top and brush off loose hair, and leave everything else for the chair.', 'The sides and the neckline are the hard parts.', 'Tell your barber what you noticed, so nobody is surprised.'],
-        ['Book a refresh and explain what changed.', 'Say whether the sides look longer, the neckline looks round or the top covers the blend.', 'A clear description helps your barber choose between a tidy and a full cut.'],
-        ['Take a photo of the softened blend in good light.', 'Show it at the visit along with any photo from the day of the cut.', 'The two photos make the change easy to see.'],
-        ['Ask for a refresh, because a barber can usually sharpen the blend quickly when the shape is still there.', 'Say whether you want the same cut again or a change.', 'Bring a photo of the sharper version.'],
-        ['Check what has changed before you decide: the sides, the neckline or the top.', 'Often only one part needs work, and a short visit covers it.', 'Tell your barber which part you noticed.'],
-        ['Style the top neatly while you wait for the visit, since a tidy top makes a soft blend look calmer.', 'Leave the edges alone, because a small slip is hard to hide.', 'Plan the refresh once you have a time.'],
-        ['Ask about switching to a taper if the blend softens faster than you like.', 'A taper changes length more gently, so the softening shows less.', 'Say how often you plan to visit, and your barber can suggest the better fit.'],
+        [
+          'Leave the blend to your barber, because a small slip around the ears shows clearly.',
+          'Point out the spot and ask for a quick fix.',
+          'A short visit is usually enough when the shape is still there.',
+        ],
+        [
+          'You can comb the top and tidy loose hair at the neck.',
+          'Leave the sides and the edges alone.',
+          'Ask your barber to even them out at the next visit.',
+        ],
+        [
+          'Leave the blend work to your barber, because it depends on even clipper work.',
+          'The back is the hardest part to see.',
+          'Take a photo of any spot that bothers you and show it.',
+        ],
+        [
+          'Start by checking the shape in the mirror and noting what bothers you.',
+          'Then ask your barber whether a refresh makes sense now or later.',
+          'Taking more off is easy, and putting it back is not.',
+        ],
+        [
+          'Ask your barber for a quick tidy between full cuts, because a barber can often do one.',
+          'Say what you want tidied, such as the neckline or the sides.',
+          'A short request is easy to follow.',
+        ],
+        [
+          'Style the top and brush off loose hair, and leave everything else for the chair.',
+          'The sides and the neckline are the hard parts.',
+          'Tell your barber what you noticed, so nobody is surprised.',
+        ],
+        [
+          'Book a refresh and explain what changed.',
+          'Say whether the sides look longer, the neckline looks round or the top covers the blend.',
+          'A clear description helps your barber choose between a tidy and a full cut.',
+        ],
+        [
+          'Take a photo of the softened blend in good light.',
+          'Show it at the visit along with any photo from the day of the cut.',
+          'The two photos make the change easy to see.',
+        ],
+        [
+          'Ask for a refresh, because a barber can usually sharpen the blend quickly when the shape is still there.',
+          'Say whether you want the same cut again or a change.',
+          'Bring a photo of the sharper version.',
+        ],
+        [
+          'Check what has changed before you decide: the sides, the neckline or the top.',
+          'Often only one part needs work, and a short visit covers it.',
+          'Tell your barber which part you noticed.',
+        ],
+        [
+          'Style the top neatly while you wait for the visit, since a tidy top makes a soft blend look calmer.',
+          'Leave the edges alone, because a small slip is hard to hide.',
+          'Plan the refresh once you have a time.',
+        ],
+        [
+          'Ask about switching to a taper if the blend softens faster than you like.',
+          'A taper changes length more gently, so the softening shows less.',
+          'Say how often you plan to visit, and your barber can suggest the better fit.',
+        ],
       ],
     },
     {
       q: 'Does a taper hold its shape longer than a fade?',
       variants: [
-        ['Often, yes, because a taper changes length more gradually and shows less contrast as the hair grows out.', 'A fade usually goes shorter, which makes the softening easier to see.', 'Ask your barber which suits your rhythm.'],
-        ['It depends on your hair and on how short the fade goes, so there is no fixed rule.', 'A very short fade shows new length sooner.', 'Tell your barber how often you plan to visit.'],
-        ['Usually yes, but only by a little.', 'A taper keeps more length around the ears and the neckline, so the change is gentler.', 'Judge it in your own mirror and say what you see.'],
-        ['In most cases, yes, because the softer change in length makes a taper forgiving.', 'A fade is sharper at the start, so it needs a quicker rhythm if you want to keep that look.', 'Choose by the look you like more.'],
-        ['It depends on what you mean by holding its shape, so decide what matters to you.', 'A taper tends to look natural as it grows out, while a fade looks sharpest early on.', 'Say which you value more.'],
-        ['Not always, so ask your barber about your own hair.', 'Thick hair, curly hair and straight hair all show a blend differently.', 'A short chat before the cut saves a guess later.'],
-        ['Yes, a taper usually softens more gently, which makes it a calmer choice if you visit less often.', 'A fade suits a quicker rhythm.', 'Tell your barber which one fits your routine.'],
-        ['A taper is the gentler cut, so it usually looks tidy for longer.', 'A fade is the bolder cut, so it asks for a quicker rhythm.', 'Pick by how often you plan to visit and how sharp you want the sides.'],
-        ['Often it looks tidy for longer, because the change in length is gentler.', 'A fade goes shorter at the bottom, so new length shows sooner.', 'Pick the cut that matches how sharp you like the sides.'],
-        ['Not by a large margin, so choose by look rather than by lasting power.', 'A taper reads softer and a fade reads bolder from the first day.', 'Both need a refresh when the sides start to look fuzzy.'],
-        ['It depends on your hair, because thick, fine and curly hair each show a blend differently.', 'Ask your barber how each cut tends to settle on your head.', 'A short chat before the cut saves a guess later.'],
-        ['Usually yes for the sides, since a taper keeps more length around the ears and the neckline.', 'That makes returning length less obvious.', 'If you want the boldest contrast, a fade is still the choice.'],
+        [
+          'Often, yes, because a taper changes length more gradually and shows less contrast as the hair grows out.',
+          'A fade usually goes shorter, which makes the softening easier to see.',
+          'Ask your barber which suits your rhythm.',
+        ],
+        [
+          'Usually yes, though it depends on your hair and on how short the fade goes.',
+          'A very short fade shows new length sooner.',
+          'Tell your barber how often you plan to visit.',
+        ],
+        [
+          'Usually yes, but only by a little.',
+          'A taper keeps more length around the ears and the neckline, so the change is gentler.',
+          'Judge it in your own mirror and say what you see.',
+        ],
+        [
+          'In most cases, yes, because the softer change in length makes a taper forgiving.',
+          'A fade is sharper at the start, so it needs a quicker rhythm if you want to keep that look.',
+          'Choose by the look you like more.',
+        ],
+        [
+          'Usually yes, though it depends on what you mean by holding its shape.',
+          'A taper tends to look natural as it grows out, while a fade looks sharpest early on.',
+          'Say which you value more.',
+        ],
+        [
+          'Often yes, though not always, so ask your barber about your own hair.',
+          'Thick hair, curly hair and straight hair all show a blend differently.',
+          'A short chat before the cut saves a guess later.',
+        ],
+        [
+          'Yes, a taper usually softens more gently, which makes it a calmer choice if you visit less often.',
+          'A fade suits a quicker rhythm.',
+          'Tell your barber which one fits your routine.',
+        ],
+        [
+          'A taper is the gentler cut, so it usually looks tidy for longer.',
+          'A fade is the bolder cut, so it asks for a quicker rhythm.',
+          'Pick by how often you plan to visit and how sharp you want the sides.',
+        ],
+        [
+          'Often it looks tidy for longer, because the change in length is gentler.',
+          'A fade goes shorter at the bottom, so new length shows sooner.',
+          'Pick the cut that matches how sharp you like the sides.',
+        ],
+        [
+          'Usually yes, but not by a large margin, so choose by look rather than by lasting power.',
+          'A taper reads softer and a fade reads bolder from the first day.',
+          'Both need a refresh when the sides start to look fuzzy.',
+        ],
+        [
+          'Usually yes, though it depends on your hair, because thick, fine and curly hair each show a blend differently.',
+          'Ask your barber how each cut tends to settle on your head.',
+          'A short chat before the cut saves a guess later.',
+        ],
+        [
+          'Usually yes for the sides, since a taper keeps more length around the ears and the neckline.',
+          'That makes returning length less obvious.',
+          'If you want the boldest contrast, a fade is still the choice.',
+        ],
       ],
     },
     {
       q: 'Can you wear a hat or a cap after a fade?',
       variants: [
-        ['Yes, but keep it loose, so it does not press the sides flat.', 'A snug band can push the blend out of shape for a while.', 'Take it off and comb the top back into place.'],
-        ['Yes, and a hat that sits above the ears is a good choice, because pressure around the ears flattens the blend.', 'Check the sides in the mirror after you take it off.', 'Brush the top back into place.'],
-        ['Yes, nothing about a fade stops you wearing a hat.', 'The only things to watch are pressure on the sides and rubbing at the neckline.', 'A loose fit and a quick comb afterwards solve most of it.'],
-        ['It depends on how snug the hat is, so loose is the rule.', 'Tight caps flatten the top and crease the edges.', 'Give the top a little time to settle before you judge the shape.'],
-        ['Yes, and it is a good reason to ask your barber how the cut sits under a cap.', 'Say how often you wear one, so the sides and the top can be planned around it.', 'A little extra length on top can help.'],
-        ['Yes, if you take a moment to check the blend afterwards.', 'Look at the sides and the neckline in the mirror, and comb the top.', 'A mark from a tight band usually settles with a little styling.'],
-        ['Yes, and a loose beanie or a loose cap is the easiest choice.', 'Pull it on and off gently, so the edges are not dragged.', 'Fix the top with a comb before you head out.'],
-        ['Yes, you can, and it is mostly a matter of fit.', 'A hat that sits low and snug presses the sides, while a roomy one leaves the blend alone.', 'Tell your barber if you wear one most days.'],
-        ['Yes, a loose hat is fine.', 'A snug band presses the sides and can make the blend look flatter than it is.', 'Take it off and comb the top before you judge the shape.'],
-        ['Yes, though a roomy cap suits a fade better than a tight one.', 'Tell your barber how often you wear a cap, so the top can be planned around it.', 'A little extra length on top often helps.'],
-        ['Yes, wear it whenever you like, and check the blend afterwards.', 'Look at the sides and the neckline in the mirror.', 'Most marks from a band settle once the top is combed back.'],
-        ['Yes, as long as it sits above the ears and does not rub the neckline.', 'Rubbing at the back can blur the edge sooner.', 'Pull the cap on and off gently, and brush loose hair off the neck.'],
+        [
+          'Yes, but keep it loose, so it does not press the sides flat.',
+          'A snug band can push the blend out of shape for a while.',
+          'Take it off and comb the top back into place.',
+        ],
+        [
+          'Yes, and a hat that sits above the ears is a good choice, because pressure around the ears flattens the blend.',
+          'Check the sides in the mirror after you take it off.',
+          'Brush the top back into place.',
+        ],
+        [
+          'Yes, nothing about a fade stops you wearing a hat.',
+          'The only things to watch are pressure on the sides and rubbing at the neckline.',
+          'A loose fit and a quick comb afterwards solve most of it.',
+        ],
+        [
+          'It depends on how snug the hat is, so loose is the rule.',
+          'Tight caps flatten the top and crease the edges.',
+          'Give the top a little time to settle before you judge the shape.',
+        ],
+        [
+          'Yes, and it is a good reason to ask your barber how the cut sits under a cap.',
+          'Say how often you wear one, so the sides and the top can be planned around it.',
+          'A little extra length on top can help.',
+        ],
+        [
+          'Yes, if you take a moment to check the blend afterwards.',
+          'Look at the sides and the neckline in the mirror, and comb the top.',
+          'A mark from a tight band usually settles with a little styling.',
+        ],
+        [
+          'Yes, and a loose beanie or a loose cap is the easiest choice.',
+          'Pull it on and off gently, so the edges are not dragged.',
+          'Fix the top with a comb before you head out.',
+        ],
+        [
+          'Yes, you can, and it is mostly a matter of fit.',
+          'A hat that sits low and snug presses the sides, while a roomy one leaves the blend alone.',
+          'Tell your barber if you wear one most days.',
+        ],
+        [
+          'Yes, a loose hat is fine.',
+          'A snug band presses the sides and can make the blend look flatter than it is.',
+          'Take it off and comb the top before you judge the shape.',
+        ],
+        [
+          'Yes, though a roomy cap suits a fade better than a tight one.',
+          'Tell your barber how often you wear a cap, so the top can be planned around it.',
+          'A little extra length on top often helps.',
+        ],
+        [
+          'Yes, wear it whenever you like, and check the blend afterwards.',
+          'Look at the sides and the neckline in the mirror.',
+          'Most marks from a band settle once the top is combed back.',
+        ],
+        [
+          'Yes, as long as it sits above the ears and does not rub the neckline.',
+          'Rubbing at the back can blur the edge sooner.',
+          'Pull the cap on and off gently, and brush loose hair off the neck.',
+        ],
       ],
     },
   ],

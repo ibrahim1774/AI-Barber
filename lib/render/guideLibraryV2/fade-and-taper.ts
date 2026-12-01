@@ -13,7 +13,7 @@ const def: GuideDefV2 = {
   blurbs: [
     'Learn the difference between a fade and a taper.',
     'Learn how to ask for a fade or a taper in {place}.',
-    'Plan a first visit to {shop} in {place}.',
+    'Find out how a fade or a taper ends at the neckline and the ears.',
     'See which cut to ask for when you want the sides short.',
     'Read what each cut does at the sides and the neckline.',
     'Pick between a fade and a taper with a few simple questions.',
@@ -27,8 +27,14 @@ const def: GuideDefV2 = {
     'See how a fade and a taper blend the hair, and which suits a tidy everyday cut.',
   ],
   when: 'fade-or-taper',
-  allow: ['fade', 'taper'],
-  svcGuides: ['fade', 'taper'],
+  allow: [
+    'fade',
+    'taper',
+  ],
+  svcGuides: [
+    'fade',
+    'taper',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -41,7 +47,7 @@ const def: GuideDefV2 = {
         [
           'Say you want the sides short and your barber will probably ask one thing back, which is whether you want a fade or a taper.',
           'Both give a smooth change from short to long, so the choice comes down to how short you like the bottom edge.',
-          'Look at the photo you saved, because it usually answers the question.',
+          'Look at a photo you saved, because it usually answers the question.',
         ],
         [
           'Picture the hair at your ears and your neckline.',
@@ -62,7 +68,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Some people ask for a fade when they really want a taper, and the other way round.',
-          'Check the two words against what you see in your photo, and use plain words if the photo is not clear.',
+          'Check the two words against what you see in a photo of the cut you like, and use plain words if it is not clear.',
           'Say how short the sides get at the bottom and how fast the hair gets longer going up.',
           'Then your barber knows exactly what you have in mind.',
         ],
@@ -108,7 +114,7 @@ const def: GuideDefV2 = {
           'Choose the finish you like at the bottom, and the name follows.',
         ],
         [
-          'Your photo is a useful guide to which cut you want.',
+          'A photo of the cut you like is a useful guide to which cut you want.',
           'Look at the sides: if they end with almost no hair, you are looking at a fade, and if some length stays, you are looking at a taper.',
           'Say the name, and add the look in plain words.',
           'Your barber can then match it.',
@@ -129,12 +135,12 @@ const def: GuideDefV2 = {
           'If you mostly want a clean neckline and tidy sides, a taper does the job quietly.',
           'If you want the sides to look noticeably shorter than the top, a fade does it loudly.',
           'Put the choice in terms of volume, soft or loud, and the decision gets easier.',
-          'Check it against your photo.',
+          'Check it against a photo of the cut you like.',
         ],
         [
           'Do not worry if the names still mix together.',
           'A barber works from what you show and describe, not from vocabulary.',
-          'Point to the part of the photo where the short hair ends, and say how short it gets there.',
+          'Point to the part of a photo of the cut you like where the short hair ends, and say how short it gets there.',
           'That is enough for a clear plan.',
         ],
       ],
@@ -203,17 +209,17 @@ const def: GuideDefV2 = {
       h: 'How to ask for one',
       variants: [
         [
-          'Look at your photo and decide whether the bottom of the sides is very short or a little longer.',
+          'Look at a photo of the cut you like and decide whether the bottom of the sides is very short or a little longer.',
           'Tell your barber the word you picked: fade or taper.',
           'Say how high the short part should go.',
           'Describe the top, so the blend matches it.',
           'Check both sides and the back in the mirror before you leave the chair.',
         ],
         [
-          'Sit down and show the photo.',
+          'Sit down and show a photo of the cut you like.',
           'Point to the place where the short hair meets the longer hair.',
           'Say if you want that change to be soft or strong.',
-          'Ask your barber to say the plan back to you.',
+          'Ask your barber to say your request back to you.',
         ],
         [
           'Pick the length for the top first.',
@@ -225,12 +231,12 @@ const def: GuideDefV2 = {
           'Say a quick word on how you wear your hair most mornings.',
           'Say whether you want the change to start low, mid or high.',
           'Ask your barber what suits your head shape.',
-          'Agree the plan before the clippers come out.',
+          'Agree a plan before the clippers come out.',
           'Speak up if you want the edges left a little longer.',
         ],
         [
           'Describe the sides and the back in your own words.',
-          'Add the word fade or taper, then say what you like about the photo.',
+          'Add the word fade or taper to a photo of a cut you like, and say what you like about it.',
           'Watch the mirror as the blend takes shape.',
           'Say so if you want a touch shorter, and the barber can adjust while the clippers are still out.',
         ],
@@ -241,7 +247,7 @@ const def: GuideDefV2 = {
           'Check the hairline and the neckline at the end.',
         ],
         [
-          'Look at the sides in your photo, and note how short they get at the bottom.',
+          'Look at the sides in a photo of the cut you like, and note how short they get at the bottom.',
           'Decide whether that looks like a fade or a taper.',
           'Say the name when you sit down, and add the length in plain words.',
           'Ask your barber to confirm the blend before the cutting starts.',
@@ -263,11 +269,11 @@ const def: GuideDefV2 = {
           'Say the length you want for the top.',
           'Say the length at the bottom of the sides.',
           'Ask your barber to explain what a fade or a taper would do between the two.',
-          'Choose the blend that matches the look in your photo.',
+          'Choose the blend that matches the look in a photo of the cut you like.',
           'Look at the final result from the side and the back.',
         ],
         [
-          'Open with the photo, and point at the sides.',
+          'Open with a photo of the cut you like, and point at the sides.',
           'Say how short you want the neckline.',
           'Ask whether a low, mid or high blend fits the photo.',
           'Watch the cut take shape in the mirror.',
@@ -281,7 +287,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Choose the top first: how long it stays and how you style it.',
-          'Look at the sides in your photo, and decide if the bottom looks close or soft.',
+          'Look at the sides in a photo of the cut you like, and decide if the bottom looks close or soft.',
           'Sit down and say the top length, then the word fade or taper.',
           'Ask your barber to explain where the blend will begin.',
           'Check both sides in the mirror before you stand up.',
@@ -344,7 +350,7 @@ const def: GuideDefV2 = {
         [
           'Read the {link:contact} page if you want to ask a question before the visit.',
           'Decide how short the bottom edge of the sides should be.',
-          'Bring your photo along.',
+          'Bring a photo of the cut you like along.',
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
@@ -413,7 +419,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The {link:services} page lists what you can ask for in {place}.',
-          'Choose the cut that matches your photo.',
+          'Choose the cut that matches a photo you saved.',
           'Say your choice and the top length when you sit down.',
         ],
       ],
@@ -444,7 +450,7 @@ const def: GuideDefV2 = {
         [
           'Treat the first visit as a test and make notes on what you liked.',
           'Next time, you can ask for a little shorter or a little longer.',
-          'A barber can adjust the plan the moment you say what you think.',
+          'A barber can adjust your request the moment you say what you think.',
         ],
         [
           'Say what you want in plain words and add the name of the cut.',
@@ -502,7 +508,7 @@ const def: GuideDefV2 = {
           'Ask your barber what to expect with your hair.',
         ],
         [
-          'Do not be shy about asking for a lighter blend than your photo shows.',
+          'Do not be shy about asking for a lighter blend than a photo of the cut you like shows.',
           'Hair responds differently on each head, and a softer version is a gentle first step.',
           'You can ask for more at the next visit.',
         ],
@@ -518,14 +524,46 @@ const def: GuideDefV2 = {
     {
       q: 'What is the difference between a fade and a taper?',
       variants: [
-        ['A taper keeps some length at the bottom of the sides and the neckline, so it looks soft.', 'A fade goes much shorter at the bottom, so the contrast with the top is stronger.', 'Both blend short hair into longer hair.'],
-        ['The difference is how short the hair gets at the bottom.', 'A taper gets a little shorter as it goes down, and a fade gets a lot shorter.', 'Show a photo to make it clear.'],
-        ['Think of a taper as a gentle slope and a fade as a steeper slope.', 'The slope changes how sharp the cut looks.', 'Ask your barber to show you the difference in the mirror.'],
-        ['A fade is shorter and bolder, and a taper is longer and calmer.', 'Both start at the sides and move up the head.', 'Pick the cut that matches how short you like the sides.'],
-        ['The main difference shows as the hair grows out.', 'A taper keeps a tidy look for longer, while a fade shows a clear change once the hair gets longer.', 'Ask your barber what suits your hair.'],
-        ['The names overlap a little, so describe the look as well.', 'Say how short the bottom goes and where the short part ends.', 'Then you will get the cut you picture.'],
-        ['A fade takes the hair down to very little at the bottom, and a taper stops well before that.', 'The result is a sharper edge with a fade and a softer edge with a taper.', 'Both can sit under a short or a long top.'],
-        ['One difference is the finish at the neckline: a fade usually ends close, and a taper leaves a little length.', 'Another is the contrast with the top, which is stronger with a fade.', 'Point to both in a photo if you can.'],
+        [
+          'A taper keeps some length at the bottom of the sides and the neckline, so it looks soft.',
+          'A fade goes much shorter at the bottom, so the contrast with the top is stronger.',
+          'Both blend short hair into longer hair.',
+        ],
+        [
+          'The difference is how short the hair gets at the bottom.',
+          'A taper gets a little shorter as it goes down, and a fade gets a lot shorter.',
+          'Show a photo to make it clear.',
+        ],
+        [
+          'Think of a taper as a gentle slope and a fade as a steeper slope.',
+          'The slope changes how sharp the cut looks.',
+          'Ask your barber to show you the difference in the mirror.',
+        ],
+        [
+          'A fade is shorter and bolder, and a taper is longer and calmer.',
+          'Both start at the sides and move up the head.',
+          'Pick the cut that matches how short you like the sides.',
+        ],
+        [
+          'The main difference is how each one looks as the hair grows out.',
+          'A taper keeps a tidy look for longer, while a fade shows a clear change once the hair gets longer.',
+          'Ask your barber what suits your hair.',
+        ],
+        [
+          'A fade goes shorter than a taper, though the names overlap a little, so describe the look as well.',
+          'Say how short the bottom goes and where the short part ends.',
+          'Then you will get the cut you picture.',
+        ],
+        [
+          'A fade takes the hair down to very little at the bottom, and a taper stops well before that.',
+          'The result is a sharper edge with a fade and a softer edge with a taper.',
+          'Both can sit under a short or a long top.',
+        ],
+        [
+          'One difference is the finish at the neckline: a fade usually ends close, and a taper leaves a little length.',
+          'Another is the contrast with the top, which is stronger with a fade.',
+          'Point to both in a photo if you can.',
+        ],
         [
           'A fade ends very short at the bottom, and a taper ends a little longer.',
           'Both then lengthen as they rise up the head.',
@@ -561,21 +599,53 @@ const def: GuideDefV2 = {
     {
       q: 'Which is easier to keep tidy, a fade or a taper?',
       variants: [
-        ['A taper is usually easier to keep tidy, because the change is gentle.', 'A fade looks sharpest straight after the cut.', 'Plan the next visit when the shape starts to look soft.'],
-        ['A taper is the easier choice, because a fade shows the difference as soon as the hair starts to grow out.', 'A soft edge hides small changes better than a sharp edge.', 'Ask your barber how often to come back for your style.'],
-        ['It depends how short the sides are and how you like the edges.', 'Short sides show the shape fade more quickly.', 'Look in the mirror and decide when the cut no longer looks the way you like.'],
-        ['Neither is hard, but a fade needs more regular visits to keep its sharp edge.', 'A taper gives you more room.', 'Say how often you plan to visit, and your barber can choose a blend to match.'],
-        ['Think about how often you want to go back, because that decides the answer.', 'If you like to visit often, a fade is fine, and if you like a slower rhythm, a taper is easier.', 'Tell your barber which rhythm suits you.'],
-        ['A taper, in most cases, because the neckline and the area near the ears lose their tidy look more slowly.', 'Both cuts soften in those spots first.', 'A quick tidy there can keep the shape for longer, if your barber agrees.'],
-        ['The answer depends on the contrast: a fade has more contrast, and more contrast shows change sooner.', 'A taper has less contrast, so the change hides better.', 'Pick the contrast that suits how often you visit.'],
-        ['A taper asks for less upkeep, and a fade asks for a steadier rhythm of visits.', 'Check the sides and the neckline in the mirror to judge which you need.', 'Ask your barber to explain what your hair does as it grows out.'],
+        [
+          'A taper is usually easier to keep tidy, because the change is gentle.',
+          'A fade looks sharpest straight after the cut.',
+          'Plan the next visit when the shape starts to look soft.',
+        ],
+        [
+          'A taper is the easier choice, because a fade shows the difference as soon as the hair starts to grow out.',
+          'A soft edge hides small changes better than a sharp edge.',
+          'Ask your barber how often to come back for your style.',
+        ],
+        [
+          'A taper is usually easier, though it depends on how short the sides are and how you like the edges.',
+          'Short sides show the shape fade more quickly.',
+          'Look in the mirror and decide when the cut no longer looks the way you like.',
+        ],
+        [
+          'Neither is hard, but a fade needs more regular visits to keep its sharp edge.',
+          'A taper gives you more room.',
+          'Say how often you plan to visit, and your barber can choose a blend to match.',
+        ],
+        [
+          'A taper is usually easier, though how often you want to go back decides the answer.',
+          'If you like to visit often, a fade is fine, and if you like a slower rhythm, a taper is easier.',
+          'Tell your barber which rhythm suits you.',
+        ],
+        [
+          'A taper, in most cases, because the neckline and the area near the ears lose their tidy look more slowly.',
+          'Both cuts soften in those spots first.',
+          'A quick tidy there can keep the shape for longer, if your barber agrees.',
+        ],
+        [
+          'The answer depends on the contrast: a fade has more contrast, and more contrast shows change sooner.',
+          'A taper has less contrast, so the change hides better.',
+          'Pick the contrast that suits how often you visit.',
+        ],
+        [
+          'A taper asks for less upkeep, and a fade asks for a steadier rhythm of visits.',
+          'Check the sides and the neckline in the mirror to judge which you need.',
+          'Ask your barber to explain what your hair does as it grows out.',
+        ],
         [
           'A taper is usually the easier of the two, because its soft edge hides small changes.',
           'A fade looks its sharpest right after the cut and shows the change sooner.',
           'Tell your barber how often you plan to visit.',
         ],
         [
-          'It depends on how you like the edges.',
+          'A taper is usually easier, though it depends on how you like the edges.',
           'If you like them crisp, a fade needs more frequent visits, and if you like a relaxed look, a taper copes well.',
           'Think about your own habits.',
         ],
@@ -590,8 +660,8 @@ const def: GuideDefV2 = {
           'A fade is the better pick if you do not mind coming back to keep the edge sharp.',
         ],
         [
-          'Look at the neckline and the area near the ears, because those spots show the change first.',
-          'A taper keeps them looking tidy for longer, and a fade shows the change more clearly.',
+          'A taper is usually easier, because the neckline and the area near the ears show the change first on a fade.',
+          'A taper keeps those spots tidy for longer, and a fade shows the change more clearly.',
           'Ask for a quick tidy there when the edge looks soft.',
         ],
         [
@@ -604,21 +674,53 @@ const def: GuideDefV2 = {
     {
       q: 'Should you ask for a fade or a taper on your first visit?',
       variants: [
-        ['If you are unsure, start with a taper.', 'It is easy to go shorter next time.', 'Tell your barber you want to see how it feels first.'],
-        ['Ask your barber which blend suits your hair and your head shape.', 'Then show a photo to check you are on the same page.', 'Say what you like about the photo.'],
-        ['Choose the blend that matches your photo.', 'If the photo has very short sides, say fade, and if the sides look softer, say taper.', 'Add a few words on the length.'],
-        ['Think about how you wear your hair from one morning to the next.', 'If you wear a cap or a helmet, say so, because it affects how the sides sit.', 'Then pick the blend that suits you.'],
-        ['You can ask for both words in one sentence.', 'Say you want a soft blend, and ask whether a fade or a taper suits it.', 'Your barber can answer straight away.'],
-        ['A first visit is a good time for a question.', 'Ask what each cut would look like on you.', 'Pick the cut that sounds right, and ask for a change at any point.'],
-        ['Usually a taper is a calm first choice, because the sides stay a little longer.', 'A fade is fine if your photo shows very short sides.', 'Tell your barber which look you are aiming for.'],
-        ['It depends on the look you want, so begin with the photo.', 'Point to the sides, and say how short the bottom should be.', 'Ask your barber to pick the blend that matches.'],
+        [
+          'If you are unsure, start with a taper.',
+          'It is easy to go shorter next time.',
+          'Tell your barber you want to see how it feels first.',
+        ],
+        [
+          'Ask your barber which blend suits your hair and your head shape.',
+          'Then show a photo to check you are on the same page.',
+          'Say what you like about the photo.',
+        ],
+        [
+          'Choose the blend that matches a photo of the cut you like.',
+          'If the photo has very short sides, say fade, and if the sides look softer, say taper.',
+          'Add a few words on the length.',
+        ],
+        [
+          'Ask for the one that fits how you wear your hair from one morning to the next.',
+          'If you wear a cap or a helmet, say so, because it affects how the sides sit.',
+          'Then pick the blend that suits you.',
+        ],
+        [
+          'Either works, and you can ask for both words in one sentence.',
+          'Say you want a soft blend, and ask whether a fade or a taper suits it.',
+          'Your barber can answer straight away.',
+        ],
+        [
+          'Either is fine, and a first visit is a good time for a question.',
+          'Ask what each cut would look like on you.',
+          'Pick the cut that sounds right, and ask for a change at any point.',
+        ],
+        [
+          'Usually a taper is a calm first choice, because the sides stay a little longer.',
+          'A fade is fine if a photo of the cut you like shows very short sides.',
+          'Tell your barber which look you are aiming for.',
+        ],
+        [
+          'It depends on the look you want, so begin with a photo of the cut you like.',
+          'Point to the sides, and say how short the bottom should be.',
+          'Ask your barber to pick the blend that matches.',
+        ],
         [
           'A taper is the gentle choice for a first visit, because you can go shorter next time.',
-          'If your photo shows very short sides, ask for a fade instead.',
+          'If a photo of the cut you like shows very short sides, ask for a fade instead.',
           'Say which look you are aiming for.',
         ],
         [
-          'Ask for the one that matches your photo.',
+          'Ask for the one that matches a photo of the cut you like.',
           'Point to the sides, and tell your barber how short the bottom should look.',
           'If you are unsure, ask for a suggestion.',
         ],
@@ -633,7 +735,7 @@ const def: GuideDefV2 = {
           'Then pick the one that feels right.',
         ],
         [
-          'Let your lifestyle decide.',
+          'Let your lifestyle decide, and a taper is the calmer place to start.',
           'If you want a tidy everyday look, ask for a taper, and if you want a sharper look, ask for a fade.',
           'Mention a cap or a helmet if you wear one.',
         ],
@@ -647,14 +749,46 @@ const def: GuideDefV2 = {
     {
       q: 'How short does a fade go compared with a taper?',
       variants: [
-        ['A fade usually goes much shorter at the bottom than a taper does.', 'A taper keeps a little length at the neckline and the ears.', 'Say how short you want the very bottom, and your barber can match it.'],
-        ['It depends on the height you choose, because a low fade stays near the ears and a high fade climbs the head.', 'A taper usually stays low.', 'Use low, mid or high to show where the short part should stop.'],
-        ['A fade goes down to very little at the lowest point, and a taper stops at a longer length.', 'A number one or two guard is one way to describe the bottom edge.', 'Ask your barber which guard was used, so you can repeat the cut.'],
-        ['The bottom of a fade is close, and the bottom of a taper is soft.', 'The top can stay the same length in both cases.', 'Show a photo so the length is easy to see.'],
-        ['A fade goes shorter than a taper, but the exact length is up to you.', 'Say close, short or a little longer to show how far you want it to go.', 'Ask your barber to check the length in the mirror as the cut goes on.'],
-        ['The short part of a fade can drop to very little at the bottom, while a taper stops at a longer length.', 'Point to the area near the ears in a photo.', 'Ask for the sides to stay a little longer if you want a softer finish.'],
-        ['The honest answer is that it varies from barber to barber, so describe the length you want.', 'Fade and taper are names for the blend, not exact lengths.', 'Add a guard number or plain words, and the plan is clear.'],
-        ['A fade can be as short as your barber can take it, and a taper stops earlier.', 'Say how short you want the neckline, and ask your barber to confirm it.', 'You can always go shorter on a later visit.'],
+        [
+          'A fade usually goes much shorter at the bottom than a taper does.',
+          'A taper keeps a little length at the neckline and the ears.',
+          'Say how short you want the very bottom, and your barber can match it.',
+        ],
+        [
+          'It depends on the height you choose, because a low fade stays near the ears and a high fade climbs the head.',
+          'A taper usually stays low.',
+          'Use low, mid or high to show where the short part should stop.',
+        ],
+        [
+          'A fade goes down to very little at the lowest point, and a taper stops at a longer length.',
+          'A number one or two guard is one way to describe the bottom edge.',
+          'Ask your barber which guard was used, so you can repeat the cut.',
+        ],
+        [
+          'The bottom of a fade is close, and the bottom of a taper is soft.',
+          'The top can stay the same length in both cases.',
+          'Show a photo so the length is easy to see.',
+        ],
+        [
+          'A fade goes shorter than a taper, but the exact length is up to you.',
+          'Say close, short or a little longer to show how far you want it to go.',
+          'Ask your barber to check the length in the mirror as the cut goes on.',
+        ],
+        [
+          'The short part of a fade can drop to very little at the bottom, while a taper stops at a longer length.',
+          'Point to the area near the ears in a photo.',
+          'Ask for the sides to stay a little longer if you want a softer finish.',
+        ],
+        [
+          'The honest answer is that it varies from barber to barber, so describe the length you want.',
+          'Fade and taper are names for the blend, not exact lengths.',
+          'Add a guard number or plain words, and your request is clear.',
+        ],
+        [
+          'A fade can be as short as your barber can take it, and a taper stops earlier.',
+          'Say how short you want the neckline, and ask your barber to confirm it.',
+          'You can always go shorter on a later visit.',
+        ],
         [
           'A fade usually ends much shorter than a taper at the very bottom.',
           'The exact length depends on your barber and your request.',
@@ -678,10 +812,10 @@ const def: GuideDefV2 = {
         [
           'Think of it as two settings for the bottom edge: very short for a fade and slightly longer for a taper.',
           'The top can stay as long as you like with either.',
-          'Ask your barber to confirm the plan before cutting.',
+          'Ask your barber to confirm your request before cutting.',
         ],
         [
-          'That depends on the look you picked and on your barber\'s method.',
+          'A fade goes shorter than a taper, though how much depends on the look you picked and on your barber\'s method.',
           'Ask for the sides a little longer than you think you want, because shorter is easy to add later.',
           'Check the length in the mirror part of the way through.',
         ],
@@ -690,14 +824,46 @@ const def: GuideDefV2 = {
     {
       q: 'Can you ask for a fade or a taper with a longer top?',
       variants: [
-        ['Yes, both work with a longer top, and many people ask for that mix.', 'Say how long you want the top, and how short the sides should go.', 'Ask your barber how to blend the two.'],
-        ['Yes, a longer top looks strong against a fade, and a taper suits a top you comb or part.', 'Describe how you style the top.', 'Show a photo with the same mix.'],
-        ['Yes, and the blend is what joins the top to the sides.', 'Say where the long hair should end and the short hair should begin.', 'Ask your barber to check the join in the mirror.'],
-        ['Yes, a longer top works with either blend, and the choice depends on contrast.', 'A fade makes a bold step down, and a taper makes a gentle step.', 'Ask for the one that matches your style.'],
-        ['Yes, as long as you say how long the top should stay.', 'Mention if you part it, comb it back or leave it loose.', 'A photo helps your barber plan the blend.'],
-        ['Yes, a longer top is a normal request with either cut.', 'Say how much length to keep, and how you wear it.', 'Check the sides and the top together in the mirror.'],
-        ['Yes, and the top can stay as long as you like.', 'The blend only affects the sides and the back.', 'Say where the blend should meet the top.'],
-        ['Yes, and a taper is a good place to start if you are unsure.', 'A fade fits if you want a stronger contrast.', 'Show a photo and ask which suits your hair type.'],
+        [
+          'Yes, both work with a longer top, and a barber can blend the two.',
+          'Say how long you want the top, and how short the sides should go.',
+          'Ask your barber how to blend the two.',
+        ],
+        [
+          'Yes, a longer top looks strong against a fade, and a taper suits a top you comb or part.',
+          'Describe how you style the top.',
+          'Show a photo with the same mix.',
+        ],
+        [
+          'Yes, and the blend is what joins the top to the sides.',
+          'Say where the long hair should end and the short hair should begin.',
+          'Ask your barber to check the join in the mirror.',
+        ],
+        [
+          'Yes, a longer top works with either blend, and the choice depends on contrast.',
+          'A fade makes a bold step down, and a taper makes a gentle step.',
+          'Ask for the one that matches your style.',
+        ],
+        [
+          'Yes, as long as you say how long the top should stay.',
+          'Mention if you part it, comb it back or leave it loose.',
+          'A photo helps your barber plan the blend.',
+        ],
+        [
+          'Yes, a longer top is a normal request with either cut.',
+          'Say how much length to keep, and how you wear it.',
+          'Check the sides and the top together in the mirror.',
+        ],
+        [
+          'Yes, and the top can stay as long as you like.',
+          'The blend only affects the sides and the back.',
+          'Say where the blend should meet the top.',
+        ],
+        [
+          'Yes, and a taper is a good place to start if you are unsure.',
+          'A fade fits if you want a stronger contrast.',
+          'Show a photo and ask which suits your hair type.',
+        ],
         [
           'Yes, a longer top works well with a fade or a taper.',
           'Say how long you want the top, and how you style it.',

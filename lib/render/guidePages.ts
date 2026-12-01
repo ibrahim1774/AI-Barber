@@ -557,8 +557,12 @@ function v2Ok(tpl: string, def: GuideDefV2, kind: 'sentence' | 'question' | 'hea
   if (v === undefined) { v = guideV2SentenceProblems(tpl, def.allow, def.allowTools ?? [], kind).length === 0; v2Memo.set(k, v); }
   return v;
 }
-const v2Resolve = (env: CopyEnv, tpl: string, def: GuideDefV2, kind: 'sentence' | 'question' | 'heading'): Seg[] | null =>
-  v2Ok(tpl, def, kind) ? resolveSentence(env, tpl, def.allow, null, true, def.allowTools ?? []) : null;
+/** Can a sentence that sends the reader to the shop be printed? Only when the site can say where it is: an address, or a Location page. */
+const hasWhere = (env: CopyEnv): boolean => !!env.lenient || !!plainText(env.d.contact?.address) || !!env.links.location;
+const v2Resolve = (env: CopyEnv, tpl: string, def: GuideDefV2, kind: 'sentence' | 'question' | 'heading'): Seg[] | null => {
+  if (/\{shop\}/.test(tpl) && !hasWhere(env)) return null; // "Find the way to {shop}" never without a place to find it
+  return v2Ok(tpl, def, kind) ? resolveSentence(env, tpl, def.allow, null, true, def.allowTools ?? []) : null;
+};
 
 /** The order the wordings are tried in: the picked one, then the rest (the data decides which resolve, never the seed). */
 const tryOrder = (first: number, n: number): number[] => [first, ...Array.from({ length: n }, (_, i) => i).filter((i) => i !== first)];
@@ -567,6 +571,7 @@ const tryOrder = (first: number, n: number): number[] => [first, ...Array.from({
 function v2Line(env: CopyEnv, d: SeededSite, key: string, list: readonly string[] | undefined, def: GuideDefV2, kind: 'sentence' | 'heading', max: number): string {
   if (!list?.length) return '';
   for (const i of tryOrder(guideVariant(d, key, list.length), list.length)) {
+    if (/\{shop\}/.test(list[i])) continue; // a title, a blurb or a description is never a navigation line
     const segs = v2Resolve(env, list[i], def, kind);
     const text = segs ? segsText(segs).replace(/\s+/g, ' ').trim() : '';
     if (text && Array.from(text).length <= max) return text;
@@ -765,6 +770,10 @@ export const INDEX_EXTRA_MAX = 3;
 
 /** Does this topic match one of the shop's real services? Through the topic's `svcGuides` (structuralGuide ids of the services it links to) or its `when` condition. General topics match nothing. */
 export function topicMatchesServices(d: Pick<WebsiteData, 'services'>, id: GuidePageId): boolean {
+  const titles = (Array.isArray(d.services) ? d.services : []).map((s) => plainText(s?.title)).filter(Boolean);
+  // A topic about one thing needs a service about that thing (strict, by service names): beard topics a beard service (never just a shave), long hair a long-hair / scissor service.
+  const strict = STRICT_SERVICE_TITLE[id];
+  if (strict) return titles.some((t) => strict.test(t));
   const seen = serviceGuideIds(d);
   const def2 = GUIDE_LIBRARY_V2[id];
   const sg = def2?.svcGuides?.length ? def2.svcGuides : LEGACY_LINK_SETS[id];
@@ -773,9 +782,15 @@ export function topicMatchesServices(d: Pick<WebsiteData, 'services'>, id: Guide
   if (when === 'fade-or-taper') return seen.has('fade') || seen.has('taper');
   if (when === 'kids-cut') return seen.has('kids-cut');
   if (when === 'shave') return seen.has('shave');
-  if (when === 'beard-service') return hasBeardService(d);
   return false;
 }
+
+/** Topics that need a service of their own kind to be indexable. */
+const BEARD_TITLE = /\bbeard\b|\bgoatee\b|\bmou?stache\b/i;
+const STRICT_SERVICE_TITLE: Partial<Record<GuidePageId, RegExp>> = {
+  'beard-care-basics': BEARD_TITLE, 'beard-trim-prep': BEARD_TITLE, 'beard-trim-tutorial': BEARD_TITLE,
+  'long-hair-shape': /\blong\b|\bscissor|\bshears?\b/i,
+};
 
 /**
  * Which guides of a STAMPED site are indexable (owner decision 2026-11-30, final): every guide the owner edited with their own text (copy["guides.<id>.*"]), PLUS at most INDEX_EXTRA_MAX others,

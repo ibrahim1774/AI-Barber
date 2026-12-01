@@ -20,13 +20,16 @@ const def: GuideDefV2 = {
   ],
   descriptions: [
     'Read a short description of each of the common hairstyles, from the crew cut to the caesar, before a visit.',
-    'Once you have picked a style, plan the trip to {shop} in {place}.',
+    'Read what a few classic styles mean, so you can pick one and describe it clearly.',
     'Learn what a side part, a quiff and a textured crop look like and how to ask for one.',
     'A plain guide to classic hairstyles, with a sentence on each one.',
     'Pick a style, then show it to your barber in {place}.',
     'If you are not sure what to ask for, read what each classic hairstyle means.',
   ],
-  allow: ['fade', 'taper'],
+  allow: [
+    'fade',
+    'taper',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -38,7 +41,7 @@ const def: GuideDefV2 = {
         [
           'If you cannot decide on a style, start with how much time you want to spend on it each morning.',
           'Some cuts take a comb and a quick pass, and others need a little more effort with a dryer.',
-          'Read the list below, and keep the styles that match the way you like to get ready.',
+          'Read the styles below, and keep the ones that match the way you like to get ready.',
         ],
         [
           'Hairstyle names are a shortcut for a bundle of choices: the length on top, the shape of the sides and the way it all blends.',
@@ -57,7 +60,7 @@ const def: GuideDefV2 = {
           'The ideas below show some of the classic pairings, so you can mix and match when you talk to your barber.',
         ],
         [
-          'Plenty of people sit down with a photo and no name for the cut.',
+          'A photo is a fine start when you do not know the name of the cut.',
           'That works fine, and it works even better when you also know the word for the style.',
           'Read through the styles below, and say the name along with the photo next time you are in the chair.',
         ],
@@ -84,12 +87,12 @@ const def: GuideDefV2 = {
         [
           'Most hairstyles are a mix of three things: the length on top, the shape of the sides and the way the hair is styled.',
           'A buzz cut skips the third, and a pompadour leans on all three.',
-          'Read the list, then say which parts appeal to you.',
+          'Read the styles below, then say which parts appeal to you.',
         ],
         [
           'Think about where you will wear the cut: at work, at the gym, out with friends.',
           'Some styles stay neat with little effort, and others want a little styling time.',
-          'The list below shows what each style asks for.',
+          'The styles below show what each one asks for.',
         ],
         [
           'Start with the sides, because they decide most of what a style looks like.',
@@ -104,11 +107,11 @@ const def: GuideDefV2 = {
         [
           'Some styles are about neatness and others are about movement.',
           'A crew cut or a caesar stays tidy with almost no effort, and a quiff or a pompadour has more shape and needs more care.',
-          'Decide which kind you want before you read the list.',
+          'Decide which kind you want before you read the styles below.',
         ],
         [
           'Your hair is part of the choice, because the same style looks different on straight, wavy and curly hair.',
-          'The list below describes each classic in its simplest form.',
+          'The styles below describe each classic in its simplest form.',
           'Your barber can then adjust it for the way your hair behaves.',
         ],
         [
@@ -213,8 +216,8 @@ const def: GuideDefV2 = {
           'Check the mirror at the end and decide whether to go further next visit.',
         ],
         [
-          'Read the list and mark any style that sounds right.',
-          'Narrow the list to a few that fit your hair and your routine.',
+          'Read through the styles and mark any that sound right.',
+          'Narrow them to a few that fit your hair and your routine.',
           'Show a photo of the style when you sit down, and say what you like about it.',
           'Ask how to style the cut at home.',
         ],
@@ -237,11 +240,11 @@ const def: GuideDefV2 = {
           'Check the mirror from the front and the sides before you stand up.',
         ],
         [
-          'Pick the style that interests you most from the list.',
+          'Pick the style that interests you most from the styles you have read.',
           'Look for a photo that shows the style on hair like yours.',
           'Show the photo and say which parts you like.',
           'Ask your barber to explain any difference between the photo and your hair.',
-          'Confirm the plan before the cutting starts.',
+          'Confirm your request before the cutting starts.',
         ],
         [
           'Write down the style name and a few words that describe the length.',
@@ -281,10 +284,10 @@ const def: GuideDefV2 = {
           'Bring the photo and tell your barber how much time you want to spend each morning.',
         ],
         [
-          'Look at the list and rule out any style that needs more length than you have.',
+          'Look through the styles and rule out any that need more length than you have.',
           'Choose between the styles that remain, using a photo of each.',
           'Show both photos to your barber and ask which one suits your hair.',
-          'Agree on the plan before the cut starts.',
+          'Agree on your request before the cut starts.',
         ],
         [
           'Decide which part of a style matters most to you: the sides, the top or the finish.',
@@ -344,7 +347,7 @@ const def: GuideDefV2 = {
           'Find the way to {shop}.',
           'The {link:hours} page lists the times to choose from.',
           'Pick the style first, then list the details you want to change.',
-          'Ask your barber to confirm the plan before the cutting starts.',
+          'Ask your barber to confirm your request before the cutting starts.',
         ],
         [
           'Read the {svc:taper} page if you want the sides to blend softly.',
@@ -352,7 +355,7 @@ const def: GuideDefV2 = {
           'Bring a photo of the style you like.',
         ],
         [
-          'The {link:services} page lists the cuts, so look through the list before you choose a style.',
+          'The {link:services} page lists the cuts, so look through the page before you choose a style.',
           'Keep the {link:location} page handy for the way back to {shop}.',
           'Say the name of the style when you sit down.',
         ],
@@ -379,14 +382,14 @@ const def: GuideDefV2 = {
         ],
         [
           'Plan a first visit to {shop}.',
-        'Look through the {link:services} page to see which cuts are listed.',
+          'Look through the {link:services} page to see which cuts are listed.',
           'Pick a style from this page, or two if you cannot decide.',
           'Show your barber a photo of each and ask which suits your hair.',
         ],
         [
           'Look for {shop} at {address}.',
           'Bring a photo of the style, and a photo of a style you do not want.',
-          'A clear yes and a clear no make the plan quicker.',
+          'A clear yes and a clear no make your request quicker.',
         ],
         [
           'Questions about a style can go through the {link:contact} page.',
@@ -431,12 +434,12 @@ const def: GuideDefV2 = {
         [
           'Say the name of the style, show a photo, and describe the length in plain words.',
           'Those three together leave very little room for a mix-up.',
-          'Ask your barber to repeat the plan back to you.',
+          'Ask your barber to repeat your request back to you.',
         ],
         [
           'A style is a starting point, and your hair decides how close you get.',
           'Cowlicks, density and texture all change the result.',
-          'Ask your barber what will look different from the photo.',
+          'Ask your barber what will look different from a photo.',
         ],
         [
           'A style that still looks tidy when you skip the styling is a dependable choice.',
@@ -500,86 +503,326 @@ const def: GuideDefV2 = {
     {
       q: 'What is the easiest hairstyle to keep up?',
       variants: [
-        ['A buzz cut is the easiest, because it is one length all over and needs no styling.', 'A crew cut comes next, with a little more length on top to comb.', 'Ask your barber which suits your hair.'],
-        ['The easiest style is the one you do not have to think about each morning.', 'That is often a short crew cut or a caesar, with a simple comb through.', 'Say how much time you want to spend on your hair.'],
-        ['Short styles tend to need the least work, because there is little hair to move around.', 'A buzz cut sits at the top of that list.', 'Longer styles need more time with a dryer and a comb.'],
-        ['A side part or a textured crop is a common low-effort choice, because it works with the natural fall of the hair.', 'Look for a style that sits well without much effort.', 'Ask about the options before you decide.'],
-        ['It depends on how much time you want to spend, so think about your mornings first.', 'A style that takes a quick comb is easier than a style that needs lifting and shaping.', 'Tell your barber how long you want to spend on it.'],
-        ['The easiest style to keep up is usually a short, even one.', 'Even then, the edges look sharper when you visit regularly.', 'Ask how often to come back for the style you pick.'],
-        ['A short, even style like a buzz cut or a crew cut asks for the least styling, and that makes it the easiest to keep up.', 'Ask your barber how the edges look as the hair grows out.', 'Choose the length that makes you comfortable.'],
-        ['It depends on your hair type, because the easiest style is the style that works with how your hair falls.', 'Straight hair suits a caesar or a side part, and curly hair suits a textured crop.', 'Ask your barber what sits easily on your hair.'],
-        ['Usually a short crew cut, because it needs little more than a comb.', 'The sides stay close and the top is long enough to lie flat without effort.', 'Ask your barber how long to leave the top.'],
-        ['The one that matches how your hair already falls, because you will not fight it each morning.', 'Straight hair often suits a side part, and wavy hair suits a textured crop.', 'Show your barber how your hair sits when it is dry.'],
-        ['Any short style with a simple shape is easy, and the simpler the shape the easier the upkeep.', 'A buzz cut, a caesar or a crew cut fit that description.', 'Tell your barber that low effort matters to you.'],
-        ['A style with no parting or sweep to maintain is the easiest.', 'Cuts that stand on their own, like a buzz cut, forgive a missed comb.', 'Longer styles that need a parting or a sweep ask for a little more attention.'],
+        [
+          'A buzz cut is the easiest, because it is one length all over and needs no styling.',
+          'A crew cut comes next, with a little more length on top to comb.',
+          'Ask your barber which suits your hair.',
+        ],
+        [
+          'The easiest style is the one you do not have to think about each morning.',
+          'That is often a short crew cut or a caesar, with a simple comb through.',
+          'Say how much time you want to spend on your hair.',
+        ],
+        [
+          'Short styles tend to need the least work, because there is little hair to move around.',
+          'A buzz cut sits at the top of the short styles.',
+          'Longer styles need more time with a dryer and a comb.',
+        ],
+        [
+          'A side part or a textured crop is a common low-effort choice, because it works with the natural fall of the hair.',
+          'Look for a style that sits well without much effort.',
+          'Ask about the options before you decide.',
+        ],
+        [
+          'A short, simple style is the easiest, though how much time you want to spend decides the rest.',
+          'A style that takes a quick comb is easier than a style that needs lifting and shaping.',
+          'Tell your barber how long you want to spend on it.',
+        ],
+        [
+          'The easiest style to keep up is usually a short, even one.',
+          'Even then, the edges look sharper when you visit regularly.',
+          'Ask how often to come back for the style you pick.',
+        ],
+        [
+          'A short, even style like a buzz cut or a crew cut asks for the least styling, and that makes it the easiest to keep up.',
+          'Ask your barber how the edges look as the hair grows out.',
+          'Choose the length that makes you comfortable.',
+        ],
+        [
+          'It depends on your hair type, because the easiest style is the style that works with how your hair falls.',
+          'Straight hair suits a caesar or a side part, and curly hair suits a textured crop.',
+          'Ask your barber what sits easily on your hair.',
+        ],
+        [
+          'Usually a short crew cut, because it needs little more than a comb.',
+          'The sides stay close and the top is long enough to lie flat without effort.',
+          'Ask your barber how long to leave the top.',
+        ],
+        [
+          'The one that matches how your hair already falls, because you will not fight it each morning.',
+          'Straight hair often suits a side part, and wavy hair suits a textured crop.',
+          'Show your barber how your hair sits when it is dry.',
+        ],
+        [
+          'Any short style with a simple shape is easy, and the simpler the shape the easier the upkeep.',
+          'A buzz cut, a caesar or a crew cut fit that description.',
+          'Tell your barber that low effort matters to you.',
+        ],
+        [
+          'A style with no parting or sweep to maintain is the easiest.',
+          'Cuts that stand on their own, like a buzz cut, forgive a missed comb.',
+          'Longer styles that need a parting or a sweep ask for a little more attention.',
+        ],
       ],
     },
     {
       q: 'What is the difference between a quiff and a pompadour?',
       variants: [
-        ['A pompadour is taller and swept firmly back from the front.', 'A quiff is softer, with the front lifted and a little more movement.', 'Both keep the sides shorter than the top.'],
-        ['Both styles lift the front, but a pompadour has more height and a smoother sweep.', 'A quiff is looser and more casual.', 'Show a photo, so your barber sees which style you mean.'],
-        ['Think of a quiff as the relaxed version and a pompadour as the dramatic version.', 'They share a longer top and shorter sides.', 'Ask your barber how much length you need to try either.'],
-        ['The shape of the front is the main difference.', 'A pompadour sweeps up and back in one smooth line, and a quiff pushes up and forward.', 'Ask your barber to explain how each style sits on your hair.'],
-        ['Many people use the two words for almost the same thing, so a photo clears up any doubt.', 'Say which part of the photo you like, such as the height or the sweep.', 'Ask your barber to describe the difference in the cut.'],
-        ['A pompadour usually asks for more length and a firmer shape.', 'A quiff is easier to manage and can be lifted with a dryer and a comb.', 'Choose the style that matches the time you want to spend on styling.'],
-        ['A quiff is the casual cousin, and a pompadour is the formal cousin.', 'Both lift the front, but a pompadour is taller and smoother.', 'Ask your barber to show the difference against your own hair.'],
-        ['The main difference is how high and how smooth the front is.', 'A pompadour sits high and sweeps firmly back, while a quiff sits lower and has more movement.', 'Both need a longer top and shorter sides.'],
-        ['The main difference is the height and the smoothness of the front.', 'A pompadour is taller and sweeps back in one smooth shape, and a quiff is lower and looser.', 'Show a photo, because the two words overlap.'],
-        ['A pompadour is the bigger, more formal version, and a quiff is the easier one.', 'Both keep the sides shorter and the top longer.', 'Ask your barber how much length each needs on your hair.'],
-        ['A quiff pushes up and slightly forward, while a pompadour sweeps up and back.', 'That change in direction changes the whole outline.', 'Say which direction you picture when you describe the cut.'],
-        ['A pompadour needs more length and more styling time than a quiff.', 'A quiff can be done with a quick dry and a comb.', 'Choose the one that fits the time you have each morning.'],
+        [
+          'A pompadour is taller and swept firmly back from the front.',
+          'A quiff is softer, with the front lifted and a little more movement.',
+          'Both keep the sides shorter than the top.',
+        ],
+        [
+          'Both styles lift the front, but a pompadour has more height and a smoother sweep.',
+          'A quiff is looser and more casual.',
+          'Show a photo, so your barber sees which style you mean.',
+        ],
+        [
+          'Think of a quiff as the relaxed version and a pompadour as the dramatic version.',
+          'They share a longer top and shorter sides.',
+          'Ask your barber how much length you need to try either.',
+        ],
+        [
+          'The shape of the front is the main difference.',
+          'A pompadour sweeps up and back in one smooth line, and a quiff pushes up and forward.',
+          'Ask your barber to explain how each style sits on your hair.',
+        ],
+        [
+          'A pompadour has more height and a firmer sweep than a quiff, though the two words overlap, so a photo clears up any doubt.',
+          'Say which part of the photo you like, such as the height or the sweep.',
+          'Ask your barber to describe the difference in the cut.',
+        ],
+        [
+          'A pompadour usually asks for more length and a firmer shape.',
+          'A quiff is easier to manage and can be lifted with a dryer and a comb.',
+          'Choose the style that matches the time you want to spend on styling.',
+        ],
+        [
+          'A quiff is the casual cousin, and a pompadour is the formal cousin.',
+          'Both lift the front, but a pompadour is taller and smoother.',
+          'Ask your barber to show the difference against your own hair.',
+        ],
+        [
+          'The main difference is how high and how smooth the front is.',
+          'A pompadour sits high and sweeps firmly back, while a quiff sits lower and has more movement.',
+          'Both need a longer top and shorter sides.',
+        ],
+        [
+          'The main difference is the height and the smoothness of the front.',
+          'A pompadour is taller and sweeps back in one smooth shape, and a quiff is lower and looser.',
+          'Show a photo, because the two words overlap.',
+        ],
+        [
+          'A pompadour is the bigger, more formal version, and a quiff is the easier one.',
+          'Both keep the sides shorter and the top longer.',
+          'Ask your barber how much length each needs on your hair.',
+        ],
+        [
+          'A quiff pushes up and slightly forward, while a pompadour sweeps up and back.',
+          'That change in direction changes the whole outline.',
+          'Say which direction you picture when you describe the cut.',
+        ],
+        [
+          'A pompadour needs more length and more styling time than a quiff.',
+          'A quiff can be done with a quick dry and a comb.',
+          'Choose the one that fits the time you have each morning.',
+        ],
       ],
     },
     {
       q: 'Can you mix two hairstyles together?',
       variants: [
-        ['Yes, most styles split into the sides and the top, so you can mix them.', 'A fade on the sides with a quiff on top is a common pairing.', 'Show a photo of each part, and say which bit you like.'],
-        ['You can, and barbers do it all the time.', 'Take the length on top from one style and the sides from another.', 'Ask how the mix will work on your hair type.'],
-        ['Yes, and mixing is easy when you describe each part in plain words.', 'Say how short the sides should be and how much to keep on top.', 'Confirm the plan before the cutting starts.'],
-        ['Yes, because a style is really two choices, one for the sides and one for the top.', 'Change either choice and you get a new look.', 'Ask your barber what suits the way your hair sits.'],
-        ['Yes, and a photo of each style helps your barber see the pairing.', 'Point to the part of each photo you like.', 'Ask for a small change if the mix is not what you pictured.'],
-        ['Yes, and most people end up with a blend of two styles, because no cut matches a photo exactly.', 'A blend usually fits your hair better than a copy.', 'Ask your barber to adjust the plan as the cut takes shape.'],
-        ['Yes, and a taper with a textured crop is a common mix.', 'Ask your barber what blends well with the length you have.', 'Show a photo of each part.'],
-        ['Yes, as long as the parts fit together on your hair.', 'A long top works with a taper, and a buzz cut stands alone.', 'Ask your barber which pairings suit your hair type.'],
-        ['Yes, because the sides and the top are separate choices.', 'You can take the sides from one style and the top from another.', 'Show a photo of each and explain which part you like.'],
-        ['Yes, and many cuts are a blend of two ideas anyway.', 'A crew cut with a longer, textured top is one example.', 'Describe the blend in plain words, such as short sides with a messy top.'],
-        ['Usually yes, as long as the length on top suits the shape you want.', 'A long top works with a taper, and a very short top works with a close edge.', 'Ask your barber whether the mix works with the length you have now.'],
-        ['Yes, but check that the mix works on your hair type.', 'Some combinations rely on straight hair and others suit waves.', 'Ask your barber to describe how the blend will look on your hair.'],
+        [
+          'Yes, most styles split into the sides and the top, so you can mix them.',
+          'A fade on the sides with a quiff on top is a common pairing.',
+          'Show a photo of each part, and say which bit you like.',
+        ],
+        [
+          'You can, and barbers do it all the time.',
+          'Take the length on top from one style and the sides from another.',
+          'Ask how the mix will work on your hair type.',
+        ],
+        [
+          'Yes, and mixing is easy when you describe each part in plain words.',
+          'Say how short the sides should be and how much to keep on top.',
+          'Confirm your request before the cutting starts.',
+        ],
+        [
+          'Yes, because a style is really two choices, one for the sides and one for the top.',
+          'Change either choice and you get a new look.',
+          'Ask your barber what suits the way your hair sits.',
+        ],
+        [
+          'Yes, and a photo of each style helps your barber see the pairing.',
+          'Point to the part of each photo you like.',
+          'Ask for a small change if the mix is not what you pictured.',
+        ],
+        [
+          'Yes, and a blend of two styles is likely, because no cut matches a photo exactly.',
+          'A blend usually fits your hair better than a copy.',
+          'Ask your barber to adjust your request as the cut takes shape.',
+        ],
+        [
+          'Yes, and a taper with a textured crop is a common mix.',
+          'Ask your barber what blends well with the length you have.',
+          'Show a photo of each part.',
+        ],
+        [
+          'Yes, as long as the parts fit together on your hair.',
+          'A long top works with a taper, and a buzz cut stands alone.',
+          'Ask your barber which pairings suit your hair type.',
+        ],
+        [
+          'Yes, because the sides and the top are separate choices.',
+          'You can take the sides from one style and the top from another.',
+          'Show a photo of each and explain which part you like.',
+        ],
+        [
+          'Yes, and many cuts are a blend of two ideas anyway.',
+          'A crew cut with a longer, textured top is one example.',
+          'Describe the blend in plain words, such as short sides with a messy top.',
+        ],
+        [
+          'Usually yes, as long as the length on top suits the shape you want.',
+          'A long top works with a taper, and a very short top works with a close edge.',
+          'Ask your barber whether the mix works with the length you have now.',
+        ],
+        [
+          'Yes, but check that the mix works on your hair type.',
+          'Some combinations rely on straight hair and others suit waves.',
+          'Ask your barber to describe how the blend will look on your hair.',
+        ],
       ],
     },
     {
       q: 'How do you choose a hairstyle for your hair type?',
       variants: [
-        ['Start with how your hair behaves, because the style should work with it.', 'Straight hair holds a sharp line, wavy hair gives movement and curly hair gives volume.', 'Ask your barber which classic style matches your type.'],
-        ['Look at photos of hair like yours in the style you like.', 'If the hair in the photo has the same texture and thickness, the style is likely to work.', 'Show the photo and ask what would change.'],
-        ['Think about what your hair does when it dries.', 'Hair that stands up suits a quiff or a textured crop, and hair that lies flat suits a side part or a slick back.', 'Tell your barber what you see.'],
-        ['Let your barber check the hair first.', 'A look at the crown, the hairline and the texture shows what a style will need.', 'Then choose the style together.'],
-        ['Choose between short and long first.', 'Short styles show the shape of the head, and longer styles show the movement of the hair.', 'Pick the length you are happier to see in the mirror.'],
-        ['Think about how much time you want to spend, and match that time to a style.', 'A buzz cut, a crew cut and a caesar ask for little effort.', 'A pompadour needs more time with a dryer and a comb.'],
-        ['If your hair is wavy or curly, look for styles that use the movement, like a textured crop.', 'Styles that need very flat hair will take more effort.', 'Tell your barber what you want to do with the natural shape.'],
-        ['Ask your barber to suggest two styles that suit your hair, and pick between them.', 'A barber can see the density and the way the hair falls.', 'Bring a photo of each style to compare.'],
-        ['Start from how your hair falls when it dries, because that decides which styles take little effort.', 'Hair that lies flat suits a side part, and hair that lifts suits a quiff.', 'Show your barber how yours behaves.'],
-        ['Match the style to the texture.', 'Straight hair holds sharp lines, wavy hair shows movement and curly hair shows body.', 'Ask your barber which classic styles use the texture you have.'],
-        ['Ask your barber, because looking at the hair gives the clearest answer.', 'The crown, the hairline and the thickness all matter.', 'Bring a photo or two and let your barber say which one suits you.'],
-        ['Pick a style that suits your routine and then adjust it for your hair.', 'A photo is only a start, so ask what changes for your type.', 'A small change often makes the style fit.'],
+        [
+          'Start with how your hair behaves, because the style should work with it.',
+          'Straight hair holds a sharp line, wavy hair gives movement and curly hair gives volume.',
+          'Ask your barber which classic style matches your type.',
+        ],
+        [
+          'Look at photos of hair like yours in the style you like.',
+          'If the hair in the photo has the same texture and thickness, the style is likely to work.',
+          'Show the photo and ask what would change.',
+        ],
+        [
+          'Think about what your hair does when it dries.',
+          'Hair that stands up suits a quiff or a textured crop, and hair that lies flat suits a side part or a slick back.',
+          'Tell your barber what you see.',
+        ],
+        [
+          'Let your barber check the hair first.',
+          'A look at the crown, the hairline and the texture shows what a style will need.',
+          'Then choose the style together.',
+        ],
+        [
+          'Choose between short and long first.',
+          'Short styles show the shape of the head, and longer styles show the movement of the hair.',
+          'Pick the length you are happier to see in the mirror.',
+        ],
+        [
+          'Think about how much time you want to spend, and match that time to a style.',
+          'A buzz cut, a crew cut and a caesar ask for little effort.',
+          'A pompadour needs more time with a dryer and a comb.',
+        ],
+        [
+          'If your hair is wavy or curly, look for styles that use the movement, like a textured crop.',
+          'Styles that need very flat hair will take more effort.',
+          'Tell your barber what you want to do with the natural shape.',
+        ],
+        [
+          'Ask your barber to suggest two styles that suit your hair, and pick between them.',
+          'A barber can see the density and the way the hair falls.',
+          'Bring a photo of each style to compare.',
+        ],
+        [
+          'Start from how your hair falls when it dries, because that decides which styles take little effort.',
+          'Hair that lies flat suits a side part, and hair that lifts suits a quiff.',
+          'Show your barber how yours behaves.',
+        ],
+        [
+          'Match the style to the texture.',
+          'Straight hair holds sharp lines, wavy hair shows movement and curly hair shows body.',
+          'Ask your barber which classic styles use the texture you have.',
+        ],
+        [
+          'Ask your barber, because looking at the hair gives the clearest answer.',
+          'The crown, the hairline and the thickness all matter.',
+          'Bring a photo or two and let your barber say which one suits you.',
+        ],
+        [
+          'Pick a style that suits your routine and then adjust it for your hair.',
+          'A photo is only a start, so ask what changes for your type.',
+          'A small change often makes the style fit.',
+        ],
       ],
     },
     {
       q: 'What should you bring to show a hairstyle you like?',
       variants: [
-        ['A clear photo of the style is the most useful thing to bring, along with the style name if you know it.', 'Pick a photo that shows the sides and the top.', 'Say which part of the photo you like most.'],
-        ['Bring a photo and a plain description of the length.', 'A photo shows the shape, and words fill in the details.', 'Say how short you want the sides and how much to keep on top.'],
-        ['Bring two or three photos from different angles if you can.', 'The front, the side and the back each show something different.', 'Point to the part you like in each photo.'],
-        ['A photo on your phone is enough.', 'Find a photo that shows the cut on hair like yours, and say what you like about it.', 'Add the name of the style if you know it.'],
-        ['Bring a photo of the style you like, and a photo of a style you do not like.', 'A clear no is as useful as a clear yes.', 'Ask your barber to explain any difference between the two.'],
-        ['Bring the style name, a photo and a few words about how you style your hair.', 'Those three give your barber a clear picture.', 'Ask what would change for your hair type.'],
-        ['Bring a photo of the style, and ask how the cut will look as it grows out.', 'Some styles soften nicely and others lose their shape.', 'Ask your barber to explain what to expect.'],
-        ['Bring a photo taken in daylight, so the length and the shape are easy to see.', 'Dark or blurry photos hide the details.', 'Ask your barber to look at the sides and the back in the photo too.'],
-        ['A photo of the style is the key thing, ideally from the front and the side.', 'Add the name if you know it.', 'Mention how much time you want to spend on styling.'],
-        ['Bring a photo plus a few words about the length you want.', 'A photo shows the shape and the words give the detail.', 'Say how short you want the sides and how long the top should stay.'],
-        ['Bring a photo of how your hair looks on a good day, as well as the style you want.', 'That shows your barber what the hair does naturally.', 'Say what you would change about it.'],
-        ['Bring more than one photo if you are unsure, and say what each one shows.', 'One may show the top, and another may show the sides.', 'Your barber can combine them into a plan.'],
+        [
+          'A clear photo of the style is the most useful thing to bring, along with the style name if you know it.',
+          'Pick a photo that shows the sides and the top.',
+          'Say which part of the photo you like most.',
+        ],
+        [
+          'Bring a photo and a plain description of the length.',
+          'A photo shows the shape, and words fill in the details.',
+          'Say how short you want the sides and how much to keep on top.',
+        ],
+        [
+          'Bring two or three photos from different angles if you can.',
+          'The front, the side and the back each show something different.',
+          'Point to the part you like in each photo.',
+        ],
+        [
+          'A photo on your phone is enough.',
+          'Find a photo that shows the cut on hair like yours, and say what you like about it.',
+          'Add the name of the style if you know it.',
+        ],
+        [
+          'Bring a photo of the style you like, and a photo of a style you do not like.',
+          'A clear no is as useful as a clear yes.',
+          'Ask your barber to explain any difference between the two.',
+        ],
+        [
+          'Bring the style name, a photo and a few words about how you style your hair.',
+          'Those three give your barber a clear picture.',
+          'Ask what would change for your hair type.',
+        ],
+        [
+          'Bring a photo of the style, and ask how the cut will look as it grows out.',
+          'Some styles soften nicely and others lose their shape.',
+          'Ask your barber to explain what to expect.',
+        ],
+        [
+          'Bring a photo taken in daylight, so the length and the shape are easy to see.',
+          'Dark or blurry photos hide the details.',
+          'Ask your barber to look at the sides and the back in the photo too.',
+        ],
+        [
+          'A photo of the style is the key thing, ideally from the front and the side.',
+          'Add the name if you know it.',
+          'Mention how much time you want to spend on styling.',
+        ],
+        [
+          'Bring a photo plus a few words about the length you want.',
+          'A photo shows the shape and the words give the detail.',
+          'Say how short you want the sides and how long the top should stay.',
+        ],
+        [
+          'Bring a photo of how your hair looks on a good day, as well as the style you want.',
+          'That shows your barber what the hair does naturally.',
+          'Say what you would change about it.',
+        ],
+        [
+          'Bring more than one photo if you are unsure, and say what each one shows.',
+          'One may show the top, and another may show the sides.',
+          'Your barber can combine them into a plan.',
+        ],
       ],
     },
   ],

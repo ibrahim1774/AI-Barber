@@ -227,7 +227,7 @@ const def: GuideDefV2 = {
         [
           'Leave the cut alone at first, and enjoy it.',
           'A little later, practise the styling your barber showed you.',
-          'Compare the mirror with your photo every few days.',
+          'Compare the mirror with a photo from the day of the cut every few days.',
           'Plan the next visit when the shape no longer matches.',
         ],
         [
@@ -255,7 +255,7 @@ const def: GuideDefV2 = {
           'Take a close look at the neckline and the sides in daylight.',
           'Make a note of anything that feels uneven.',
           'Style the top the way your barber showed you for a few mornings.',
-          'Compare the shape with your photo.',
+          'Compare the shape with a photo from the day of the cut.',
           'Tell your barber what you noticed when you go back.',
         ],
         [
@@ -297,7 +297,7 @@ const def: GuideDefV2 = {
           'Ask your barber what a normal morning looks like for this cut.',
           'Take that answer and write it as short steps on your phone.',
           'Follow your steps on the first few mornings, and keep your hands off the edges.',
-          'Compare the mirror with the photo from the day of the cut.',
+          'Compare the mirror with a photo from the day of the cut.',
           'Last of all, tell your barber which step helped and which one you dropped.',
         ],
         [
@@ -327,7 +327,7 @@ const def: GuideDefV2 = {
         [
           'Read the {link:services} page to see what you can ask for next time.',
           'Find the way to {shop} on the {link:location} page.',
-          'Bring the photo you saved on the day of the cut.',
+          'Bring a photo you saved on the day of the cut.',
         ],
         [
           'Use {phone} if you have a question about the cut.',
@@ -341,7 +341,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
-          'Take the photo you saved to your next visit.',
+          'Take a photo from the day of the cut to your next visit.',
           'Mention how the cut held up since the last time.',
         ],
         [
@@ -352,7 +352,7 @@ const def: GuideDefV2 = {
         [
           'Once the shape starts to soften, plan the trip to {shop} in {place}.',
           'Check the {link:hours} page for a time that suits you.',
-          'Bring the photo from the day of the cut, and say how the cut held up.',
+          'Bring a photo from the day of the cut, and say how the cut held up.',
         ],
         [
           'Use {phone} if the cut feels off and you want to ask a question.',
@@ -361,7 +361,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The {link:location} page shows the way to {shop}.',
-          'Take the photo you saved on the first day.',
+          'Take a photo from the first day.',
           'Say what you would like kept the same.',
         ],
         [
@@ -381,7 +381,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Plan the trip to {shop} in {place}.',
-          'Take the photo from the first morning with you.',
+          'Take a photo from the first morning with you.',
           'Say which part of the cut you would like to keep exactly as it is.',
           'Open the {link:hours} page when the shape starts to drift.',
         ],
@@ -419,7 +419,7 @@ const def: GuideDefV2 = {
         [
           'Every head is different, so ask your barber what suits your cut.',
           'The shape softens a little as the hair grows out, and that is normal.',
-          'Compare the mirror with your photo before you decide it is time.',
+          'Compare the mirror with a photo from the day of the cut before you decide it is time.',
         ],
         [
           'Leave the shaping of the edges to your barber.',
@@ -442,7 +442,7 @@ const def: GuideDefV2 = {
           'Tell your barber what worked, and ask what else could help.',
         ],
         [
-          'Look at the cut in daylight as well as the mirror at the shop.',
+          'Look at the cut in daylight as well as in the mirror.',
           'Notice what you like and what bothers you.',
           'Bring both to the next visit.',
         ],
@@ -479,7 +479,7 @@ const def: GuideDefV2 = {
         [
           'Judge a cut by how it sits after a normal morning, not only by how it looked in the chair.',
           'The chair finish was styled by someone else, so your own version will be a little different.',
-          'If the gap is big, show your barber the photo and ask what could close it.',
+          'If the gap is big, show your barber a photo from the day of the cut and ask what could close it.',
         ],
         [
           'Change one thing at a time when you adjust your routine.',
@@ -529,7 +529,7 @@ const def: GuideDefV2 = {
           'Comb the top while it is damp, and let the sides dry in the direction of the cut.',
         ],
         [
-          'Pick a morning when you have a few minutes to style the cut.',
+          'Wash on a morning when you have a few minutes to style the cut.',
           'Washing day is when you find out how the shape behaves, so give it a little time.',
           'Keep a mirror handy for the back.',
         ],
@@ -603,12 +603,12 @@ const def: GuideDefV2 = {
           'Repeat the steps in the mirror on the morning after the cut.',
         ],
         [
-          'Use your photo as a guide.',
+          'Match the finish your barber gave you, using a photo from the day of the cut as a guide.',
           'Match the parting, the way the top lies and the finish.',
           'If the style does not suit your mornings, ask for a change at the next visit.',
         ],
         [
-          'Learn what the top does when it is damp and when it is dry.',
+          'Keep the styling short, and learn what the top does when it is damp and when it is dry.',
           'Style the cut in the way that suits your morning, and keep the steps short.',
           'Tell your barber what you found.',
         ],
@@ -625,7 +625,7 @@ const def: GuideDefV2 = {
         [
           'Start with hair that is slightly damp, then comb the top in the direction it was cut.',
           'Check the parting if you have one, and let the sides sit naturally.',
-          'Finish with your fingers, and stop when it looks like your photo.',
+          'Finish with your fingers, and stop when it looks like the finish in the chair.',
           'More effort rarely helps.',
         ],
         [
@@ -656,12 +656,12 @@ const def: GuideDefV2 = {
           'Ask your barber what to expect for your style.',
         ],
         [
-          'A haircut lasts until the shape stops matching your photo from day one.',
-          'Compare the mirror with that photo every so often.',
+          'A haircut lasts until the shape stops matching how it looked on day one.',
+          'Compare the mirror with a photo from the day of the cut every so often.',
           'When the outline looks soft, plan the next visit.',
         ],
         [
-          'The neckline and the area near the ears soften first, so look there.',
+          'A haircut lasts until the neckline and the area near the ears soften, so look there.',
           'When those lose their crisp look, it is a good time to go back.',
           'Mention those spots when you book.',
         ],
@@ -703,7 +703,7 @@ const def: GuideDefV2 = {
           'A barber can suggest a rhythm to match.',
         ],
         [
-          'For most people it lasts until the outline begins to blur.',
+          'It lasts until the outline begins to blur.',
           'Look at the area around the ears and the back of the neck, because those places show it first.',
           'A photo from the first morning makes the comparison simple.',
           'When the photo and the mirror disagree, it is time.',
@@ -810,7 +810,7 @@ const def: GuideDefV2 = {
         ],
         [
           'It is normal, and a short cut shows every small change.',
-          'Compare the mirror with your photo from day one.',
+          'Compare the mirror with a photo from day one.',
           'If the difference is big, ask your barber to adjust the cut.',
         ],
         [

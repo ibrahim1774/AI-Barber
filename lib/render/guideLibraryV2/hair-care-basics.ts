@@ -74,7 +74,7 @@ const def: GuideDefV2 = {
         [
           'You do not need a special routine to look after a cut.',
           'You need a few plain habits and a barber who sees the cut now and then.',
-          'Read the list below and pick the habits that fit how you live.',
+          'Read the habits below and pick the ones that fit how you live.',
         ],
         [
           'Between visits, the hair does what it likes, and a few habits steer it.',
@@ -536,7 +536,7 @@ const def: GuideDefV2 = {
         ['It depends on how neat you want the cut to look, because a sharp look needs more frequent visits.', 'A relaxed look can go longer between visits.', 'Look at the sides and the neckline in the mirror to judge.'],
         ['Often enough to keep the look you like, which you can judge in the mirror.', 'When the sides and the neckline start to look untidy, the time has come.', 'Plan the visit before the cut looks tired.'],
         ['It depends, and your barber can suggest a rhythm after seeing your hair.', 'Ask at the end of your visit.', 'Plan the next one before you leave.'],
-        ['It helps to book a return visit as you leave, so the date is already set.', 'You can move the date if your plans change.', 'Ask your barber what they suggest.'],
+        ['It depends on the cut, but it helps to book a return visit as you leave, so a date is already set.', 'You can move the date if your plans change.', 'Ask your barber what they suggest.'],
         ['There is no single answer, since every cut and every head is different.', 'Notice when you start to feel the cut is off.', 'That moment is usually the right time to go back.'],
         ['Not always, because some styles hold up well between visits.', 'A longer, relaxed style forgives more.', 'Ask your barber which kind of style you have.'],
         ['Usually less often than you fear, if the cut was made to grow out well.', 'Ask your barber for a cut with that in mind.', 'Say how much upkeep you want.'],
@@ -556,7 +556,7 @@ const def: GuideDefV2 = {
         ['Use a dryer when you are in a hurry, and let the hair dry on its own when you have time.', 'Keep the dryer moving and on a lower setting.', 'Finish with a comb.'],
         ['Let your hair dry on its own if the cut falls well, because less effort keeps the shape natural.', 'Use a dryer on days when the shape needs help.', 'Ask your barber which parts of your cut need help.'],
         ['Air drying is the simpler habit, and a dryer is the faster habit.', 'Pick the habit that fits your mornings.', 'Ask your barber if your cut has a preference.'],
-        ['Combing as the hair dries matters more than the method.', 'Set the direction while the hair is damp, whether you use a dryer or not.', 'Ask your barber to show the direction that suits your cut.'],
+        ['Either works, and combing as the hair dries matters more than the method.', 'Set the direction while the hair is damp, whether you use a dryer or not.', 'Ask your barber to show the direction that suits your cut.'],
         ['Air drying works well for a relaxed look, and a dryer works well for a controlled one.', 'Decide which finish you want, then pick the method.', 'Ask your barber which finish your cut was made for.'],
         ['Use whichever fits the time you have, since both can work with a good cut.', 'Air drying takes longer, and a dryer takes more effort.', 'Either way, comb the hair into place while it is damp.'],
         ['It depends on the length, because short hair air dries quickly and long hair may need help.', 'A dryer on a low setting saves time on longer styles.', 'Hold it a little way from the hair and keep it moving.'],

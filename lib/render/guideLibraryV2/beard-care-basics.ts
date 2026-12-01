@@ -345,7 +345,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:contact} page if you want to ask a question about your beard.',
-          'Take the photo you saved after your last good trim.',
+          'Take a photo from your last good trim.',
           'Plan the next visit before the shape drifts too far.',
         ],
         [
@@ -361,7 +361,7 @@ const def: GuideDefV2 = {
         [
           'The {link:location} page shows the way to {shop}.',
           'Arrive a few minutes early so you can talk through the shape.',
-          'Have your photo ready on your phone.',
+          'Have a photo of the shape you want ready on your phone.',
         ],
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
@@ -440,7 +440,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A beard does not need a complicated routine.',
-          'A comb, a steady brushing habit and a regular visit are enough for most people.',
+          'A comb, a steady brushing habit and a regular visit are enough to start with.',
           'Your barber can tell you which habits suit your beard.',
         ],
         [
@@ -521,7 +521,7 @@ const def: GuideDefV2 = {
           'A quick tidy keeps the beard on track.',
         ],
         [
-          'There is no fixed rhythm, and most people settle into one that matches their routine.',
+          'There is no fixed rhythm, and you can settle into one that matches your routine.',
           'A quick tidy now and then, with a fuller trim when the length bothers you, keeps the shape steady.',
           'Ask your barber what suits your beard.',
         ],
@@ -563,7 +563,7 @@ const def: GuideDefV2 = {
           'Then adjust it as you see how the beard behaves.',
         ],
         [
-          'You will settle into a rhythm after a few visits, so start by asking your barber for a suggestion.',
+          'Every few weeks is a fair start, and your barber can suggest a rhythm once the shape has settled.',
           'A barber can see how your hair comes in and how quickly the lines blur.',
           'Try that rhythm and note how the beard looks near the end of it.',
           'Move the next visit earlier or later to suit.',
@@ -629,7 +629,7 @@ const def: GuideDefV2 = {
           'Start with the look you want in a few plain words, such as close and tidy or full and soft.',
           'Then say what you do not want, because that rules things out quickly.',
           'Point to any spot that has bothered you in the past.',
-          'Ask your barber to repeat the plan back before the work starts.',
+          'Ask your barber to repeat back what you agreed before the work starts.',
         ],
         [
           'Tell your barber what you liked and what you disliked about your last beard trim.',
@@ -661,7 +661,7 @@ const def: GuideDefV2 = {
         [
           'Ask your barber which guard length was used, so you can ask for that length again.',
           'A barber often finishes the edges with trimmers, and you can ask how the line is chosen.',
-          'Keep the photo of the shape you liked.',
+          'Keep a photo of the shape you liked.',
         ],
         [
           'Compare the mirror with a photo of the shape you want.',
@@ -759,7 +759,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Choose the one you will pick up without thinking, because steady use matters more than the tool.',
-          'A soft brush suits many short beards, and a wide comb is useful once the length passes the cheeks.',
+          'A soft brush suits a short beard, and a wide comb is useful once the length passes the cheeks.',
           'Check the result in the mirror from the front and the side.',
           'Your barber can tell you which suits your length.',
         ],

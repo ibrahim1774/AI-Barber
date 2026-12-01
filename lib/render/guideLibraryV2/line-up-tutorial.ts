@@ -13,7 +13,7 @@ const def: GuideDefV2 = {
   blurbs: [
     'Follow a line-up from the hairline to the neckline, one step at a time.',
     'Learn how a line-up goes, and what to say at each step.',
-    'Once you know the steps, plan the trip to {shop} in {place}.',
+    'Read what to say before a line-up starts and what to check when it ends.',
     'See what a barber does at the hairline, the temples and the neckline.',
     'Walk through a line-up in {place} and plan what to ask for.',
     'Know the order of a line-up so you can speak up at the right moment.',
@@ -26,8 +26,12 @@ const def: GuideDefV2 = {
     'Plan a line-up in {place}: what happens first, what comes next and what to check at the end.',
     'Read what a barber usually does for an edge-up, then plan what to ask for.',
   ],
-  allow: ['line-up'],
-  svcGuides: ['line-up'],
+  allow: [
+    'line-up',
+  ],
+  svcGuides: [
+    'line-up',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -227,7 +231,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Say the three shapes in order: front, temples, neckline.',
-          'Let your barber confirm the plan before the trimmers come out.',
+          'Let your barber confirm your request before the trimmers come out.',
           'Stay still as the front hairline is outlined.',
           'Ask for a small change if the temples do not match.',
           'Finish by looking at the whole outline from the front, the side and the back.',
@@ -306,7 +310,7 @@ const def: GuideDefV2 = {
           'Think about the whole frame: the front, the sides and the back.',
           'Choose the shape for each, and say them in order.',
           'Say if you want a sharper or a softer look overall.',
-          'Confirm the plan before the trimmers come out.',
+          'Confirm your request before the trimmers come out.',
         ],
         [
           'Check the line from the front, then from each side.',
@@ -387,7 +391,7 @@ const def: GuideDefV2 = {
         [
           'Read the {svc:line-up} page to see how the service is described.',
           'Decide on a shape for each edge.',
-          'Say the plan out loud when you sit down.',
+          'Say your request out loud when you sit down.',
         ],
         [
           'Call {phone} if you want to ask how a line-up fits with your usual cut.',
@@ -397,7 +401,7 @@ const def: GuideDefV2 = {
         [
           'Once the shape is chosen, visit {shop} in {place}.',
           'Call {phone} if you want to ask about timing first.',
-          'Ask your barber to repeat the plan.',
+          'Ask your barber to repeat your request.',
         ],
         [
           'Check the {link:hours} page for a time that gives you room to look at the result.',
@@ -432,7 +436,7 @@ const def: GuideDefV2 = {
         [
           'Every hairline is different, so a photo of someone else is only a guide.',
           'Ask your barber how the shape sits on your head.',
-          'Say yes or no to the plan before the cutting starts.',
+          'Say yes or no to your request before the cutting starts.',
         ],
         [
           'The line-up is quick, so the whole visit is a short chat and a short cut.',
@@ -472,7 +476,7 @@ const def: GuideDefV2 = {
         [
           'Ask for a line-up alone when the length of your cut is right.',
           'Ask for it with a haircut when the length needs a change too.',
-          'Either way, say the plan out loud before the cutting starts.',
+          'Either way, say your request out loud before the cutting starts.',
         ],
         [
           'Speak up early, because a small change is easy before the trimmers move on.',
@@ -491,7 +495,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Different heads need different outlines, so be open to a suggestion.',
-          'Your barber may see a shape that suits your hairline better than the photo you brought.',
+          'Your barber may see a shape that suits your hairline better than a photo you brought.',
           'Ask why, and decide what feels right.',
         ],
         [
@@ -511,86 +515,326 @@ const def: GuideDefV2 = {
     {
       q: 'What is a line-up?',
       variants: [
-        ['A line-up is a sharp outline along the hairline, the temples and the neckline.', 'It is also called an edge-up or a shape-up.', 'It frames the cut and gives the edges a clean line.'],
-        ['It is a short job that shapes the edges of a cut.', 'A barber often uses trimmers or clippers to draw the outline.', 'It can be done alone or at the end of a haircut.'],
-        ['Think of a line-up as a frame around the haircut.', 'The front, the sides and the back of the neck each get a clear edge.', 'Describe the shape you want for each part.'],
-        ['The name covers a few things: the front hairline, the temples and the neck.', 'Different people use slightly different words, so describe what you want.', 'Show a photo to avoid a mix-up.'],
-        ['A line-up is about edges, not length.', 'You can keep the same length on top and still get a sharper outline.', 'Say whether you want the line-up alone or with a cut.'],
-        ['It is a quick way to freshen a cut between full haircuts.', 'Ask your barber if that is an option.', 'Say that you only want the edges.'],
-        ['A line-up is the outline of a haircut, drawn along the hairline, the temples and the neckline.', 'It is a detail that makes a cut look finished.', 'Describe which edges you want.'],
-        ['A line-up is the sharp, defined edge around a cut.', 'The length stays as it is, and only the outline changes.', 'Ask whether the line-up comes alone or with a haircut.'],
-        ['A line-up is a crisp outline drawn along the hairline, the temples and the neckline.', 'It gives a haircut a finished frame without changing the length.', 'Describe which edges you want when you ask.'],
-        ['It is a detail job for the edges of a cut, also called an edge-up or a shape-up.', 'A barber often works along the front first and the back of the neck last.', 'Ask for it alone or with a haircut.'],
-        ['A line-up is the part of a haircut that defines the edges.', 'The front hairline, the temples and the neckline each get a clear shape, such as straight, rounded or soft.', 'Choose the shape for each before you sit down.'],
-        ['A line-up is a short job on the outline of the cut, and it can be added to a haircut or asked for on its own.', 'The length on top stays as it is.', 'Say what shape you want for the front and the sides.'],
+        [
+          'A line-up is a sharp outline along the hairline, the temples and the neckline.',
+          'It is also called an edge-up or a shape-up.',
+          'It frames the cut and gives the edges a clean line.',
+        ],
+        [
+          'It is a short job that shapes the edges of a cut.',
+          'A barber often uses trimmers or clippers to draw the outline.',
+          'It can be done alone or at the end of a haircut.',
+        ],
+        [
+          'Think of a line-up as a frame around the haircut.',
+          'The front, the sides and the back of the neck each get a clear edge.',
+          'Describe the shape you want for each part.',
+        ],
+        [
+          'The name covers a few things: the front hairline, the temples and the neck.',
+          'Different people use slightly different words, so describe what you want.',
+          'Show a photo to avoid a mix-up.',
+        ],
+        [
+          'A line-up is about edges, not length.',
+          'You can keep the same length on top and still get a sharper outline.',
+          'Say whether you want the line-up alone or with a cut.',
+        ],
+        [
+          'It is a quick way to freshen a cut between full haircuts.',
+          'Ask your barber if that is an option.',
+          'Say that you only want the edges.',
+        ],
+        [
+          'A line-up is the outline of a haircut, drawn along the hairline, the temples and the neckline.',
+          'It is a detail that makes a cut look finished.',
+          'Describe which edges you want.',
+        ],
+        [
+          'A line-up is the sharp, defined edge around a cut.',
+          'The length stays as it is, and only the outline changes.',
+          'Ask whether the line-up comes alone or with a haircut.',
+        ],
+        [
+          'A line-up is a crisp outline drawn along the hairline, the temples and the neckline.',
+          'It gives a haircut a finished frame without changing the length.',
+          'Describe which edges you want when you ask.',
+        ],
+        [
+          'It is a detail job for the edges of a cut, also called an edge-up or a shape-up.',
+          'A barber often works along the front first and the back of the neck last.',
+          'Ask for it alone or with a haircut.',
+        ],
+        [
+          'A line-up is the part of a haircut that defines the edges.',
+          'The front hairline, the temples and the neckline each get a clear shape, such as straight, rounded or soft.',
+          'Choose the shape for each before you sit down.',
+        ],
+        [
+          'A line-up is a short job on the outline of the cut, and it can be added to a haircut or asked for on its own.',
+          'The length on top stays as it is.',
+          'Say what shape you want for the front and the sides.',
+        ],
       ],
     },
     {
       q: 'What should you say when you ask for a line-up?',
       variants: [
-        ['Say what shape you want for the hairline: straight, rounded or natural.', 'Say how high the temples should sit.', 'Say what you want at the back of the neck.'],
-        ['Start with a photo if you have one.', 'Point to the part you like, and say what you want to change.', 'Ask your barber to say the plan back to you.'],
-        ['Say how sharp you want the edge.', 'A soft line looks natural, and a clean line looks bold.', 'Tell your barber which one you prefer.'],
-        ['Say whether you want the line-up on its own or with a haircut.', 'Say how you style the top.', 'Say how soon you plan to come back.'],
-        ['Mention anything you do not like about your hairline.', 'Mention any spot that is higher on one side.', 'Ask your barber how to handle it.'],
-        ['Use the words hairline, temples and neckline.', 'Add whether you want each straight or rounded.', 'Then confirm the plan before the trimmers start.'],
-        ['Start with the part you care about most, then work through the rest in order.', 'Hairline first, temples second and neckline third is the usual path.', 'Ask your barber to repeat the plan.'],
-        ['Say how sharp you want the whole outline: soft and natural, or crisp and bold.', 'Add the shape for the front, the temples and the back.', 'Confirm the plan before the trimmers come out.'],
-        ['Say the three edges and a shape for each: front, temples and neckline.', 'Straight, rounded or natural covers the front, and high or low covers the temples.', 'Add squared or soft for the back of the neck.'],
-        ['Say how sharp you want the whole outline before anything else.', 'Crisp looks bold, and soft looks natural.', 'Your barber can then pick shapes that fit.'],
-        ['Show a photo, then say what you want to keep and what you want to change.', 'A photo and one or two plain sentences do the work of a long explanation.', 'Ask your barber to repeat the plan back.'],
-        ['Say whether you want the line-up alone or with a haircut, and then describe the shape.', 'Mention any spot on the hairline that sits higher on one side.', 'Confirm everything before the trimmers start.'],
+        [
+          'Say what shape you want for the hairline: straight, rounded or natural.',
+          'Say how high the temples should sit.',
+          'Say what you want at the back of the neck.',
+        ],
+        [
+          'Start with a photo if you have one.',
+          'Point to the part you like, and say what you want to change.',
+          'Ask your barber to say your request back to you.',
+        ],
+        [
+          'Say how sharp you want the edge.',
+          'A soft line looks natural, and a clean line looks bold.',
+          'Tell your barber which one you prefer.',
+        ],
+        [
+          'Say whether you want the line-up on its own or with a haircut.',
+          'Say how you style the top.',
+          'Say how soon you plan to come back.',
+        ],
+        [
+          'Mention anything you do not like about your hairline.',
+          'Mention any spot that is higher on one side.',
+          'Ask your barber how to handle it.',
+        ],
+        [
+          'Use the words hairline, temples and neckline.',
+          'Add whether you want each straight or rounded.',
+          'Then confirm your request before the trimmers start.',
+        ],
+        [
+          'Start with the part you care about most, then work through the rest in order.',
+          'Hairline first, temples second and neckline third is the usual path.',
+          'Ask your barber to repeat your request.',
+        ],
+        [
+          'Say how sharp you want the whole outline: soft and natural, or crisp and bold.',
+          'Add the shape for the front, the temples and the back.',
+          'Confirm your request before the trimmers come out.',
+        ],
+        [
+          'Say the three edges and a shape for each: front, temples and neckline.',
+          'Straight, rounded or natural covers the front, and high or low covers the temples.',
+          'Add squared or soft for the back of the neck.',
+        ],
+        [
+          'Say how sharp you want the whole outline before anything else.',
+          'Crisp looks bold, and soft looks natural.',
+          'Your barber can then pick shapes that fit.',
+        ],
+        [
+          'Show a photo, then say what you want to keep and what you want to change.',
+          'A photo and one or two plain sentences do the work of a long explanation.',
+          'Ask your barber to repeat your request back.',
+        ],
+        [
+          'Say whether you want the line-up alone or with a haircut, and then describe the shape.',
+          'Mention any spot on the hairline that sits higher on one side.',
+          'Confirm everything before the trimmers start.',
+        ],
       ],
     },
     {
       q: 'Does a line-up take long?',
       variants: [
-        ['Usually not, because a line-up is quicker than a full haircut.', 'The time depends on the shape you choose and on how careful your barber is.', 'Ask when you book if the timing matters to you.'],
-        ['Not long, but a good line-up is not rushed.', 'Allow a little extra time for the mirror check at the end.', 'Plan to arrive without a rush.'],
-        ['It depends on the shape, because the hairline and the temples need to match on each side.', 'The neckline is usually quick.', 'Sit still, and it goes faster.'],
-        ['It can be short when you arrive with a photo.', 'A clear request means fewer changes later.', 'Say what you want in plain words.'],
-        ['It depends on the shop and the day, so ask when you book.', 'A call or a message is a good way to check.', 'Say that you want a line-up, so the right time can be set aside.'],
-        ['It depends on whether you want a line-up alone or with a haircut.', 'A line-up on its own is short, and one with a haircut takes longer.', 'Say which you want when you book.'],
-        ['It depends on how much shaping the edges need, so allow a little extra time.', 'A hairline with a sharp, straight line takes more care than a soft one.', 'Say how sharp you want it when you book.'],
-        ['Usually not, but a good line-up is not rushed.', 'Sit still, speak up early and the work goes smoothly.', 'Plan the day so you can stay for a final look in the mirror.'],
-        ['Usually not, because a line-up covers only the edges.', 'A clear request cuts down on changes along the way.', 'Allow a few minutes at the end for the mirror check.'],
-        ['It depends on the shape and on whether it comes with a haircut.', 'A line-up added to a haircut sits at the end of the visit.', 'Ask when you book if timing matters.'],
-        ['Not long, but the careful part takes the time.', 'Both temples and the neckline are checked against each other, and that is worth a few unhurried minutes.', 'Arrive without a rush so you can look at the result.'],
-        ['It is often short, though a sharp, straight outline asks for more care than a soft, natural one.', 'Say which look you want, so the time can be planned.', 'A quick call before the visit settles any doubt.'],
+        [
+          'Usually not, because a line-up is quicker than a full haircut.',
+          'The time depends on the shape you choose and on how careful your barber is.',
+          'Ask when you book if the timing matters to you.',
+        ],
+        [
+          'Not long, but a good line-up is not rushed.',
+          'Allow a little extra time for the mirror check at the end.',
+          'Plan to arrive without a rush.',
+        ],
+        [
+          'Usually not, though the time depends on the shape, because the hairline and the temples need to match on each side.',
+          'The neckline is usually quick.',
+          'Sit still, and it goes faster.',
+        ],
+        [
+          'Usually not, and it can be shorter when you arrive with a photo.',
+          'A clear request means fewer changes later.',
+          'Say what you want in plain words.',
+        ],
+        [
+          'Usually not, but the time depends on the day, so ask when you book.',
+          'A call or a message is a good way to check.',
+          'Say that you want a line-up, so the right time can be set aside.',
+        ],
+        [
+          'Usually not, but it depends on whether you want a line-up alone or with a haircut.',
+          'A line-up on its own is short, and one with a haircut takes longer.',
+          'Say which you want when you book.',
+        ],
+        [
+          'Usually not, but it depends on how much shaping the edges need, so allow a little more time.',
+          'A hairline with a sharp, straight line takes more care than a soft one.',
+          'Say how sharp you want it when you book.',
+        ],
+        [
+          'Usually not, but a good line-up is not rushed.',
+          'Sit still, speak up early and the work goes smoothly.',
+          'Plan the day so you can stay for a final look in the mirror.',
+        ],
+        [
+          'Usually not, because a line-up covers only the edges.',
+          'A clear request cuts down on changes along the way.',
+          'Allow a few minutes at the end for the mirror check.',
+        ],
+        [
+          'Usually not, but it depends on the shape and on whether it comes with a haircut.',
+          'A line-up added to a haircut sits at the end of the visit.',
+          'Ask when you book if timing matters.',
+        ],
+        [
+          'Not long, but the careful part takes the time.',
+          'Both temples and the neckline are checked against each other, and that is worth a few unhurried minutes.',
+          'Arrive without a rush so you can look at the result.',
+        ],
+        [
+          'It is often short, though a sharp, straight outline asks for more care than a soft, natural one.',
+          'Say which look you want, so the time can be planned.',
+          'A quick call before the visit settles any doubt.',
+        ],
       ],
     },
     {
       q: 'Is a line-up the same as an edge-up or a shape-up?',
       variants: [
-        ['Yes, in everyday talk the three names mean the same thing.', 'A line-up, an edge-up and a shape-up all describe a sharp outline along the hairline, the temples and the neckline.', 'If a word confuses you, describe the shape or show a photo.'],
-        ['Mostly yes, though people use the words a little differently.', 'Some use shape-up for the front only, and others use line-up for the whole outline.', 'Say which parts you want, and you will not be misread.'],
-        ['Yes, they are different names for one job.', 'Barbers and customers pick the word they are used to.', 'A photo clears up any mix-up.'],
-        ['It depends on who you ask, so use plain words.', 'Hairline, temples and neckline mean the same thing everywhere.', 'Add the shape you want for each.'],
-        ['Usually yes, so any of the three names will get the conversation started.', 'Add the shape you want, such as straight or rounded.', 'Mention if you want the neckline included.'],
-        ['Yes, but the word matters less than the description.', 'Say what you want at the front, the sides and the back of the neck.', 'Ask your barber to repeat the plan.'],
-        ['Often yes, though a neckline can be counted as part of a line-up or as part of the haircut.', 'Ask what is included before the cutting starts.', 'Say what you want, to avoid a surprise.'],
-        ['Yes, as far as the result goes: a sharp, defined outline around the cut.', 'The names differ by region and by habit.', 'Pick the one you like and describe the shape.'],
-        ['Yes, in most conversations the three names mean the same thing.', 'All three describe the outline along the hairline, the temples and the neckline.', 'A photo settles any doubt.'],
-        ['Mostly, but the words shift from place to place.', 'Some use shape-up only for the front and line-up for the whole outline.', 'Naming the edges you want avoids a mix-up.'],
-        ['They overlap, so describe the result and not just the word.', 'Say front, temples and neckline, and add the shape you like.', 'Ask your barber what is included before the cutting starts.'],
-        ['For practical purposes, yes.', 'What matters is that you and your barber mean the same edges.', 'Pick the word you prefer and say the shape you want.'],
+        [
+          'Yes, in everyday talk the three names mean the same thing.',
+          'A line-up, an edge-up and a shape-up all describe a sharp outline along the hairline, the temples and the neckline.',
+          'If a word confuses you, describe the shape or show a photo.',
+        ],
+        [
+          'Mostly yes, though people use the words a little differently.',
+          'Some use shape-up for the front only, and others use line-up for the whole outline.',
+          'Say which parts you want, and you will not be misread.',
+        ],
+        [
+          'Yes, they are different names for one job.',
+          'Barbers and customers pick the word they are used to.',
+          'A photo clears up any mix-up.',
+        ],
+        [
+          'It depends on who you ask, so use plain words.',
+          'Hairline, temples and neckline mean the same thing everywhere.',
+          'Add the shape you want for each.',
+        ],
+        [
+          'Usually yes, so any of the three names will get the conversation started.',
+          'Add the shape you want, such as straight or rounded.',
+          'Mention if you want the neckline included.',
+        ],
+        [
+          'Yes, but the word matters less than the description.',
+          'Say what you want at the front, the sides and the back of the neck.',
+          'Ask your barber to repeat your request.',
+        ],
+        [
+          'Often yes, though a neckline can be counted as part of a line-up or as part of the haircut.',
+          'Ask what is included before the cutting starts.',
+          'Say what you want, to avoid a surprise.',
+        ],
+        [
+          'Yes, as far as the result goes: a sharp, defined outline around the cut.',
+          'The names differ by region and by habit.',
+          'Pick the one you like and describe the shape.',
+        ],
+        [
+          'Yes, in most conversations the three names mean the same thing.',
+          'All three describe the outline along the hairline, the temples and the neckline.',
+          'A photo settles any doubt.',
+        ],
+        [
+          'Mostly, but the words shift from place to place.',
+          'Some use shape-up only for the front and line-up for the whole outline.',
+          'Naming the edges you want avoids a mix-up.',
+        ],
+        [
+          'They overlap, so describe the result and not just the word.',
+          'Say front, temples and neckline, and add the shape you like.',
+          'Ask your barber what is included before the cutting starts.',
+        ],
+        [
+          'For practical purposes, yes.',
+          'What matters is that you and your barber mean the same edges.',
+          'Pick the word you prefer and say the shape you want.',
+        ],
       ],
     },
     {
       q: 'Should you bring a photo for a line-up?',
       variants: [
-        ['Yes, if you have one, because a photo shows the shape faster than words.', 'Choose a photo that shows the front and the sides.', 'Point to the part you like.'],
-        ['It helps a lot, but it is not required.', 'If you have no photo, describe the hairline as straight, rounded or natural.', 'Add where the temples should sit.'],
-        ['Yes, but treat it as a guide, because every hairline sits differently.', 'Ask your barber how the shape will look on your head.', 'Be ready to adjust the plan.'],
-        ['Yes, and a photo of your hairline in the mirror works too.', 'Take one before the visit so you can point to what bothers you.', 'Say what you want changed.'],
-        ['A photo is useful, and so is a short list of words.', 'Bring both if you can.', 'Say the plan out loud before the cutting starts.'],
-        ['Yes, bring a photo from the front and from the side.', 'Those two angles show the hairline and the temples.', 'Ask your barber to confirm the shape.'],
-        ['It is a good idea when the shape matters to you.', 'A sharp, straight line looks very different from a soft, rounded one in a photo.', 'Show the one you like.'],
-        ['Yes, though a clear description does the job too.', 'Say straight, rounded or natural for the front, and say how high the temples should sit.', 'Mention the neckline shape at the end.'],
-        ['Yes, a photo is the quickest way to show a shape.', 'Choose one that shows the hairline from the front and the temples from the side.', 'Point to the part you like.'],
-        ['It helps, but plain words work too.', 'Say straight, rounded or natural, and say how high the temples sit.', 'Ask your barber to describe the shape back to you.'],
-        ['Yes, and take a photo of your hairline in the mirror as well.', 'Showing where your hairline sits lets your barber judge what suits you.', 'Say what you would like to change.'],
-        ['A photo is a good guide, but your hairline is your own.', 'The same shape can look different on another head.', 'Ask your barber how the shape will sit on you, and adjust the plan.'],
+        [
+          'Yes, if you have one, because a photo shows the shape faster than words.',
+          'Choose a photo that shows the front and the sides.',
+          'Point to the part you like.',
+        ],
+        [
+          'Yes, it helps a lot, but it is not required.',
+          'If you have no photo, describe the hairline as straight, rounded or natural.',
+          'Add where the temples should sit.',
+        ],
+        [
+          'Yes, but treat it as a guide, because every hairline sits differently.',
+          'Ask your barber how the shape will look on your head.',
+          'Be ready to adjust your request.',
+        ],
+        [
+          'Yes, and a photo of your hairline in the mirror works too.',
+          'Take one before the visit so you can point to what bothers you.',
+          'Say what you want changed.',
+        ],
+        [
+          'Yes, a photo is useful, and so is a short list of words.',
+          'Bring both if you can.',
+          'Say your request out loud before the cutting starts.',
+        ],
+        [
+          'Yes, bring a photo from the front and from the side.',
+          'Those two angles show the hairline and the temples.',
+          'Ask your barber to confirm the shape.',
+        ],
+        [
+          'Yes, it is a good idea when the shape matters to you.',
+          'A sharp, straight line looks very different from a soft, rounded one in a photo.',
+          'Show the one you like.',
+        ],
+        [
+          'Yes, though a clear description does the job too.',
+          'Say straight, rounded or natural for the front, and say how high the temples should sit.',
+          'Mention the neckline shape at the end.',
+        ],
+        [
+          'Yes, a photo is the quickest way to show a shape.',
+          'Choose one that shows the hairline from the front and the temples from the side.',
+          'Point to the part you like.',
+        ],
+        [
+          'Yes, it helps, but plain words work too.',
+          'Say straight, rounded or natural, and say how high the temples sit.',
+          'Ask your barber to describe the shape back to you.',
+        ],
+        [
+          'Yes, and take a photo of your hairline in the mirror as well.',
+          'Showing where your hairline sits lets your barber judge what suits you.',
+          'Say what you would like to change.',
+        ],
+        [
+          'Yes, a photo is a good guide, but your hairline is your own.',
+          'The same shape can look different on another head.',
+          'Ask your barber how the shape will sit on you, and adjust your request.',
+        ],
       ],
     },
   ],

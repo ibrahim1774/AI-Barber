@@ -15,7 +15,7 @@ const def: GuideDefV2 = {
     'Learn which habits help a cut hold its shape between visits.',
     'See what to do between visits, and what to ask your barber to do.',
     'Read how to style, comb and check a cut between visits in {place}.',
-    'Plan a first visit to {shop} in {place}.',
+    'Find out how to keep the sides and the neckline looking sharp for longer.',
     'Learn what to leave alone between haircuts.',
   ],
   descriptions: [
@@ -315,7 +315,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
-          'Bring the photos you took between visits.',
+          'Bring any photos you took between visits.',
           'Say which part of the cut moved first.',
         ],
         [
@@ -341,7 +341,7 @@ const def: GuideDefV2 = {
         [
           'Read the {link:contact} page if you want to ask something before the visit.',
           'Look at the {svc:haircut} page to see what a full cut covers.',
-          'Take your notes along when you go.',
+          'Take a few notes along when you go.',
         ],
         [
           'Look at the {link:hours} page before you choose a time for the visit.',
@@ -352,7 +352,7 @@ const def: GuideDefV2 = {
           'Plan the trip to {shop} in {place}.',
           'Choose a time when you can talk through the plan without a rush.',
           'Read the {link:services} page to see the cuts you can ask for.',
-          'Bring your notes on what changed first.',
+          'Bring a few notes on what changed first.',
         ],
         [
           'Open the {svc:haircut} page if you want a full cut.',
@@ -401,7 +401,7 @@ const def: GuideDefV2 = {
         ],
         [
           'When the outline looks loose, plan the trip to {shop} in {place}.',
-          'Look at your photos on the way, and decide what to say first.',
+          'Look at photos on the way, and decide what to say first.',
           'Read the {link:contact} page if you want to ask something first.',
         ],
       ],
@@ -436,7 +436,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Before you change your routine, ask your barber.',
-          'Mention your hair type and the cut you wear.',
+          'Mention your hair type and your usual cut.',
           'Write the advice down, so you can follow it.',
         ],
         [
@@ -461,7 +461,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Long gaps between visits make the shape harder to read.',
-          'Short gaps keep the edges tidy and the plan simple.',
+          'Short gaps keep the edges tidy and a plan simple.',
           'Pick the rhythm that suits your style, and tell your barber what it is.',
         ],
         [
@@ -609,7 +609,7 @@ const def: GuideDefV2 = {
           'Plan your visit for that point.',
         ],
         [
-          'Think about what your cut needs most, like the neckline or the sides.',
+          'Find out what your cut needs most, like the neckline or the sides, and care for that part.',
           'Give that part a little attention in the mirror.',
           'Mention it at your next visit.',
         ],
@@ -675,7 +675,7 @@ const def: GuideDefV2 = {
           'Ask what to say when you come back.',
         ],
         [
-          'Ask the question that matters most to you before you sit down, so the answer shapes the plan.',
+          'Ask the question that matters most to you before you sit down, so the answer shapes a plan.',
           'Ask about home care again at the end of the visit.',
           'Write down what you hear.',
         ],
@@ -845,7 +845,7 @@ const def: GuideDefV2 = {
           'If the shape has lost its balance, plan a full cut.',
         ],
         [
-          'Ask for an edge-up if the hairline and the neckline are the only parts that bother you.',
+          'Yes, ask for an edge-up if the hairline and the neckline are the only parts that bother you.',
           'Ask for a full cut if the weight on top or at the sides has changed.',
           'Say your choice when you sit down.',
         ],

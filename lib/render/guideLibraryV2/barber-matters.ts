@@ -36,7 +36,7 @@ const def: GuideDefV2 = {
           'That is why finding a barber you can talk to matters as much as the tools in their hands.',
         ],
         [
-          'Plenty of people find a barber and then stay put.',
+          'Finding a barber you like and staying put is a fine plan.',
           'Over a few visits a barber can learn how your hair sits, how you like it styled and which parts to leave alone.',
           'So it is worth spending a little time on the choice before the first visit.',
           'Start with what you want from a cut, then look for a barber who listens.',
@@ -58,7 +58,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The right barber for a friend may not be the right barber for you.',
-          'Hair types differ, styles differ and so does the way people like to talk in the chair.',
+          'Hair types differ, styles differ and so does the way each person likes to talk in the chair.',
           'Work out what matters to you, such as a calm visit, a quick one or lots of advice, and look for that.',
         ],
         [
@@ -68,13 +68,13 @@ const def: GuideDefV2 = {
         ],
         [
           'Not every barber cuts every kind of hair the same way, and not every request suits every barber.',
-          'Think about the cut you wear most, and look for a barber whose page lists it.',
+          'Think about your usual cut, and look for a barber whose page lists it.',
           'If the cut you want is not listed, ask a question before you go.',
         ],
         [
           'A good first visit is only the start.',
           'The real test comes when you describe a cut and see how it is understood.',
-          'Notice whether the barber asks questions, repeats the plan and checks the sides and the back with you.',
+          'Notice whether the barber asks questions, repeats a plan and checks the sides and the back with you.',
         ],
         [
           'Think about what you want from a barber before you start looking.',
@@ -93,7 +93,7 @@ const def: GuideDefV2 = {
         ],
         [
           "A haircut is a small piece of teamwork between you and the person holding the comb.",
-          "You bring the picture and the preferences, and the barber brings the hands.",
+          'You bring a photo and the preferences, and the barber brings the hands.',
           "When the two fit, the visit is shorter and the result is closer to what you pictured.",
           "That is why the choice deserves a few minutes of thought.",
         ],
@@ -110,7 +110,7 @@ const def: GuideDefV2 = {
         ],
         [
           "Reading a shop page is a little like reading a menu before a meal.",
-          "Look at the list of cuts, the hours and the contact details to see what is listed.",
+          'Look at the cuts, the hours and the contact details to see what is listed.',
           "If something is unclear, a short message before the visit shows how questions are handled.",
           "Then trust your own sense on the first visit.",
         ],
@@ -121,7 +121,7 @@ const def: GuideDefV2 = {
         ],
         [
           "A cut stays on your head for a good while, so the person who makes it deserves a moment of thought.",
-          "Look for a barber who asks questions, repeats the plan and checks the mirror with you.",
+          'Look for a barber who asks questions, repeats a plan and checks the mirror with you.',
           "Those habits are easy to spot on a first visit.",
         ],
       ],
@@ -138,7 +138,7 @@ const def: GuideDefV2 = {
         [
           'Notice how the barber asks about your cut.',
           'A good conversation starts with questions about the sides, the back and the top.',
-          'Notice if the barber repeats the plan back to you before starting.',
+          'Notice if the barber repeats a plan back to you before starting.',
           'Say so if you feel rushed, because a clear plan matters more than a quick one.',
         ],
         [
@@ -204,7 +204,7 @@ const def: GuideDefV2 = {
           'Judge the cut after a few days, when the hair has settled.',
         ],
         [
-          'Look at the list of cuts on a shop page and find the one you want.',
+          'Look at the cuts on a shop page and find the one you want.',
           'Check the hours and where the shop is.',
           'Ask a question if anything is unclear.',
           'Sit down, tell your barber what you want, and see how the chat goes.',
@@ -229,7 +229,7 @@ const def: GuideDefV2 = {
           'Decide at the end if you would sit in that chair again.',
         ],
         [
-          'Think about the cut you wear most, and find a photo of it.',
+          'Think about your usual cut, and find a photo of it.',
           'Look through a few pages and note which ones list that cut.',
           'Send a short question and see how clearly it is answered.',
           'Go for a first visit, and describe the cut in plain words.',
@@ -242,7 +242,7 @@ const def: GuideDefV2 = {
           'Say at the end how the visit felt, and what you would change.',
         ],
         [
-          'Read the list of cuts on a page and see which ones match your style.',
+          'Read about the cuts on a page and see which ones match your style.',
           'Check that the hours would fit your week.',
           'Ask any question you have, and notice how it is answered.',
           'Sit down and describe the cut you want.',
@@ -273,7 +273,7 @@ const def: GuideDefV2 = {
           "Find a photo of a cut you like.",
           "Look at the pages of two barbers and compare the cuts they list.",
           "Send a short question, and see how it is answered.",
-          "Go for a visit and watch whether the plan is repeated back to you.",
+          'Go for a visit and watch whether whatever plan you agree is repeated back to you.',
         ],
         [
           "Ask people you know which barber they use and what they like about the visits.",
@@ -286,7 +286,7 @@ const def: GuideDefV2 = {
           "Write down the sides, the back and the top of the cut you want.",
           "Pick a barber whose page lists a cut like it.",
           "Show your notes and a photo when you sit down.",
-          "Say yes or no to the plan before the cutting starts.",
+          'Say yes or no to a plan before the cutting starts.',
           "Check the cut from every side, and say what you would change.",
         ],
         [
@@ -296,7 +296,7 @@ const def: GuideDefV2 = {
           "Notice whether the barber keeps to it and still checks the cut with you.",
         ],
         [
-          "Read what a barber page says about each cut, and match it to your photo.",
+          'Read what a barber page says about each cut, and match it to a photo.',
           "Ask a short question about your hair type, and read the answer.",
           "Go for a cut you know well, so the result is easy to judge.",
           "Look at the cut in the mirror, and again once the hair has settled.",
@@ -306,7 +306,7 @@ const def: GuideDefV2 = {
           "Think about what you want to change about your usual cut.",
           "Look for a barber whose page lists a cut with that change.",
           "Explain the change in plain words and with a photo.",
-          "Ask the barber to repeat the plan back to you.",
+          'Ask the barber to repeat back to you whatever plan you agree.',
           "Judge the result in good light once the hair has settled, and decide whether to return.",
         ],
       ],
@@ -351,7 +351,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The {link:location} page shows the way to {shop}.',
-          'Read the {link:services} page to see which cuts match your list.',
+          'Read the {link:services} page to see which cuts match what you want.',
           'Choose the cut you want first.',
         ],
         [
@@ -380,7 +380,7 @@ const def: GuideDefV2 = {
           "Keep a photo of the cut ready.",
         ],
         [
-          "Look at the {link:services} page and match the cuts to your photo.",
+          'Look at the {link:services} page and match the cuts to a photo.',
           "Ask yourself whether you want a quick visit or a talkative one.",
           "Say so when you sit down.",
         ],
@@ -426,7 +426,7 @@ const def: GuideDefV2 = {
         ],
         [
           'The conversation matters as much as the cut.',
-          'Choose a barber you can talk to, and keep the plan simple.',
+          'Choose a barber you can talk to, and keep a plan simple.',
           'Ask for the same cut next time if you liked it.',
         ],
         [
@@ -480,8 +480,8 @@ const def: GuideDefV2 = {
           "Give the cut a few days before you decide.",
         ],
         [
-          "Notice small signs, such as whether the barber looks at your photo and checks the sides with you.",
-          "Those habits show care for the plan.",
+          'Notice small signs, such as whether the barber looks at a photo and checks the sides with you.',
+          'Those habits show care for a plan.',
           "Give your own feedback in the same easy way.",
         ],
         [
@@ -512,7 +512,7 @@ const def: GuideDefV2 = {
         ['The cut is only half of it, because the conversation before the cut counts too.', 'A clear chat means fewer surprises.', 'Choose a barber you can talk to.'],
         ['Hair types differ, and so do requests, so the match matters.', 'A barber who asks questions will usually get closer to what you want.', 'That saves you from a cut you need to fix.'],
         ['It matters because a barber you can rely on to listen makes every later visit easier.', 'Think of it as a long-term arrangement.', 'Take the first choice seriously.'],
-        ['The choice matters most when you want a specific shape.', 'A barber who reads your photo and your hair together can match them.', 'Ask questions and watch the answers.'],
+        ['The choice matters most when you want a specific shape.', 'A barber who reads a photo and your hair together can match them.', 'Ask questions and watch the answers.'],
         ['It matters because you wear the result, and fixing a cut takes time.', 'A clear request and a listening barber avoid most problems.', 'Say what you want in plain words.'],
         ["It matters because the barber turns your words into a shape, and the match decides how close it comes.", "A good fit means fewer corrections and a shorter chat at each visit.", "Take a moment to choose before the first cut."],
         ["A haircut stays with you for a while, and a small misunderstanding shows for a long time.", "A barber who asks and checks keeps surprises small.", "That is why the choice deserves some thought."],
@@ -525,16 +525,16 @@ const def: GuideDefV2 = {
       variants: [
         ['Read the shop page first, and look at the cuts it lists, the hours and the location.', 'Then go for a first visit and see how the chat goes.', 'Judge the cut once the hair has settled.'],
         ['Ask a question before you book, and notice how it is answered.', 'Describe the cut you want in plain words.', 'Check the result in the mirror.'],
-        ['Bring a photo and show it.', 'See if the barber asks about the sides, the back and the top.', 'Judge the cut once the hair has settled.'],
+        ['Show a photo of the cut you want, and notice how your barber responds.', 'See if the barber asks about the sides, the back and the top.', 'Judge the cut once the hair has settled.'],
         ['Pick a cut you know well for the first visit, so the result is easy to judge.', 'Try something new on a later visit.', 'Stay if the conversation works.'],
         ['Decide what matters to you, such as a calm visit or a quick one, and compare pages on that.', 'Go and see which one fits.', 'Trust how you feel at the end.'],
         ['Listen to how the barber talks about the cut, and notice whether you feel heard.', 'Check the cut in the mirror from every side.', 'Decide at the end if you would come back.'],
         ['Start with the cut you want and a few simple questions.', 'Notice whether the barber answers in plain words.', 'A calm, clear chat is a good sign.'],
         ['Use the first visit as a fair trial rather than a final verdict.', 'Describe the cut, watch the mirror and give feedback.', 'Decide afterwards whether to return.'],
         ["Pick a cut you know well, bring a photo and watch how your request is handled.", "A barber who asks about the sides, the back and the top is showing attention.", "Give your verdict once the hair has settled."],
-        ["Judge the conversation as well as the cut.", "Notice whether your questions get plain answers and whether the plan is repeated.", "Decide afterwards whether you would book again."],
-        ["Start by reading what the shop page lists, then send a short question if anything is unclear.", "A clear reply before the visit is a good first sign.", "Use the visit itself to check whether the cut matches the plan."],
-        ["Treat the first visit as a trial and keep your request simple.", "A simple cut is easier to judge than a complicated one.", "Compare the result with your photo in good light."],
+        ["Judge the conversation as well as the cut.", 'Notice whether your questions get plain answers and whether a plan is repeated.', "Decide afterwards whether you would book again."],
+        ["Start by reading what the shop page lists, then send a short question if anything is unclear.", "A clear reply before the visit is a good first sign.", 'Use the visit itself to check whether the cut matches a plan.'],
+        ["Treat the first visit as a trial and keep your request simple.", "A simple cut is easier to judge than a complicated one.", 'Compare the result with a photo in good light.'],
       ],
     },
     {
@@ -542,13 +542,13 @@ const def: GuideDefV2 = {
       variants: [
         ['Ask which length suits your hair type, how the cut will look as it grows out and how to style it at home.', 'Listen to how the questions are answered.', 'Write the answers down.'],
         ['Ask your barber to explain any term you do not know.', 'Ask what the cut involves before it starts.', 'Ask for a change at any point.'],
-        ['Ask how often to come back for the same shape.', 'Ask what to say next time to get the same cut.', 'Ask what your barber thinks of the photo you brought.'],
-        ['Start with how the cut will be done, since a question at the start saves a fix at the end.', 'Ask if the plan suits your hair.', 'Ask anything else that comes to mind.'],
+        ['Ask how often to come back for the same shape.', 'Ask what to say next time to get the same cut.', 'Ask what your barber thinks of any photo you brought.'],
+        ['Start with how the cut will be done, since a question at the start saves a fix at the end.', 'Ask if a plan suits your hair.', 'Ask anything else that comes to mind.'],
         ['Ask what your barber would change about the cut, and how long the shape will last before it needs a tidy-up.', 'Ask any question you have, and listen to the answer.', 'Keep notes for the next visit.'],
         ['Start with the question that matters most to you.', 'Ask it before you sit down.', 'Ask another as the cut goes on.'],
         ['Ask how your hair type affects the cut.', 'Ask what to say to get the shape you want.', 'Ask what to avoid asking for.'],
         ['Ask what a good photo looks like for your hair.', 'Ask what the cut needs to look good as it grows out.', 'Ask when to plan a tidy-up.'],
-        ["Ask how the barber would approach the cut you want.", "Ask which parts are done with clippers and which with a comb, so you can follow the plan.", "Ask how the shape will look as it grows out."],
+        ["Ask how the barber would approach the cut you want.", 'Ask which parts are done with clippers and which with a comb, so you can follow whatever plan you agree.', "Ask how the shape will look as it grows out."],
         ["Ask what the barber needs from you, such as a photo, a length or a description.", "Answer any questions about your hair type and your routine.", "Ask how often the cut needs a tidy-up."],
         ["Ask whether the cut suits your hair type, and listen to the reasoning.", "Ask what would make it look better next time.", "Say what you liked, and ask the barber to note it."],
         ["Ask what the barber would suggest for your hair and your routine.", "Compare the answer with what you had in mind.", "Ask for the reasoning if the two differ."],
@@ -557,25 +557,25 @@ const def: GuideDefV2 = {
     {
       q: 'Can you switch barbers if you are not happy?',
       variants: [
-        ['Yes, you can switch barbers at any time, and plenty of people try a few before they settle.', 'Tell the barber what you did not like first, if you feel comfortable.', 'Keep a photo of the cut you want for the next try.'],
+        ['Yes, you can switch barbers at any time, and trying a few before you settle is fine.', 'Tell the barber what you did not like first, if you feel comfortable.', 'Keep a photo of the cut you want for the next try.'],
         ['Yes, and it helps to say what went wrong before you go.', 'A clear note about length or shape lets a new barber start from the right place.', 'Give the new barber a fair first try.'],
-        ['Yes, it is your choice, and a change is easy to make.', 'Think about what was missing, such as a clear chat or a cut that matched your photo.', 'Look for that on the next shop page.'],
+        ['Yes, it is your choice, and a change is easy to make.', 'Think about what was missing, such as a clear chat or a cut that matched a photo.', 'Look for that on the next shop page.'],
         ['Usually it is worth a conversation first, because a small misunderstanding is easy to fix.', 'Say what you would like different next time.', 'Switch if the answers do not help.'],
         ['Yes, and a fresh start can be useful.', 'Bring a photo and describe the cut in plain words.', 'See how the new barber reads it.'],
-        ['You can switch whenever the fit is not right.', 'Judge the last cut once the hair has settled before you decide.', 'Take your notes with you.'],
+        ['You can switch whenever the fit is not right.', 'Judge the last cut once the hair has settled before you decide.', 'Take a few notes with you.'],
         ['Yes, and there is no need to feel awkward about it.', 'Choose a barber whose page lists the cut you want.', 'Ask a question before you book.'],
         ['Yes, you can, and a short note about what went wrong is a good start.', 'Decide whether the issue was the cut or the chat.', 'Pick the next barber with that in mind.'],
         ["Yes, you can change barbers whenever you like, and some people try a few before they settle.", "Think about what felt wrong: the cut, the chat or the pace.", "Look for the opposite on the next page you read."],
-        ["Yes, and it often helps to give the first barber one more chance with a clear request.", "If the next cut matches the plan, you have found your fit.", "If not, move on with a clearer idea of what to ask."],
+        ["Yes, and it often helps to give the first barber one more chance with a clear request.", 'If the next cut matches a plan, you have found your fit.', "If not, move on with a clearer idea of what to ask."],
         ["Yes, you can switch whenever you like.", "Bring a photo and notes from the last visit, so the new barber has a starting point.", "Judge the new cut once the hair has settled."],
-        ["Yes, and you do not need a big reason.", "A cut that missed the plan, or a chat that felt rushed, is enough.", "Pick the next barber with that in mind, and ask a question before you go."],
+        ["Yes, and you do not need a big reason.", 'A cut that missed a plan, or a chat that felt rushed, is enough.', "Pick the next barber with that in mind, and ask a question before you go."],
       ],
     },
     {
       q: 'How do you know if a barber listens?',
       variants: [
-        ['A barber who listens asks about the sides, the back and the top before the cutting starts.', 'The plan gets repeated back to you.', 'Questions get clear answers.'],
-        ['Notice whether the barber looks at your photo and your hair together.', 'A listening barber checks with you as the cut goes on.', 'You feel free to speak up.'],
+        ['A barber who listens asks about the sides, the back and the top before the cutting starts.', 'Your barber repeats back what you agreed.', 'Questions get clear answers.'],
+        ['Notice whether the barber looks at a photo and your hair together.', 'A listening barber checks with you as the cut goes on.', 'You feel free to speak up.'],
         ['Look for questions about how you style your hair.', 'A barber who listens wants to know what you like and what you do not.', 'Say something early and see how it is taken.'],
         ['Say what you want in plain words, and see whether the cut matches.', 'Ask for a small change in the middle.', 'A listening barber adjusts without fuss.'],
         ['A barber who listens leaves time at the end for a look in the mirror.', 'Anything you want to change gets heard.', 'Tell the barber what you think.'],
@@ -584,8 +584,8 @@ const def: GuideDefV2 = {
         ['You will usually know within a few minutes.', 'A barber who listens asks, checks and confirms.', 'Trust that feeling when you decide whether to come back.'],
         ["A barber who listens repeats your plan in a few words and asks about anything unclear.", "Watch whether the questions are about your hair and your routine.", "Notice if the cut follows what you said."],
         ["Look at what happens when you ask for a change in the middle of the cut.", "A listening barber pauses, checks the mirror with you and adjusts.", "A barber who carries on without a word may have missed it."],
-        ["The signs are small: eye contact in the mirror, a nod at your photo and a question about the sides.", "Those signs show attention to the plan.", "Speak up early if you do not see them."],
-        ["You can tell by the questions the barber asks before the clippers come out.", "Questions about length, style and routine show that the barber wants the full picture.", "Answer clearly and see whether the plan matches your words."],
+        ['The signs are small: eye contact in the mirror, a nod at a photo and a question about the sides.', 'Those signs show attention to a plan.', "Speak up early if you do not see them."],
+        ["You can tell by the questions the barber asks before the clippers come out.", "Questions about length, style and routine show that the barber wants the full picture.", 'Answer clearly and see whether a plan matches your words.'],
       ],
     },
   ],

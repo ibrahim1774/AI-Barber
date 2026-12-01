@@ -545,7 +545,7 @@ const def: GuideDefV2 = {
         ['A dryer is not required, but it is useful when your hair falls flat.', 'The air lifts the top and sets the direction.', 'Ask your barber how to use a dryer on your cut.'],
         ['No, a towel, a comb and some patience can do the same job for a short cut.', 'The hair simply takes longer to settle.', 'Ask your barber whether your cut needs the extra help.'],
         ['You can skip it if your hair dries into the shape you like on its own.', 'A dryer earns its place only when the top needs lift or the hair sticks out.', 'Ask your barber if your cut is one of those.'],
-        ['A dryer is a helpful extra but never a requirement.', 'Fingers and a little patience do part of the job when you have no time.', 'Ask your barber to show a no-dryer way to style your cut.'],
+        ['No, a dryer is a helpful addition but never a requirement.', 'Fingers and a little patience do part of the job when you have no time.', 'Ask your barber to show a no-dryer way to style your cut.'],
         ['Yes, if your hair is thick or long and takes a while to dry.', 'A dryer on a medium setting sets the direction of the hair as it dries.', 'Keep it moving, and finish with a comb.'],
         ['It depends on whether you want lift, since a dryer is the quickest way to get volume on top.', 'Without one, the hair lies flatter and softer.', 'Choose by the look you want, and ask your barber which look the cut was made for.'],
       ],

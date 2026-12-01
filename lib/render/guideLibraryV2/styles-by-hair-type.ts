@@ -20,7 +20,7 @@ const def: GuideDefV2 = {
   ],
   descriptions: [
     'Learn which kinds of cut suit straight, wavy, curly and coily hair, and what to say to your barber.',
-    'Once you know your hair type, plan the trip to {shop} in {place}.',
+    'Find out which kind of cut suits your hair type, then read how to ask for it in plain words.',
     'See how straight, wavy, curly and coily hair behave in a cut and what to ask for.',
     'A plain guide to choosing a style that works with your own hair type.',
     'Read what to ask for in {place} when you know your hair type.',
@@ -101,7 +101,7 @@ const def: GuideDefV2 = {
         [
           'Picking a haircut is easier when you start with the hair itself instead of with a photo.',
           'Notice whether your hair hangs flat, waves, curls or coils when you leave it alone.',
-          'That one observation narrows the list of styles a lot.',
+          'That one observation narrows the choice of styles a lot.',
         ],
         [
           'Some styles are made for straight hair, some for curls, and some work on almost any head.',
@@ -156,7 +156,7 @@ const def: GuideDefV2 = {
           'Leave some length on top if you like the curls, or go shorter for something low-maintenance.',
         ],
         [
-          'Coily hair has a lot of shape, so many people choose a defined top with a clean edge around it.',
+          'Coily hair has a lot of shape, so a defined top with a clean edge around it works well.',
           'A line-up around the forehead and the temples frames a coily cut.',
           'Ask for the length on top to be shaped evenly, so the outline looks round and balanced.',
           'Coily hair keeps its shape well, so a regular visit helps hold the outline.',
@@ -227,14 +227,14 @@ const def: GuideDefV2 = {
           'Make a short list of the cuts you like.',
           'Choose the one closest to the style you have in mind.',
           'Describe your hair type and how it sits.',
-          'Ask your barber to confirm the plan before the cutting starts.',
+          'Ask your barber to confirm whatever plan you agree before the cutting starts.',
         ],
         [
           'Take a photo of your hair after it dries on its own.',
           'Look at the photo and decide whether the hair is straight, wavy, curly or coily.',
           'Pick two styles that suit that type and note the length of each.',
           'Tell your barber which type you think you have and which styles you like.',
-          'Ask your barber to confirm the plan before the cutting starts.',
+          'Ask your barber to confirm whatever plan you agree before the cutting starts.',
         ],
         [
           'Decide how you want your hair to look on a normal morning.',
@@ -247,7 +247,7 @@ const def: GuideDefV2 = {
           'Sit down and tell your barber how your hair behaves when you leave it alone.',
           'Describe the shape you want, such as sharp lines, loose movement, springy curls or a rounded top.',
           'Ask how that shape will sit on your hair.',
-          'Agree on the plan before the cutting starts.',
+          'Agree on a plan before the cutting starts.',
           'Check the cut in the mirror and ask for any small change.',
         ],
         [
@@ -318,7 +318,7 @@ const def: GuideDefV2 = {
       h: 'Plan the trip',
       variants: [
         [
-          'Look at the {link:services} page for the list of cuts.',
+          'Look at the {link:services} page to see the cuts on offer.',
           'Plan the trip to {shop} in {place} before the visit.',
           'Bring a photo of a cut on hair like yours.',
         ],
@@ -414,8 +414,8 @@ const def: GuideDefV2 = {
       h: 'Keep in mind',
       variants: [
         [
-          'Hair type is a guide, not a rule, and most people have a mix.',
-          'Say how your hair behaves, and let your barber adjust the plan.',
+          'Hair type is a guide, not a rule, and a mix is possible.',
+          'Say how your hair behaves, and let your barber adjust a plan.',
           'Ask which cuts suit it before you decide.',
         ],
         [
@@ -431,7 +431,7 @@ const def: GuideDefV2 = {
         [
           'If you want to keep your natural shape, say so at the start.',
           'If you want it smoother or shorter, say that too.',
-          'Either way, the plan is easier when you say it early.',
+          'Either way, a plan is easier when you say it early.',
         ],
         [
           'Give a new cut a few days to settle before you decide how you feel.',
@@ -461,7 +461,7 @@ const def: GuideDefV2 = {
         [
           'Hair type is only one part of a good cut, and the shape of your head and your routine matter too.',
           'Tell your barber about all three.',
-          'Ask which part of the plan to adjust first.',
+          'Ask which part of a plan to adjust first.',
         ],
         [
           'Words travel better than style names, so describe the shape you want.',
@@ -512,16 +512,16 @@ const def: GuideDefV2 = {
       variants: [
         ['Look at your hair when it dries naturally, without any styling.', 'Straight hair falls flat, wavy hair bends in loose shapes, curly hair forms spirals and coily hair forms tight coils.', 'Your barber can tell you what they see.'],
         ['Watch how your hair behaves after it dries on its own, because the shape it takes is the biggest clue.', 'Check the back and the front, since the two can differ.', 'Describe what you see to your barber and ask for an opinion.'],
-        ['You may well have a mix, so an exact label matters less than how your hair behaves.', 'Say how your hair looks and feels, and what it does as it grows out.', 'That gives a barber enough to plan a cut.'],
+        ['Look at how your hair behaves instead of hunting for an exact label, because you may well have a mix.', 'Say how your hair looks and feels, and what it does as it grows out.', 'That gives a barber enough to plan a cut.'],
         ['Take a photo of your hair in natural light after it has dried on its own.', 'Look at the front and at the back, because they can differ.', 'Show the photo to your barber and ask what they notice.'],
         ['Ask yourself whether your hair hangs straight or holds a bend.', 'If it bends, check whether the bends stay loose or tighten into spirals or coils.', 'Share the answer with your barber when you sit down.'],
         ['Ask your barber, who can usually see the answer after a quick look.', 'Say how your hair behaves on its own and what you wish it did differently.', 'Ask what the type means for the cut you want.'],
         ['Check the shape of a single strand of hair when it is dry.', 'Straight hair stays straight, wavy hair makes a loose bend, and curly or coily hair makes a spiral or a tight coil.', 'Use what you see when you describe your hair in the chair.'],
         ['The quickest way is to look at your hair after it has dried completely, with no styling.', 'Notice whether it lies flat, waves, springs into curls or coils tightly.', 'Use those words with your barber, and add how it looks on humid days.'],
-        ['Compare your hair with four simple shapes after it has dried on its own: a straight line, a loose wave, a spiral and a tight coil.', 'Pick the shape closest to what you see in most places.', 'If you are between two, say so, because plenty of people are.'],
+        ['Compare your hair with four simple shapes after it has dried on its own: a straight line, a loose wave, a spiral and a tight coil.', 'Pick the shape closest to what you see in most places.', 'If you are between two, say so, because that is easy to work with.'],
         ['Look at what your hair does when it is damp and when it is dry, and the answer usually shows.', 'Straight hair stays flat in both, while waves, curls and coils appear as it dries.', 'Describe both states to your barber, because the comparison helps.'],
         ['The easiest way is to ask your barber to look and tell you what they see.', 'Show the hair as it is on a normal day, without styling.', 'Ask what that type means for the cut you want, and write down the answer.'],
-        ['Check a few spots on your head, because the type can change from the front to the back.', 'Many people find that the crown or the nape curls more than the top.', 'Tell your barber about each spot and ask how it affects the cut.'],
+        ['Check a few spots on your head, because the type can change from the front to the back.', 'The crown or the nape may curl more than the top.', 'Tell your barber about each spot and ask how it affects the cut.'],
       ],
     },
     {
@@ -532,7 +532,7 @@ const def: GuideDefV2 = {
         ['A medium length on top often suits curls, because it keeps the shape without much effort.', 'Shorter sides give the outline a clean line.', 'Say which look sounds like you, and your barber can plan from there.'],
         ['Short is easier to manage and long gives more options, so pick the length that matches your routine.', 'Short curls dry quickly and need little styling.', 'Long curls ask for more attention but show more shape.'],
         ['If you are unsure, go a little longer first, because length cannot be put back once it is cut.', 'You can always ask for shorter at the next visit.', 'Tell your barber that you want to be careful.'],
-        ['It depends on the photos you like, so look at curls at the length you want.', 'Show the pictures and say what you like about each.', 'Ask how your own curls will compare.'],
+        ['It depends on the cuts you like, so look at curls at the length you want.', 'Show photos and say what you like about each.', 'Ask how your own curls will compare.'],
         ['Both can work, and a common choice is short sides with longer curls on top.', 'The contrast shows the curls and keeps the outline tidy.', 'Ask your barber how much length to leave on top.'],
         ['It depends on how you wear your hair day to day.', 'If you like a quick routine, shorter curls suit you, and if you like to style, longer curls give you room.', 'Think about which of the two sounds like you before you sit down.'],
         ['It depends on what you want your curls to do, so start by picking the look.', 'Shorter curls look neat and compact, and longer curls look looser and fuller.', 'Tell your barber the look and ask which length gets there.'],

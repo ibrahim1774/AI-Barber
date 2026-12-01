@@ -51,6 +51,16 @@ const RULES: { id: string; re: RegExp }[] = [
   // Money amounts and specific durations as claims: a number word before a unit of time, and counted amounts
   { id: 'R6e', re: /\b(?:a|an|one|each|every|per)\s+(?:other\s+)?(?:minute|hour|day|week|month|year|fortnight)\b|\b(?:minute|hour|day|week|month|year)s?\s+or\s+(?:so|two|three|more|less)\b|\b(?:a|the)\s+(?:couple|pair)\s+of\s+(?:minutes|hours|days|weeks|months|years)\b|\b(?:half|quarter)\s+(?:an?|of an?)\s+(?:hour|day)\b|\b(?:next|following|same)\s+day\b|\b(?:daily|weekly|monthly|hourly|annually|overnight|fortnightly)\b/i },
   { id: 'R6d', re: /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|ninety|hundred|a dozen|dozens?|half an?)\s+(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|dollars?|percent)\b|\b(?:hundreds|thousands|millions|percent\w*)\b/i },
+  // Ordinal durations ("until the third week", "the first day") are counted durations: the same claim as "three weeks"
+  { id: 'R6f', re: /\b(?:until|till|through|for|by|within|after|past|beyond|over|into|in)\s+(?:the\s+)?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)\s+(?:day|days|week|weeks|month|months|year|years|hour|hours|fortnight)\b|\b(?:second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(?:day|week|month|year|hour)\b/i },
+  // Popularity and trend claims: how many people do something, what is everywhere, what is in fashion
+  { id: 'R9b', re: /\b(?:many|most|plenty of|lots of|a lot of|loads of|so many|countless|numerous|several)\s+(?:\w+\s+)?(?:people|men|guys|parents|folks|boys|kids|children|adults|women|clients|customers|barbers|beards)\b|\b(?:people|men|guys|parents|folks)\s+(?:often|usually|typically|generally|commonly|always|tend to)\b|\b(?:this season|this year|these days|nowadays|trending|trends?|trendy|fashionable|in fashion|in style|on trend|all the rage|hottest)\b/i },
+  // This shop's people and settings, claimed without a token: "the barbers here", "our chairs", "in the shop"
+  { id: 'R4h', re: /\b(?:barbers?|team|staff|stylists?|chairs?|shop|crew|owner)s?\s+here\b|\bhere\s+(?:at|in)\s+the\s+shop\b|\b(?:at|in|inside)\s+the\s+(?:shop|barbershop|barber shop)\b/i },
+  // Free or included services: "thrown in", "included with the cut", "comes with the cut", "at no extra cost"
+  { id: 'R4f', re: /\b(?:thrown in|thrown into|included (?:with|in|free)|includes? (?:a|an|the) (?:free|complimentary)|comes? (?:with|free with) the (?:cut|haircut|trim)|no extra|extra charge|on the house)\b/i },
+  // The reader operating a tool with a task verb in any phrasing ("Tidy the neckline with a small pair of trimmers", "Even out the cheek line with a beard trimmer")
+  { id: 'R3e', re: /\b(?:tidy|tidying|even|evening|neaten|fix|fixing|shape|shaping|touch up|clean up|remove|removing|shorten|define|sharpen|smooth|trim|trimming|cut|cutting|shave|shaving|clip|clipping|edge|edging|taper|tapering|fade|fading|blend|blending)\b[^.?]*\b(?:with|using|use|via)\s+(?:a|an|the|your|some|any|small|short)\s+(?:[\w-]+\s+){0,3}(?:pair\s+of\s+)?(?:clippers?|trimmers?|razors?|scissors|shears)\b|\b(?:with|using)\s+(?:your|a|an|the|some)\s+(?:[\w-]+\s+){0,3}(?:pair\s+of\s+)?(?:clippers?|trimmers?|razors?|scissors|shears)\s+(?:at|when|if|once|to)\b/i },
 ];
 
 // The only sentences that may name the shop: a navigation phrase, an optional leading clause ("Once the cut is chosen, ...") and an optional plain place / route tail. Anything after it is a claim.
@@ -65,6 +75,12 @@ const NAV_PHRASE = [
   'visit(?:ing)? \\{shop\\}',
 ].join('|');
 const NAV_SENTENCE = new RegExp(`^(?:(?:once|when|after|before|if) [^,{}.?]{3,60}, |then |next, )?(?:${NAV_PHRASE})${NAV_TAIL}\\.?$`, 'i');
+
+const LEAD_WORDS = new Set(('a an the and or of to for in on at is are was were be been it its this that these those you your have has had do does know knew need needs want wants ' +
+  'once when after before if then next anything else set out leave house travel trip plan planning ready decided choose chosen picked pick settled saved fixed written ' +
+  'cut cuts haircut style finish length shape edges edge sides neckline outline blend photo note notes list pages page time date details words look looks hair type ' +
+  'start starts starting soft soften softens softened blurred fuzzy loose slipping notice slip wear off how much keep short change new try compare comparing checking few mornings ' +
+  'calm breakfast child kid tidy tidy-up due next what want fresh choose have learned read ready sorted clear').split(/\s+/));
 
 const properNouns = (text: string): string[] => {
   const out: string[] = [];
@@ -101,11 +117,19 @@ export function guideV2CopyProblems(text: string, opts: { allow?: readonly Vocab
     .replace(/\bnumber (?:one|two|three|four|five|six|seven|eight)(?:\s+(?:or|and)\s+(?:one|two|three|four|five|six|seven|eight))*(?=\s+(?:guard|guards|clippers?|blade|on|all|up|or|and|for|with|at|then)\b)/gi, 'guard');
   if (/[{}]/.test(bare)) out.push('token: stray brace');
   if (!bare.trim()) out.push('empty');
-  for (const { id, re } of RULES) { const m = re.exec(bare); if (m) out.push(`${id}: ${m[0].trim()}`); }
+  for (const { id, re } of RULES) {
+    if (id === 'R3e' && /\b(?:barbers?|stylists?)\b/i.test(bare)) continue; // what a barber does with a tool is fine; the reader doing it is not
+    const m = re.exec(bare); if (m) out.push(`${id}: ${m[0].trim()}`);
+  }
   // A sentence that names the shop may only be a fixed NAVIGATION sentence (plan the trip to {shop}, find the way to {shop}, visit, read about, check the hours / location page): anything else
   // would be a claim about THIS shop that no token supplies ("{shop} opens early", "At {shop} every barber ...", "Walk-ins are fine at {shop}").
   if (/\{shop\}/.test(raw) && !NAV_SENTENCE.test(raw.trim())) {
     out.push('R4s: {shop} may only appear in a plain navigation sentence ("Plan the trip to {shop} in {place}.", "Find the way to {shop}.", "Look for {shop} at {address}.", "The {link:location} page shows the way to {shop}.", "Visit {shop}."), with nothing else claimed about the shop');
+  }
+  // The clause before a navigation sentence ("Once the cut is chosen, ...") is plain time or condition wording: every word of it comes from this list, so a claim cannot ride in it.
+  if (/\{shop\}/.test(raw)) {
+    const lead = /^((?:once|when|after|before|if) [^,{}.?]{3,80}|then|next), /i.exec(raw.trim());
+    if (lead) for (const wd of lead[1].toLowerCase().split(/\s+/)) if (!LEAD_WORDS.has(wd)) { out.push(`R4s: the clause before the navigation sentence may only use plain time and condition words, not "${wd}"`); break; }
   }
   const digit = /\d/.exec(bare);
   if (digit) out.push(`R6: digit "${digit[0]}"`);

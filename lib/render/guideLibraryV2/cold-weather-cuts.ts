@@ -41,7 +41,7 @@ const def: GuideDefV2 = {
         [
           "Some people like to leave more length on top when the weather cools.",
           "Others keep the sides short and let the top carry the style.",
-          "Either way, the plan starts with how you like your hair and how you spend your days."
+          "Either way, the cut starts with how you like your hair and how you spend your days."
         ],
         [
           "A high collar or a hood sits right where the neckline ends.",
@@ -97,7 +97,7 @@ const def: GuideDefV2 = {
         [
           "Before you pick a cold weather cut, think about what sits on your head every morning.",
           "A beanie, a hood or a bare head each call for a different shape.",
-          "Tell your barber which one is yours and the plan follows from there."
+          "Tell your barber which one is yours and the cut follows from there."
         ],
         [
           "A cut for cold days has two jobs: look right with a hat on and recover when the hat comes off.",

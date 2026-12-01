@@ -16,14 +16,14 @@ const def: GuideDefV2 = {
     'Learn how oval, round, square and heart shapes change the way a cut sits.',
     'See what to look at in the mirror before you choose a cut.',
     'Read how to talk about your face shape with a barber in {place}.',
-    'Once you know your face shape, plan the trip to {shop} in {place}.',
+    'Find out how a face shape and a cut work together.',
     'Find simple ideas for the top, the sides and the length.',
   ],
   descriptions: [
     'General ideas for matching a haircut to your face shape, with plain advice on the top, the sides and the length.',
     'Read how oval, round, square and heart face shapes can guide the cut you ask for, and what to say to your barber.',
     'A short guide to face shapes: how to spot yours, what each one suggests and why a photo and a chat matter most.',
-    'Once you have checked the mirror and chosen a cut, plan the trip to {shop} in {place}.',
+    'Check your face shape in the mirror, then read ideas for a cut that suits it and how to describe it.',
     'Use face shape as a starting point, not a rule. Read ideas for sides, top and length you can take to the chair.',
     'Learn the common face shapes and how a haircut can balance them, then talk it through with your barber.',
   ],
@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
           'Read the ideas below, then compare them with a photo you like.',
         ],
         [
-          'Many people choose a cut by copying a photo and then wonder why it looks different on them.',
+          'A cut copied from a photo can look different on you, and the reason is often the face shape.',
           'Often the reason is the shape of the face.',
           'A quick look at yours helps you pick a photo that suits your outline.',
         ],
@@ -67,7 +67,7 @@ const def: GuideDefV2 = {
           'Knowing which part stands out helps you choose the height and the width of a cut.',
         ],
         [
-          'Think of a haircut as a frame, and the face as the picture inside.',
+          'Think of a haircut as a frame, and the face as the portrait inside.',
           'More height on top, closer sides or a softer front all change how the frame looks.',
           'The ideas below show how each choice can shift the outline.',
         ],
@@ -77,7 +77,7 @@ const def: GuideDefV2 = {
           'Look at it for a moment, and you will have something specific to say in the chair.',
         ],
         [
-          'Oval, round, square, heart and long are the shapes people usually name.',
+          'Oval, round, square, heart and long are the shapes you will hear named.',
           'Each one points to a few ideas for the top, the sides and the length, and none of them is a rule.',
           'Use the ideas as a menu and pick what suits your taste.',
         ],
@@ -197,7 +197,7 @@ const def: GuideDefV2 = {
         [
           'Read the {svc:haircut} page before you go.',
           'Ask your barber how the sides and top will frame your face.',
-          'Take a photo of the finished cut, so you can compare it with the plan.',
+          'Take a photo of the finished cut, so you can compare it with a plan.',
         ],
         [
           'Look for {shop} at {address}.',
@@ -232,7 +232,7 @@ const def: GuideDefV2 = {
         [
           'Use {phone} if you want to ask whether a style suits your face.',
           'Describe the widest part of your face, and say what you would like to change.',
-          'A short call is enough to start the plan.',
+          'A short call is enough to start a plan.',
         ],
         [
           'Read the {svc:haircut} page when you are choosing a cut.',
@@ -264,7 +264,7 @@ const def: GuideDefV2 = {
         [
           'Visit {shop} in {place}.',
           'Bring a photo of a cut you like and a photo of your own face from the front.',
-          'Seeing both together makes the plan easier to explain.',
+          'Seeing both together makes a plan easier to explain.',
           'Read about {svc:haircut} first if you want to choose the style in advance.',
         ],
         [
@@ -274,11 +274,11 @@ const def: GuideDefV2 = {
         ],
         [
           'Read about {svc:haircut} before you decide on a style.',
-          'Look at the outline in the photos you like, and compare it with your own.',
+          'Look at the outline in any photos you like, and compare it with your own.',
           'Bring the ones you like most.',
         ],
         [
-          'If the outline looks different from the plan once the cut settles, call {phone} to ask about a small change.',
+          'If the outline looks different from a plan once the cut settles, call {phone} to ask about a small change.',
           'Take a photo from the front and the side so you can point to what you mean.',
           'Say whether you want the sides, the top or the front adjusted.',
         ],
@@ -385,7 +385,7 @@ const def: GuideDefV2 = {
       q: 'How do you find your face shape?',
       variants: [
         ['Push your hair back and look in a mirror.', 'Compare the width of your forehead, cheeks and jaw, and see which one stands out.', 'Then compare the width to the length of your face.'],
-        ['Take a photo straight on, with your hair pulled back.', 'Look at where your face is widest and how the jaw curves.', 'Most people see a clear match with one or two shapes.'],
+        ['Take a photo straight on, with your hair pulled back.', 'Look at where your face is widest and how the jaw curves.', 'You will often see a clear match with one or two shapes.'],
         ['Ask your barber to take a look.', 'They can often name the shape by looking.', 'Ask what they would change or keep with the cut.'],
         ['Trace the outline of your face in the mirror with a finger.', 'A round curve, a square corner or a pointed chin shows up quickly.', 'Do not worry if it lands between two shapes.'],
         ['Look at the jaw and the forehead side by side.', 'A wide forehead and narrow chin suggest a heart shape, and a strong jaw suggests a square one.', 'An even, gentle curve suggests an oval.'],
@@ -406,13 +406,13 @@ const def: GuideDefV2 = {
         ['No, think of it as a starting point.', 'It gives you a few ideas for the top, sides and length.', 'Your taste and your barber then do the rest.'],
         ['Only if you want it to.', 'Some people like a cut that balances the face, and others prefer one that stands out.', 'Both are fine choices.'],
         ['Not alone, though it can help you rule things in or out.', 'If a cut keeps looking odd on you, the face shape may be part of the reason.', 'A barber can tell you what to change.'],
-        ['Use it for ideas, not rules.', 'A cut that suits your everyday routine and your hair is likely to work better than one chosen by chart alone.', 'Take both into account.'],
+        ['No, use it for ideas, not rules.', 'A cut that suits your everyday routine and your hair is likely to work better than one chosen by chart alone.', 'Take both into account.'],
         ['No, because face shape is only one input.', 'The style you like, your hair type and your styling routine all matter, and so does your barber, who sees the hair in person.', 'Let the shape give you ideas, and let your taste make the call.'],
         ['Not by itself, since a cut you enjoy often matters more than a chart.', 'Use the shape to check a few options, such as more height on top or closer sides.', 'Pick the option you would be happy to wear on a normal morning.'],
         ['It can guide the choice, but your taste should have the last word.', 'If a cut feels right on you, that matters more than any shape chart.', 'Use the shape to explore a few ideas, then trust the mirror.'],
         ['Not on its own, since the same shape can suit very different cuts.', 'A round face can wear a tall top or a close crop, depending on the look you like.', 'Pick the style you enjoy first, and ask your barber how to adapt it.'],
         ['No, think of it as a filter, not a decision.', 'It helps you drop a few cuts that clash with your outline, and it leaves plenty of choices.', 'Choose from what is left by what you like.'],
-        ['It should lead the plan only if you want it to.', 'If you like the idea of balancing your outline, give it more weight, and if you just like a style, give it less.', 'Say which you prefer, and your barber can plan around it.'],
+        ['It should lead a plan only if you want it to.', 'If you like the idea of balancing your outline, give it more weight, and if you just like a style, give it less.', 'Say which you prefer, and your barber can plan around it.'],
       ],
     },
     {
@@ -438,7 +438,7 @@ const def: GuideDefV2 = {
         ['Yes, you can wear any style you like.', 'Face shape only changes how a cut looks, not whether you are allowed to wear it.', 'Ask your barber how to adjust the height, the sides or the length for your outline.'],
         ['Mostly yes, with a few tweaks.', 'A barber can change the height on top, the closeness of the sides or the length of the front so a style fits your outline.', 'Say which style you love, and ask what to adjust.'],
         ['Yes, since a cut can be adapted in many small ways.', 'A sharper line, a softer top or a longer fringe each change the overall look.', 'Bring a photo, and ask which change suits your face.'],
-        ['Yes, and plenty of people do it.', 'Taste matters more than shape, and a style you enjoy usually carries well.', 'A short chat in the chair covers the adjustments.'],
+        ['Yes, you can wear any style you like, and taste matters more than shape.', 'A style you enjoy usually carries well.', 'A short chat in the chair covers the adjustments.'],
         ['You can, although some styles need a little adjusting.', 'A very tall top on a long face, for example, can make the face look longer still.', 'Ask your barber what to lower, widen or soften.'],
         ['Yes, but ask how the cut will sit before the cutting starts.', 'The same style shifts with the shape of the face, the hairline and the hair type.', 'Your barber can show where the length and the sides will fall.'],
         ['In most cases yes.', 'The shape of your face guides which version of a style works well, and a barber can tweak the details.', 'Ask for the version that suits your face, and describe what you like about the original.'],
@@ -458,7 +458,7 @@ const def: GuideDefV2 = {
         ['It can, but taste matters most.', 'Some people like to show the forehead and others like to cover part of it.', 'Ask your barber to try the front at a length that suits you.'],
         ['Yes, since the front of a cut frames the forehead.', 'A side part, a fringe or a swept-back front each change how much shows.', 'Ask your barber to hold the hair in place and show you the options.'],
         ['Often yes, and the front is the first place to look.', 'A longer front can sit across the forehead, while a shorter front lifts away from it.', 'Describe the look you want and let your barber suggest the length.'],
-        ['It can change the plan for the front and the top.', 'A taller top adds height above a high forehead, so a barber may keep the top moderate.', 'Say if you would like more or less height.'],
+        ['It can change a plan for the front and the top.', 'A taller top adds height above a high forehead, so a barber may keep the top moderate.', 'Say if you would like more or less height.'],
         ['Yes, in how much length you leave at the front.', 'Mention the forehead at the start of the chat, and say how you like to wear your hair.', 'A barber can use that to pick a front that suits you.'],
         ['It can, because the front of the cut decides how much of the forehead shows.', 'A fringe or a longer front covers part of it, and a swept-back front shows it in full.', 'Pick the look you prefer, and ask your barber to set the front length to match.'],
         ['Yes, but it is a question of taste more than a rule.', 'Some people like a high forehead on show, and others like it softened.', 'Tell your barber which look you want, and a plan for the top and the front comes from there.'],

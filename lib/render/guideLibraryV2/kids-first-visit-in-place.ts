@@ -53,7 +53,7 @@ const def: GuideDefV2 = {
           'Settle on the cut before you go, so the time in the chair stays short.',
         ],
         [
-          'Think about what your child likes, and take it along.',
+          'Prepare by thinking about what your child likes, and take it along.',
           'A favourite toy makes a strange chair feel a bit more familiar.',
           'Ask the barber how to hold your child, and agree on a plan before the clippers come out.',
         ],
@@ -75,7 +75,7 @@ const def: GuideDefV2 = {
         [
           'A calm first haircut is more about the chair than the cut.',
           'Let your child climb up, look in the mirror and touch the cape before anything starts.',
-          'Keep the plan short, with a photo and a few words for each part.',
+          'Keep it short, with a photo and a few words for each part.',
         ],
         [
           'Pick a time of day when your child is rested and not hungry.',
@@ -108,7 +108,7 @@ const def: GuideDefV2 = {
           'Then describe the cut you want, one part at a time.',
         ],
         [
-          'The buzz of clippers is the part many small children notice most.',
+          'The buzz of clippers is often the part a small child notices most.',
           'Tell your child about it ahead of time, and offer to hold a hand.',
           'Ask the barber to show the tool and name each step.',
         ],
@@ -207,13 +207,13 @@ const def: GuideDefV2 = {
           'Choose the cut, and save a photo of it.',
           'Set out with plenty of time.',
           'Sit with your child in the chair if that helps.',
-          'Go over the plan with the barber before the cutting starts.',
+          'Go over the cut with the barber before the cutting starts.',
           'Check the cut in the mirror when it is done.',
         ],
         [
           'Have a calm chat about the haircut before you leave the house.',
           'Take the toy your child likes most.',
-          'Tell the barber the plan in a few short sentences.',
+          'Tell the barber what you want in a few short sentences.',
           'Praise your child during the cut, and ask for a break if one is needed.',
         ],
         [
@@ -244,7 +244,7 @@ const def: GuideDefV2 = {
         [
           'Choose a cut that is easy to keep up.',
           'Save a photo, and note how short you want each part.',
-          'Give the plan to the barber, and ask for the cut to be done in steps.',
+          'Tell the barber what you noted, and ask for the cut to be done in steps.',
           'Check the result together in the mirror, and ask for any small change.',
         ],
         [
@@ -260,7 +260,7 @@ const def: GuideDefV2 = {
           'Say well done when the cut is finished, and look at it in the mirror.',
         ],
         [
-          'Talk about the plan with your child, and let your child ask questions.',
+          'Talk about the visit with your child, and let your child ask questions.',
           'Walk into the shop together, and take a moment to look around.',
           'Tell the barber about any sound your child dislikes.',
           'Look at the cut from the front and the sides, and ask how to style it.',
@@ -338,7 +338,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look for {shop} at {address}.',
-          'Keep the photo ready on your phone when you arrive.',
+          'Keep a photo of the cut ready on your phone when you arrive.',
           'Plan the way there, so the visit starts without a rush.',
         ],
         [
@@ -413,7 +413,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A first visit is mostly about getting used to the chair.',
-          'Expect a rough start, and keep the plan simple.',
+          'Expect a rough start, and keep the cut simple.',
           'Ask the barber what would help next time.',
         ],
         [
@@ -506,8 +506,8 @@ const def: GuideDefV2 = {
         ['Talk about the visit beforehand, in plain words.', 'Tell your child about the chair, the cape and the buzz of the clippers.', 'Bring a toy for the chair.'],
         ['Show your child a photo or a short video of a haircut.', 'Practise sitting still with a towel around the shoulders.', 'Say that the haircut is a job you do together.'],
         ['A short chat is enough: where you are going, what happens and who will be there.', 'Keep your words light.', 'Give a short answer to every question your child asks.'],
-        ['Think about what your child likes, and take it along.', 'Pick a time when your child is rested.', 'Arrive early enough to look around.'],
-        ['Start talking about the visit a little before you go.', 'Let your child pick the toy to bring.', 'Explain the plan in a few short sentences.'],
+        ['Prepare by thinking about what your child likes, and take it along.', 'Pick a time when your child is rested.', 'Arrive early enough to look around.'],
+        ['Start talking about the visit a little before you go.', 'Let your child pick the toy to bring.', 'Explain what will happen in a few short sentences.'],
         ['Tell your child about each step, one at a time.', 'Say that you are staying in the room.', 'Praise every small step.'],
         ['Keep the preparation short and cheerful, because a long talk can make a child fret.', 'Describe the chair, the mirror and the cape.', 'Let your child ask questions and answer them simply.'],
         ['Walk your child through the visit from start to finish.', 'Say who the barber is and what the barber does.', 'End with the mirror, where you both look at the cut.'],
@@ -523,9 +523,9 @@ const def: GuideDefV2 = {
         ['Say that this is a first haircut.', 'Describe the cut you want and how short each part should be.', 'Mention how your child reacts to new places and loud noises.'],
         ['Show a photo of the cut.', 'Say how you style your child\'s hair.', 'Ask the barber how to hold the head, or where your child should sit.'],
         ['Mention sounds that bother your child, such as the buzz of the clippers.', 'Ask the barber to explain each step as it comes.', 'Ask for a break if your child needs one.'],
-        ['A short note helps: the cut, the length and the sounds your child dislikes.', 'Say it as soon as you sit down.', 'Go over the plan before the cutting starts.'],
+        ['A short note helps: the cut, the length and the sounds your child dislikes.', 'Say it as soon as you sit down.', 'Go over the cut before the cutting starts.'],
         ['Ask the barber to start with the part that bothers your child least.', 'Ask what suits your child\'s hair.', 'Ask how to look after the cut.'],
-        ['Say what your child likes, such as a song or a toy.', 'Ask the barber to take it slowly.', 'Speak up early if the plan needs to change.'],
+        ['Say what your child likes, such as a song or a toy.', 'Ask the barber to take it slowly.', 'Speak up early if anything needs to change.'],
         ['Tell the barber how your child usually reacts to strangers.', 'A shy child may need a little time to say hello.', 'Ask the barber to talk to your child while working.'],
         ['Give the barber the cut, the length and a photo.', 'Add anything your child fears, like the sound or the cape.', 'Ask for the cut to be done in short steps with breaks.'],
         ['Say that it is a first haircut, in your first sentence.', 'Then give the cut, the length and a photo.', 'Mention anything your child likes or dislikes.'],
@@ -539,10 +539,10 @@ const def: GuideDefV2 = {
       variants: [
         ['Sit your child on your lap, and ask the barber how to hold the head.', 'Speak quietly, and say what is coming next.', 'Ask for a break if your child needs one.'],
         ['Bring a toy or a song to keep your child busy.', 'Praise your child whenever they sit still.', 'Keep the visit short.'],
-        ['Stay where your child can see you, and name each step before it starts.', 'Let your child hold the cape or touch a comb.', 'Speak up early if the plan needs to change.'],
-        ['A rough start is common, so keep the plan simple.', 'Ask the barber to start with the part that bothers your child least.', 'Look in the mirror together, and give some praise.'],
+        ['Stay where your child can see you, and name each step before it starts.', 'Let your child hold the cape or touch a comb.', 'Speak up early if anything needs to change.'],
+        ['A rough start is common, so keep things simple.', 'Ask the barber to start with the part that bothers your child least.', 'Look in the mirror together, and give some praise.'],
         ['Show your child that sitting in the chair is easy by sitting there first.', 'Tell your child about the buzz before it starts.', 'Ask the barber to pause if your child needs it.'],
-        ['Think of the visit as a few small wins.', 'Praise each one, even a short spell of sitting still.', 'Ask the barber what to try on another visit.'],
+        ['Break the visit into a few small wins, such as sitting down and wearing the cape.', 'Praise each one, even a short spell of sitting still.', 'Ask the barber what to try on another visit.'],
         ['Stay calm yourself, because children pick up on the mood of the grown-up beside them.', 'Talk in a soft voice, and sing or tell a story.', 'Keep a favourite toy where your child can see it.'],
         ['Slow the visit down, and let your child look at the tools while the barber names them.', 'Ask for the cut to be done in short steps.', 'Take a break whenever your child needs one.'],
         ['Stay close, and keep your voice soft.', 'Tell your child what is coming before each step.', 'Ask the barber for a pause if your child needs it.'],
@@ -554,7 +554,7 @@ const def: GuideDefV2 = {
     {
       q: 'Should your child sit on your lap for a first haircut?',
       variants: [
-        ['It depends on your child, so ask the barber what works best for the chair.', 'Many small children feel better on a lap.', 'Keep your arms steady, and let the barber guide where to hold the head.'],
+        ['It depends on your child, so ask the barber what works best for the chair.', 'A small child may feel better on a lap.', 'Keep your arms steady, and let the barber guide where to hold the head.'],
         ['Yes, if your child feels more at ease there.', 'Ask the barber how to sit, so the neck and the head stay easy to work around.', 'Praise your child for staying still.'],
         ['Usually yes for a very young child, and no for an older one.', 'Let your child choose, and say that the chair is there if the lap does not feel right.', 'Switch seats during the visit if one does not work.'],
         ['It can help, so try it and see.', 'Sit in the chair with your child on your lap, and let the barber work around you.', 'Keep a toy in view.'],
@@ -565,7 +565,7 @@ const def: GuideDefV2 = {
         ['Sometimes yes, especially for a very small child.', 'Ask the barber how to sit so the head stays steady.', 'Move to the seat when your child feels ready.'],
         ['That is your child\'s choice, within what the chair allows.', 'Offer the lap and the seat, and watch which feels easier.', 'Tell the barber which one you picked.'],
         ['Yes, if it helps your child relax.', 'Hold your child gently, and keep your hands out of the barber\'s way.', 'Ask the barber where to place them.'],
-        ['Try the seat first, and use the lap as a backup.', 'Many children settle once they see the mirror and the cape.', 'Say well done whichever way it goes.'],
+        ['Not necessarily, so try the seat first and use the lap as a backup.', 'A child may settle once they see the mirror and the cape.', 'Say well done whichever way it goes.'],
       ],
     },
     {

@@ -26,8 +26,12 @@ const def: GuideDefV2 = {
     'Plan the days after an edge-up: what to do, what to avoid and what to tell your barber next time.',
     'Read how often to refresh a line-up and what to say when you sit down in the chair.',
   ],
-  allow: ['line-up'],
-  svcGuides: ['line-up'],
+  allow: [
+    'line-up',
+  ],
+  svcGuides: [
+    'line-up',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -78,7 +82,7 @@ const def: GuideDefV2 = {
           'The rest is a conversation with your barber about timing.',
         ],
         [
-          'A line-up is a frame, and a frame looks odd when the picture inside it has changed.',
+          'A line-up is a frame, and a frame looks odd when a picture inside it has changed.',
           'As the top fills out, the outline needs to keep up.',
           'This page covers what to do in between, what to leave alone and what to say when you sit down again.',
         ],
@@ -207,7 +211,7 @@ const def: GuideDefV2 = {
         [
           'Keep the edges untouched for the first few days.',
           'Notice the first sign of a blurry line.',
-          'Compare the mirror with your photo, and decide if it is time.',
+          'Compare the mirror with a photo from the day of the cut, and decide if it is time.',
           'Tell your barber what you noticed.',
           'Ask for a quick refresh if the rest of the cut still looks good.',
         ],
@@ -267,7 +271,7 @@ const def: GuideDefV2 = {
         [
           'Check the edges before a big day, and decide if they look sharp enough.',
           'Plan a refresh early if they do not.',
-          'Tell your barber the date of the event when you book.',
+          'Tell your barber the date of your event when you book.',
           'Look at the result from the front, the side and the back before you leave.',
           'Take a photo to remember the shape.',
         ],
@@ -309,7 +313,7 @@ const def: GuideDefV2 = {
         [
           'Check the outline in daylight before a big day.',
           'Decide whether the hairline, the temples and the neckline look sharp enough.',
-          'Tell your barber the date if a refresh is needed.',
+          'Tell your barber when the big day is, if a refresh is needed.',
           'Look at the result from the front and the side before you stand up.',
           'Take a photo so the next visit has something to match.',
         ],
@@ -340,7 +344,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
-          'Take the photo you saved to your next visit.',
+          'Take a photo you saved after the cut to your next visit.',
           'Mention how the edges held up since the last time.',
         ],
         [
@@ -400,7 +404,7 @@ const def: GuideDefV2 = {
         ],
         [
           'With a time chosen, check {address} before you set out.',
-          'Take the photo you saved after the last cut.',
+          'Take a photo you saved after the last cut.',
           'Say how the line held up between visits.',
         ],
         [
@@ -416,7 +420,7 @@ const def: GuideDefV2 = {
         [
           'The edge softens a little as the hair grows out, so do not worry if it looks different after a few days.',
           'The shape is still there, and a quick visit brings it back.',
-          'Compare the mirror with your photo before you decide.',
+          'Compare the mirror with a photo from the day of the cut before you decide.',
         ],
         [
           'Leave the edge work to your barber.',
@@ -499,7 +503,7 @@ const def: GuideDefV2 = {
           'Ask your barber to adjust the shape to your head.',
         ],
         [
-          'Plan the refresh around the events that matter to you.',
+          'Plan the refresh around an event that matters to you.',
           'A fresh outline is easy to plan when you know the date.',
           'Mention the date when you book, and your barber can plan the visit.',
         ],
@@ -510,86 +514,326 @@ const def: GuideDefV2 = {
     {
       q: 'How do you keep a line-up looking sharp?',
       variants: [
-        ['Leave the edges alone and style the top away from the hairline.', 'Check the shape in the mirror every few days.', 'Plan the next visit when the line starts to blur.'],
-        ['Start by taking a photo on the day you leave the chair, so you have something to compare with.', 'Check the mirror against the photo as the edges fill in.', 'Show the photo to your barber when you go back.'],
-        ['Most of it comes down to timing, because a line-up is sharpest in the first days.', 'Plan the next one before the edges get too soft.', 'Ask your barber how often suits your style.'],
-        ['Leave the edge to your barber, because the hairline is hard to see and easy to spoil.', 'A steady hand and a clear view make the difference.', 'Ask for a quick tidy if one spot bothers you.'],
-        ['Keep a hat loose and dry the top gently.', 'Pressure on the edges can push them out of shape.', 'Comb the front away from the line.'],
-        ['Look at the neckline and the temples first, because they change early.', 'When those look soft, the line-up is ready for a refresh.', 'Mention that when you plan the visit.'],
-        ['Keep the routine simple: comb the top away from the front edge, brush loose hair off the neck and leave the outline alone.', 'An edge keeps its shape when nothing pulls or presses on it.', 'Check the mirror often, and ask for a refresh when the line softens.'],
-        ['Treat the line-up as a detail with a short shelf life, and plan around that.', 'Look in the mirror often, and book the refresh while the shape is still there.', 'Tell your barber how long the edge stayed sharp, so the visits fit your hair.'],
-        ['Keep the top combed away from the front edge and leave the outline alone.', 'Hair that falls over the hairline hides the line you asked for.', 'Check the mirror every few days and plan a refresh when the edge blurs.'],
-        ['Take a photo of the edges on the day of the cut and compare as time passes.', 'The photo shows the shape you want back, which is easy to forget.', 'Show it at the next visit to get the same shape.'],
-        ['Watch the neckline and the temples, because they blur before the front does.', 'Use a second mirror for the back.', 'When two edges look soft, plan the visit.'],
-        ['Keep hats loose and towels gentle at the back of the neck.', 'Pressure and rubbing can push the edges out of shape.', 'A quick comb after taking a hat off keeps the outline clear.'],
+        [
+          'Leave the edges alone and style the top away from the hairline.',
+          'Check the shape in the mirror every few days.',
+          'Plan the next visit when the line starts to blur.',
+        ],
+        [
+          'Start by taking a photo on the day you leave the chair, so you have something to compare with.',
+          'Check the mirror against the photo as the edges fill in.',
+          'Show the photo to your barber when you go back.',
+        ],
+        [
+          'Most of it comes down to timing, because a line-up is sharpest right after the visit.',
+          'Plan the next one before the edges get too soft.',
+          'Ask your barber how often suits your style.',
+        ],
+        [
+          'Leave the edge to your barber, because the hairline is hard to see and easy to spoil.',
+          'A steady hand and a clear view make the difference.',
+          'Ask for a quick tidy if one spot bothers you.',
+        ],
+        [
+          'Keep a hat loose and dry the top gently.',
+          'Pressure on the edges can push them out of shape.',
+          'Comb the front away from the line.',
+        ],
+        [
+          'Look at the neckline and the temples first, because they change early.',
+          'When those look soft, the line-up is ready for a refresh.',
+          'Mention that when you plan the visit.',
+        ],
+        [
+          'Keep the routine simple: comb the top away from the front edge, brush loose hair off the neck and leave the outline alone.',
+          'An edge keeps its shape when nothing pulls or presses on it.',
+          'Check the mirror often, and ask for a refresh when the line softens.',
+        ],
+        [
+          'Treat the line-up as a detail with a short shelf life, and plan around that.',
+          'Look in the mirror often, and book the refresh while the shape is still there.',
+          'Tell your barber how long the edge stayed sharp, so the visits fit your hair.',
+        ],
+        [
+          'Keep the top combed away from the front edge and leave the outline alone.',
+          'Hair that falls over the hairline hides the line you asked for.',
+          'Check the mirror every few days and plan a refresh when the edge blurs.',
+        ],
+        [
+          'Take a photo of the edges on the day of the cut and compare as time passes.',
+          'The photo shows the shape you want back, which is easy to forget.',
+          'Show it at the next visit to get the same shape.',
+        ],
+        [
+          'Watch the neckline and the temples, because they blur before the front does.',
+          'Use a second mirror for the back.',
+          'When two edges look soft, plan the visit.',
+        ],
+        [
+          'Keep hats loose and towels gentle at the back of the neck.',
+          'Pressure and rubbing can push the edges out of shape.',
+          'A quick comb after taking a hat off keeps the outline clear.',
+        ],
       ],
     },
     {
       q: 'How often should you get a line-up?',
       variants: [
-        ['It depends on how fast your hair grows and how sharp you like the edges.', 'Watch the mirror and go back when the line stops looking right.', 'Ask your barber what to expect for your style.'],
-        ['Plan the next line-up before the edges look too soft, because waiting too long means more to tidy.', 'Say how long the edge looked right last time.', 'That makes the following visit easy to plan.'],
-        ['Go a little earlier when a photo or an event is coming up.', 'A fresh edge is easy to plan if you think ahead.', 'Mention the date when you ask for a time.'],
-        ['Often the edges are done between full cuts, so ask your barber if that is an option.', 'Say that you only want the line-up done.', 'It keeps the outline fresh while the length stays as it is.'],
-        ['Go back when the neckline and the temples start to blur.', 'They show the change first.', 'Compare the mirror with the photo you took after the cut.'],
-        ['It depends on the shape, because a softer line lasts longer than a very sharp one.', 'A very sharp edge needs a quicker rhythm.', 'Choose the one that matches how often you want to visit.'],
-        ['As often as your mirror says, and not by the calendar.', 'Look at the hairline, the temples and the neckline, and plan a visit when two of them look soft.', 'Use the photo from the day you left the chair to compare.'],
-        ['It depends on how sharp you like the edges, so a very crisp line asks for a quicker rhythm.', 'A softer line can wait longer.', 'Tell your barber which look you want, so the visits can be planned around it.'],
-        ['As often as your mirror says, which varies from one person to the next.', 'Hair along the hairline and the neckline shows new length quickly on some heads and slowly on others.', 'Tell your barber how long the edge looked right last time.'],
-        ['Often more often than a full haircut, because the edges blur before the length does.', 'Ask your barber whether a line-up on its own is an option between cuts.', 'Say that you only want the outline refreshed.'],
-        ['It depends on the shape you choose, because a crisp, straight line shows new length sooner than a soft one.', 'A natural shape suits longer gaps.', 'Tell your barber which fits your routine.'],
-        ['Go back when the hairline, the temples or the neckline stop matching your photo.', 'Plan a little earlier when an event is coming up.', 'Mention the date when you ask for a time.'],
+        [
+          'It depends on how fast your hair grows and how sharp you like the edges.',
+          'Watch the mirror and go back when the line stops looking right.',
+          'Ask your barber what to expect for your style.',
+        ],
+        [
+          'Plan the next line-up before the edges look too soft, because waiting too long means more to tidy.',
+          'Say how long the edge looked right last time.',
+          'That makes the following visit easy to plan.',
+        ],
+        [
+          'Go back when the edges start to blur, and a little earlier when a photo or an event is coming up.',
+          'A fresh edge is easy to plan if you think ahead.',
+          'Mention the date when you ask for a time.',
+        ],
+        [
+          'Often more often than a full haircut, so ask your barber if the edges can be done between full cuts.',
+          'Say that you only want the line-up done.',
+          'It keeps the outline fresh while the length stays as it is.',
+        ],
+        [
+          'Go back when the neckline and the temples start to blur.',
+          'They show the change first.',
+          'Compare the mirror with a photo you took after the cut.',
+        ],
+        [
+          'It depends on the shape, because a softer line lasts longer than a very sharp one.',
+          'A very sharp edge needs a quicker rhythm.',
+          'Choose the one that matches how often you want to visit.',
+        ],
+        [
+          'As often as your mirror says, and not by the calendar.',
+          'Look at the hairline, the temples and the neckline, and plan a visit when two of them look soft.',
+          'Use a photo from the day you left the chair to compare.',
+        ],
+        [
+          'It depends on how sharp you like the edges, so a very crisp line asks for a quicker rhythm.',
+          'A softer line can wait longer.',
+          'Tell your barber which look you want, so the visits can be planned around it.',
+        ],
+        [
+          'As often as your mirror says, which varies from one person to the next.',
+          'Hair along the hairline and the neckline shows new length quickly on some heads and slowly on others.',
+          'Tell your barber how long the edge looked right last time.',
+        ],
+        [
+          'Often more often than a full haircut, because the edges blur before the length does.',
+          'Ask your barber whether a line-up on its own is an option between cuts.',
+          'Say that you only want the outline refreshed.',
+        ],
+        [
+          'It depends on the shape you choose, because a crisp, straight line shows new length sooner than a soft one.',
+          'A natural shape suits longer gaps.',
+          'Tell your barber which fits your routine.',
+        ],
+        [
+          'Go back when the hairline, the temples or the neckline stop looking the way they did the day you left the chair.',
+          'Plan a little earlier when an event is coming up.',
+          'Mention the date when you ask for a time.',
+        ],
       ],
     },
     {
       q: 'What can you do about a line-up that has softened?',
       variants: [
-        ['Leave the edges to your barber, because a small slip on the hairline shows clearly.', 'Point out the spot and ask for a quick fix.', 'A short visit is usually enough when the shape is still there.'],
-        ['You can comb the top and brush loose hair off the neck.', 'Leave the hairline and the neckline alone.', 'Ask your barber to even them out when you visit.'],
-        ['Leave the edge work to your barber, because it depends on a steady hand and a clear view.', 'The back is the hardest part to see.', 'Take a photo of any spot that bothers you and show it.'],
-        ['Start by checking the shape in the mirror and noting what bothers you.', 'Then ask your barber whether a refresh makes sense now or later.', 'Taking more off is easy, and putting it back is not.'],
-        ['Ask your barber for a quick edge tidy between full cuts, because a barber can often do one.', 'Say what you want tidied, such as the hairline or the neckline.', 'A short request is easy to follow.'],
-        ['Look after the top and the loose hair, and leave everything else for the chair.', 'The hairline and the neckline are the hard parts.', 'Tell your barber what you noticed, so nobody is surprised.'],
-        ['Book a refresh and describe what changed.', 'Say whether the hairline looks fuzzy, the temples look round or the neckline looks soft.', 'A clear description helps your barber choose between an edge tidy and a full cut.'],
-        ['Take a photo of the softened edge in good light.', 'Show it at the visit along with any photo from the day of the cut.', 'The two photos make the change easy to see.'],
-        ['Ask your barber for a refresh, because a soft outline is easy to sharpen while the shape is still visible.', 'Say whether you want the same shape or a change.', 'Bring a photo of the version you liked.'],
-        ['Comb the top away from the front and brush loose hair off the neck while you wait.', 'Those two habits make a soft line look neater.', 'Leave the edge itself to the chair, since small slips on a hairline are hard to hide.'],
-        ['Check which edge has softened most before you decide what to ask for.', 'Sometimes only the neckline needs attention, and the front is still fine.', 'Tell your barber which part you noticed.'],
-        ['Ask about a softer, more natural shape if the sharp edge keeps blurring too fast for you.', 'A gentler outline looks tidy for longer between visits.', 'Say how often you plan to come back.'],
+        [
+          'Leave the edges to your barber, because a small slip on the hairline shows clearly.',
+          'Point out the spot and ask for a quick fix.',
+          'A short visit is usually enough when the shape is still there.',
+        ],
+        [
+          'You can comb the top and brush loose hair off the neck.',
+          'Leave the hairline and the neckline alone.',
+          'Ask your barber to even them out when you visit.',
+        ],
+        [
+          'Leave the edge work to your barber, because it depends on a steady hand and a clear view.',
+          'The back is the hardest part to see.',
+          'Take a photo of any spot that bothers you and show it.',
+        ],
+        [
+          'Start by checking the shape in the mirror and noting what bothers you.',
+          'Then ask your barber whether a refresh makes sense now or later.',
+          'Taking more off is easy, and putting it back is not.',
+        ],
+        [
+          'Ask your barber for a quick edge tidy between full cuts, because a barber can often do one.',
+          'Say what you want tidied, such as the hairline or the neckline.',
+          'A short request is easy to follow.',
+        ],
+        [
+          'Look after the top and the loose hair, and leave everything else for the chair.',
+          'The hairline and the neckline are the hard parts.',
+          'Tell your barber what you noticed, so nobody is surprised.',
+        ],
+        [
+          'Book a refresh and describe what changed.',
+          'Say whether the hairline looks fuzzy, the temples look round or the neckline looks soft.',
+          'A clear description helps your barber choose between an edge tidy and a full cut.',
+        ],
+        [
+          'Take a photo of the softened edge in good light.',
+          'Show it at the visit along with any photo from the day of the cut.',
+          'The two photos make the change easy to see.',
+        ],
+        [
+          'Ask your barber for a refresh, because a soft outline is easy to sharpen while the shape is still visible.',
+          'Say whether you want the same shape or a change.',
+          'Bring a photo of the version you liked.',
+        ],
+        [
+          'Comb the top away from the front and brush loose hair off the neck while you wait.',
+          'Those two habits make a soft line look neater.',
+          'Leave the edge itself to the chair, since small slips on a hairline are hard to hide.',
+        ],
+        [
+          'Check which edge has softened most before you decide what to ask for.',
+          'Sometimes only the neckline needs attention, and the front is still fine.',
+          'Tell your barber which part you noticed.',
+        ],
+        [
+          'Ask about a softer, more natural shape if the sharp edge keeps blurring too fast for you.',
+          'A gentler outline looks tidy for longer between visits.',
+          'Say how often you plan to come back.',
+        ],
       ],
     },
     {
       q: 'Can you get a line-up between haircuts?',
       variants: [
-        ['Yes, a line-up can often be done on its own, between full cuts.', 'Ask your barber if that is an option, and say that you only want the edges.', 'It keeps the outline fresh while the length stays as it is.'],
-        ['Usually yes, because a line-up is about edges and not length.', 'The time it takes depends on the shape you choose.', 'Ask when you book if you want the edges on their own.'],
-        ['It depends on your barber and on the day, so ask.', 'A line-up can be part of a haircut or a request of its own, so say which you want.', 'A clear request saves a mix-up in the chair.'],
-        ['Yes, and it is a sensible request when the length is still fine and the edges have blurred.', 'Describe the shape you like, and bring a photo.', 'Name the hairline, the temples and the neckline.'],
-        ['Yes, if the haircut itself is still holding, a line-up alone brings the outline back.', 'Point out which edges bother you: the front, the temples or the neckline.', 'Say how sharp you want the result.'],
-        ['It depends on how the cut has grown out.', 'If the top has grown long, the edges may need a full cut to look right.', 'Ask for your barber\'s view, and decide together.'],
-        ['Yes, ask for it when the edges blur before the length does.', 'Many people notice the neckline and the temples first.', 'Tell your barber what you see, and agree the plan before the cutting starts.'],
-        ['Yes, in most cases, as long as you say what you want.', 'Use the words hairline, temples and neckline, and say how sharp you like the edge.', 'Confirm the plan before the cutting starts.'],
-        ['Yes, ask for the edges on their own when the length is still right.', 'The outline comes back, and the length stays as it is.', 'Say that plainly when you book.'],
-        ['Often yes, though it depends on your barber and the day.', 'Ask when you book, so the right amount of time is set aside.', 'Describe the shape you want for the hairline, the temples and the neckline.'],
-        ['Yes, and it suits a cut that has held its length while the edges blurred.', 'Point out the edges that bother you, and bring a photo of the shape you like.', 'Agree the plan before the cutting starts.'],
-        ['It depends on how the cut has grown out, so check the whole shape first.', 'If the top has changed a lot, a full haircut may look better than edges alone.', 'Ask your barber for an honest view, and decide together.'],
+        [
+          'Yes, a line-up can often be done on its own, between full cuts.',
+          'Ask your barber if that is an option, and say that you only want the edges.',
+          'It keeps the outline fresh while the length stays as it is.',
+        ],
+        [
+          'Usually yes, because a line-up is about edges and not length.',
+          'The time it takes depends on the shape you choose.',
+          'Ask when you book if you want the edges on their own.',
+        ],
+        [
+          'It depends on your barber and on the day, so ask.',
+          'A line-up can be part of a haircut or a request of its own, so say which you want.',
+          'A clear request saves a mix-up in the chair.',
+        ],
+        [
+          'Yes, and it is a sensible request when the length is still fine and the edges have blurred.',
+          'Describe the shape you like, and bring a photo.',
+          'Name the hairline, the temples and the neckline.',
+        ],
+        [
+          'Yes, if the haircut itself is still holding, a line-up alone brings the outline back.',
+          'Point out which edges bother you: the front, the temples or the neckline.',
+          'Say how sharp you want the result.',
+        ],
+        [
+          'It depends on how the cut has grown out.',
+          'If the top has grown long, the edges may need a full cut to look right.',
+          'Ask for your barber\'s view, and decide together.',
+        ],
+        [
+          'Yes, ask for it when the edges blur before the length does.',
+          'The neckline and the temples are usually the first places to notice.',
+          'Tell your barber what you see, and agree a plan before the cutting starts.',
+        ],
+        [
+          'Yes, in most cases, as long as you say what you want.',
+          'Use the words hairline, temples and neckline, and say how sharp you like the edge.',
+          'Confirm your request before the cutting starts.',
+        ],
+        [
+          'Yes, ask for the edges on their own when the length is still right.',
+          'The outline comes back, and the length stays as it is.',
+          'Say that plainly when you book.',
+        ],
+        [
+          'Often yes, though it depends on your barber and the day.',
+          'Ask when you book, so the right amount of time is set aside.',
+          'Describe the shape you want for the hairline, the temples and the neckline.',
+        ],
+        [
+          'Yes, and it suits a cut that has held its length while the edges blurred.',
+          'Point out the edges that bother you, and bring a photo of the shape you like.',
+          'Agree a plan before the cutting starts.',
+        ],
+        [
+          'It depends on how the cut has grown out, so check the whole shape first.',
+          'If the top has changed a lot, a full haircut may look better than edges alone.',
+          'Ask your barber for an honest view, and decide together.',
+        ],
       ],
     },
     {
       q: 'What should you avoid after a line-up?',
       variants: [
-        ['Avoid pulling, rubbing and picking at the edges.', 'Stray hairs along the hairline look tempting to fix, but a small slip is hard to hide.', 'Ask your barber to tidy any spot that bothers you.'],
-        ['Avoid pressing a tight hat or a headband on the edges.', 'Pressure can push the line out of shape for a while.', 'A loose fit and a quick comb afterwards keep the outline clear.'],
-        ['Avoid fixing the edges between visits, even when a stray hair shows.', 'The line depends on a steady hand and a clear view of the hairline.', 'Take a photo of the spot and show it at the following visit.'],
-        ['Avoid styling the top forward over the hairline.', 'Hair that falls across the front hides the line you asked for.', 'Comb the top away from the front edge instead.'],
-        ['Avoid rubbing the back of the neck hard with a towel.', 'Pat it dry and brush loose hair away instead.', 'A calm routine keeps the neckline easy to see.'],
-        ['Avoid waiting until the edges have vanished.', 'A refresh is simpler when the outline is still there.', 'Look in the mirror often, and speak up early.'],
-        ['Avoid judging the edge from the front alone.', 'Check the temples, the sides and the back of the neck in a second mirror.', 'Tell your barber about anything that looks uneven.'],
-        ['Avoid guessing at what you want.', 'A photo and a few words about the hairline, the temples and the neckline make the following line-up easy to match.', 'Say how sharp you like the edge.'],
-        ['Avoid picking at stray hairs along the hairline.', 'Small slips on an outline are hard to hide.', 'If a spot bothers you, ask your barber to tidy it.'],
-        ['Avoid styles that cover the front edge.', 'A fringe pushed forward hides the line, and hair combed back shows it.', 'Style the top away from the hairline for a clearer outline.'],
-        ['Avoid a tight cap or headband across the hairline.', 'Pressure can push the edge out of shape for a while.', 'A loose fit keeps the outline as it was.'],
-        ['Avoid guessing at what to ask for next time.', 'Take a photo on the day of the cut and keep it.', 'Then you can describe the shape and the sharpness in a few plain words.'],
+        [
+          'Avoid pulling, rubbing and picking at the edges.',
+          'Stray hairs along the hairline look tempting to fix, but a small slip is hard to hide.',
+          'Ask your barber to tidy any spot that bothers you.',
+        ],
+        [
+          'Avoid pressing a tight hat or a headband on the edges.',
+          'Pressure can push the line out of shape for a while.',
+          'A loose fit and a quick comb afterwards keep the outline clear.',
+        ],
+        [
+          'Avoid fixing the edges between visits, even when a stray hair shows.',
+          'The line depends on a steady hand and a clear view of the hairline.',
+          'Take a photo of the spot and show it at the following visit.',
+        ],
+        [
+          'Avoid styling the top forward over the hairline.',
+          'Hair that falls across the front hides the line you asked for.',
+          'Comb the top away from the front edge instead.',
+        ],
+        [
+          'Avoid rubbing the back of the neck hard with a towel.',
+          'Pat it dry and brush loose hair away instead.',
+          'A calm routine keeps the neckline easy to see.',
+        ],
+        [
+          'Avoid waiting until the edges have vanished.',
+          'A refresh is simpler when the outline is still there.',
+          'Look in the mirror often, and speak up early.',
+        ],
+        [
+          'Avoid judging the edge from the front alone.',
+          'Check the temples, the sides and the back of the neck in a second mirror.',
+          'Tell your barber about anything that looks uneven.',
+        ],
+        [
+          'Avoid guessing at what you want.',
+          'A photo and a few words about the hairline, the temples and the neckline make the following line-up easy to match.',
+          'Say how sharp you like the edge.',
+        ],
+        [
+          'Avoid picking at stray hairs along the hairline.',
+          'Small slips on an outline are hard to hide.',
+          'If a spot bothers you, ask your barber to tidy it.',
+        ],
+        [
+          'Avoid styles that cover the front edge.',
+          'A fringe pushed forward hides the line, and hair combed back shows it.',
+          'Style the top away from the hairline for a clearer outline.',
+        ],
+        [
+          'Avoid a tight cap or headband across the hairline.',
+          'Pressure can push the edge out of shape for a while.',
+          'A loose fit keeps the outline as it was.',
+        ],
+        [
+          'Avoid guessing at what to ask for next time.',
+          'Take a photo on the day of the cut and keep it.',
+          'Then you can describe the shape and the sharpness in a few plain words.',
+        ],
       ],
     },
   ],

@@ -27,7 +27,9 @@ const def: GuideDefV2 = {
     'Read how to plan an event haircut and what to ask for on the day.',
   ],
   allow: [],
-  svcGuides: ['haircut'],
+  svcGuides: [
+    'haircut',
+  ],
   blocks: {
     intro: {
       variants: [
@@ -37,9 +39,9 @@ const def: GuideDefV2 = {
           'Decide on the date, then work backwards and pick a visit that leaves a gap.',
         ],
         [
-          'Think about what the event asks of your hair.',
+          'Think about what your event asks of your hair.',
           'A wedding, a graduation and a night with photographers all call for a clean neckline, even sides and a top that holds its shape.',
-          'Tell your barber about the event when you sit down, and the rest of the plan follows from that.',
+          'Tell your barber about your event when you sit down, and the rest of your request follows from that.',
         ],
         [
           'If a big day is coming, resist the urge to try something completely new.',
@@ -48,7 +50,7 @@ const def: GuideDefV2 = {
           'Plan the cut in {place} around the event, not the other way round.',
         ],
         [
-          'Start with the photos.',
+          'Start with photos of cuts you like.',
           'If someone will be taking pictures, the back and the sides matter as much as the front, so mention that to your barber.',
           'Then pick a length you can keep tidy on the day without much fuss.',
         ],
@@ -58,7 +60,7 @@ const def: GuideDefV2 = {
           'A calm chat in the chair beats a rushed decision at the mirror.',
         ],
         [
-          'Look at the event first: the time of day, the outfit and whether you will be wearing a hat or a collar.',
+          'Look at your event first: the time of day, the outfit and whether you will be wearing a hat or a collar.',
           'Those details tell your barber how much to leave on top and how to finish the back of the neck.',
           'Bring a photo if you have one, and say how you plan to style your hair on the day.',
         ],
@@ -71,7 +73,7 @@ const def: GuideDefV2 = {
         [
           'Photos, speeches and long evenings all put your hair on show.',
           'Pick a cut with even sides, a neat neckline and a top that holds together without much fuss.',
-          'Describe the occasion to your barber, and the details become easy to settle.',
+          'Describe your occasion to your barber, and the details become easy to settle.',
         ],
         [
           'Decide what you want people to notice.',
@@ -111,13 +113,13 @@ const def: GuideDefV2 = {
           'Settle that plan before you pick the date for the visit.',
         ],
         [
-          'Treat the event haircut as a dress rehearsal for the day.',
+          'Treat your event haircut as a dress rehearsal for the day.',
           'Live with the new shape for a short while before the event and see how it behaves.',
           'A small fix is easy to ask for when there is still time, and a last-minute fix is not.',
           'Make a short list of anything that bothers you, and take it to your barber.',
         ],
         [
-          'Headwear changes the plan, so say so early.',
+          'Headwear changes your request, so say so early.',
           'A hat, a veil or a headband flattens the top and presses on the sides.',
           'Ask your barber for a length that bounces back after being covered.',
           'Photos taken with and without it are worth thinking about too.',
@@ -134,7 +136,7 @@ const def: GuideDefV2 = {
       h: 'What to decide and say',
       variants: [
         [
-          'Tell your barber what the event is and when it takes place.',
+          'Tell your barber what your event is and when it takes place.',
           'Say how short you want the sides and the back.',
           'Describe how you plan to style the top on the day.',
           'Ask whether a fresh cut will look better after a short rest.',
@@ -149,7 +151,7 @@ const def: GuideDefV2 = {
           'Pick the length for the sides first, then the length on top.',
           'Think about wind, a hat or a long day, and ask for a shape that holds up.',
           'Show a photo of the finish you want at the neckline.',
-          'Ask your barber how to style the cut on the morning of the event.',
+          'Ask your barber how to style the cut on the morning of your event.',
         ],
         [
           'Say plainly that this cut is for a special occasion.',
@@ -171,7 +173,7 @@ const def: GuideDefV2 = {
         ],
       ],
       pool: [
-        'Tell your barber what the event is and when it takes place.',
+        'Tell your barber what your event is and when it takes place.',
         'Say how short you want the sides and the back.',
         'Describe how you plan to style the top on the day.',
         'Ask whether a fresh cut looks better after a short rest.',
@@ -179,12 +181,12 @@ const def: GuideDefV2 = {
         'Ask for a clean finish near the ears and at the back of the neck.',
         'Say if you will be on camera, so your barber can check the shape from every side.',
         'Choose a cut you already like, and ask for a tidy-up rather than a big change.',
-        'Ask your barber how to style the cut on the morning of the event.',
+        'Ask your barber how to style the cut on the morning of your event.',
         'Show a photo of the finish you want at the neckline.',
         'Think about wind, a hat or a long day, and ask for a shape that holds up.',
         'Mention any spot where your hair sits oddly, like a cowlick or a double crown.',
         'Decide whether you want a sharp, fresh finish or a softer shape that settles in sooner.',
-        'Ask if a small touch-up closer to the date would help.',
+        'Ask if a small touch-up closer to your event would help.',
         'Check the cut in the mirror from the front, the sides and the back before you stand up.',
         'Say plainly that your cut is for a special occasion.',
         'Ask which length is easiest to manage on a long day.',
@@ -203,13 +205,13 @@ const def: GuideDefV2 = {
         ],
         [
           'Think about the outfit and any photos, and note what matters most.',
-          'Choose a time for the visit that fits around the event.',
+          'Choose a time for the visit that fits around your event.',
           'Describe the sides, the back and the top in the chair.',
           'Ask how to style the cut on the day.',
         ],
         [
           'Choose a cut you trust rather than a new one.',
-          'Plan the visit so the cut settles in before the event.',
+          'Plan the visit so the cut settles in before your event.',
           'Tell your barber what you want to keep and what you want tidied.',
           'Ask for the same details to be noted for the next visit.',
         ],
@@ -221,7 +223,7 @@ const def: GuideDefV2 = {
           'Check the result in the mirror and ask for any adjustment.',
         ],
         [
-          'Look at your calendar and find the last open slot before the event.',
+          'Look at your calendar and find the last open slot before your event.',
           'Work back from there and leave a gap for the cut to settle.',
           'Show a photo and explain what the event is.',
           'Practise styling the cut once before the day, so nothing surprises you.',
@@ -230,10 +232,10 @@ const def: GuideDefV2 = {
           'Pick the cut and the finish a few days ahead of the visit.',
           'Arrive a little early, so you sit down calm.',
           'Say what the cut is for, and what you want it to do.',
-          'Confirm the plan before the cutting starts.',
+          'Confirm your request before the cutting starts.',
         ],
         [
-          'Write down the date of the event and what you will wear.',
+          'Write down the date of your event and what you will wear.',
           'Pick the cut and save a photo of the finish you want.',
           'Work back from the date and choose a visit with a gap before the event.',
           'In the chair, say what the event is and describe the sides, the back and the top.',
@@ -243,7 +245,7 @@ const def: GuideDefV2 = {
           'Think about how the day will run, from the morning to the evening.',
           'Choose a shape that holds up through the whole day.',
           'Tell your barber about any hat, collar or photos.',
-          'Ask for a finish that matches the plan, and check the result in the mirror.',
+          'Ask for a finish that matches your request, and check the result in the mirror.',
         ],
         [
           'Pick the cut you trust most, and save a photo of it.',
@@ -257,7 +259,7 @@ const def: GuideDefV2 = {
           'Say which you want when you sit down.',
           'Describe the sides, the back and the top.',
           'Look in the mirror from every side.',
-          'Ask how to style the cut on the morning of the event.',
+          'Ask how to style the cut on the morning of your event.',
         ],
         [
           'Think about any photos and how your hair will look from the back.',
@@ -274,14 +276,14 @@ const def: GuideDefV2 = {
           'Write down what your barber says about styling.',
         ],
         [
-          'Note the date of the event, and who will be there.',
+          'Note the date of your event, and who will be there.',
           'Decide how formal the look should be, from relaxed to very dressy.',
           'Tell your barber that level of formality when you sit down.',
           'Ask for the sides and the neckline to match it.',
           'Look at the finished cut in good light before you leave.',
         ],
         [
-          'Check what the event involves, such as a hat, a long ceremony or a lot of photos.',
+          'Check what your event involves, such as a hat, a long ceremony or a lot of photos.',
           'Choose a length that handles those things.',
           'Describe that length to your barber, with a photo if you have one.',
           'Ask how the top will behave once it has been covered or blown about.',
@@ -299,10 +301,10 @@ const def: GuideDefV2 = {
           'Find a photo of a cut with that feeling.',
           'Show it in the chair and say what you like about it.',
           'Ask your barber how it will suit your hair type.',
-          'Agree on the plan before the cutting starts.',
+          'Agree on your request before the cutting starts.',
         ],
         [
-          'Decide how much time you want the cut to settle before the event.',
+          'Decide how much time you want the cut to settle before your event.',
           'Choose a visit that fits that gap.',
           'Say the date to your barber when you sit down.',
           'Ask what the cut will look like as it settles.',
@@ -311,7 +313,7 @@ const def: GuideDefV2 = {
           'Ask friends or family which hairstyle they know you in.',
           'Pick the cut that people already recognise on you.',
           'Describe it to your barber, with a photo from a time you liked it.',
-          'Ask for it sharpened for the occasion.',
+          'Ask for it sharpened for your occasion.',
           'Check the result in the mirror from every side.',
         ],
       ],
@@ -322,7 +324,7 @@ const def: GuideDefV2 = {
         [
           'Check the {link:hours} page when you choose a time for the visit.',
           'Look for {shop} at {address}.',
-          'Leave a gap before the event so there is room for a small change.',
+          'Leave a gap before your event so there is room for a small change.',
         ],
         [
           'Open the {svc:haircut} page before you decide on the cut.',
@@ -330,18 +332,18 @@ const def: GuideDefV2 = {
           'Leave a little time to spare on the day.',
         ],
         [
-          'Use {phone} if you have a question about the plan.',
+          'Use {phone} if you have a question about your request.',
           'Once the cut is chosen, plan the trip to {shop} in {place}.',
           'Bring a photo of the finish you want.',
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
           'Decide on the cut and the finish before you set out.',
-          'Say the date of the event as soon as you sit down.',
+          'Say the date of your event as soon as you sit down.',
         ],
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
-          'Pick a time that leaves a gap before the event.',
+          'Pick a time that leaves a gap before your event.',
           'Bring a photo of the cut you want.',
         ],
         [
@@ -352,21 +354,21 @@ const def: GuideDefV2 = {
         [
           'Look for {shop} at {address}.',
           'Bring a photo of the finish you want at the neckline.',
-          'Say what the event is when you sit down.',
+          'Say what your event is when you sit down.',
         ],
         [
           'Read the {link:services} page to see the cuts you can ask for.',
           'Choose a cut you already like, and ask for a tidy-up.',
-          'Leave a gap between the visit and the event.',
+          'Leave a gap between the visit and your event.',
         ],
         [
           'Call {phone} if you want to ask about timing before you book.',
-          'Say the date of the event when you sit down.',
+          'Say the date of your event when you sit down.',
           'A barber can suggest how the cut will look as it settles in.',
         ],
         [
           'The {link:location} page shows the way to {shop}.',
-          'Work back from the date of the event and pick a visit with a gap.',
+          'Work back from the date of your event and pick a visit with a gap.',
           'Ask your barber how to style the cut on the day.',
         ],
         [
@@ -381,22 +383,22 @@ const def: GuideDefV2 = {
         ],
         [
           'Find the way to {shop}.',
-          'Look at the {link:hours} page to choose a time with a gap before the event.',
+          'Look at the {link:hours} page to choose a time with a gap before your event.',
           'Say the date of the event as soon as you sit down.',
         ],
         [
-          'Look through the {link:services} page for a cut that fits the occasion.',
+          'Look through the {link:services} page for a cut that fits your occasion.',
           'When the date is fixed, plan the trip to {shop} in {place}.',
           'Bring a photo, and say what the event is.',
         ],
         [
-          'Call {phone} if you want to ask whether a short gap before the event is enough.',
+          'Call {phone} if you want to ask whether a short gap before your event is enough.',
           'Say the occasion and the date when you sit down.',
           'Ask your barber how the cut will look as it settles.',
         ],
         [
           'The address is {address}, so you can work out when to leave.',
-          'Pick a visit that is not tight against the event, so a small change is still possible.',
+          'Pick a visit that is not tight against your event, so a small change is still possible.',
           'Say the date to your barber before the cutting starts.',
         ],
         [
@@ -407,7 +409,7 @@ const def: GuideDefV2 = {
         [
           'Read about {svc:haircut} before you decide on the cut.',
           'Choose the finish for the neckline and the sides.',
-          'Take a photo with you, so the plan is easy to share.',
+          'Take a photo with you, so your request is easy to share.',
         ],
       ],
     },
@@ -415,17 +417,17 @@ const def: GuideDefV2 = {
       h: 'Keep in mind',
       variants: [
         [
-          'Give the cut a little time to settle in before the event.',
+          'Give the cut a little time to settle in before your event.',
           'Stick to a style you already know suits you.',
           'Ask your barber how to style it on the day.',
         ],
         [
           'A fresh cut can look stark for a short while, so plan around that.',
-          'Say what the event is, and let your barber suggest the finish.',
+          'Say what your event is, and let your barber suggest the finish.',
           'Check the back and the sides in the mirror before you go.',
         ],
         [
-          'Keep the plan simple and speak up in the chair.',
+          'Keep your request simple and speak up in the chair.',
           'A photo helps, and so do a few plain words about the length.',
           'Ask for a small change at any point if something is off.',
         ],
@@ -437,7 +439,7 @@ const def: GuideDefV2 = {
         [
           'Think about the whole picture: the outfit, the weather and the photos.',
           'Tell your barber about any of them that matter.',
-          'Leave enough time before the event to make a change if you want one.',
+          'Leave enough time before your event to make a change if you want one.',
         ],
         [
           'Bold changes are better saved for a time with no event on the calendar.',
@@ -445,12 +447,12 @@ const def: GuideDefV2 = {
           'Say so if you want the sides sharp and the top soft, or the other way round.',
         ],
         [
-          'Leave a gap between the visit and the event, so a small change is still possible.',
+          'Leave a gap between the visit and your event, so a small change is still possible.',
           'A cut that is too fresh can look stark, and a cut that is too old loses its shape.',
           'Ask your barber how long a gap suits your hair.',
         ],
         [
-          'Say what the event is when you sit down.',
+          'Say what your event is when you sit down.',
           'A barber can shape the cut with the occasion in mind.',
           'Mention photos, a hat or a collar if they are part of the day.',
         ],
@@ -470,8 +472,8 @@ const def: GuideDefV2 = {
           'Tell your barber which finish you want.',
         ],
         [
-          'Keep the plan simple.',
-          'Name the date, the length and the finish.',
+          'Keep your request simple.',
+          'Name the day, the length and the finish.',
           'Speak up in the chair if the cut is heading somewhere you did not expect.',
         ],
         [
@@ -480,7 +482,7 @@ const def: GuideDefV2 = {
           'Say that one thing first, and the rest of the cut follows.',
         ],
         [
-          'A barber can only work with what you say, so say the date of the event.',
+          'A barber can only work with what you say, so say the date of your event.',
           'Add the outfit, the weather and any photos if you know them.',
           'A short plan in the chair beats a long guess at the mirror.',
         ],
@@ -511,86 +513,326 @@ const def: GuideDefV2 = {
     {
       q: 'How early should you get a haircut before a big event?',
       variants: [
-        ['Leave a short gap before the event, so the cut has time to settle in.', 'A fresh cut can look a little stark at first, and a short rest softens it.', 'Ask your barber what suits your hair type.'],
-        ['It depends on the style, so ask your barber.', 'A sharp, short cut often sits better a little after the visit, while a softer cut is ready right away.', 'Tell your barber the date of the event and ask what they suggest.'],
-        ['Early enough to leave room for a small change.', 'Cutting it too close leaves no time to fix a small surprise.', 'Ask if a touch-up before the event would help.'],
-        ['It depends on the finish you want: a crisp, sharp finish suits a shorter gap, and a relaxed finish suits a longer gap.', 'Think about how you want the cut to look on the day.', 'Say which you prefer when you sit down.'],
-        ['Work back from the date of the event and pick a visit with a gap.', 'The gap lets the shape settle and gives you time to try the styling.', 'Tell your barber the date, so the finish can match.'],
-        ['There is no single answer, so ask your barber.', 'Your barber knows how your hair behaves after a cut.', 'Describe the event and let that guide the timing.'],
-        ['Early enough that the cut has settled, and late enough that it still has its shape.', 'Hair cut very close to the event can look stark, and hair cut long before it can look loose.', 'A barber can suggest a gap for your hair when you name the date.'],
-        ['Leave a gap if the cut is short and sharp, and leave less of a gap if the cut is soft and natural.', 'Short cuts show a fresh line clearly at first.', 'Ask your barber what to expect for your style.'],
-        ['Early enough that you have time to change something, and late enough that the shape is still crisp.', 'A cut done just before the event leaves no room for a second look, and a cut done long before it can lose its outline.', 'Ask your barber where the middle sits for your hair.'],
-        ['It depends on how sharp you want the finish, so name the finish first.', 'A close, crisp look suits a short gap, and a soft look is fine with a longer one.', 'Tell your barber the date and the finish, and ask for the gap that fits.'],
-        ['Usually a little before the event rather than right on top of it, so the cut can settle.', 'The sides and the neckline often look better once the edge has softened a touch.', 'Ask your barber how your hair behaves after a cut.'],
-        ['Pick a time that leaves room for one small fix.', 'If something bothers you in the mirror, you can ask for a tweak without a rush.', 'Mention the event when you sit down, and your barber can suggest the gap.'],
+        [
+          'Leave a short gap before the event, so the cut has time to settle in.',
+          'A fresh cut can look a little stark at first, and a short rest softens it.',
+          'Ask your barber what suits your hair type.',
+        ],
+        [
+          'It depends on the style, so ask your barber.',
+          'A sharp, short cut often sits better a little after the visit, while a softer cut is ready right away.',
+          'Tell your barber the date of the event and ask what they suggest.',
+        ],
+        [
+          'Early enough to leave room for a small change.',
+          'Cutting it too close leaves no time to fix a small surprise.',
+          'Ask if a touch-up before the event would help.',
+        ],
+        [
+          'It depends on the finish you want: a crisp, sharp finish suits a shorter gap, and a relaxed finish suits a longer gap.',
+          'Think about how you want the cut to look on the day.',
+          'Say which you prefer when you sit down.',
+        ],
+        [
+          'Work back from the date of the event and pick a visit with a gap.',
+          'The gap lets the shape settle and gives you time to try the styling.',
+          'Tell your barber the date, so the finish can match.',
+        ],
+        [
+          'It depends on your hair and the style, so ask your barber for the right gap.',
+          'Your barber knows how your hair behaves after a cut.',
+          'Describe the event and let that guide the timing.',
+        ],
+        [
+          'Early enough that the cut has settled, and late enough that it still has its shape.',
+          'Hair cut very close to the event can look stark, and hair cut long before it can look loose.',
+          'A barber can suggest a gap for your hair when you name the date.',
+        ],
+        [
+          'Leave a gap if the cut is short and sharp, and leave less of a gap if the cut is soft and natural.',
+          'Short cuts show a fresh line clearly at first.',
+          'Ask your barber what to expect for your style.',
+        ],
+        [
+          'Early enough that you have time to change something, and late enough that the shape is still crisp.',
+          'A cut done just before the event leaves no room for a second look, and a cut done long before it can lose its outline.',
+          'Ask your barber where the middle sits for your hair.',
+        ],
+        [
+          'It depends on how sharp you want the finish, so name the finish first.',
+          'A close, crisp look suits a short gap, and a soft look is fine with a longer one.',
+          'Tell your barber the date and the finish, and ask for the gap that fits.',
+        ],
+        [
+          'Usually a little before the event rather than right on top of it, so the cut can settle.',
+          'The sides and the neckline often look better once the edge has softened a touch.',
+          'Ask your barber how your hair behaves after a cut.',
+        ],
+        [
+          'Pick a time that leaves room for one small fix.',
+          'If something bothers you in the mirror, you can ask for a tweak without a rush.',
+          'Mention the event when you sit down, and your barber can suggest the gap.',
+        ],
       ],
     },
     {
       q: 'What should you tell your barber about the event?',
       variants: [
-        ['Say what kind of event it is and when it happens.', 'Mention if there will be photos.', 'Say how you plan to style your hair on the day.'],
-        ['Tell your barber about the outfit, especially a collar or a hat.', 'Say if you will be outdoors.', 'Ask for a finish that holds up through a long day.'],
-        ['Share the date, the occasion and the look you want.', 'A photo of a cut you like helps a lot.', 'Ask your barber to repeat the plan back to you.'],
-        ['Mention anything about your hair that worries you before the day.', 'A stubborn cowlick or a flat spot on top is worth saying out loud.', 'A barber can often shape the cut around it.'],
-        ['Start with the occasion, then describe the cut.', 'Say how short you want the sides, the back and the top.', 'Ask for a clean line at the neckline.'],
-        ['Tell your barber what you want to feel on the day: sharp, relaxed or somewhere between.', 'That one word guides the finish.', 'Check the shape in the mirror before you leave.'],
-        ['Tell your barber the date, the occasion and any photos that are planned.', 'Those details decide how sharp the finish should be.', 'Ask for a shape that looks good from the back as well.'],
-        ['Say how long the day will be and whether you will wear a hat.', 'A long day and a hat both change the choice of length.', 'Ask your barber for a shape that holds up.'],
-        ['Tell your barber what kind of event it is, because a wedding and a casual dinner call for different finishes.', 'Add how formal the clothes will be.', 'Then say what you want to feel on the day.'],
-        ['Say how long the event will run and whether it is indoors or outdoors.', 'A long outdoor event asks more of a haircut than a short dinner.', 'Ask for a shape that holds up.'],
-        ['Tell your barber who will see you, such as family, a crowd or a camera.', 'A back view matters more when photos are planned.', 'Ask for a neat finish there.'],
-        ['Give your barber the date, and say how close it is.', 'A close date calls for a plan that needs no second visit.', 'Say what you would like to keep and what you would like changed.'],
+        [
+          'Say what kind of event it is and when it happens.',
+          'Mention if there will be photos.',
+          'Say how you plan to style your hair on the day.',
+        ],
+        [
+          'Tell your barber about the outfit, especially a collar or a hat.',
+          'Say if you will be outdoors.',
+          'Ask for a finish that holds up through a long day.',
+        ],
+        [
+          'Share the date, the occasion and the look you want.',
+          'A photo of a cut you like helps a lot.',
+          'Ask your barber to repeat your request back to you.',
+        ],
+        [
+          'Mention anything about your hair that worries you before the day.',
+          'A stubborn cowlick or a flat spot on top is worth saying out loud.',
+          'A barber can often shape the cut around it.',
+        ],
+        [
+          'Start with the occasion, then describe the cut.',
+          'Say how short you want the sides, the back and the top.',
+          'Ask for a clean line at the neckline.',
+        ],
+        [
+          'Tell your barber what you want to feel on the day: sharp, relaxed or somewhere between.',
+          'That one word guides the finish.',
+          'Check the shape in the mirror before you leave.',
+        ],
+        [
+          'Tell your barber the date, the occasion and any photos that are planned.',
+          'Those details decide how sharp the finish should be.',
+          'Ask for a shape that looks good from the back as well.',
+        ],
+        [
+          'Say how long the day will be and whether you will wear a hat.',
+          'A long day and a hat both change the choice of length.',
+          'Ask your barber for a shape that holds up.',
+        ],
+        [
+          'Tell your barber what kind of event it is, because a wedding and a casual dinner call for different finishes.',
+          'Add how formal the clothes will be.',
+          'Then say what you want to feel on the day.',
+        ],
+        [
+          'Say how long the event will run and whether it is indoors or outdoors.',
+          'A long outdoor event asks more of a haircut than a short dinner.',
+          'Ask for a shape that holds up.',
+        ],
+        [
+          'Tell your barber who will see you, such as family, a crowd or a camera.',
+          'A back view matters more when photos are planned.',
+          'Ask for a neat finish there.',
+        ],
+        [
+          'Give your barber the date, and say how close it is.',
+          'A close date calls for a plan that needs no second visit.',
+          'Say what you would like to keep and what you would like changed.',
+        ],
       ],
     },
     {
       q: 'Should you try a new style before a big event?',
       variants: [
-        ['Usually not, because a new style takes a visit or two to get right.', 'A cut you know suits you is the steadier choice.', 'Save the bold change for another time.'],
-        ['Only if you leave room to adjust, so make the change early.', 'A barber can fine tune a new cut at a short follow-up.', 'Ask what they suggest for your hair type.'],
-        ['A small change is fine, like a slightly different length on top.', 'A big change is harder to judge on the day.', 'Show a photo and talk it through first.'],
-        ['Only if you are ready to practise the styling before the event.', 'A new style needs a little practice to get right.', 'Ask your barber for a quick lesson in the chair.'],
-        ['Usually it is better to tidy your usual cut and keep the shape the same.', 'It looks sharp, feels familiar and needs no practice.', 'Say so if that is what you want.'],
-        ['It depends on your hair, so ask your barber if the style will sit well.', 'If your barber says it will not, ask for another option that gets close to the look you want.', 'Look at the result in the mirror before you stand up.'],
-        ['Not without a plan, because a big change is hard to judge on the day.', 'Show a photo and talk it through with your barber first.', 'Leave time to adjust.'],
-        ['Yes, if the style is close to your current cut and you like how it looks.', 'A small step is easy to style and easy to live with.', 'Ask your barber how much length to leave.'],
-        ['Usually it is wiser to wait, because a new style needs time to settle.', 'Pick it for a calm stretch with nothing in the diary.', 'Ask your barber to tidy your usual cut for now.'],
-        ['Yes, if the change is small and you like it in the mirror.', 'A little more length on top or slightly shorter sides is easy to style.', 'Ask your barber what suits your hair, and leave time to adjust.'],
-        ['Only if you have seen it on someone with similar hair, since a style looks different on different heads.', 'A photo of your own type of hair is the clearest guide.', 'Show it to your barber and ask for an honest view.'],
-        ['It is a fair risk only when there is time to fix it.', 'If the event is close, keep to a cut you know and sharpen the edges.', 'Save the new style for after the event.'],
+        [
+          'Usually not, because a new style takes a visit or two to get right.',
+          'A cut you know suits you is the steadier choice.',
+          'Save the bold change for another time.',
+        ],
+        [
+          'Only if you leave room to adjust, so make the change early.',
+          'A barber can fine tune a new cut at a short follow-up.',
+          'Ask what they suggest for your hair type.',
+        ],
+        [
+          'Only a small change, like a slightly different length on top.',
+          'A big change is harder to judge on the day.',
+          'Show a photo and talk it through first.',
+        ],
+        [
+          'Only if you are ready to practise the styling before the event.',
+          'A new style needs a little practice to get right.',
+          'Ask your barber for a quick lesson in the chair.',
+        ],
+        [
+          'Usually it is better to tidy your usual cut and keep the shape the same.',
+          'It looks sharp, feels familiar and needs no practice.',
+          'Say so if that is what you want.',
+        ],
+        [
+          'It depends on your hair, so ask your barber if the style will sit well.',
+          'If your barber says it will not, ask for another option that gets close to the look you want.',
+          'Look at the result in the mirror before you stand up.',
+        ],
+        [
+          'Not without a plan, because a big change is hard to judge on the day.',
+          'Show a photo and talk it through with your barber first.',
+          'Leave time to adjust.',
+        ],
+        [
+          'Yes, if the style is close to your current cut and you like how it looks.',
+          'A small step is easy to style and easy to live with.',
+          'Ask your barber how much length to leave.',
+        ],
+        [
+          'Usually it is wiser to wait, because a new style needs time to settle.',
+          'Pick it for a calm stretch with nothing in the diary.',
+          'Ask your barber to tidy your usual cut for now.',
+        ],
+        [
+          'Yes, if the change is small and you like it in the mirror.',
+          'A little more length on top or slightly shorter sides is easy to style.',
+          'Ask your barber what suits your hair, and leave time to adjust.',
+        ],
+        [
+          'Only if you have seen it on someone with similar hair, since a style looks different on different heads.',
+          'A photo of your own type of hair is the clearest guide.',
+          'Show it to your barber and ask for an honest view.',
+        ],
+        [
+          'It is a fair risk only when there is time to fix it.',
+          'If the event is close, keep to a cut you know and sharpen the edges.',
+          'Save the new style for after the event.',
+        ],
       ],
     },
     {
       q: 'Should you bring a photo to an event haircut?',
       variants: [
-        ['Yes, a photo is the clearest way to show the cut you want.', 'Pick a photo that shows the sides, the top and the neckline.', 'Say what you like about it and what you would change.'],
-        ['Yes, and a photo of the finish at the neckline helps most.', 'A back view shows how the cut will look in group photos.', 'Tell your barber which part matters most.'],
-        ['It helps a lot, especially for a cut you have never tried.', 'Words like short and neat mean different things to different people.', 'A photo gives your barber a shared picture to work from.'],
-        ['Yes, bring one or two, and say what you like about each.', 'Hair differs from head to head, so your barber may adjust the shape.', 'Ask which parts will look the same on your hair.'],
-        ['A photo is useful, but it is not a must.', 'If you have none, describe the length, the shape and the finish in plain words.', 'A mirror and a few clear sentences go a long way.'],
-        ['Yes, and a photo of your own cut from a time you liked it works well too.', 'It shows your barber what suits your hair.', 'Ask for the same shape with a sharper finish.'],
-        ['Yes, especially when the event is soon and there is no time for a second try.', 'A clear photo cuts down on guessing.', 'Show it before the cutting starts.'],
-        ['Yes, but keep an open mind about small changes.', 'A barber may suggest a tweak that suits your hair type better than the photo does.', 'Ask why, and decide together.'],
-        ['Yes, bring one, because a photo ends most guessing about length and shape.', 'Choose a picture where the sides and the neckline are visible.', 'Add a few words about what you like in it.'],
-        ['Yes, and a picture of the back is worth finding.', 'Group photos catch your hair from behind as often as from the front.', 'Show it to your barber and ask for a similar finish.'],
-        ['A photo helps, but a plain description works if you have none.', 'Say the length for the sides, the back and the top, and how you will style it.', 'Check the shape in the mirror to see that it matches.'],
-        ['Yes, particularly a photo of the cut on someone with hair like yours.', 'It shows what the shape does with your type of hair.', 'Ask your barber if the look is realistic for you.'],
+        [
+          'Yes, a photo is the clearest way to show the cut you want.',
+          'Pick a photo that shows the sides, the top and the neckline.',
+          'Say what you like about it and what you would change.',
+        ],
+        [
+          'Yes, and a photo of the finish at the neckline helps most.',
+          'A back view shows how the cut will look in group photos.',
+          'Tell your barber which part matters most.',
+        ],
+        [
+          'Yes, it helps a lot, especially for a cut you have never tried.',
+          'Words like short and neat mean different things to different people.',
+          'A photo gives your barber a shared picture to work from.',
+        ],
+        [
+          'Yes, bring one or two, and say what you like about each.',
+          'Hair differs from head to head, so your barber may adjust the shape.',
+          'Ask which parts will look the same on your hair.',
+        ],
+        [
+          'Yes, a photo is useful, but it is not a must.',
+          'If you have none, describe the length, the shape and the finish in plain words.',
+          'A mirror and a few clear sentences go a long way.',
+        ],
+        [
+          'Yes, and a photo of your own cut from a time you liked it works well too.',
+          'It shows your barber what suits your hair.',
+          'Ask for the same shape with a sharper finish.',
+        ],
+        [
+          'Yes, especially when the event is soon and there is no time for a second try.',
+          'A clear photo cuts down on guessing.',
+          'Show it before the cutting starts.',
+        ],
+        [
+          'Yes, but keep an open mind about small changes.',
+          'A barber may suggest a tweak that suits your hair type better than the photo does.',
+          'Ask why, and decide together.',
+        ],
+        [
+          'Yes, bring one, because a photo ends most guessing about length and shape.',
+          'Choose a picture where the sides and the neckline are visible.',
+          'Add a few words about what you like in it.',
+        ],
+        [
+          'Yes, and a picture of the back is worth finding.',
+          'Group photos catch your hair from behind as often as from the front.',
+          'Show it to your barber and ask for a similar finish.',
+        ],
+        [
+          'Yes, a photo helps, but a plain description works if you have none.',
+          'Say the length for the sides, the back and the top, and how you will style it.',
+          'Check the shape in the mirror to see that it matches.',
+        ],
+        [
+          'Yes, particularly a photo of the cut on someone with hair like yours.',
+          'It shows what the shape does with your type of hair.',
+          'Ask your barber if the look is realistic for you.',
+        ],
       ],
     },
     {
       q: 'How should you style an event haircut on the day?',
       variants: [
-        ['Keep the styling close to what you practised, so nothing surprises you.', 'Ask your barber how to comb and shape the top.', 'Check the sides in the mirror before you go.'],
-        ['Ask your barber to show you the styling before you leave the chair.', 'A barber can show the direction to comb the top and the sides.', 'Write down the steps while you remember them.'],
-        ['Style the hair the way you practised, and give yourself extra time.', 'Hurried styling shows in photos.', 'Comb the sides first, then the top.'],
-        ['Keep it simple: a comb, a mirror and a clear plan for the part and the top.', 'A simple routine is easy to repeat on a busy morning.', 'Check the back with a second mirror.'],
-        ['Work from the neckline and the sides first, then shape the top.', 'Working from the outside in keeps the outline neat.', 'Look in the mirror from the front and the sides before you go.'],
-        ['Dry and comb the hair in the direction your barber showed you.', 'The direction of the comb sets the shape of the top.', 'Ask your barber to show you which way works for your hair.'],
-        ['Leave extra time, because styling goes better when you are not rushing.', 'Style the hair in good light.', 'Check the outline from each side.'],
-        ['Follow the routine your barber suggested, and keep it short.', 'A short routine keeps the shape steady through a long day.', 'Ask for a quick tip on keeping the top in place.'],
-        ['Keep to the routine your barber showed you and leave extra time for it.', 'A hurried morning shows in the shape.', 'Check the top and the sides in good light before you go.'],
-        ['Comb the hair into its natural direction first, then set the part.', 'That order keeps the shape steady.', 'Look at the result from the front and the side.'],
-        ['Style it lightly, since a simple finish stays put better than a fussy one.', 'Too much fiddling can push a good shape out of place.', 'Ask your barber for one or two simple moves.'],
-        ['Try the whole routine once before the event, so you know how long it takes.', 'Then the morning of the event has no surprises.', 'Ask your barber to adjust anything that fights you.'],
+        [
+          'Keep the styling close to what you practised, so nothing surprises you.',
+          'Ask your barber how to comb and shape the top.',
+          'Check the sides in the mirror before you go.',
+        ],
+        [
+          'Ask your barber to show you the styling before you leave the chair.',
+          'A barber can show the direction to comb the top and the sides.',
+          'Write down the steps while you remember them.',
+        ],
+        [
+          'Style the hair the way you practised, and give yourself extra time.',
+          'Hurried styling shows in photos.',
+          'Comb the sides first, then the top.',
+        ],
+        [
+          'Keep it simple: a comb, a mirror and a clear plan for the part and the top.',
+          'A simple routine is easy to repeat on a busy morning.',
+          'Check the back with a second mirror.',
+        ],
+        [
+          'Work from the neckline and the sides first, then shape the top.',
+          'Working from the outside in keeps the outline neat.',
+          'Look in the mirror from the front and the sides before you go.',
+        ],
+        [
+          'Dry and comb the hair in the direction your barber showed you.',
+          'The direction of the comb sets the shape of the top.',
+          'Ask your barber to show you which way works for your hair.',
+        ],
+        [
+          'Give yourself time, because styling goes better when you are not rushing.',
+          'Style the hair in good light.',
+          'Check the outline from each side.',
+        ],
+        [
+          'Follow the routine your barber suggested, and keep it short.',
+          'A short routine keeps the shape steady through a long day.',
+          'Ask for a quick tip on keeping the top in place.',
+        ],
+        [
+          'Keep to the routine your barber showed you and leave extra time for it.',
+          'A hurried morning shows in the shape.',
+          'Check the top and the sides in good light before you go.',
+        ],
+        [
+          'Comb the hair into its natural direction first, then set the part.',
+          'That order keeps the shape steady.',
+          'Look at the result from the front and the side.',
+        ],
+        [
+          'Style it lightly, since a simple finish stays put better than a fussy one.',
+          'Too much fiddling can push a good shape out of place.',
+          'Ask your barber for one or two simple moves.',
+        ],
+        [
+          'Try the whole routine once before the event, so you know how long it takes.',
+          'Then the morning of the event has no surprises.',
+          'Ask your barber to adjust anything that fights you.',
+        ],
       ],
     },
   ],

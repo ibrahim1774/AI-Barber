@@ -115,13 +115,13 @@ const def: GuideDefV2 = {
           'Think about where the trim fits into your plans.',
           'A beard for an ordinary day can be a little softer, while a beard for a photo or an event may want crisp edges.',
           'Say which one you need when you sit down.',
-          'The plan changes with the occasion.',
+          'The shape you pick depends on which one it is.',
         ],
         [
           'It helps to know your own beard before a trim.',
           'Notice where it is full, where it is thin and where the hair turns in a different direction.',
           'Those spots limit what a shape can do, and your barber will see them straight away.',
-          'Mentioning them first makes the plan realistic.',
+          'Mentioning them first keeps the shape realistic.',
         ],
         [
           'A short list beats a long speech in the chair.',
@@ -215,18 +215,18 @@ const def: GuideDefV2 = {
         [
           'Check your calendar and decide how much time you have.',
           'Decide the length and the neckline you want.',
-          'Bring your photo and a few words about the shape.',
+          'Bring a photo of a beard you like and a few words about the shape.',
           'Ask for a check in the mirror once the trim is done.',
         ],
         [
           'Think about how you wear your beard day to day.',
           'Decide whether you want the same shape or a fresh start.',
           'Choose which point matters most, whether it is the length, the edges or the neckline.',
-          'Say it when you sit down, and keep the photo to hand.',
+          'Say it when you sit down, and keep a photo of the look to hand.',
         ],
         [
           'Sit down, and tell your barber how the beard feels right now.',
-          'Describe what you want in a few words and show the photo.',
+          'Describe what you want in a few words and show a photo of the look.',
           'Agree on the length before any hair is cut.',
           'Look in the mirror at the end and say if you want anything adjusted.',
         ],
@@ -235,7 +235,7 @@ const def: GuideDefV2 = {
           'Decide how short you want the cheeks, the chin and the moustache.',
           'Find a photo of a beard with the shape you like.',
           'In the chair, describe the look and show the photo.',
-          'Ask your barber to repeat the plan back before any hair is cut.',
+          'Ask your barber to repeat back what you agreed before any hair is cut.',
         ],
         [
           'Look at your beard in daylight before you book.',
@@ -245,7 +245,7 @@ const def: GuideDefV2 = {
           'Check the result in the mirror and ask for a small change if needed.',
         ],
         [
-          'Think about the occasion and how tidy the beard needs to look.',
+          'Think about any occasion and how tidy the beard needs to look.',
           'Choose the length and the neckline you want.',
           'Save a photo on your phone.',
           'Tell your barber about the occasion when you sit down.',
@@ -276,7 +276,7 @@ const def: GuideDefV2 = {
           'Decide whether you want a tidy or a new shape.',
           'Choose a photo that matches your idea.',
           'In the chair, describe the length and the neckline.',
-          'Last, ask your barber to check the plan with you in the mirror before any hair is cut.',
+          'Last, ask your barber to check the shape with you in the mirror before any hair is cut.',
         ],
         [
           'Look at the beard from the front and from each side.',
@@ -286,7 +286,7 @@ const def: GuideDefV2 = {
           'Check the shape in the mirror when the trim is done.',
         ],
         [
-          'Think about the occasion, if there is one, and how crisp the edges should look.',
+          'Think about any occasion, if there is one, and how crisp the edges should look.',
           'Save a photo that shows the finish you want.',
           'Tell your barber about the occasion as you sit down.',
           'Agree on the length and the neckline together.',
@@ -309,7 +309,7 @@ const def: GuideDefV2 = {
         [
           'Make a note of what you liked and disliked about your last trim.',
           'Brush the beard so the real length shows.',
-          'In the chair, begin with the note and the photo.',
+          'In the chair, begin with the note and a photo of a trim you liked.',
           'Agree on a plan, and ask your barber to repeat it back.',
           'Finish by looking at both sides in the mirror and asking for any small change.',
         ],
@@ -325,7 +325,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Find the way to {shop} on the {link:location} page.',
-          'Bring your photo and any notes about the shape you want.',
+          'Bring a photo of the look and any notes about the shape you want.',
           'Plan a little time at the end for a check in the mirror.',
         ],
         [
@@ -361,7 +361,7 @@ const def: GuideDefV2 = {
         [
           'The {link:location} page shows the way to {shop}.',
           'Allow a few minutes at the start to talk through the shape.',
-          'Keep your photo ready on your phone.',
+          'Keep a photo of the look ready on your phone.',
         ],
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
@@ -454,9 +454,9 @@ const def: GuideDefV2 = {
           'Ask your barber to turn the chair so you can see both views.',
         ],
         [
-          'Speak up early if the length looks different from the plan.',
+          'Speak up early if the length looks different from what you agreed.',
           'A quick word at the start is easier than a correction later.',
-          'Your barber can adjust the plan while there is still length to work with.',
+          'Your barber can adjust the cut while there is still length to work with.',
         ],
         [
           'A written note on your phone beats trying to remember every detail.',
@@ -531,14 +531,14 @@ const def: GuideDefV2 = {
           'Add a photo of a beard you like for comparison.',
         ],
         [
-          'Think about how often you want to book a trim.',
+          'Decide how often you want to book a trim, and how much length you want to keep.',
           'A shorter beard needs visits more often.',
           'Mention that at the start so the shape can match.',
         ],
         [
           'Pick a time that gives you room, and arrive a little early to talk through the look.',
           'Bring any notes you have made.',
-          'Have your photo ready on your phone.',
+          'Have a photo of the look you want ready on your phone.',
         ],
         [
           'Write down the length, the neckline and the moustache in a few words.',
@@ -546,7 +546,7 @@ const def: GuideDefV2 = {
           'Read the note out at the start.',
         ],
         [
-          'Check the calendar for the occasion, if there is one.',
+          'Check the calendar for any occasion, if there is one.',
           'A photo day or an event may call for clean edges and a fresh neckline.',
           'Tell your barber the date, so the trim fits the day.',
         ],
@@ -585,7 +585,7 @@ const def: GuideDefV2 = {
           'Comb the beard and leave the rest to the chair.',
         ],
         [
-          'It is better to arrive with the beard as it is.',
+          'No, it is better to arrive with the beard as it is.',
           'A beard with a little extra length gives your barber more options.',
           'You can always go shorter, but you cannot go longer.',
         ],
@@ -616,7 +616,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Not usually, since a barber sets the neckline and the cheek line from the natural outline.',
-          'Changing those lines beforehand makes the plan harder.',
+          'Changing those lines beforehand makes the shape harder to set.',
           'Tell your barber if anything has already changed.',
         ],
         [
@@ -632,7 +632,7 @@ const def: GuideDefV2 = {
           'A photo of the look you were aiming for helps.',
         ],
         [
-          'Wait for the chair, and let your barber do the shaping.',
+          'No, wait for the chair and let your barber do the shaping.',
           'Small differences in length are easy to create and hard to hide.',
           'Brush the beard on the day and point out what bothers you.',
           'Your barber will work with what is there.',
@@ -669,9 +669,9 @@ const def: GuideDefV2 = {
           'Say if you want a change or just a tidy.',
         ],
         [
-          'Describe the occasion, if there is one.',
+          'Tell your barber about any occasion, if there is one.',
           'A special day may call for clean edges.',
-          'Tell your barber, so the trim fits the date.',
+          'Say it early, so the trim fits the date.',
         ],
         [
           'Say what you hope the beard will look like in a few days, not just right after the trim.',
@@ -692,7 +692,7 @@ const def: GuideDefV2 = {
           'Say the length you want for the cheeks and the chin, and where the neckline should sit.',
           'Then add what you want to keep.',
           'Mention anything about your hair that you know, such as a swirl or a thin spot.',
-          'Finish by asking your barber to repeat the plan.',
+          'Finish by asking your barber to repeat back what you agreed.',
         ],
         [
           'Open with the result you are after, such as neat and short or full and soft.',
@@ -710,7 +710,7 @@ const def: GuideDefV2 = {
           'Tell your barber what you liked and disliked last time, then what you want this time.',
           'A comparison is easier to act on than a description from scratch.',
           'Add the length and the neckline in plain words.',
-          'Agree on the plan before the first pass.',
+          'Agree on the shape before the first pass.',
         ],
       ],
     },
@@ -740,7 +740,7 @@ const def: GuideDefV2 = {
         [
           'A photo is a good idea, though not required.',
           'Plain words work too, such as short and tidy, or full and soft.',
-          'Ask your barber to repeat the plan back to you.',
+          'Ask your barber to repeat back what you agreed.',
         ],
         [
           'Yes, because a photo shows details that are hard to describe.',
@@ -772,7 +772,7 @@ const def: GuideDefV2 = {
         [
           'Yes, though a clear description works too if you have no picture.',
           'Say the length and the neckline in plain words and show the gap with your fingers.',
-          'A mirror check halfway through keeps the plan on track.',
+          'A mirror check halfway through keeps the shape on track.',
           'A photo just makes it faster.',
         ],
         [
@@ -799,7 +799,7 @@ const def: GuideDefV2 = {
         [
           'Yes, a little, and a very long beard may be shortened before the shape is set.',
           'A barber often works in stages for a big change.',
-          'Ask how many stages the plan needs.',
+          'Ask how many stages the change needs.',
         ],
         [
           'Yes, and so does the length you hope to end up with.',
@@ -809,7 +809,7 @@ const def: GuideDefV2 = {
         [
           'It matters, but you do not have to match any particular length.',
           'Arrive as you are and let your barber see how the hair lies.',
-          'Describe the look you want and take the plan from there.',
+          'Describe the look you want and let your barber take it from there.',
         ],
         [
           'Yes, since the starting length decides what shapes are possible.',
@@ -836,7 +836,7 @@ const def: GuideDefV2 = {
           'A little, and the shape you want matters just as much.',
           'If the gap between your beard and your goal is small, one pass may be enough.',
           'If it is big, your barber may work in stages.',
-          'Ask how the plan breaks down.',
+          'Ask how the change breaks down.',
         ],
         [
           'It matters most when you want a big change, because a short beard cannot be made longer.',
