@@ -39,7 +39,7 @@ import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner, typ
 import { isDraftLogoFolder, logoProblem, configuredBucket } from '../logoUrl.js';
 import { searchPagesOn } from '../pagesV2.js';
 import { seoProblem, seoSanitize } from '../render/seoText.js';
-import { guideCopySanitize } from '../render/guidePages.js';
+import { guideCopySanitize, stampSeoGuides } from '../render/guidePages.js';
 import { svcCopySanitize } from '../serviceCopy/prune.js';
 import { MAX_BODY_BYTES, hasDataUrl, isObj, restoreImageUrls, validSiteData, validationProblem } from './siteShape.js';
 
@@ -211,6 +211,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   // The web-origin marker is set by the web app only; a hand-made iOS request cannot turn the web-only page rules on.
   let sd = { ...input.siteData } as WebsiteData;
   delete (sd as { source?: unknown }).source;
+  // SEO guide pages (plan 2026-11-29): the owner publish is one of the TWO places the switch is read (the other is the web publish flow, never the renderer). On: the stored
+  // copy is stamped with `seoGuides` (seed fnv1a(slug), the same on every publish). Off: an owner publish removes the stamp, so the owner's next publish rolls the site back.
+  const guideSeo = process.env.GUIDE_SEO_PAGES === '1';
   // A site that opted into the web page rules (extraPages.searchPages, lib/pagesV2.ts searchPagesOn) gets the same cleaning of the text
   // those rules read as a web draft save and a web publish (validateWebSnapshot): invalid seo.* and guides.* text is dropped (never a reason
   // to refuse), and service text is kept only when it is not model-written (svcCopySanitize with no signing secret or refs keeps no model
@@ -219,6 +222,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     const seoStop = seoProblem(sd);
     if (seoStop) return badRequest;
     sd = svcCopySanitize(guideCopySanitize(seoSanitize(sd).siteData).siteData, { autoPublish: false, secret: null }).siteData as WebsiteData;
+  } else if (guideSeo) {
+    // A site that will carry the guide SEO stamp (below) gets its guide text cleaned the same way, even without the search-pages mark.
+    sd = guideCopySanitize(sd).siteData;
   }
   if (hasDataUrl(sd)) return badRequest;
   // Build the pending payload up front: any shape problem surfaces here as a
@@ -462,7 +468,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     // owner publish of this purchase (a tap storm, a retry) is simply the copy this one builds
     // on, as the next version. Version numbers are never reused.
     const io = { readPending: deps.readPending, writePending: deps.writePending, readPendingVersioned: deps.readPendingVersioned };
-    type Refusal = { status: 409; body: { error: 'site-updated'; site: IosSiteBody } };
+    type Refusal = { status: 409; body: { error: 'site-updated'; site: IosSiteBody } } | typeof badRequest;
     const cas = await casPending<Refusal | null>(slug, io, (previous) => {
       if (wasBound) {
         // Admin edits (lib/admin/sites.ts) must never be silently overwritten by a phone that
@@ -482,10 +488,18 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
           return { stop: { status: 409, body: { error: 'site-updated', site: siteBody(slug, previous, true) } } };
         }
       }
+      const stored = stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData);
+      // The slug is known now, so the stamped copy (seed = fnv1a(slug)) is dry-rendered exactly as it will be stored: with the switch on, a throw in the guide code refuses here, before the write.
+      if (guideSeo) {
+        try { (deps.render ?? renderPending)({ siteData: stored, imageUrlMap }); } catch (e) {
+          console.warn(`[ios/publish] ${slug}: refused before the write: the stamped copy can't render: ${(e as Error)?.message || e}`);
+          return { stop: badRequest };
+        }
+      }
       const next: PendingSite = {
         siteId: slug,
         existingSiteId: null,
-        siteData: pendingData,
+        siteData: stored,
         imageUrlMap,
         timestamp: deps.now(),
         version: versionOf(previous) + 1,

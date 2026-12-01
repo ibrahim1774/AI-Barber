@@ -18,6 +18,7 @@ import {
   type PendingSite, type VersionedPending,
 } from '../publishSite.js';
 import { buildImageUrlMap, toPendingSiteData } from './pendingData.js';
+import { inheritSeoGuides } from '../render/guidePages.js';
 import { stripLapsedLinks } from './tiers.js';
 import type { PurchaseRow } from './purchases.js';
 import type { DeployActor } from '../deployAuth.js';
@@ -144,7 +145,8 @@ export async function gatedWebDeploy(
       for (const [k, v] of Object.entries(sent)) if (k !== 'logo' && typeof v === 'string' && /^https?:\/\//.test(v)) imageUrlMap[k] = v;
       fresh = {
         siteId: slug,
-        siteData: toPendingSiteData(siteData, imageUrlMap),
+        // A client never switches the guide SEO stamp on or off: a fresh checkout copy carries none (only an owner publish stamps).
+        siteData: inheritSeoGuides(toPendingSiteData(siteData, imageUrlMap), null),
         imageUrlMap,
         existingSiteId: typeof existingSiteId === 'string' && existingSiteId ? existingSiteId.slice(0, 100) : null,
         timestamp: deps.now(),
@@ -189,7 +191,8 @@ export async function gatedWebDeploy(
           // Same Book/Shop link strip as the app publish (Phase 4 tiers), by the stored product.
           // The browser HTML just deployed is left as sent; the gates stay authoritative, and
           // every later restore or republish renders from this stripped copy.
-          siteData: stripLapsedLinks(toPendingSiteData(siteData as WebsiteData, imageUrlMap), row!.product_id),
+          // The guide SEO stamp is the stored one: the browser's is ignored (only an owner publish stamps or unstamps; no environment is read here).
+          siteData: inheritSeoGuides(stripLapsedLinks(toPendingSiteData(siteData as WebsiteData, imageUrlMap), row!.product_id), previous?.siteData),
           imageUrlMap,
           timestamp: deps.now(),
           deployedUrl: result.deploymentUrl,

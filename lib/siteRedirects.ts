@@ -13,6 +13,7 @@
 import { RESERVED_PATHS, isMultiPage, isPageSlug, type SiteFile } from './render/pages.js';
 import { hasPagesV2, searchPagesOn } from './pagesV2.js';
 import { isGuideHref } from './render/guideIds.js';
+import { seoGuidesOf } from './render/guidePages.js';
 
 /** Most redirects a site carries; beyond it the oldest are dropped. DECISION: 200 and no expiry (the plan said 100 and 12 months; no timestamps are
  *  stored, a dead URL costs one small rule and an old link should keep working). Three vercel.json rules per redirect: 600 at most. */
@@ -81,11 +82,19 @@ export function pagePathsOf(pages: readonly SiteFile[]): string[] {
 }
 
 /**
- * Do this site's publishes track paths and redirects? Only a web-created site with pages v2 and pages beyond Home: the same gate as the
- * service-page text, noindex and JSON-LD (render/site.ts). Anything else (iOS-made, single page, pages v1, legacy) is left exactly as it was.
+ * Do this site's publishes track paths and redirects? A web-created (or search-pages-marked) site with pages v2 and pages beyond Home: the same gate as the
+ * service-page text, noindex and JSON-LD (render/site.ts); plus, since the guide SEO stamp (plan 2026-11-29), any multi-page site that carries the stamp, for its
+ * /guides/* paths only (guidesOnlyRedirects). Anything else (iOS-made, single page, pages v1, legacy) is left exactly as it was. NOTE: an iOS-made site has no
+ * web_app_sites row, so its path record is never stored: a removed guide page on a stamped iOS site is a plain 404 until a record exists for it.
  */
-export const redirectsApply = (d: Parameters<typeof isMultiPage>[0] & { extraPages?: unknown; source?: unknown }, pages: readonly SiteFile[]): boolean =>
-  isMultiPage(d) && hasPagesV2(d) && searchPagesOn(d) && pages.length > 1;
+export const redirectsApply = (d: Parameters<typeof isMultiPage>[0] & { extraPages?: unknown; source?: unknown; seoGuides?: unknown }, pages: readonly SiteFile[]): boolean =>
+  isMultiPage(d) && pages.length > 1 && ((hasPagesV2(d) && searchPagesOn(d)) || !!seoGuidesOf(d));
+
+/**
+ * Does this site track ONLY its guide paths? True for a site that reaches redirectsApply through the guide SEO stamp alone (no pages v2 / search-pages rules): it must not
+ * start redirecting service pages or /faq/, only a removed `/guides/<id>/` page to the hub. False for every site that tracked paths before the stamp existed.
+ */
+export const guidesOnlyRedirects = (d: Parameters<typeof isMultiPage>[0] & { extraPages?: unknown; source?: unknown }): boolean => !(isMultiPage(d) && hasPagesV2(d) && searchPagesOn(d));
 
 /** extraPages.moved (old service slug -> new slug, written by the web editor on a rename), clean entries only. */
 export function movedMap(d: { extraPages?: unknown } | null | undefined): Map<string, string> {
@@ -141,7 +150,7 @@ export function parsePublishedPaths(raw: unknown): PublishedPaths | null {
  * No previous record (first publish, or the store could not be read): nothing can be told to be gone, so there are no service or guide redirects.
  * The one exception is the old /faq/: planning only runs for web pages-v2 sites, which never have it, so it is always redirected (a live site may have published it before the record existed).
  */
-export function planPublishedPaths(prev: PublishedPaths | null, newPaths: readonly string[], moved: ReadonlyMap<string, string> = new Map()): PublishedPaths {
+export function planPublishedPaths(prev: PublishedPaths | null, newPaths: readonly string[], moved: ReadonlyMap<string, string> = new Map(), opts: { guidesOnly?: boolean } = {}): PublishedPaths {
   const paths = [...new Set(newPaths.filter(isPagePath))].sort().slice(0, PATHS_CAP);
   const live = new Set(paths);
   const hasServices = live.has('/services/');
@@ -162,7 +171,7 @@ export function planPublishedPaths(prev: PublishedPaths | null, newPaths: readon
   };
 
   const fresh = new Map<string, string>();
-  for (const p of [...before].filter(isServicePath).sort()) {
+  for (const p of opts.guidesOnly ? [] : [...before].filter(isServicePath).sort()) {
     if (live.has(p)) continue;
     const to = targetFor(slugOf(p));
     if (to) fresh.set(p, to);
@@ -172,7 +181,7 @@ export function planPublishedPaths(prev: PublishedPaths | null, newPaths: readon
   if (live.has(HUB)) for (const p of [...before].filter(isGuidePagePath).sort()) if (!live.has(p)) fresh.set(p, HUB);
 
   // The FAQ page web sites no longer publish. Sites that are live today have no stored record (it is new), so with NO record at all (prev null) it is redirected too (the record then keeps the rule on later publishes); with a record it follows `before`: when this publish has no /faq/, to the hub when live, else to /services/, else a plain 404.
-  if (!live.has(FAQ_PATH) && (prev === null || before.has(FAQ_PATH))) { if (live.has(HUB)) fresh.set(FAQ_PATH, HUB); else if (hasServices) fresh.set(FAQ_PATH, '/services/'); }
+  if (!opts.guidesOnly && !live.has(FAQ_PATH) && (prev === null || before.has(FAQ_PATH))) { if (live.has(HUB)) fresh.set(FAQ_PATH, HUB); else if (hasServices) fresh.set(FAQ_PATH, '/services/'); }
 
   const out: SiteRedirect[] = [];
   for (const r of prev?.redirects ?? []) {

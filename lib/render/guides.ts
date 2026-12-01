@@ -16,6 +16,8 @@
 import type { WebsiteData } from '../../types';
 import { EXTRA_PAGES, GUIDES, GUIDE_IDS, SERVICE_ALT, SERVICE_VISIT, type Block, type BlockKind, type ExtraId, type GuideId } from './copyLibrary.js';
 import { copyProblems, outputProblems, serviceWordsIn, TOKEN_RE, type VocabGroup } from './copyRules.js';
+import type { GuideToolWord } from './guideLint.js';
+import { guideV2CopyProblems } from './guideV2Rules.js';
 import { checkEntryShape, lintLine, lintParagraph, MIN_SENTENCES, sentencesOf } from './svcCopy.js';
 import { familyAllowed, familyTitleRank, structuralGuide } from './familyKeywords.js';
 import { hasPagesV2, searchPagesOn } from '../pagesV2.js';
@@ -317,7 +319,7 @@ export function copyOverrides(d: Pick<WebsiteData, 'copy'>): Map<string, string>
 }
 
 // ── Choosing a wording ──────────────────────────────────────────────────────────────────────────
-function fnv1a(s: string): number {
+export function fnv1a(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h >>> 0;
@@ -347,6 +349,8 @@ export interface CopyEnv {
   industry: string;
   /** Pages that are files (and the booking link) with the label to print. A link to a page that is not here drops the sentence. */
   links: Partial<Record<LinkKey, LinkInfo>>;
+  /** The neighbourhoods the owner typed, already cleaned (guidePages.seoGuidesOf: an ACTIVE stamp only). Read by {areas}; absent = the token has no value. Set by site.ts for guide pages only. */
+  areas?: readonly string[];
   /** The href of the page of the service at this index in services[], when it is a file in the set. */
   serviceHref?: (index: number) => string | null;
   /** Links always resolve (to their plain label): for deciding what the data can answer, and for the editor's default text. */
@@ -363,10 +367,11 @@ export function lenientEnv(d: WebsiteData, extra: Partial<CopyEnv> = {}): CopyEn
 }
 
 const lintMemo = new Map<string, boolean>();
-function sentenceOk(sentence: string, allow: readonly VocabGroup[], strict = false): boolean {
-  const k = `${strict ? 's' : 'n'}|${allow.join(',')}|${sentence}`;
+function sentenceOk(sentence: string, allow: readonly VocabGroup[], strict = false, tools?: readonly GuideToolWord[]): boolean {
+  // `tools` given (even empty) = a V2 GUIDE sentence: the guide rule set (guideV2Rules.ts). Absent = every other text: copyRules exactly as before.
+  const k = `${strict ? 's' : 'n'}|${tools ? 'g' : 'c'}|${allow.join(',')}|${sentence}`;
   let v = lintMemo.get(k);
-  if (v === undefined) { v = copyProblems(sentence, { allow, strict }).length === 0; lintMemo.set(k, v); }
+  if (v === undefined) { v = (tools ? guideV2CopyProblems(sentence, { allow, strict }) : copyProblems(sentence, { allow, strict })).length === 0; lintMemo.set(k, v); }
   return v;
 }
 
@@ -450,6 +455,11 @@ function tokenSeg(env: CopyEnv, name: string, arg: string | undefined, subject: 
     case 'address': return text(plain(d.contact?.address));
     case 'openDays': { const n = openDays(d); return n ? text(String(n)) : null; }
     case 'policy': { const p0 = policyToShow(d); return p0 ? text(cutAtSentence(plain(p0.body), 500)) : null; }
+    case 'areas': {
+      // "A", "A and B", "A, B and C": the cleaned names of an active stamp (env.areas); nothing otherwise, so the sentence is dropped.
+      const list = (env.areas ?? []).slice(0, 3);
+      return text(list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+    }
     case 'link': return isLinkKey(arg) ? linkSeg(env, arg) : null;
     case 'svc': {
       if (!isGuideId(arg)) return null;
@@ -477,8 +487,8 @@ function repeatsNeighbour(before: string, value: string, after: string): boolean
  * expanded again (so a service called "{shop}" prints literally). Null = the sentence is dropped: it fails the
  * rules, or a token has no value.
  */
-export function resolveSentence(env: CopyEnv, sentence: string, allow: readonly VocabGroup[], subject: Svc | null, strict = false): Seg[] | null {
-  if (!sentenceOk(sentence, allow, strict)) return null;
+export function resolveSentence(env: CopyEnv, sentence: string, allow: readonly VocabGroup[], subject: Svc | null, strict = false, tools?: readonly GuideToolWord[]): Seg[] | null {
+  if (!sentenceOk(sentence, allow, strict, tools)) return null;
   const out: Seg[] = [];
   const values: Record<string, string> = {};
   let last = 0;

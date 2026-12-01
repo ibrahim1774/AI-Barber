@@ -17,7 +17,7 @@ import { buildImageUrlMap, toPendingSiteData } from '../ios/pendingData.js';
 import { stripLapsedLinks } from '../ios/tiers.js';
 import { isDraftLogoFolder, logoProblem, configuredBucket } from '../logoUrl.js';
 import { seoProblem, seoSanitize, type SeoFieldProblem } from '../render/seoText.js';
-import { guideCopySanitize } from '../render/guidePages.js';
+import { guideCopySanitize, stampSeoGuides } from '../render/guidePages.js';
 import { svcCopySanitize } from '../serviceCopy/prune.js';
 import { draftRef, signingSecret, siteRef } from '../serviceCopy/approval.js';
 import { serviceCopyAutoPublish } from '../serviceCopy/flags.js';
@@ -201,6 +201,9 @@ export async function runWebPublish(
   if (!validSiteData(siteData)) return badRequest;
   if (baseVersion != null && !(Number.isInteger(baseVersion) && (baseVersion as number) >= 0)) return badRequest;
   let sd: WebsiteData, imageUrlMap: Record<string,string>, pendingData: WebsiteData, seoFallbacks: SeoFieldProblem[];
+  // SEO guide pages (plan 2026-11-29): the owner publish is one of the TWO places the switch is read (the other is the iOS publish flow, never the renderer). On: the stored copy
+  // is stamped with `seoGuides` (seed fnv1a(slug), the same on every publish). Off: an owner publish removes the stamp, so the owner's next publish rolls the site back.
+  const guideSeo = process.env.GUIDE_SEO_PAGES === '1';
   // Only the web endpoint and the web job reach here, so the web-origin marker (service-page text, noindex, robots.txt) is
   // stamped on the server too: an old browser tab or a client without server drafts still publishes a web site.
   try { ({ sd, imageUrlMap, pendingData, seoFallbacks } = validateWebSnapshot({ ...(siteData as object), source: 'web-app' }, deps.render)); }
@@ -351,7 +354,7 @@ export async function runWebPublish(
     }
     // 6. Write the copy (compare-and-set), honouring admin versions like iOS.
     const io = { readPending: deps.readPending, writePending: deps.writePending, readPendingVersioned: deps.readPendingVersioned };
-    type Refusal = { status: 409; body: { error: 'site-updated'; site: WebSiteBody } | { error: 'slug-owned' } };
+    type Refusal = { status: 409; body: { error: 'site-updated'; site: WebSiteBody } | { error: 'slug-owned' } } | typeof badRequest;
     await deps.assertCurrent?.();
     const cas = await casPending<Refusal | null>(slug, io, (previous) => {
       // A slug we just bound must have no copy yet: one already there belongs to someone else (e.g. an iOS
@@ -367,8 +370,16 @@ export async function runWebPublish(
           return { stop: { status: 409, body: { error: 'site-updated', site: siteBody(slug, previous, true) } } };
         }
       }
+      const stored = stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData);
+      // The slug is known now, so the stamped copy (seed = fnv1a(slug)) is dry-rendered exactly as it will be stored: with the switch on, a throw in the guide code refuses here, before the write.
+      if (guideSeo) {
+        try { (deps.render ?? renderPending)({ siteData: stored, imageUrlMap }); } catch (e) {
+          console.warn(`[web-app/publish] ${slug}: refused before the write: the stamped copy can't render: ${(e as Error)?.message || e}`);
+          return { stop: badRequest };
+        }
+      }
       const next: PendingSite = {
-        siteId: slug, existingSiteId: null, siteData: pendingData, imageUrlMap, timestamp: deps.now(),
+        siteId: slug, existingSiteId: null, siteData: stored, imageUrlMap, timestamp: deps.now(),
         version: versionOf(previous) + 1, editedBy: 'owner', editedAt: new Date(deps.now()).toISOString(),
       };
       const carriedAdmin = adminVersionOf(previous);
@@ -377,7 +388,7 @@ export async function runWebPublish(
       return { write: next, result: null };
     }, PUBLISH_CAS_ATTEMPTS);
     if (cas.result) {
-      if (freshBind && (cas.result.body as { error?: string }).error === 'slug-owned') { await deps.sites.releaseUnpublished(slug).catch(() => {}); await tryRelease(caller.id, addrEnv, slug, mode, deps.siteAddresses); }
+      if (freshBind && ['slug-owned', 'bad-request'].includes((cas.result.body as { error?: string }).error ?? '')) { await deps.sites.releaseUnpublished(slug).catch(() => {}); await tryRelease(caller.id, addrEnv, slug, mode, deps.siteAddresses); }
       return cas.result;
     }
     if (!cas.written) {
