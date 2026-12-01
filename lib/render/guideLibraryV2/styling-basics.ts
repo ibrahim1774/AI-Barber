@@ -78,7 +78,7 @@ const def: GuideDefV2 = {
         [
           'Some mornings the hair looks right at once, and some mornings it needs a reset.',
           'A little water, a comb and a short spell with a dryer cover most situations.',
-          'Read on for the basics, then adjust them to the cut you have.',
+          'Read on for the basics, then fit them to the cut you have.',
         ],
         [
           'Long and short cuts ask for different styling.',

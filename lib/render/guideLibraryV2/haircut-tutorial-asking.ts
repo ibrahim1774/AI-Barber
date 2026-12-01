@@ -472,7 +472,7 @@ const def: GuideDefV2 = {
         [
           'The steps work for any cut, long or short.',
           'Change the details, and keep the order.',
-          'Prepare, describe, confirm, check and adjust.',
+          'Prepare, describe, confirm, check and ask for any change.',
         ],
         [
           'Be specific about the part you care about most.',

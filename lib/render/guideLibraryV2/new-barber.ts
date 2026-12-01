@@ -578,7 +578,7 @@ const def: GuideDefV2 = {
         ['Yes, and sooner is better, because the work is still under way.', 'Mention it as soon as you notice the difference from what you asked for.', 'Ask your barber how to avoid it next time.'],
         ['Yes, speak up as soon as you see the difference.', 'Say which part is off, and show it in the mirror.', 'A change is easier while the cut is still under way.'],
         ['Yes, and a calm, specific request works well.', 'Say the sides look too full, or the neckline sits too low, for example.', 'Ask what can be changed before you stand up.'],
-        ['Usually yes, though some changes are easier than others.', 'Taking a little more off is simple, but length cannot be added back.', 'Ask what the options are, and decide together.'],
+        ['Usually yes, though some changes are easier than others.', 'A barber taking a little more off is simple, but length cannot be added back.', 'Ask what the options are, and decide together.'],
         ['It depends on what is wrong, so describe the problem first.', 'A small fix at the edges is often quick, and a big change in length may wait for the next visit.', 'Ask your barber which case you have.'],
       ],
     },

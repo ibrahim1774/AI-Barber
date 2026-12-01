@@ -434,7 +434,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A fade goes shorter and higher than a taper, though both mean short sides that blend into more length above.',
-          'The difference is how far the shortening goes, with a fade going further.',
+          'The difference is how far the shortening goes, with a fade reaching further.',
           'Describe how high you want the change to climb, and the right word follows.',
         ],
         [

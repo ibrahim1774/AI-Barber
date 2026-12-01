@@ -663,7 +663,7 @@ const def: GuideDefV2 = {
           "Plan the next visit before you leave."
         ],
         [
-          "Start with a rough rhythm, such as every few weeks, and adjust it as you learn.",
+          "Start with a rough rhythm, such as every few weeks, and change it as you learn.",
           "A short cut and a hard routine may need a shorter gap.",
           "Ask your barber to suggest a rhythm for your style."
         ],

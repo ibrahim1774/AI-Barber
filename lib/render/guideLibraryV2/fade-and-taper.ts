@@ -198,7 +198,7 @@ const def: GuideDefV2 = {
         'Mention if you wear a cap or a helmet, because a cap changes the blend that works.',
         'Ask for a number one or two guard on the bottom if you want the sides close.',
         'Say how short the sides get at the very bottom.',
-        'Start with a taper if you are unsure, because going shorter later is easy.',
+        'Start with a taper if you are unsure, because a barber can go shorter later.',
         'Ask to see the sides in the mirror before the final pass.',
         'Say whether you want a soft blend or a strong contrast with the top.',
         'Check the sides and the back in the mirror before you stand up.',

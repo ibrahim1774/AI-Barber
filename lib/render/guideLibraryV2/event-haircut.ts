@@ -82,7 +82,7 @@ const def: GuideDefV2 = {
         ],
         [
           'An event haircut goes smoothly when it is a small step from a cut you already wear.',
-          'A barber can sharpen the edges, shape the neckline and adjust the length without changing the whole look.',
+          'A barber can sharpen the edges, shape the neckline and change the length slightly without changing the whole look.',
           'Save big experiments for a time with nothing on the calendar.',
         ],
         [

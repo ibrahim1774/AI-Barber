@@ -200,7 +200,7 @@ const def: GuideDefV2 = {
         [
           'Pick the length you want and name the guard, for example a number two guard on the sides.',
           'Say how the top should sit compared with the sides.',
-          'Ask your barber to start longer, then take more off if you want it shorter.',
+          'Ask your barber to start longer and to take more off only if you want it shorter.',
           'Check the result in the mirror before you leave the chair.',
         ],
         [
@@ -484,9 +484,9 @@ const def: GuideDefV2 = {
           'Say if you want the sides to stay tidy for longer.',
         ],
         [
-          'Going shorter is always possible, and going longer is not.',
+          'A barber can always go shorter, and going longer is not possible.',
           'Keep that in mind when you talk about the guard with your barber.',
-          'Ask your barber to use the longer guard first and then go shorter.',
+          'Ask your barber to use the longer guard first and to finish shorter.',
         ],
         [
           'A barber often finishes a clipper cut with a comb and a small trim for the details.',
@@ -536,7 +536,7 @@ const def: GuideDefV2 = {
           'Look at the match in the mirror.',
         ],
         [
-          'Start one size longer than the length you picture.',
+          'Ask your barber to start one size longer than the length you picture.',
           'A longer guard leaves a barber room to go shorter, and nothing can be added back.',
           'Tell your barber you would like to work down in small steps, and look in the mirror after each pass.',
         ],

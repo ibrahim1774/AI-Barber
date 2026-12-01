@@ -560,7 +560,7 @@ const def: GuideDefV2 = {
           'It depends on how short you keep the beard and how much the edges matter to you.',
           'A close, sharp beard wants visits more often than a full, soft one.',
           'Ask your barber which rhythm fits your shape.',
-          'Then adjust it as you see how the beard behaves.',
+          'Then change it as you see how the beard behaves.',
         ],
         [
           'Every few weeks is a fair start, and your barber can suggest a rhythm once the shape has settled.',

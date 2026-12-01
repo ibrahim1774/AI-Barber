@@ -592,6 +592,8 @@ export function ideasOf(tpl: string): string[] {
   if (/\b(?:rested|well[- ]rested|fed|a nap|a snack|calm breakfast)\b/i.test(tpl)) out.push('child-rested');
   if (/\b(?:special day|big day|day of (?:the|your) (?:event|wedding|party)|event date|date is fixed)\b/i.test(tpl)) out.push('special-day');
   if (/\bfront\b[^.?]*\btemples?\b[^.?]*\bneckline\b|\bhairline\b[^.?]*\btemples?\b[^.?]*\bneckline\b/i.test(tpl)) out.push('order-front-temples-neckline');
+  if (/\b(?:different method|how your barber works|picked the method|their method|barber may choose the other way)\b/i.test(tpl)) out.push('ask-method');
+  if (/\b(?:in (?:small |a few )?(?:stages|sections|steps)|a little at a time|one small part at a time)\b/i.test(tpl)) out.push('in-stages');
   if (/\b(?:note|notes|write down|jot down|list)\b[^.?]*\b(?:phone|screen|pocket)\b|\b(?:phone|screen)\b[^.?]*\b(?:note|notes|list)\b/i.test(tpl)) out.push('note-on-phone');
   return out;
 }
@@ -686,7 +688,7 @@ export const DEPENDENT = new RegExp([
   "^(?:it|its|they|them|those|these|that|this|both|either|then|so|and|but|also|the rest|the same|one|neither|instead|otherwise|if not|if you do not|if you don't|if so|next|the reason|the difference|the gap|the change|the note|the photo|the result|the slope|the blend)\\b",
   "\\b(?:that change|that line|that look|that length|that shape|this photo|the note|it better|avoid it|any of them|the one|which one|wear one|have one|pick one|choose one|about it|describe it|say it|listen to it|ask it|show it|use it|bring it|keep it|check it|give it|try it|leave it|mention it|read it|write it down|any of them|take those|using both|both|those|that part|the occasion|the rest|either way|that way|the two jobs|the other|the same|also|then|if not|if you do not|if you don't|if so|do the same)\\b",
   "^(?:show|give|tell|bring|hand|thank|let|ask) (?:them|him|her)\\b|\\bhow to (?:style|care for|use|wear|keep|comb|dry) (?:it|them)\\b|\\b(?:once|after|when) (?:that|this|the first (?:part|step|one))\\b|\\b(?:the first|the second|the last) (?:part|step|one)\\b|\\b(?:compare|check|keep|use|try|mix|combine|pick|choose|ask about|look at|show|bring|add|note) (?:them|those|these)\\b",
-  "\\b(?:that|those|these|this|the same|both|it|them|they|its|their)\\b|\\bthe (?:two|three|four|five) (?:shapes|steps|parts|things|words|areas|options|types|cuts|lengths|points|jobs)\\b|\\bwhether that\\b|\\bwhen it comes off\\b",
+  "\\b(?:those|these|the same)\\b|\\b(?:that|this) (?:spot|choice|look|part|one|shape|length|way|time|moment|order|difference|photo|note|option|decision|area|edge|word|answer)\\b|\\bthe (?:two|three|four|five) (?:shapes|steps|parts|things|words|areas|options|types|cuts|lengths|points|jobs)\\b|\\bwhether that\\b|\\bwhen it comes off\\b",
   "\\bnext\\.$|\\bit\\.$",
 ].join('|'), 'i');
 export const isDependentSentence = (t: string): boolean => DEPENDENT.test(t);

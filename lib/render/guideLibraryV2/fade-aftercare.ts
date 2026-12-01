@@ -667,7 +667,7 @@ const def: GuideDefV2 = {
         [
           'Start by checking the shape in the mirror and noting what bothers you.',
           'Then ask your barber whether a refresh makes sense now or later.',
-          'Taking more off is easy, and putting it back is not.',
+          'A barber can take more off easily, but cannot put it back.',
         ],
         [
           'Ask your barber for a quick tidy between full cuts, because a barber can often do one.',

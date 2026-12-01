@@ -182,7 +182,7 @@ const def: GuideDefV2 = {
         'A rounded outline sits better on curls than a hard line at the bottom.',
         'Ask how your barber plans to allow for shrinkage.',
         'Say whether you plan to wear the hair natural or styled.',
-        'A barber taking weight out in stages shows you how the curl behaves.',
+        'A barber who takes weight out in stages shows you how the curl behaves.',
         'Ask for a little more length on the first trim, and for a shorter cut at the next visit.',
         'Ask for a shape that grows out evenly.',
       ],
@@ -312,8 +312,8 @@ const def: GuideDefV2 = {
           'If something bothers you after that, tell your barber at the next visit.',
         ],
         [
-          'Be wary of taking a lot of weight out in one go.',
-          'A barber taking weight out in stages lets you see how the curl behaves.',
+          'Be wary of asking for a lot of weight to come out in one go.',
+          'A barber who takes weight out in stages lets you see how the curl behaves.',
           'Ask for a little at a time.',
         ],
         [
@@ -411,7 +411,7 @@ const def: GuideDefV2 = {
         ['Book a trim when the shape no longer sits the way you like.', 'Look at the outline, the ends and the way the curl springs up.', 'When any of those looks off, plan a trim.'],
         ['It depends on the cut, since a short, shaped cut shows changes sooner than a longer one.', 'Waves and curls hide the first signs, so check the outline in the mirror.', 'Ask your barber which sign tells you it is time.'],
         ['Plan the trims by the look of the hair, not by the calendar.', 'A shape you like at one visit may soften by the next.', 'Take a photo when the cut feels right, and use it as your reference later.'],
-        ['As often as it takes to keep the outline tidy, and no more.', 'Curls give a lot of room before a cut looks overgrown.', 'Ask your barber to suggest a rhythm after the first cut, and adjust it from there.'],
+        ['As often as it takes to keep the outline tidy, and no more.', 'Curls give a lot of room before a cut looks overgrown.', 'Ask your barber to suggest a rhythm after the first cut, and change it from there.'],
       ],
     },
     {
@@ -419,8 +419,8 @@ const def: GuideDefV2 = {
       variants: [
         ['Avoid styles that depend on very straight hair, like a sleek, flat finish.', 'They fight the curl and take effort every morning.', 'Ask for a cut that works with the natural shape.'],
         ['Avoid asking for a length from a photo without checking the curl.', 'Curls shrink, so the same length looks different on you.', 'Ask your barber how it will sit once dry.'],
-        ['Avoid going much shorter than you want in one visit.', 'Curls spring up when the weight comes off, and it is hard to go back.', 'Try a little shorter and judge it dry.'],
-        ['Avoid taking a lot of weight out in one go.', 'A barber taking out a little at a time shows you how the curl responds.', 'Ask your barber to work in stages.'],
+        ['Avoid asking for much shorter than you want in one visit.', 'Curls spring up when the weight comes off, and it is hard to go back.', 'Ask for a little shorter and judge it dry.'],
+        ['Avoid asking for a lot of weight to come out in one go.', 'A barber who takes out a little at a time shows you how the curl responds.', 'Ask your barber to work in stages.'],
         ['Avoid a hard line at the bottom if you want a soft look.', 'Curls tend to look better with a rounded outline.', 'Ask for a shape that follows the head.'],
         ['Avoid skipping the chat.', 'A short talk about what you want saves a lot of fixing later.', 'Describe the finish you picture, not just the length.'],
         ['Avoid asking for the same length all over if your curls differ from one area to another.', 'The crown, the sides and the back often spring up by different amounts.', 'Ask your barber to set the length for each area.'],
@@ -444,7 +444,7 @@ const def: GuideDefV2 = {
         ['Yes, so say how short you want the sides, the back and the top.', 'Curls on top and a closer finish at the sides give a clear, tidy outline.', 'Ask your barber how the two parts will blend.'],
         ['Yes, and some people prefer it that way.', 'A short length keeps the curl close and tidy, and it needs a shape that suits the head.', 'Show your barber a photo, and ask what length keeps the curl you like.'],
         ['Yes, though it helps to know how short is too short for your curl.', 'Very short lengths can hide the curl, while a bit more length shows it.', 'Ask your barber to start longer and judge the length dry.'],
-        ['Yes, and the sides and back can go much shorter than the top.', 'That keeps the curl on top and gives a tidy outline around the head.', 'Ask how the short parts will blend into the longer ones.'],
+        ['Yes, and a barber can take the sides and back much shorter than the top.', 'That keeps the curl on top and gives a tidy outline around the head.', 'Ask how the short parts will blend into the longer ones.'],
         ['Yes, curly hair takes a short cut well, as long as you say what you want.', 'Decide whether you want the curl to show, to sit flat or to stay tidy.', 'A barber can pick the length and the shape for that goal.'],
       ],
     },

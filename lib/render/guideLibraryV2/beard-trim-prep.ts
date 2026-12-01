@@ -207,7 +207,7 @@ const def: GuideDefV2 = {
           'Say it all in the chair, and ask your barber to repeat it back.',
         ],
         [
-          'Leave your beard alone for a few days before the trim, apart from a comb.',
+          'Leave your beard as it is until the visit, apart from a comb.',
           'Take a photo from the front and from the side.',
           'Think of one thing you want to keep and one thing you want to change.',
           'Share both with your barber at the start of the visit.',

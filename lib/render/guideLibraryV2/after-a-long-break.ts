@@ -156,10 +156,10 @@ const def: GuideDefV2 = {
           'Ask your barber what the extra length is doing and how to work with it.',
         ],
         [
-          'Start with the outline, like the neckline and the edges around the ears.',
+          'Ask for the outline first, like the neckline and the edges around the ears.',
           'Pick the length for the sides and the back next.',
-          'Leave the top until last, once you can see the new outline in the mirror.',
-          'If you would like to take it step by step, say that too.',
+          'Ask for the top last, once you can see the new outline in the mirror.',
+          'If you would like the barber to work in stages, say that too.',
         ],
         [
           'Tell your barber how you plan to style your hair now.',
@@ -588,7 +588,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Either can work, and a big change gets you the new shape in one visit.',
-          'A gradual change lets you watch the shape form and adjust as you go.',
+          'A gradual change lets you watch the shape form and ask for more as you go.',
           'Ask your barber which suits your hair.',
         ],
         [

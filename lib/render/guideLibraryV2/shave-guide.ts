@@ -689,7 +689,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Yes, they are separate jobs, though they often sit side by side in one visit.',
-          'A barber can trim the length first and then shave the cheeks and the neck.',
+          'A barber can trim the length first and shave the cheeks and the neck after that.',
           'Describe the finish you want for each area.',
         ],
         [

@@ -196,7 +196,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Take a photo of the finish right after the visit.',
-          'Leave the lines alone for a few days.',
+          'Leave the lines to your barber.',
           'Check the neckline and the cheek line in the mirror every few days.',
           'Plan the next visit when the look starts to soften.',
         ],
@@ -286,7 +286,7 @@ const def: GuideDefV2 = {
           'Use that note to pick the day of the next visit.',
         ],
         [
-          'Leave the finish alone for the first few days and let it settle.',
+          'Leave the finish to your barber and let it settle.',
           'Look at the lines in daylight, and notice which one softens first.',
           'Say which line it was when you plan the next visit.',
         ],
@@ -660,7 +660,7 @@ const def: GuideDefV2 = {
           'Tell your barber what you noticed, so your request is clear.',
         ],
         [
-          'Leave the edges to a barber, because the neck and the jaw are hard to see well.',
+          'No, leave the edges to a barber, because the neck and the jaw are hard to see well.',
           'A quick tidy keeps the shape without a full shave.',
           'Ask what is possible.',
         ],

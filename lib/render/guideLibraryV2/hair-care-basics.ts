@@ -267,7 +267,7 @@ const def: GuideDefV2 = {
           'Look at your hair before you touch it.',
           'Dampen only the spots that moved while you slept.',
           'Comb them gently into the shape your cut was made for.',
-          'Let everything dry, and leave it alone for the rest of the day.',
+          'Let everything dry, and keep the styling as it is for the rest of the day.',
         ],
         [
           'Pat your hair with a towel when you step out of the shower.',
@@ -507,7 +507,7 @@ const def: GuideDefV2 = {
         ['Less often is fine if your hair sits well, and more often is fine if it does not.', 'Watch how the shape holds right after a wash and a little later.', 'Tell your barber what you see.'],
         ['It depends on how active you are and how your hair behaves, so there is no number to give.', 'A short cut often copes with a flexible routine.', 'Ask your barber what they would suggest for your style.'],
         ['Wash it when it feels like it needs washing, because the right rhythm depends on you.', 'Busy, active days may call for more washing, and easy days for less.', 'Ask your barber if your cut has a preference.'],
-        ['There is no fixed number, so let the look of the cut guide you.', 'If the shape sits well after a wash, keep your rhythm.', 'If it falls flat or looks messy, adjust it a little and watch what changes.'],
+        ['There is no fixed number, so let the look of the cut guide you.', 'If the shape sits well after a wash, keep your rhythm.', 'If it falls flat or looks messy, change one thing and watch what changes.'],
         ['It depends on how your hair behaves, so there is no one answer for everyone.', 'Straight hair and curly hair often settle into different rhythms.', 'Describe your routine to your barber and ask what they would change.'],
         ['Wash as often as feels right, and let the way the cut behaves tell you if it needs changing.', 'Cuts with texture on top often look better once the hair has settled after a wash.', 'Keep a note of what works, and show it to your barber.'],
       ],

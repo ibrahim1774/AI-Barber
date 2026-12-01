@@ -8,7 +8,7 @@ const def: GuideDefV2 = {
   titles: [
     "Looking after a child's haircut",
     "After your child's haircut",
-    "Keeping a child's cut tidy at home",
+    "Looking after a child's cut between visits",
     "Aftercare for a child's haircut in {place}",
     'What to do after a haircut',
     "A parent's aftercare guide",
@@ -60,7 +60,7 @@ const def: GuideDefV2 = {
         [
           'Aftercare begins with the next visit in mind.',
           'Note what you liked about the cut, and what you would change, while it is fresh.',
-          'Then use the weeks in between to keep the shape tidy at home.',
+          'Then use the weeks in between to keep the shape neat with a comb.',
         ],
         [
           'A haircut does not end when you stand up from the chair.',
@@ -75,7 +75,7 @@ const def: GuideDefV2 = {
         [
           'Think of the days after a haircut as a short test of the shape.',
           "Does the hair sit flat, stick out or fall into your child's eyes?",
-          'Whatever you notice, pass it on to the barber, who can adjust the cut next time.',
+          'Whatever you notice, pass it on to the barber, who can change the cut next time.',
         ],
         [
           'Children rarely stay neat for long, and that is fine.',
@@ -420,7 +420,7 @@ const def: GuideDefV2 = {
         [
           'Praise your child for sitting through the visit.',
           'Make the morning comb a quick, happy moment.',
-          'Ask the barber how to keep the cut tidy at home.',
+          'Ask the barber how to look after the cut at home.',
         ],
         [
           'The edges lose their shape first, so look at the neckline and the sides.',
@@ -514,7 +514,7 @@ const def: GuideDefV2 = {
         ['Keep to the comb direction the barber showed you, and let the hair settle for a few mornings.', 'Take a photo on the first day to compare later.', 'Pass on any spot that sticks out at the next visit.'],
         ["Keep it simple: a comb in the morning and a glance in the mirror are enough for most cuts.", "Brush loose hair off the collar and the shoulders after the visit.", "Pass any questions to the barber at the next visit."],
         ["Comb the hair the way the barber showed you, and let it settle for a few mornings before you judge the cut.", "Give it time to dry before you comb it into place.", "Take a photo on the day to compare with later."],
-        ["Keep aftercare to a short routine your child can share in.", "Hand over the comb and let your child try, then tidy the parting with a few strokes.", "Praise the effort, and keep the routine cheerful."],
+        ["Keep aftercare to a short routine your child can share in.", "Hand over the comb and let your child try, then set the parting with a few strokes.", "Praise the effort, and keep the routine cheerful."],
         ["Ask the barber what the cut needs, because a short shape and a longer one are looked after differently.", "A short cut may need only a quick comb, and a longer one a bit more shaping with a comb.", "Leave edges and necklines to the barber at a tidy-up."],
       ],
     },

@@ -94,7 +94,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Wondering what to do about a line-up that is already blurring?',
-          'The short answer is to leave the edge alone, tidy the top and book a refresh.',
+          'The short answer is to leave the edge to your barber, comb the top and book a refresh.',
           'A barber can pick up the outline again quickly when the shape is still visible.',
         ],
         [
@@ -209,7 +209,7 @@ const def: GuideDefV2 = {
           'Mention that spot when you book the next visit.',
         ],
         [
-          'Keep the edges untouched for the first few days.',
+          'Leave the edges to your barber and just watch how they settle.',
           'Notice the first sign of a blurry line.',
           'Compare the mirror with a photo from the day of the cut, and decide if it is time.',
           'Tell your barber what you noticed.',
@@ -662,7 +662,7 @@ const def: GuideDefV2 = {
         [
           'Start by checking the shape in the mirror and noting what bothers you.',
           'Then ask your barber whether a refresh makes sense now or later.',
-          'Taking more off is easy, and putting it back is not.',
+          'A barber can take more off easily, but cannot put it back.',
         ],
         [
           'Ask your barber for a quick edge tidy between full cuts, because a barber can often do one.',

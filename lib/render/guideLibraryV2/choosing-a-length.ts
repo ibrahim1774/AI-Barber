@@ -261,7 +261,7 @@ const def: GuideDefV2 = {
           'Confirm the length before the cutting starts.',
         ],
         [
-          'Decide to ask your barber to start a little longer than you think you want.',
+          'If you are unsure, plan to ask your barber to start a little longer.',
           'Tell your barber about that plan when you sit down.',
           'Ask to see the length in the mirror during the cut.',
           'Say whether to go shorter once you see it.',
@@ -573,7 +573,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Choose by how big a change you want from your hair as it is now.',
-          'A small change means taking a little off, and a big change means moving to the next length.',
+          'A small change means a barber takes a little off, and a big change means moving to the next length.',
           'Say which kind of change you want, and your barber can suggest short, medium or long.',
         ],
       ],

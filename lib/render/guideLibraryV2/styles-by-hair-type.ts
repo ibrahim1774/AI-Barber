@@ -536,7 +536,7 @@ const def: GuideDefV2 = {
         ['Both can work, and a common choice is short sides with longer curls on top.', 'The contrast shows the curls and keeps the outline tidy.', 'Ask your barber how much length to leave on top.'],
         ['It depends on how you wear your hair day to day.', 'If you like a quick routine, shorter curls suit you, and if you like to style, longer curls give you room.', 'Think about which of the two sounds like you before you sit down.'],
         ['It depends on what you want your curls to do, so start by picking the look.', 'Shorter curls look neat and compact, and longer curls look looser and fuller.', 'Tell your barber the look and ask which length gets there.'],
-        ['Neither is better, and the choice is mostly about the shape you like.', 'Medium length on top is a common middle path, with the sides kept shorter so the curls stand out.', 'Ask for a little extra length first and go shorter later if you like.'],
+        ['Neither is better, and the choice is mostly about the shape you like.', 'Medium length on top is a common middle path, with the sides kept shorter so the curls stand out.', 'Ask for a little extra length first and for it shorter later if you like.'],
         ['It depends on your routine, because longer curls ask for more attention each morning.', 'Short curls need only a quick shake and a look in the mirror.', 'Be honest with your barber about the time you want to spend.'],
         ['Go by the spring in your curls, because curls that spring up a lot look much shorter once they are cut.', 'Ask your barber to check a small section dry first, to show the true length.', 'Then decide whether to ask for it shorter.'],
       ],

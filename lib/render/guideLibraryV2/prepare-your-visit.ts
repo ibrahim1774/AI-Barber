@@ -435,7 +435,7 @@ const def: GuideDefV2 = {
         [
           'Sort out the small things before the visit, like a photo and notes.',
           'Leave the finer details for the chair, where you have a mirror.',
-          'Say what you see, and adjust as you go.',
+          'Say what you see, and ask for a change as you go.',
         ],
         [
           'A plan can be rough and still help.',

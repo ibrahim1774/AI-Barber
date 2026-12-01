@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Thick hair rewards a clear plan.',
-          'Decide whether you want to keep the fullness, bring it in at the sides or take weight out of the top.',
+          'Decide whether you want to keep the fullness, bring it in at the sides or have weight taken out of the top.',
           'Say it plainly, and your barber will build the cut around that choice.',
         ],
         [
@@ -296,7 +296,7 @@ const def: GuideDefV2 = {
           'Choose a cut that works with the volume.',
         ],
         [
-          'Do not take too much weight out at once.',
+          'Do not ask for too much weight to come out at once.',
           'Hair that is cut too light can lose its shape, and it takes time to get back.',
           'Ask for small steps and see how it sits.',
         ],
@@ -338,7 +338,7 @@ const def: GuideDefV2 = {
         [
           'If you are not sure how much weight to remove, say so.',
           'Your barber can do a little and show you the shape.',
-          'Taking more out later is easy, and putting weight back is not.',
+          'A barber can take more out later, but cannot put weight back.',
         ],
         [
           'Ask what the cut will need between visits, such as a comb through or a quick dry.',

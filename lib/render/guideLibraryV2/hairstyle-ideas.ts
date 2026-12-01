@@ -112,7 +112,7 @@ const def: GuideDefV2 = {
         [
           'Your hair is part of the choice, because the same style looks different on straight, wavy and curly hair.',
           'The styles below describe each classic in its simplest form.',
-          'Your barber can then adjust it for the way your hair behaves.',
+          'Your barber can then change it for the way your hair behaves.',
         ],
         [
           'You may have seen a style on someone else and wondered what it was called.',
@@ -754,7 +754,7 @@ const def: GuideDefV2 = {
           'Bring a photo or two and let your barber say which one suits you.',
         ],
         [
-          'Pick a style that suits your routine and then adjust it for your hair.',
+          'Pick a style that suits your routine and then ask your barber to fit it to your hair.',
           'A photo is only a start, so ask what changes for your type.',
           'A small change often makes the style fit.',
         ],

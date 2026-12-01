@@ -149,7 +149,7 @@ const def: GuideDefV2 = {
         [
           'A neat outline shows change early, and a loose style hides it for longer.',
           'Curls and waves change shape in their own way, so watch the volume as well as the length.',
-          'Pick a rhythm that suits your cut, and adjust it after each visit.',
+          'Pick a rhythm that suits your cut, and change it after each visit if needed.',
         ],
         // 3: effort
         [
@@ -762,7 +762,7 @@ const def: GuideDefV2 = {
         [
           'Not one that fits everyone, but your barber can tell you what to watch for with a cut like yours.',
           'Ask at the end of your visit.',
-          'Use the answer as a starting point, then adjust it by what you see.',
+          'Use the answer as a starting point, then change it by what you see.',
         ],
         [
           'No, and the gap may change with the season, your job or your style.',

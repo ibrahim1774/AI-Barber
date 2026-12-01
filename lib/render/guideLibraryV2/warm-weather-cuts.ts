@@ -638,7 +638,7 @@ const def: GuideDefV2 = {
         ],
         [
           "Only as short as you are happy to live with, because hair cannot be put back once it is cut.",
-          "Start with the length you could see yourself keeping, then go a step shorter if you want more change.",
+          "Start with the length you could see yourself keeping, and ask your barber for a step shorter at the next visit if you want more change.",
           "Ask your barber to check with you before the last pass."
         ],
         [
@@ -652,7 +652,7 @@ const def: GuideDefV2 = {
           "Say which point sounds right and your barber can match it."
         ],
         [
-          "A good rule is to go one step shorter than your usual cut and see how that feels.",
+          "A good rule is to ask your barber to go one step shorter than your usual cut and see how that feels.",
           "If your sides usually sit on a number three guard, ask for a number two next time.",
           "A barber can always go shorter at the following visit."
         ]
@@ -762,7 +762,7 @@ const def: GuideDefV2 = {
         ],
         [
           "Sides a little shorter than the top is a good starting point for warm weather.",
-          "You can go tighter if you want a lighter feel.",
+          "Your barber can go tighter if you want a lighter feel.",
           "Show a photo to make the difference clear."
         ],
         [

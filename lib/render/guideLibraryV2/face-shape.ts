@@ -48,7 +48,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A cut copied from a photo can look different on you, and the reason is often the face shape.',
-          'Often the reason is the shape of the face.',
+          'So it helps to compare a photo with the shape of your own face.',
           'A quick look at yours helps you pick a photo that suits your outline.',
         ],
         [
@@ -314,7 +314,7 @@ const def: GuideDefV2 = {
         ],
         [
           'You can try an idea and change it next time.',
-          'Hair grows out, so a cut that is not quite right will soften and you can adjust it.',
+          'Hair grows out, so a cut that is not quite right will soften and your barber can change it.',
           'Say what worked and what did not, and tell your barber at the next visit.',
         ],
         [
@@ -402,7 +402,7 @@ const def: GuideDefV2 = {
       q: 'Should face shape decide your haircut?',
       variants: [
         ['No, it is only one of several things to think about.', 'Your hair type, hairline and everyday habits matter just as much.', 'Use the shape as a guide, then pick a cut you like.'],
-        ['It helps, but it should not decide for you.', 'If you love a style, there is usually a way to adjust it to your face.', 'Ask your barber how.'],
+        ['It helps, but it should not decide for you.', 'If you love a style, there is usually a way for a barber to fit it to your face.', 'Ask your barber how.'],
         ['No, think of it as a starting point.', 'It gives you a few ideas for the top, sides and length.', 'Your taste and your barber then do the rest.'],
         ['Only if you want it to.', 'Some people like a cut that balances the face, and others prefer one that stands out.', 'Both are fine choices.'],
         ['Not alone, though it can help you rule things in or out.', 'If a cut keeps looking odd on you, the face shape may be part of the reason.', 'A barber can tell you what to change.'],
