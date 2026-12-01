@@ -61,6 +61,18 @@ import { checkPlainLine, type SeoFieldProblem, type SeoReason } from './seoText.
 import { spliceable } from './spliceable.js';
 import { hasPagesV2, searchPagesOn } from '../pagesV2.js';
 
+/**
+ * A well-mixed 32-bit hash for choices between sites (wordings, orders, pools). Plain FNV-1a keeps its low bits tied to the last characters, so two keys that differ only at the end
+ * ("...intro" / "...local") gave strongly correlated picks `% n` and many sites picked the same wording in many blocks at once; the avalanche step below removes that.
+ */
+export function hash32(s: string): number {
+  let h = fnv1a(s);
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
 export const PAGE_FLOOR = 21;
 /** The hub and the guides together never add more than this many pages (see THE CAP above). */
 export const GUIDE_ADDED_CAP = PAGE_FLOOR - 2;
@@ -265,7 +277,7 @@ export interface GuidePlan {
 
 /** The ids in a seed-dependent order (stable: the same seed always gives the same order; ties keep library order). */
 export function seededOrder<T extends string>(ids: readonly T[], seed: number): T[] {
-  return ids.map((id, i) => ({ id, i, h: fnv1a(`${seed}:order:${id}`) })).sort((a, b) => a.h - b.h || a.i - b.i).map((x) => x.id);
+  return ids.map((id, i) => ({ id, i, h: hash32(`${seed}:order:${id}`) })).sort((a, b) => a.h - b.h || a.i - b.i).map((x) => x.id);
 }
 
 /**
@@ -457,7 +469,7 @@ export function guideVariant(d: SeededSite, key: string, n: number): number {
   if (n <= 1) return 0;
   const p = readPick(d, `g2.${key}`);
   if (p !== null && p < n && p <= G2_PICK_CAP) return p;
-  return fnv1a(`${seedOf(d)}:g2.${key}`) % n;
+  return hash32(`${seedOf(d)}:g2.${key}`) % n;
 }
 
 /** Did the owner pick a V1 wording (0..2) for this block? It then keeps rendering that wording on a stamped site. */
@@ -602,8 +614,8 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
 /** `points` with a pool of STANDALONE items: a site draws 3 to 5 of them in a seeded order (an unordered list: no item leans on another). Tokens without a value, repeated ideas and repeated text are skipped. */
 function v2Pool(env: CopyEnv, d: SeededSite, key: string, pool: readonly string[], def: GuideDefV2, onTemplate: ((tpl: string) => void) | undefined, page: PageState): Seg[][] {
   const seed = seedOf(d);
-  const want = 3 + (fnv1a(`${seed}:g2pool:${key}:n`) % 3);
-  const order = [...pool].sort((a, b) => fnv1a(`${seed}:g2pool:${key}:${a}`) - fnv1a(`${seed}:g2pool:${key}:${b}`));
+  const want = 3 + (hash32(`${seed}:g2pool:${key}:n`) % 3);
+  const order = [...pool].sort((a, b) => hash32(`${seed}:g2pool:${key}:${a}`) - hash32(`${seed}:g2pool:${key}:${b}`));
   const out: Seg[][] = [];
   for (const tpl of order) {
     if (out.length >= want) break;
@@ -682,17 +694,17 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
     else if (b === 'points' && blk?.pool?.length && readPick(d, `g2.${id}.points`) === null) items = asItems(kind, v2Pool(env, d, `${id}.points`, blk.pool, def, (t) => used.push(t), page));
     else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def, (t) => used.push(t), page));
     const hpool = b === 'intro' ? [h] : [h, ...GENERIC_HEADINGS[b]].filter(Boolean);
-    const heading = hpool.length > 1 && h !== '' && mine === undefined ? hpool[fnv1a(`${seedOf(d)}:g2.${id}.${b}.h`) % hpool.length] : h;
+    const heading = hpool.length > 1 && h !== '' && mine === undefined ? hpool[hash32(`${seedOf(d)}:g2.${id}.${b}.h`) % hpool.length] : h;
     if (items.length) made.set(b, { id: b, h: heading, kind, items });
   }
   const blocks: GuideBlockView[] = display.flatMap((b) => (made.has(b) ? [made.get(b)!] : []));
   // The order of the two list blocks varies by site (seeded, two orders): points then steps, or steps then points.
   const pi = blocks.findIndex((x) => x.id === 'points');
   const si = blocks.findIndex((x) => x.id === 'steps');
-  if (pi >= 0 && si >= 0 && fnv1a(`${seedOf(d)}:g2.${id}.order`) % 2 === 1) [blocks[pi], blocks[si]] = [blocks[si], blocks[pi]];
-  // Which questions a site shows, and in which order, varies by seed (two or three of the topic's questions); each answer is ONE whole written answer to that question.
-  const questions = (def.faq ?? []).map((f, i) => ({ f, i })).sort((a, b) => fnv1a(`${seedOf(d)}:g2.${id}.faqq.${a.i}`) - fnv1a(`${seedOf(d)}:g2.${id}.faqq.${b.i}`));
-  const faqCount = questions.length > 2 ? 2 + (fnv1a(`${seedOf(d)}:g2.${id}.faqn`) % 2) : questions.length;
+  if (pi >= 0 && si >= 0 && hash32(`${seedOf(d)}:g2.${id}.order`) % 2 === 1) [blocks[pi], blocks[si]] = [blocks[si], blocks[pi]];
+  // Which questions a site shows, and in which order, varies by seed (three of the topic's questions); each answer is ONE whole written answer to that question.
+  const questions = (def.faq ?? []).map((f, i) => ({ f, i })).sort((a, b) => hash32(`${seedOf(d)}:g2.${id}.faqq.${a.i}`) - hash32(`${seedOf(d)}:g2.${id}.faqq.${b.i}`));
+  const faqCount = Math.min(3, questions.length);
   const faq = questions.slice(0, faqCount).flatMap(({ f, i }) => {
     const q = v2Resolve(env, f.q, def, 'question');
     const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page)) : [];
@@ -773,7 +785,7 @@ export function indexableGuideIds(d: WebsiteData, plan: GuidePlan): Set<GuidePag
   const out = new Set<GuidePageId>(plan.shown.filter((id) => hasOwnerGuideText(d, id)));
   const seed = seedOf(d);
   // Only guides with V2 text qualify: V1 text is the same on every site.
-  const extra = plan.shown.filter((id) => !out.has(id) && id !== 'area-guide' && !!GUIDE_LIBRARY_V2[id] && topicMatchesServices(d, id)).sort((a, b) => fnv1a(`${seed}:idx:${a}`) - fnv1a(`${seed}:idx:${b}`) || a.localeCompare(b)).slice(0, INDEX_EXTRA_MAX);
+  const extra = plan.shown.filter((id) => !out.has(id) && id !== 'area-guide' && !!GUIDE_LIBRARY_V2[id] && topicMatchesServices(d, id)).sort((a, b) => hash32(`${seed}:idx:${a}`) - hash32(`${seed}:idx:${b}`) || a.localeCompare(b)).slice(0, INDEX_EXTRA_MAX);
   extra.forEach((id) => out.add(id));
   return out;
 }

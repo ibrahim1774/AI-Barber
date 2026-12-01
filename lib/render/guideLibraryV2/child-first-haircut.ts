@@ -6,11 +6,11 @@ const def: GuideDefV2 = {
   allow: ['kids-cut'],
   svcGuides: ['kids-cut'],
   titles: [
-    'A child\'s first haircut',
+    "A child's first haircut",
     'What to expect at a first haircut',
     'A first haircut for your child in {place}',
     'Getting a child ready for a first cut',
-    'A parent\'s guide to a first haircut',
+    "A parent's guide to a first haircut",
     'First haircut tips for parents in {place}',
   ],
   blurbs: [
@@ -24,7 +24,7 @@ const def: GuideDefV2 = {
   descriptions: [
     'Learn how to get a child ready for a first haircut, what to say to the barber and what to expect once the cut starts.',
     'Read a short guide to a first haircut in {place}, with advice for the child and for the parent.',
-    'Plan your child\'s first haircut in {place}: talk it through at home, pick the cut and know what happens in the chair.',
+    "Plan your child's first haircut in {place}: talk it through at home, pick the cut and know what happens in the chair.",
     'Read what to expect at a first haircut, from the cape to the mirror, and how to help a nervous child.',
     'Find easy tips for a first haircut: what to tell your child, what to tell the barber and how to end on a good note.',
     'Learn what a first haircut involves and how to make the visit short and simple for a child.',
@@ -32,92 +32,132 @@ const def: GuideDefV2 = {
   blocks: {
     intro: {
       variants: [
-        // 0: from the child's point of view
         [
           'To a small child, a barber shop is full of new sounds, new smells and a chair that goes up and down.',
           'A first haircut goes better when none of that is a surprise.',
           'Tell your child what will happen, in order, and keep your voice light.',
           'Then choose the cut together with the barber once you sit down.',
         ],
-        // 1: from the plan
         [
           'Plan a first haircut like a short outing, with a start, a middle and an end.',
           'Pick a time when your child is rested and fed, because tired children find it hard to sit still.',
-          'Decide on the cut before you go, and plan the trip to {shop} in {place} so nobody is rushing.',
+          'Decide on the cut before you go, so nobody is rushing once you are in the chair.',
         ],
-        // 2: what to expect
         [
           'A first haircut for a child is usually quick, and a lot of it is just getting used to the chair.',
-          'A barber often starts with a comb and scissors, and brings out the clippers only if the child is happy with that.',
+          'A barber often starts with a comb and a slow pace, and brings out the clippers only if the child is happy with that.',
           'You can sit close by, and a barber can usually work around a parent sitting close.',
           'Say what you want, and say how your child is feeling.',
         ],
-        // 3: for parents who are nervous
         [
           'If you are as nervous as your child, you are not alone.',
           'Children pick up on the mood of the room, so a relaxed parent makes a big difference.',
           'Talk about the visit as a normal day out, and keep the tone light and matter of fact.',
         ],
-        // 4: start from the photo
         [
           'Start with a photo of the cut you have in mind, and let your child look at it too.',
           'A first cut does not need to be fancy, and a simple shape is easier to do on a wriggly child.',
           'Tell the barber what matters to you, such as how short the sides should be and how much to leave on top.',
           'Mention anything your child dislikes, like the buzz of clippers around the ears.',
         ],
-        // 5: the question to ask
         [
           'One good question for a first haircut is how to make it easy on your child.',
           'Ask the barber what usually works with a young child, and share what has worked for you at home.',
           'Together you can pick the tools, the pace and the spot where you stand or sit.',
+        ],
+        [
+          'Some children arrive curious, and some hold on to a parent with both hands.',
+          'Both are normal, and a calm first visit works for either.',
+          'Let your child set the pace, and tell the barber what you see.',
+        ],
+        [
+          'A first haircut is a small step, so keep the plan small too.',
+          'Choose one simple shape, and leave the fancy details for a later visit.',
+          'Your child only has to sit, look in the mirror and enjoy the attention.',
+        ],
+        [
+          'Think about how your child usually handles something new, such as a new class or a new playground.',
+          'Use that to guess how a first haircut will go, and plan around it.',
+          'A child who likes to watch needs time to look around, and a child who likes to chat will enjoy a talkative barber.',
+          'Share what you know with the barber at the start.',
+        ],
+        [
+          'A first haircut is also a first for you, and it helps to know the usual order.',
+          'The cape goes on, the barber combs the hair, the cutting starts and a look in the mirror ends the visit.',
+          'Walk your child through that order before you arrive, so every step feels familiar.',
+        ],
+        [
+          "Photos work well for a child's first haircut, because a child can point to what looks good.",
+          'Pick two or three photos of short, simple shapes and let your child choose.',
+          'Show the choice to the barber, and add how short the sides should be.',
+          'Keep the details few, and the visit stays short.',
+        ],
+        [
+          'The goal of a first haircut is a calm child and a tidy shape, in that order.',
+          'If the shape is not quite even, a later visit can finish the job.',
+          'Remind yourself of that before you go, and the whole outing feels lighter.',
         ],
       ],
     },
     points: {
       h: 'Tips for a calm first cut',
       variants: [
-        // 0: before the visit
         [
           'Talk about the haircut a few days before, in plain, cheerful words.',
           'Look at photos of cuts together and let your child point to one.',
           'Play barbers at home with a comb and a towel round the shoulders.',
           'Pick a time of day when your child is usually in a good mood.',
         ],
-        // 1: comfort
         [
           'Bring a favourite toy or a small book, so your child has something to hold.',
           'Let your child sit on your lap if the chair feels too big.',
           'Hold a hand or sit within sight, so your child knows you are there.',
           'Praise the small things, like sitting still for a moment.',
         ],
-        // 2: talking to the barber
         [
           'Tell the barber it is a first haircut before you sit down.',
           'Say if your child is shy, or does not like the buzz of clippers around the ears.',
           'Ask the barber to show the clippers first, and to switch them on away from your child.',
           'Agree on how short to go, and ask to start longer if you are unsure.',
         ],
-        // 3: during the cut
         [
           'Keep your voice calm, and keep the tone easy and even.',
           'Point out what is happening in the mirror, so your child can follow along.',
           'If your child gets upset, ask for a short pause and a calm moment.',
           'Let the barber lead, and step in only when your child needs you.',
         ],
-        // 4: realistic expectations
         [
           'Expect some wriggling, because that is normal for a first cut.',
           'Accept that a first cut may be rough around the edges.',
           'Remember that a shorter visit that ends happily beats a long one that ends in tears.',
           'Plan to come back for a tidy-up if you want to finish the shape another day.',
         ],
-        // 5: the finish
         [
           'Look in the mirror together when the cut is done, and say what you like about it.',
           'Check the sides and look for a clean neckline before you stand up.',
           'Ask the barber how often to come back, and what to say next time.',
           'Finish with a small treat or a bit of praise, so the visit ends on a good note.',
         ],
+      ],
+      pool: [
+        'Choose a time of day when your child is rested and fed.',
+        'Bring a favourite toy or a small book for your child to hold.',
+        "Tell the barber it is your child's first haircut.",
+        'Let your child sit on your lap if the chair feels too big.',
+        'Keep your own voice calm and cheerful during the cut.',
+        'Look in the mirror together when the cut is done, and say what you like.',
+        'Ask the barber to show the clippers before any buzzing starts.',
+        'Say if your child dislikes the buzz of clippers around the ears.',
+        'Ask to start longer if you are unsure how short to go.',
+        'Look at photos of short, simple cuts with your child.',
+        'Praise small things, like sitting still for a moment.',
+        'Hold a hand or sit within sight of your child.',
+        'Ask the barber to explain each step in plain words.',
+        'Plan a small treat or a cheerful word for when the visit ends.',
+        'Expect some wriggling, which is normal for a first cut.',
+        'Pause for a short break if your child gets upset.',
+        'Play barbers at home with a comb and a towel round the shoulders.',
+        'Point out what is happening in the mirror as the cut goes on.',
       ],
     },
     steps: {
@@ -132,7 +172,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Choose a cut from a photo, and keep it simple.',
-          'Check the {link:hours} page, then pick a time when your child is rested.',
+          'Pick a time when your child is rested.',
           'Take a favourite toy to hold in the chair.',
           'Stay close during the cut, and talk about what you can see in the mirror.',
         ],
@@ -146,22 +186,63 @@ const def: GuideDefV2 = {
         [
           'Practise at home with a comb and a towel.',
           'Tell the barber about anything your child does not like.',
-          'Ask for the scissors first if the clippers seem too loud.',
+          'Ask the barber to use the comb first if the clippers seem too loud.',
           'Check the cut from the front, the sides and the back.',
         ],
         [
-          'Plan the trip to {shop} so you arrive without a rush.',
+          'Leave in good time, so you arrive without a rush.',
           'Let your child get comfortable in the chair before anything starts.',
           'Agree on the shape with the barber, and say it out loud once more before the cutting starts.',
-          'Hold your child\'s hand or sit close, whichever helps most.',
+          'Hold your hand out or sit close, whichever helps your child most.',
           'Finish by saying what went well.',
         ],
         [
           'Say the plan at home: sit, hold still, look in the mirror.',
-          'On the day, tell the barber the plan and any worries.',
-          'Start with the part your child finds easiest, such as the top.',
+          'On the day, tell the barber the plan and any concerns.',
+          'Do the part your child finds easiest first, such as the top.',
           'Move on to the sides and the neckline once your child is settled.',
           'Ask the barber what to say next time to get the same cut.',
+        ],
+        [
+          'Look at photos of short cuts with your child and pick one together.',
+          'Tell your child that a barber will use a comb and clippers.',
+          'Pack a favourite toy for the chair.',
+          'Tell the barber the cut you picked and how short the sides should be.',
+          'Thank your child when the cut is done.',
+        ],
+        [
+          'Choose a time when your child is rested and fed.',
+          'Arrive with a few minutes to spare, so the room feels familiar.',
+          'Let your child climb into the chair without being hurried.',
+          'Hold a hand while the cape goes on.',
+          'Look at the finished cut in the mirror and say what you like.',
+        ],
+        [
+          'Tell your child about the cape, the comb and the mirror.',
+          'Tell the barber about any concern, such as noise around the ears.',
+          'Sit within sight of your child during the cut.',
+          'Take a short break if your child needs one.',
+        ],
+        [
+          'Decide how short the sides and the back should be.',
+          'Choose how much length to keep on top.',
+          'Say both choices to the barber before the cut begins.',
+          'Check the sides, the back and the front in the mirror.',
+          'Ask what to say next time to get the same cut.',
+        ],
+        [
+          'Explain that a barber helps people look tidy, with nothing to be afraid of.',
+          'Hold hands on the way to the chair, if your child likes.',
+          'Seat your child up high or on your lap, whichever feels better.',
+          'Let the barber begin, and talk quietly about what is happening.',
+          'Stop for a pause the moment your child looks unhappy, and leave on a cheerful note.',
+        ],
+        [
+          'Show your child a photo of the cut and say what a barber does.',
+          'Ask the barber to show the clippers before the cutting starts.',
+          'Sit still together for the first few minutes.',
+          'Say the plan once more halfway through.',
+          'Finish with a hug or a small treat, so the visit ends well.',
         ],
       ],
     },
@@ -171,32 +252,62 @@ const def: GuideDefV2 = {
         [
           'Look for {shop} at {address} when you plan the trip.',
           'Leave a little extra time, so your child can look around before the cut.',
-          'Check the {link:hours} page before you set out.',
+          'Pick a time of day when your child is usually in a good mood.',
         ],
         [
-          'Read the {svc:kids-cut} page before you decide.',
-          'Find the way to {shop} on the {link:location} page.',
+          'Read the {svc:kids-cut} page before you decide on the cut.',
+          'The {link:location} page shows the way to {shop}.',
           'Plan the day so your child is rested and fed before the visit.',
         ],
         [
           'Use {phone} if you have a question about the visit.',
-          'Plan the trip to {shop} in {place} with time to spare.',
-          'Let your child know where you are going and what you will do there.',
+          'Plan the trip to {shop} in {place}.',
+          'Tell your child where you are going and what will happen there.',
         ],
         [
-          'Check the {link:services} page to see the cuts you can ask for.',
-          'Pick a time of day when your child is usually calm for the visit, if you can.',
-          'Plan the trip to {shop} before the day, so the morning is relaxed.',
+          'Look at the {link:hours} page and choose a time that suits your child.',
+          'Find the way to {shop}.',
+          'Keep the morning calm, with no rush and no loud surprises.',
+        ],
+        [
+          'Read the {link:services} page to see the cuts you can ask for.',
+          'Choose a calm time of day for the visit, if you can.',
+          'Plan a first visit to {shop}.',
         ],
         [
           'Read the {link:contact} page if you have a question before the visit.',
-          'Choose the cut first, then plan the way there.',
+          'Look for {shop} at {address}.',
           'Take a favourite toy along for the trip and the chair.',
         ],
         [
-          'Look at the {link:location} page, then plan the trip to {shop} in {place}.',
-          'Look at the {link:hours} page and choose a time that suits your child.',
-          'Keep the plan simple, so the whole outing feels easy.',
+          'Check the {link:hours} page, then plan the trip to {shop}.',
+          'Say the plan out loud on the way there, in a few cheerful words.',
+          'Pack a small toy or a book to hold in the chair.',
+        ],
+        [
+          'Keep the {link:location} page handy for the way back to {shop}.',
+          'Choose the cut first, so the day has a clear plan.',
+          'Let your child pick a toy to bring along.',
+        ],
+        [
+          'Plan a first visit to {shop} in {place}.',
+          'Pick a time when your child has eaten and rested.',
+          'Read the {link:services} page if you want to see which cuts you can ask for.',
+        ],
+        [
+          'Find the way to {shop}.',
+          'Use {phone} to ask a question about a first haircut.',
+          'Leave enough time to arrive calm and unhurried.',
+        ],
+        [
+          'Look for {shop} at {address}.',
+          "Read the {svc:kids-cut} page to see how a child's cut is described.",
+          'Bring a favourite toy and a calm voice.',
+        ],
+        [
+          'Once the cut is chosen, plan the trip to {shop} in {place}.',
+          'Check the {link:hours} page for a time when your child is rested.',
+          'Keep the morning calm and unhurried.',
         ],
       ],
     },
@@ -219,7 +330,7 @@ const def: GuideDefV2 = {
           'Praise the effort, not just the result.',
         ],
         [
-          'Every child is different, so ask the barber to go at your child\'s pace.',
+          "Every child is different, so ask the barber to go at your child's pace.",
           'Ask for what you want, and ask for changes as you go.',
           'Plan a return visit, so the next haircut feels familiar.',
         ],
@@ -231,7 +342,37 @@ const def: GuideDefV2 = {
         [
           'Talk about the visit afterwards, and say what went well.',
           'Ask the barber what to say next time, and write it down.',
-          'Keep the photo of the cut for the next visit.',
+          'Keep a photo of the cut for the next visit.',
+        ],
+        [
+          'Plan a short visit rather than a long one.',
+          'Stop when your child has had enough, and finish another day if needed.',
+          'A calm exit matters more than a finished cut.',
+        ],
+        [
+          'Children notice what you do more than what you say, so sit relaxed beside your child.',
+          'Smile at the barber and chat about the cut in an easy voice.',
+          'A relaxed parent usually means a more relaxed child.',
+        ],
+        [
+          'Give your child one small job, such as choosing the photo or holding the toy.',
+          'A job keeps the hands busy and the mind off the noise.',
+          'Say thank you for the help when the cut is done.',
+        ],
+        [
+          'Pick a simple shape for a first cut.',
+          'The sides can stay a little long, and a later visit can go shorter.',
+          'Ask the barber to leave extra length if you are not sure.',
+        ],
+        [
+          'A barber can slow down, change the tool or take a break if you ask.',
+          'Say what your child needs, in plain words and early.',
+          'Small requests early make for a smoother cut.',
+        ],
+        [
+          'Take a photo of the finished cut to show on the next visit.',
+          'Say what your child enjoyed, and the barber can repeat it.',
+          'Plan a return visit while the memory is a happy one.',
         ],
       ],
     },
@@ -241,22 +382,26 @@ const def: GuideDefV2 = {
       q: 'How should you prepare a child for a first haircut?',
       variants: [
         ['Talk about the visit a few days before, in plain and cheerful words.', 'Look at photos of haircuts together.', 'Tell your child what the cape, the comb and the mirror are for.'],
-        ['Play barbers at home with a comb and a towel.', 'Let your child take a turn doing the combing.', 'Keep it fun, and stop when your child has had enough.'],
-        ['Choose a time when your child is rested and fed.', 'Bring a favourite toy to hold.', 'Tell your child that you will be close the whole time.'],
-        ['Good preparation is a short chat and a simple plan.', 'Say that the barber will use a comb and clippers, and that the chair is for sitting still.', 'Keep the talk light and simple.'],
-        ['Start by showing your child a photo of the cut.', 'Explain the steps in order, from sitting down to looking in the mirror.', 'Practise sitting still for a short while.'],
+        ['Play barbers at home with a comb and a towel, and keep it fun.', 'Let your child take a turn doing the combing.', 'Stop when your child has had enough.'],
+        ['Choose a time when your child is rested and fed, and bring a favourite toy to hold.', 'Tell your child that you will be close the whole time.', 'Keep the plan short and simple.'],
+        ['A short chat and a simple plan are all the preparation a child needs.', 'Say that the barber will use a comb and clippers, and that the chair is for sitting still.', 'Keep the talk light, and do not over explain.'],
+        ['Start by showing your child a photo of the cut.', 'Explain the steps in order, from sitting down to looking in the mirror.', 'Practise sitting still for a short while at home.'],
         ['Keep your own mood relaxed, because children read it.', 'Plan a short outing with no rush.', 'Say what you will do afterwards, so the visit has a happy end.'],
+        ['Let your child help with the plan, such as choosing the photo or packing the toy.', 'A child who feels part of the plan is usually calmer in the chair.', 'Tell the barber what you prepared, so the barber can build on it.'],
+        ['Walk through the visit in order, from the cape to the mirror, in a few sentences.', 'Answer your child with calm, short replies.', 'Skip any detail that might raise a new question.'],
       ],
     },
     {
       q: 'What should you tell the barber before a first haircut?',
       variants: [
-        ['Say that it is a first haircut.', 'Say how short you want the sides and how much to leave on top.', 'Mention anything your child does not like, such as the buzz of clippers around the ears.'],
+        ['Say that it is a first haircut, how short you want the sides and how much to leave on top.', 'Mention anything your child does not like, such as the buzz of clippers around the ears.', 'A short chat before the cutting starts is enough.'],
         ['Tell the barber if your child is shy or easily upset.', 'Ask what usually works with young children.', 'Agree on a plan before the cutting starts.'],
-        ['Show a photo of the cut you want.', 'Say if you want to start longer and go shorter later.', 'Ask the barber to show your child the tools first.'],
-        ['A short chat is enough.', 'Say what your child enjoys, and what has worked at home.', 'Ask to stop for a pause if your child needs one.'],
-        ['Mention if your child has a cowlick or a spot where the hair sits oddly.', 'Say how you usually style it.', 'Ask the barber to explain what is happening, so you can tell your child.'],
-        ['Tell the barber what a happy visit looks like to you.', 'Ask whether you should sit close or stand back.', 'Check the plan once more before the clippers start.'],
+        ['Show a photo of the cut you want, and say how short you want it.', 'Say if you want to start longer and go shorter later.', 'Ask the barber to show your child the tools first.'],
+        ['Keep it short: the cut, the length and any concern.', 'Say what your child enjoys, and what has worked at home.', 'Ask to stop for a pause if your child needs one.'],
+        ['Mention a cowlick or a spot where the hair sits oddly.', 'Say how you usually style the hair.', 'Ask the barber to explain what is happening, so you can tell your child.'],
+        ['Say what a happy visit looks like to you.', 'Ask whether you should sit close or stand back.', 'Check the plan once more before the clippers start.'],
+        ['Tell the barber how your child reacts to new places and loud noises.', 'The barber can then choose a slower pace or a quieter tool.', 'Speak up early, because small changes are easy at the start.'],
+        ['Begin with the shape you want and the length of the sides.', 'Add anything that helps, such as a favourite toy or a song.', 'Say if you would like a short break halfway through.'],
       ],
     },
     {
@@ -268,6 +413,34 @@ const def: GuideDefV2 = {
         ['Tell the barber early, and the barber can adjust the pace.', 'Sit within sight of your child at all times.', 'Remember that tears are common at a first visit.'],
         ['Take your child out of the chair for a short break if you need to.', 'Offer a small treat for trying, and keep it low key.', 'Choose a shorter style next time.'],
         ['Do not argue or rush.', 'Let your child watch the barber at work for a moment.', 'Say that it is fine to stop, and leave on a good note.'],
+        ['Pause the cut and let your child settle on your lap.', 'A barber can work around a parent holding a child.', 'Carry on once the mood has changed.'],
+        ['Keep your voice level and kind, and avoid any sign of frustration.', 'Describe what you see in the mirror to give your child something to focus on.', 'Stop at any point if the visit is no longer a good one.'],
+      ],
+    },
+    {
+      q: 'Can you stay with your child during a first haircut?',
+      variants: [
+        ['Yes, you can usually sit or stand close, and most children are calmer when a parent is in sight.', 'Tell the barber where you would like to be.', 'A barber can usually work around a parent sitting close.'],
+        ['Usually yes, and it helps to say so when you arrive.', 'Sit within sight, even if you step back a little.', 'Your child will check where you are.'],
+        ['It depends on the chair and the room, so ask the barber where to stand.', 'A lap seat is an option for a small child.', 'Agree on the plan before the cutting starts.'],
+        ['Yes, and many parents hold a hand or sit right beside the chair.', 'Stay out of the barber\'s way near the ears and the neckline.', 'Step back if your child is happy on their own.'],
+        ['In most cases you can stay, and a first haircut is a good moment to do so.', 'Ask whether your child should sit in the chair or on your lap.', 'Keep your voice calm throughout.'],
+        ['You can stay close, and it often helps.', 'Let the barber lead, and step in only when your child needs you.', 'Tell the barber if you would rather take a step back.'],
+        ['Yes, you can stay, and it is worth saying so at the start.', 'Choose a spot where your child can see you in the mirror.', 'Smile, and keep your tone easy and light.'],
+        ['Staying close is usually fine.', 'Ask the barber what works best for the chair and the room.', 'If your child settles, you can move back a little.'],
+      ],
+    },
+    {
+      q: 'Which cut suits a first haircut?',
+      variants: [
+        ['A simple, short and even shape suits a first haircut.', 'Keep the sides a little longer than you think you want.', 'A later visit can always go shorter.'],
+        ['It depends on your child and the hair, so ask the barber what usually works.', 'A basic shape is easier to do on a wriggly child.', 'Bring a photo to show what you have in mind.'],
+        ['Pick a basic cut with a tidy neckline and an even length on top.', 'Keep the details few, so the visit stays short.', 'Add a style on a later visit once your child is used to the chair.'],
+        ['A simple shape that suits your child\'s hair is a good choice.', 'Look at photos together and let your child point to one.', 'Show the choice to the barber at the start.'],
+        ['A short, easy cut works for most first visits.', 'Say how short the sides should be and how much to keep on top.', 'Ask the barber to leave extra length if you are unsure.'],
+        ['Choose a cut that is easy to comb and easy to repeat.', 'Ask the barber how the hair sits and what suits it.', 'Keep a photo of the finished cut for the next visit.'],
+        ['The cut you choose matters less than a calm first visit.', 'A simple shape keeps the chair time short.', 'Save the bigger changes for later.'],
+        ['Think about how your child wears the hair day to day, and pick a cut that fits.', 'A barber can suggest a shape that works with a cowlick or a parting.', 'Say what you do not want, and the barber can steer away from it.'],
       ],
     },
   ],

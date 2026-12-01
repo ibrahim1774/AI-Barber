@@ -8,20 +8,20 @@ const def: GuideDefV2 = {
     'How to tell it is time for a cut',
     'Signs your haircut needs a visit',
     'How to plan the gap between haircuts',
-    'Choosing your next visit to {shop}',
+    'Spotting when a cut needs a visit',
   ],
   blurbs: [
     'Learn what shapes the gap between haircuts.',
     'Read how to tell in the mirror that it is time for a cut.',
     'See the signs that a cut has lost its shape.',
     'Learn how style and hair type change the gap between visits.',
-    'Plan your next visit to {shop} by looking at the shape in the mirror.',
+    'After a look at the shape in the mirror, plan the trip to {shop} in {place}.',
     'Read how to time a haircut in {place}.',
   ],
   descriptions: [
     'Learn how to tell when it is time for another cut, with signs to look for in the mirror and no set rule.',
     'Read what shapes the gap between haircuts, from the style you wear to the way your hair sits.',
-    'Look for the signs that a cut has lost its shape, then plan a visit to {shop} in {place}.',
+    'Once you see the signs that a cut has lost its shape, plan the trip to {shop} in {place}.',
     'See how style and hair type shape the gap between cuts, and what to say at the next visit.',
     'Read a short guide to timing a haircut in {place}, based on what you see in the mirror.',
     'Learn how to judge the gap between haircuts by looking at the sides, the neckline and the top.',
@@ -40,7 +40,7 @@ const def: GuideDefV2 = {
         [
           'A haircut starts to change the moment you leave the chair, but you only notice it after a while.',
           'Notice the point where you first think the cut looks a little off.',
-          'That is your cue to plan the next visit, and it is worth remembering for next time.',
+          'That is your cue to plan the next visit, and it is good to remember for next time.',
         ],
         // 2: question
         [
@@ -53,7 +53,6 @@ const def: GuideDefV2 = {
           'A style with clean edges usually needs a visit sooner, while a looser style can go longer between cuts.',
           'That is only a rule of thumb, and your hair type adds its own twist.',
           'Read the signs below, then pick a rhythm that fits your routine.',
-          'When you are ready, plan the trip to {shop} in {place}.',
         ],
         // 4: before and after photos
         [
@@ -66,6 +65,36 @@ const def: GuideDefV2 = {
           'How often you get a haircut is up to you, and you can change it at any visit.',
           'Think about how much change you are happy to live with as it grows out.',
           'Your barber can tell you what to watch for with your cut.',
+        ],
+        [
+          'Your hair keeps moving after a haircut, and the speed is different for everyone.',
+          'Fine, thick, straight and curly hair each change in their own way.',
+          'Watching your own cut is a better guide than any rule.',
+        ],
+        [
+          'Most people can name the moment a cut stops feeling right.',
+          'Maybe the neckline fuzzes up, or the sides sit out over the ears, or the top will not hold its shape.',
+          'Note which sign shows up first for you, and plan around it.',
+        ],
+        [
+          'Do you like a sharp, tidy look, or a relaxed one?',
+          'The answer decides how often a visit makes sense.',
+          'A sharp style asks for a shorter gap, and a relaxed style can wait longer.',
+        ],
+        [
+          'A calendar can help you set a gap.',
+          'Think about the dates when you want your hair looking sharp, and count back from them.',
+          'Leave a little room for the cut to settle before the date arrives.',
+        ],
+        [
+          'Between visits, look at your hair in the mirror from the front, the side and the back.',
+          'Each angle shows a different sign of change.',
+          'Check now and then, and you will learn your own rhythm.',
+        ],
+        [
+          'There are two good reasons for another visit: the shape has slipped, or you want a change.',
+          'Look for those two signs in the mirror.',
+          'If neither shows up, the cut is still doing its job.',
         ],
       ],
     },
@@ -114,6 +143,26 @@ const def: GuideDefV2 = {
           'Ask your barber how your cut changes as it grows out.',
         ],
       ],
+      pool: [
+        'Check the neckline and see whether the edge has gone soft.',
+        'Look at the hair around your ears and see whether the edge is starting to flop over.',
+        'Look at the sides in the mirror and see whether the shape has gone.',
+        'Run a comb through the top and see whether the hair still falls where you want.',
+        'Check your part and see whether the line still sits where you set it.',
+        'Look at the front and see whether the hair keeps falling in your face.',
+        'Take a photo right after a cut and compare with a mirror check later.',
+        'Notice how much effort the style takes, because more effort is a sign of change.',
+        'Notice when you first start hiding your hair under a cap.',
+        'Check the back with a hand mirror, or ask a friend to take a photo of the back.',
+        'Look at the lines at the neck and the shape across the back.',
+        'Curls and waves change shape in their own way, so watch the volume as well as the length.',
+        'A neat outline shows change early, and a loose style hides change for longer.',
+        'Ask your barber what the first sign is for your kind of cut.',
+        'Plan the visit for the point where you want the shape back, not for the very first sign.',
+        'Ask your barber how your cut changes as the hair grows out.',
+        'Look at your calendar for any event where your hair matters, and plan around the date.',
+        'Think about how tidy you want the cut to stay, and set the gap to match.',
+      ],
     },
     steps: {
       h: 'How to set your own gap',
@@ -152,6 +201,48 @@ const def: GuideDefV2 = {
           'Watch those parts in the mirror as the cut grows out.',
           'Plan the visit when they slip.',
         ],
+        [
+          'Decide which style you want to keep, such as a sharp fade or a relaxed top.',
+          'Work out which part of that style shows change first.',
+          'Check that part in the mirror now and then.',
+          'Plan the next visit for when that part slips.',
+          'Tell your barber how it went, so the gap can be adjusted.',
+        ],
+        [
+          'Take photos from the front, the side and the back right after the cut.',
+          'Take photos from the same angles when you start to notice a change.',
+          'Compare the two sets in good light.',
+          'Pick the angle where the change shows most.',
+          'Show that angle at your next visit, and say it is the sign you watch.',
+        ],
+        [
+          'Think about how you feel about your hair on a normal morning.',
+          'Notice whether the style takes more effort than it used to.',
+          'Decide how much extra effort you are willing to put up with.',
+          'Plan the visit for the point where the effort starts to feel too much.',
+          'Ask your barber to suggest a cut that asks for less effort.',
+        ],
+        [
+          'Look at the edges first: the neckline, the sideburns and the hair around the ears.',
+          'Decide how soft you are willing to let those edges get.',
+          'Check the edges in the mirror at regular intervals.',
+          'Plan the visit when the edges get to that point.',
+          'Ask for a light edge-up if only the edges have slipped.',
+        ],
+        [
+          'Think about your next big date, such as an event or an interview.',
+          'Decide how fresh you want the cut to look then.',
+          'Plan the visit a little before the date, not on it.',
+          'Leave room for the cut to settle.',
+          'Ask your barber how the cut will look at the event.',
+        ],
+        [
+          'Check the top first: comb it and see where the hair falls.',
+          'Check the sides next, and look for any hair over the ears.',
+          'Check the back after that, using a hand mirror or a photo.',
+          'Decide which of the three bothers you most.',
+          'Plan the visit around that part.',
+        ],
       ],
     },
     local: {
@@ -159,7 +250,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Check the {link:hours} page when you pick a time for the next visit.',
-          'Plan the trip to {shop} in {place} before the shape slips too far.',
+          'Once you notice the shape slipping, plan the trip to {shop} in {place}.',
           'Bring a photo of the cut you want.',
         ],
         [
@@ -175,7 +266,7 @@ const def: GuideDefV2 = {
         [
           'Use {phone} if you have a question about when to book the next visit.',
           'Describe the signs you have noticed in the mirror.',
-          'Plan the trip to {shop} in {place} when you have decided what you want.',
+          'Once you have decided what you want, plan the trip to {shop} in {place}.',
         ],
         [
           'Find the way to {shop} on the {link:location} page.',
@@ -186,6 +277,36 @@ const def: GuideDefV2 = {
           'Read the {link:contact} page if you want to ask a question before you choose a time.',
           'Look at the {svc:haircut} page, then decide how much change you want.',
           'Plan the visit for when the shape has slipped.',
+        ],
+        [
+          'Read the {link:contact} page if you want to ask when a visit makes sense.',
+          'Describe how the cut looks now, and what bothers you about it.',
+          'Add a photo of your last cut if you have one.',
+        ],
+        [
+          'Look at the {link:hours} page before you pick a time for the next cut.',
+          'Choose a time with a little room around it.',
+          'Decide beforehand whether you want a full cut or a light tidy-up.',
+        ],
+        [
+          'Plan the trip to {shop} in {place}.',
+          'Use {phone} to ask whether a lighter visit is an option.',
+          'Describe the signs you have noticed, so the plan is clear.',
+        ],
+        [
+          'The {link:location} page shows the way to {shop}.',
+          'Make a note of the date, so the gap stays steady from one cut to the next.',
+          'Bring a photo of the cut you want.',
+        ],
+        [
+          'Open the {svc:haircut} page to see the cut you wear.',
+          'Use {phone} if you want to ask whether a full cut or a lighter visit suits your hair.',
+          'Say what you have noticed in the mirror, and ask for a plan.',
+        ],
+        [
+          'Keep the {link:location} page handy for the way back to {shop}.',
+          'Before you leave the chair, ask what to watch for before the next visit.',
+          'Plan the date around the first sign you named.',
         ],
       ],
     },
@@ -221,6 +342,36 @@ const def: GuideDefV2 = {
           'Before you stand up from the chair, think about the next visit.',
           'Ask what to watch for, and how to describe it.',
           'Remember the answer the next time you plan.',
+        ],
+        [
+          'Take a photo right after each cut, and keep it on your phone.',
+          'Compare the photo with the mirror when you wonder whether it is time.',
+          'Describe the difference in plain words at the next visit.',
+        ],
+        [
+          'On a neat style, the edges usually show change before the top does.',
+          'Watch the neckline and the sides first.',
+          'Ask for a light edge-up if the rest of the cut still looks good.',
+        ],
+        [
+          'A longer gap is fine if you like the shape, and a shorter gap is fine if you like it sharp.',
+          'Neither is wrong.',
+          'Pick the rhythm that matches how you want to look, and change it when your routine changes.',
+        ],
+        [
+          'Tell your barber how you felt about the gap last time.',
+          'Say whether the cut held its shape too long or not long enough.',
+          'A short note like that helps your barber suggest a better rhythm.',
+        ],
+        [
+          'A cap, a helmet or a collar can change how fast a cut looks tired.',
+          'If your routine changes, say so at the next visit.',
+          'Ask your barber how to adjust the gap.',
+        ],
+        [
+          'Decide whether you are growing a style out or keeping a sharp one.',
+          'The answer sets the gap.',
+          'Tell your barber which way you are heading, and ask for a plan to match.',
         ],
       ],
     },
@@ -259,40 +410,60 @@ const def: GuideDefV2 = {
           'Look in the mirror, then decide how much change you can live with.',
           'Ask your barber for a suggestion based on your cut.',
         ],
+        [
+          'Look in the mirror at the neckline, the sides and the top, and book when the outline stops matching the cut you chose.',
+          'A cut that slips slowly may need a visit later, and a cut with sharp edges may need one sooner.',
+          'Ask your barber for a sign that fits your cut.',
+        ],
+        [
+          'You know it is time when the cut stops looking the way you picked it.',
+          'Compare a photo from the day you left the chair with how your hair looks now.',
+          'Say which part moved most, and plan the visit around it.',
+        ],
       ],
     },
     {
       q: 'Does hair type change when you need a cut?',
       variants: [
         [
-          'Every hair type holds its shape in its own way.',
+          'Yes, every hair type holds its shape in its own way.',
           'With curls and waves, watch the outline, and with straight hair, watch the neckline.',
           'Ask your barber what to look for with your hair type.',
         ],
         [
-          'Think about where your hair changes first.',
+          'Yes, because hair type decides where you see the first change.',
           'If your hair is thick, look at the top, and if it is fine, look at the neckline.',
           'Check both in the mirror and say what you see.',
         ],
         [
-          'The style matters as much as the hair type.',
+          'Partly, because the style you wear matters as much as the hair type.',
           'Describe the cut you wear, and ask for a suggestion.',
           'Make a note of the answer for next time.',
         ],
         [
-          'If your hair is straight, watch the outline.',
+          'Yes, so watch the outline if your hair is straight.',
           'If it is wavy or curly, watch the volume and the shape.',
           'Ask your barber how to read the signs for your own hair.',
         ],
         [
-          'Work out where your cut changes first, and plan around that part.',
+          'Yes, because hair type decides where your cut changes first, so plan around that part.',
           'Mention your hair type when you describe the cut.',
           'Ask whether a different style would need fewer visits.',
         ],
         [
-          'Start with a photo of your hair as it sits now.',
+          'Yes, so start with a photo of your hair as it sits now.',
           'Ask your barber what changes first for your hair type.',
           'Use the answer as your guide for the next gap.',
+        ],
+        [
+          'Yes, because thick hair tends to show change on top and fine hair shows it at the neckline.',
+          'Check both places in the mirror, and say what you see.',
+          'Ask your barber what to watch for.',
+        ],
+        [
+          'Yes, because curls and waves gain volume as they grow out, so a visit may come when the shape changes rather than the length.',
+          'Watch the outline and the way the curls sit.',
+          'Ask your barber when to plan the next visit for your hair.',
         ],
       ],
     },
@@ -305,7 +476,7 @@ const def: GuideDefV2 = {
           'Decide how much change you are happy to live with, and plan the visit for that point.',
         ],
         [
-          'There is no need to rush, and no need to stretch it either.',
+          'Not necessarily, because there is no need to rush and no need to stretch the gap either.',
           'Look in the mirror and pick the point where you want the shape back.',
           'Ask your barber what suits your cut.',
         ],
@@ -315,19 +486,119 @@ const def: GuideDefV2 = {
           'Say which one you want when you sit down.',
         ],
         [
-          'A cut that has grown out a lot takes more work to reshape.',
+          'Usually not for long, because a cut that has grown out a lot takes more work to reshape.',
           'Describe the cut you want, and ask your barber for a plan.',
           'Keep the plan in mind for the next visit.',
         ],
         [
-          'If you want to try a longer style, make it a plan rather than an accident.',
+          'Yes, if you want to try a longer style, but make it a plan rather than an accident.',
           'Tell your barber at the start.',
           'Ask how to keep the shape tidy along the way.',
         ],
         [
-          'Think about what you want from the cut.',
+          'It depends on what you want from the cut.',
           'If you want a steady shape, keep a steady gap.',
           'If you want a change, tell your barber which way you would like to go.',
+        ],
+        [
+          'It depends on how tidy you want to look, so decide that first.',
+          'A neat style loses its shape early, and a soft style can wait.',
+          'Tell your barber which way you lean, and ask for a plan.',
+        ],
+        [
+          'Sometimes, but only if you like the way the cut looks as it grows out.',
+          'Check the sides and the neckline for the first sign of trouble.',
+          'Plan the visit for that point, and ask your barber to reshape the cut.',
+        ],
+      ],
+    },
+    {
+      q: 'Is there a right gap between haircuts?',
+      variants: [
+        [
+          'No, there is no single right gap, because every cut and every head of hair behaves in its own way.',
+          'Look in the mirror and let the cut tell you.',
+          'Ask your barber which part of your cut changes first.',
+        ],
+        [
+          'No, the right gap is the one that matches how you want the cut to look.',
+          'A neat style needs a shorter gap, and a relaxed style can wait longer.',
+          'Decide how tidy you like to be, and plan the visit to match.',
+        ],
+        [
+          'There is no fixed answer, so base the gap on what you see in the mirror.',
+          'Check the neckline, the sides and the top.',
+          'Plan the visit when one of them bothers you.',
+        ],
+        [
+          'No, and the gap can change from visit to visit.',
+          'A busy month with events may call for a tidier cut, and a calm month may not.',
+          'Tell your barber what is coming up, and ask for a plan.',
+        ],
+        [
+          'No single gap fits everyone, and your own rhythm is the one that counts.',
+          'Note how your cut looks at the point you start to feel unsure.',
+          'Use that point as your guide next time.',
+        ],
+        [
+          'The right gap depends on your style, your hair type and your routine.',
+          'Think about all three, and pick a rhythm you can keep.',
+          'Change the rhythm at any visit.',
+        ],
+        [
+          'No, and a rule that works for a friend may not work for you.',
+          'Compare your cut with a photo of the day you got it.',
+          'Plan the visit for the point where the shape has changed enough to bother you.',
+        ],
+        [
+          'There is no rule, but there is a method: watch the mirror and trust what you see.',
+          'Pick the first sign that appears, such as soft edges or a heavy top.',
+          'Plan the visit around that sign, and adjust as you learn.',
+        ],
+      ],
+    },
+    {
+      q: 'Can you ask for just an edge-up between full cuts?',
+      variants: [
+        [
+          'Often you can ask, because an edge-up works on the outline alone.',
+          'Ask your barber whether a lighter visit like that is an option.',
+          'Say which edges you want shaped, such as the hairline or the neckline.',
+        ],
+        [
+          'Yes, you can ask, and it suits a cut that is still good except for the edges.',
+          'Describe what has slipped, and ask for a suggestion.',
+          'Check the edges in the mirror at the end.',
+        ],
+        [
+          'It is fine to ask, since an edge-up can bring back the outline without a full cut.',
+          'Tell your barber how long ago your last full cut was, in plain words.',
+          'Let your barber decide whether the sides and the top need work too.',
+        ],
+        [
+          'Usually yes, if the main change is at the neckline and the hairline.',
+          'A photo of how it looks now helps your barber judge.',
+          'Ask what an edge-up will leave untouched.',
+        ],
+        [
+          'You can ask, and your barber will tell you whether it is enough.',
+          'If the sides and the top have also moved, a full cut may be the better choice.',
+          'Describe the whole shape, and let your barber advise.',
+        ],
+        [
+          'Yes, it is a fair request when only the outline has gone soft.',
+          'Say which parts look untidy, and which parts still look right.',
+          'Ask when a full cut should come next.',
+        ],
+        [
+          'Often, and it can help you keep a sharp style between full cuts.',
+          'Ask whether your style suits a lighter visit.',
+          'Make a note of how it worked, and plan the next one around it.',
+        ],
+        [
+          'Ask your barber, because the answer depends on your style and how much has changed.',
+          'An edge-up suits a style with a firm outline.',
+          'A looser style may need a full cut instead.',
         ],
       ],
     },

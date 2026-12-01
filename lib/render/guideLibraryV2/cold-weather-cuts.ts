@@ -1,4 +1,4 @@
-// V2 guide topic `cold-weather-cuts`: cuts that suit cold weather, with no claim about any shop's town or climate.
+// V2 guide topic `cold-weather-cuts`: wordings and answers (see docs/guide-writer-brief.md)
 import type { GuideDefV2 } from '../guideLibraryV2.js';
 
 const def: GuideDefV2 = {
@@ -61,6 +61,37 @@ const def: GuideDefV2 = {
           'If you pull on a hat and head out, you want a cut that looks fine when you take it off.',
           'Ask for a shape with some movement and enough length to restyle with your fingers.',
         ],
+        [
+          'Cold weather puts a hat, a hood or a scarf on top of your haircut.',
+          'Length on top helps the shape recover, and a tidy neckline keeps the back from bunching on a collar.',
+          'Tell your barber what you wear and the cut can be planned around it.',
+        ],
+        [
+          'Think about the moment you take your hat off.',
+          'A cut with some texture and a bit of length springs back, while a very flat shape shows every dent.',
+          'Describe your hat and your morning routine and ask for a shape which copes.',
+        ],
+        [
+          'Short sides and a medium top are a steady choice for cold days.',
+          'The sides stay neat under a hat, and the top has enough length to comb back into place.',
+          'Ask your barber for a smooth blend between the two, and say how you style the top.',
+        ],
+        [
+          'Wind, hats and hoods all disturb a cut, so aim for a shape which is easy to reset.',
+          'A side part, a textured crop and a short quiff all fit that description.',
+          'Show a photo of the style you like and ask how it will behave under a hat.',
+        ],
+        [
+          'Winter is a good time to decide how much length you actually like.',
+          'Some people keep more on top for the season, and others stay short through every season.',
+          'Either choice is fine, and your barber can help you pick a shape to match.',
+        ],
+        [
+          'A scarf or a high collar sits against the back of your neck, so the finish there is worth a thought.',
+          'A tapered neckline lies flat, and a blunt, heavy one tends to flip up.',
+          'Ask your barber how to finish the back for the clothes you wear.',
+          'The sides and the top can then follow your usual style.',
+        ],
       ],
     },
     points: {
@@ -103,6 +134,27 @@ const def: GuideDefV2 = {
           'Check the shape in the mirror before you leave.',
         ],
       ],
+      pool: [
+        'Tell your barber which hat, hood or scarf you wear on cold days.',
+        'Ask for a clean neckline which sits flat against a collar.',
+        'Ask for a smooth taper around the ears so a hat sits comfortably.',
+        'Choose a length on top which a comb can bring back after a hat.',
+        'Ask for some texture on top, since texture hides the dents a hat leaves.',
+        'Bring a photo of a cut you like and say which parts you want to keep.',
+        'Ask for short sides and a medium top if you want a steady cold weather cut.',
+        'Ask for a side part if you like a shape which resets with a quick comb.',
+        'Ask for a textured crop if you want length on top with little styling.',
+        'Describe your mornings, and say how much time you want to spend on your hair.',
+        'Let hair dry fully before a hat goes on, because damp hair takes the shape of the hat.',
+        'Ask your barber to blend the sides smoothly into the top.',
+        'Think about whether you wear a cap, a beanie or a hood most days.',
+        'Start with a little extra length on top if you are unsure how much to keep.',
+        'Ask your barber how the cut will look under a hat as the sides grow out.',
+        'Check the shape in the mirror from the front, the sides and the back before you stand up.',
+        'Plan the next visit before you leave the chair.',
+        'Ask for the weight on top to be reduced if thick hair feels bulky under a hat.',
+        'Ask for a little weight on top if fine hair flies about in cold, dry air.',
+      ],
     },
     steps: {
       h: 'How to plan it',
@@ -144,6 +196,48 @@ const def: GuideDefV2 = {
           'Describe it to your barber in plain words, one part at a time.',
           'Ask which length is the easiest to manage with a hat.',
         ],
+        [
+          'Look at the hat, hood or scarf you wear most.',
+          'Decide how much length you want on top and how short the sides should be.',
+          'Tell your barber what you wear and describe the three parts of the cut.',
+          'Ask how the neckline will sit against a collar.',
+          'Check the cut in the mirror from every side before you stand up.',
+        ],
+        [
+          'Save a photo of a cut you like.',
+          'Notice whether the top in the photo has length or texture, and decide which you want.',
+          'Show the photo and explain how you wear a hat.',
+          'Ask your barber to blend the sides smoothly into the top.',
+          'Ask when to come back so the shape stays in order.',
+        ],
+        [
+          'Say how you style your hair on a cold morning.',
+          'Describe the sides and the back, and say how tidy you want the neckline.',
+          'Agree on the length of the top.',
+          'Watch the shape in the mirror as the cut goes on.',
+          'Ask how to bring the top back into place after a hat.',
+        ],
+        [
+          'Think about the dents a hat leaves in your hair.',
+          'Choose a shape with some texture on top, since texture hides them better.',
+          'Describe your choice to your barber and show a photo if you have one.',
+          'Ask for the sides to be tapered around the ears.',
+          'Look at the finished cut with your hat on if you brought it.',
+        ],
+        [
+          'Decide whether you want more length on top for the season or your usual length.',
+          'Tell your barber the decision when you sit down.',
+          'Describe the sides, the back and the neckline, one at a time.',
+          'Ask what to expect when the cut grows out.',
+          'Plan the next visit before you leave.',
+        ],
+        [
+          'Take a quick look at your hair in the mirror and note where a hat sits.',
+          'Pick the length of the sides so the hat does not push hair out around the ears.',
+          'Pick the length on top so a comb brings the shape back.',
+          'Describe both choices to your barber in plain words.',
+          'Check the shape from the front and the back before you leave.',
+        ],
       ],
     },
     local: {
@@ -151,8 +245,8 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Open the {svc:haircut} page before you decide.',
-          'Check the {link:hours} page before you choose a time.',
-          'Plan the trip to {shop} in {place} so you arrive without a rush.',
+          'Decide how much length to keep on top before you sit down.',
+          'Plan the trip to {shop} in {place}.',
         ],
         [
           'Look at the {link:services} page to see the cuts you can ask for.',
@@ -170,14 +264,45 @@ const def: GuideDefV2 = {
           'Think about the trip home too, since a hat will be going back on.',
         ],
         [
-          'Plan the trip to {shop} with a little time to spare.',
-          'Keep the {link:location} page handy for the way there.',
+          'Plan the trip to {shop} before you set out.',
+          'Check the {link:hours} page for a time that suits you.',
           'Mention your hat as soon as you sit down.',
         ],
         [
           'Look at the {link:hours} page and plan a visit that fits your week.',
           'Open the {svc:haircut} page before you settle on a style.',
           'Ask your barber how long the cut will hold its shape.',
+        ],
+        [
+          'Choose the length on top before the day of the visit.',
+          'Visit {shop}.',
+          'Look at the {link:hours} page to choose a time.',
+          'Bring your usual hat if you can.',
+        ],
+        [
+          'Check the {link:hours} page, then plan the trip to {shop}.',
+          'Bring a photo of a cut you like.',
+          'Mention the hat or hood you wear as soon as you sit down.',
+        ],
+        [
+          'The {link:location} page shows the way to {shop}.',
+          'Bring a photo of the cut you want and a note about your hat.',
+          'Decide on the length of the sides and the top before you sit down.',
+        ],
+        [
+          'Read the {svc:haircut} page, then decide how much length to keep on top.',
+          'Find the way to {shop}.',
+          'Describe your hat and your morning routine in the chair.',
+        ],
+        [
+          'Use {phone} if you have a question about a cut for cold weather.',
+          'Once the cut is chosen, plan the trip to {shop} in {place}.',
+          'Bring the hat you wear most.',
+        ],
+        [
+          'The {link:contact} page is a good place to ask about a shape which suits a hat.',
+          'Look for {shop} at {address}.',
+          'Say how you wear your hair on a cold morning.',
         ],
       ],
     },
@@ -214,6 +339,36 @@ const def: GuideDefV2 = {
           'Ask about texture on top and a clean line at the sides.',
           'Plan the next visit so the shape stays in order.',
         ],
+        [
+          'Hats press the top down, and a quick comb or a few minutes of air brings the shape back.',
+          'Ask your barber which direction to comb the top.',
+          'Let your hair dry fully before a hat goes on.',
+        ],
+        [
+          'Bring a photo of the finished cut to the next visit.',
+          'Say what you liked about the shape and what you would change.',
+          'Small notes make the next cut easier to describe.',
+        ],
+        [
+          'Ask your barber how the sides sit around the ears.',
+          'A hat pushes on that area, so a smooth taper looks tidier than a blunt line.',
+          'Check the sides in the mirror from both angles.',
+        ],
+        [
+          'Collars and scarves rub against the back of the neck.',
+          'A tapered neckline lies flat under them.',
+          'Ask for that finish and look at the back in a hand mirror.',
+        ],
+        [
+          'Static can make fine hair fly about on cold, dry days.',
+          'A little weight on top and a comb instead of a brush help keep the top in place.',
+          'Ask your barber how much length suits your hair.',
+        ],
+        [
+          'If you are unsure how much length to keep on top, start longer.',
+          'More can come off at the next visit, but length cannot be put back.',
+          'Say so when you sit down.',
+        ],
       ],
     },
   },
@@ -221,34 +376,227 @@ const def: GuideDefV2 = {
     {
       q: 'What kind of haircut suits cold weather?',
       variants: [
-        ['A cut with a little length on top is a good start, because it bounces back after a hat.', 'Keep the sides tidy with a smooth taper.', 'Ask your barber what suits your hair type.'],
-        ['Look for a shape that is easy to reset with a comb.', 'A textured crop, a side part and a crew cut are all easy to manage.', 'Pick the one that matches the length you like.'],
-        ['Think about how you spend your days.', 'If you wear a hat a lot, a shape with a bit of movement is easiest.', 'Tell your barber what a normal day looks like.'],
-        ['There is no one cut for everyone.', 'A good cold weather cut is one that feels comfortable and suits your hair.', 'Show a photo and describe the length.'],
-        ['Start with what bothers you on a cold day, such as a collar rubbing the back of your neck.', 'Ask your barber to give the neckline a clean shape for that.', 'Check the cut in the mirror before you leave.'],
-        ['Ask for a cut that dries quickly and sits well on its own.', 'Cold mornings are easier with a shape that needs little effort.', 'Say how much time you want to spend styling it.'],
+        [
+          'A cut with a little length on top is a good start, because it bounces back after a hat.',
+          'Keep the sides tidy with a smooth taper.',
+          'Ask your barber what suits your hair type.',
+        ],
+        [
+          'Look for a shape that is easy to reset with a comb.',
+          'A textured crop, a side part and a crew cut are all easy to manage.',
+          'Pick the one that matches the length you like.',
+        ],
+        [
+          'A shape with a bit of movement works well if you wear a hat a lot.',
+          'Ask for sides which stay neat under the hat and a top which springs back.',
+          'Tell your barber what a normal day looks like.',
+        ],
+        [
+          'It depends on your hair, but short, tidy sides with a medium top is the usual answer.',
+          'Fine hair likes a little weight on top, and thick hair likes the bulk reduced.',
+          'Show a photo and describe the length.',
+        ],
+        [
+          'Usually a cut with a clean neckline, since collars and scarves rub the back of the neck.',
+          'Ask your barber to give the back a neat, tapered shape.',
+          'Check the cut in the mirror before you leave.',
+        ],
+        [
+          'A cut which dries quickly and sits well on its own suits cold mornings.',
+          'Cold mornings are easier with a shape that needs little effort.',
+          'Say how much time you want to spend styling it.',
+        ],
+        [
+          'A textured crop, a side part and a crew cut are the three common picks.',
+          'The crop keeps length and texture on top, the side part is easy to reset and the crew cut stays tidy under almost anything.',
+          'Ask your barber which of the three matches your hair.',
+        ],
+        [
+          'Often your usual cut works, with a little extra length on top to handle a hat.',
+          'Say how you wear your hair when the hat comes off.',
+          'Ask your barber how much length keeps the shape.',
+        ],
       ],
     },
     {
       q: 'How do you keep a cut tidy under a hat?',
       variants: [
-        ['Take the hat off and reshape the top with a comb or your fingers.', 'A cut with some texture bounces back more easily.', 'Ask your barber to show you a quick way.'],
-        ['Choose a length that does not rely on a flat, even shape.', 'Hats press the top down, and texture hides the marks.', 'Ask for a cut that holds up.'],
-        ['Let your hair dry fully before you put a hat on.', 'Damp hair takes the shape of the hat and keeps it.', 'A short rest after you take it off helps too.'],
-        ['Mention the type of hat you wear, whether it is a beanie, a cap or something else.', 'A barber can plan the sides and the neckline around it.', 'Ask for a finish that sits well with it.'],
-        ['Bring the hat to your visit if you can.', 'Your barber can see how the cut looks with it on and off.', 'Ask for any adjustment before you stand up.'],
-        ['Keep the cut simple.', 'Complicated shapes show the dents from a hat more.', 'A barber can tell you which style suits your hair.'],
+        [
+          'Take the hat off and reshape the top with a comb or your fingers.',
+          'A cut with some texture bounces back more easily.',
+          'Ask your barber to show you a quick way.',
+        ],
+        [
+          'Choose a length that does not rely on a flat, even shape.',
+          'Hats press the top down, and texture hides the marks.',
+          'Ask for a cut that holds up.',
+        ],
+        [
+          'Let your hair dry fully before you put a hat on.',
+          'Damp hair takes the shape of the hat and keeps it.',
+          'A short rest after you take the hat off helps too.',
+        ],
+        [
+          'Plan the cut around the hat, whether it is a beanie, a cap or something else.',
+          'A barber can plan the sides and the neckline around it.',
+          'Ask for a finish that sits well with it.',
+        ],
+        [
+          'Bring the hat to your visit if you can.',
+          'Your barber can see how the cut looks with it on and off.',
+          'Ask for any adjustment before you stand up.',
+        ],
+        [
+          'Keep the cut simple, since complicated shapes show the dents from a hat more.',
+          'A barber can tell you which style suits your hair.',
+          'Ask for a shape with some texture.',
+        ],
+        [
+          'Comb the top into place while it is damp, then let it dry before the hat goes on.',
+          'Dry hair is less likely to take the shape of the hat.',
+          'Ask your barber which direction suits your hair.',
+        ],
+        [
+          'Take the hat off slowly and shake the top loose with your fingers.',
+          'A cut with some length springs back faster than a very short one.',
+          'Ask for texture on top.',
+        ],
       ],
     },
     {
       q: 'Should you keep more length on top in cold weather?',
       variants: [
-        ['It is a matter of taste.', 'Some people like extra length because it bounces back after a hat.', 'Others prefer a shorter cut that needs no effort.'],
-        ['A little extra length gives you more ways to style the cut.', 'It also gives you room to change your mind.', 'Ask your barber how much suits your hair.'],
-        ['Think about the time you have in the morning.', 'More length usually takes a little more effort.', 'Say how much time you want to spend, and ask for a shape to match.'],
-        ['Hair on top is the part a hat presses down.', 'A bit of length and some texture recover better than a very short flat top.', 'Ask your barber to compare the two for your hair.'],
-        ['If you like short hair all year, keep it short.', 'A clean neckline and clean sides do most of the work.', 'Ask for a little texture on top if you want some movement.'],
-        ['Talk it through with your barber.', 'They can see how your hair sits and tell you what works.', 'Show a photo and describe the finish.'],
+        [
+          'It depends, so think about your hat first.',
+          'More length on top helps if you wear a beanie most days, because longer hair springs back and hides dents.',
+          'Extra length does not help if you like a very short cut, since a short top needs almost no recovery.',
+          'Ask your barber how much suits your hair.',
+        ],
+        [
+          'Usually yes if you wear hats often, and usually no if you do not.',
+          'A little extra length gives you more ways to restyle the cut after a hat comes off.',
+          'Without a hat, extra length mostly adds styling time, so keep what you normally like.',
+        ],
+        [
+          'Not necessarily, because a short cut with texture also copes with a hat.',
+          'More length helps most when you like to comb the top back or to the side.',
+          'If you wear your hair very short, keep it short and focus on the neckline.',
+        ],
+        [
+          'Yes, a little extra length helps if your hair is fine and flies about in cold, dry air, since weight keeps it down.',
+          'Extra length does not help if your hair is thick, because it adds bulk under a hat.',
+          'In that case ask for the weight to be reduced instead.',
+        ],
+        [
+          'It depends on your time in the morning.',
+          'More length usually means a little more styling, so ask for extra only if you have a moment to spare.',
+          'If mornings are rushed, keep the top short and the sides tidy.',
+        ],
+        [
+          'Yes if you want options, and no if you want a cut which looks the same with or without a hat.',
+          'Some length lets you change the parting or comb the top back.',
+          'A short crop looks steady either way.',
+        ],
+        [
+          'Mostly no, if you already like your cut as it is.',
+          'A hat does not call for a new length by itself.',
+          'Add some length only if you are bored with your style or you want to try something new.',
+        ],
+        [
+          'A little extra length is a steady middle path if you are unsure.',
+          'Length cannot be put back, so the careful move is to start slightly longer.',
+          'Tell your barber you want to see how the cut sits before going shorter.',
+        ],
+      ],
+    },
+    {
+      q: 'What neckline suits a collar or a scarf?',
+      variants: [
+        [
+          'A neat, tapered neckline lies flat under a collar or a scarf.',
+          'A blunt, heavy edge tends to flip up and bunch.',
+          'Ask your barber for a neat taper at the back.',
+        ],
+        [
+          'A natural neckline, which fades softly into the neck, is a good choice for scarves.',
+          'Without a hard edge, there is nothing to rub against the fabric.',
+          'Ask your barber to blend the back gradually.',
+        ],
+        [
+          'A short, tidy neckline sits flat under a collar, whether it is squared or rounded.',
+          'Pick the shape you like and keep the hair there short.',
+          'Show a photo if you have one.',
+        ],
+        [
+          'It depends on your collar, so mention what you wear.',
+          'A high collar or a hood meets the hair at the back of the neck, and a low collar leaves the area clear.',
+          'Ask your barber to shape the back around the clothes you wear.',
+        ],
+        [
+          'A softer finish usually suits a scarf, because there is no hard line to catch.',
+          'If you wear an open collar, a sharper line looks neat.',
+          'Say which you prefer.',
+        ],
+        [
+          'Keep the back short and tidy if you wear a scarf most days.',
+          'Hair which is too long there flips and bunches against the fabric.',
+          'Ask your barber for a neat finish and look at the back in a hand mirror.',
+        ],
+        [
+          'The neckline which suits a hood is a short taper.',
+          'A hood sits right where the neckline ends.',
+          'Ask for the back to be finished neatly, so the hood lies smooth.',
+        ],
+        [
+          'A taper is a steady starting point if you are not sure.',
+          'A taper works with collars, scarves and open necks.',
+          'Your barber can adjust the shape at the next visit.',
+        ],
+      ],
+    },
+    {
+      q: 'Can a short cut still work with a hat?',
+      variants: [
+        [
+          'Yes, and a short cut often copes with a hat better than a long one, because there is less hair to flatten.',
+          'Keep the sides tidy and the neckline neat.',
+          'Ask for a little texture on top.',
+        ],
+        [
+          'Yes, a crew cut or a buzz cut sits fine under almost any hat.',
+          'The shape barely changes when the hat comes off.',
+          'Ask your barber to keep the sides even.',
+        ],
+        [
+          'Yes, as long as the sides are blended well, because a hat sits right over them.',
+          'Ask your barber to check the blend around the ears.',
+          'Look at it in the mirror from both sides.',
+        ],
+        [
+          'Usually yes, though a short top leaves little to restyle after a hat.',
+          'If that bothers you, keep a little length on top.',
+          'Tell your barber how you like your hair when the hat comes off.',
+        ],
+        [
+          'Yes, a short cut with a hat is a simple combination.',
+          'Ask for a neat neckline, since the back shows below the hat.',
+          'Choose sides which look tidy even without styling.',
+        ],
+        [
+          'Yes, and the blend matters more than the hat.',
+          'A smooth fade or taper looks tidy with or without headwear.',
+          'Ask your barber how to keep the blend tidy between visits.',
+        ],
+        [
+          'It can, but check how the hat sits on the shorter sides.',
+          'A cap sitting low on a very short cut shows its edge, so ask your barber about the height of the sides.',
+          'Bring the hat to the visit.',
+        ],
+        [
+          'Yes, if you are happy with the look when the hat is off.',
+          'Short cuts show every edge, so a neat line matters.',
+          'Ask for a tidy finish around the ears and at the back.',
+        ],
       ],
     },
   ],

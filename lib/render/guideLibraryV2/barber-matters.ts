@@ -30,90 +30,128 @@ const def: GuideDefV2 = {
   blocks: {
     intro: {
       variants: [
-        // 0: the chair is a conversation
         [
           'A haircut is a conversation as much as it is a cut.',
           'Two barbers can follow the same photo and still give you different results, because they hear the request differently.',
           'That is why finding a barber you can talk to matters as much as the tools in their hands.',
         ],
-        // 1: you will go back
         [
           'Plenty of people find a barber and then stay put.',
           'Over a few visits a barber can learn how your hair sits, how you like it styled and which parts to leave alone.',
           'So it is worth spending a little time on the choice before the first visit.',
           'Start with what you want from a cut, then look for a barber who listens.',
         ],
-        // 2: what the page can tell you
         [
           'A shop page cannot show you everything, but it can tell you the basics.',
           'Read the services, check the hours and look at where the shop is.',
           'Then think about the rest: whether the page makes it easy to ask a question, and whether the cuts it lists match what you want.',
         ],
-        // 3: habit of checking
         [
           'Picking a barber is a bit like picking a regular spot for anything you do often.',
           'You want a place that suits your cut, your schedule and the way you like to talk.',
           'Try one visit, judge it fairly and decide from there.',
         ],
-        // 4: compare
         [
           'If you are choosing between a few barbers in {place}, compare them on the same things.',
           'Look at the cuts they list, how easy they are to contact and how clear their page is.',
           'A short list of questions helps, and the first visit answers the rest.',
         ],
-        // 5: fit
         [
           'The right barber for a friend may not be the right barber for you.',
           'Hair types differ, styles differ and so does the way people like to talk in the chair.',
           'Work out what matters to you, such as a calm visit, a quick one or lots of advice, and look for that.',
+        ],
+        [
+          'Choosing a barber is a small decision that you repeat every few weeks.',
+          'A good fit makes each visit shorter, calmer and easier to describe.',
+          'Spend a few minutes on the choice now, and you save time at every visit after.',
+        ],
+        [
+          'Not every barber cuts every kind of hair the same way, and not every request suits every barber.',
+          'Think about the cut you wear most, and look for a barber whose page lists it.',
+          'If the cut you want is not listed, ask a question before you go.',
+        ],
+        [
+          'A good first visit is only the start.',
+          'The real test comes when you describe a cut and see how it is understood.',
+          'Notice whether the barber asks questions, repeats the plan and checks the sides and the back with you.',
+        ],
+        [
+          'Think about what you want from a barber before you start looking.',
+          'Some people want a quick, calm visit, and others want to talk through every detail.',
+          'Pick the style of visit you like, and compare what you read against it.',
+        ],
+        [
+          'Friends and family may suggest a barber, and that is a fine place to begin.',
+          'Check that the cuts on the page match what you wear.',
+          'Your own first visit will tell you more than any advice from someone else.',
+        ],
+        [
+          'Hair is personal, and a haircut is something you wear for a while.',
+          'That is why the choice of barber deserves a little thought.',
+          'Read the page, ask a question, and judge the first cut fairly once the hair has settled.',
         ],
       ],
     },
     points: {
       h: 'What to look for',
       variants: [
-        // 0: the page
         [
           'Look for a page that lists the cuts clearly, so you know what you can ask for.',
           'Check that the hours and the location are easy to find.',
           'See whether there is a simple way to ask a question before you go.',
           'Notice whether the page says what each cut involves.',
         ],
-        // 1: communication
         [
           'Notice how the barber asks about your cut.',
           'A good conversation starts with questions about the sides, the back and the top.',
           'Notice if the barber repeats the plan back to you before starting.',
           'Say so if you feel rushed, because a clear plan matters more than a quick one.',
         ],
-        // 2: photos
         [
           'If a page shows photos of finished cuts, look for the kind of cut you want.',
           'Check the sides, the neckline and the finish, not just the top.',
           'Remember that a photo shows one head, and your hair will behave differently.',
           'Bring your own photo and see how the barber reads it.',
         ],
-        // 3: during the visit
         [
           'Watch whether the barber looks at your hair type and how it sits before cutting.',
           'See if the barber checks with you as the cut goes on.',
           'Notice if questions get a clear answer.',
           'Look at the cut from the front, the sides and the back before you stand up.',
         ],
-        // 4: fit with you
         [
           'Think about the kind of visit you like, whether quick and calm or chatty.',
           'Choose a barber who works with the style you wear most.',
           'Pick a time and a place that fit your routine, so you can come back with ease.',
           'Give a new barber a fair first try, and a second if the first was close.',
         ],
-        // 5: ask
         [
           'Ask which length would suit your hair type.',
           'Ask how the cut will look as it grows out.',
           'Ask what to say next time to get the same cut.',
           'Ask any question you have about the cut, and listen to how it is answered.',
         ],
+      ],
+      pool: [
+        'Look for a page that lists the cuts clearly.',
+        'Check that the hours and the location are easy to find.',
+        'See whether there is a simple way to ask a question before you go.',
+        'Notice whether a barber asks about the sides, the back and the top.',
+        'Say so if you feel rushed, because a clear plan matters more than a quick cut.',
+        'Look at a cut from the front, the sides and the back before you stand up.',
+        'Bring a photo of the cut you want and see how the barber reads it.',
+        'Ask which length suits your hair type.',
+        'Ask how a cut will look as it grows out.',
+        'Think about whether you like a calm visit or a chatty one.',
+        'Give a new barber a fair first try, and a second if the first was close.',
+        'Judge a cut after the hair has settled and dried.',
+        'Pick a time and a place that fit your routine.',
+        'Notice whether your questions get a clear answer.',
+        'Choose a barber who works with the style you wear most.',
+        'Ask what to say when you want an identical cut again.',
+        'Listen for questions about your hair and how you style it.',
+        'Watch how a cut takes shape in the mirror, and speak up early.',
       ],
     },
     steps: {
@@ -133,9 +171,9 @@ const def: GuideDefV2 = {
           'Judge the cut after a few days, when the hair has settled.',
         ],
         [
-          'Start with the services page, and look for the cut you want.',
-          'Check the hours and the location pages.',
-          'Contact the shop with any question.',
+          'Look at the list of cuts on a shop page and find the one you want.',
+          'Check the hours and where the shop is.',
+          'Ask a question if anything is unclear.',
           'Sit down, tell your barber what you want, and see how the chat goes.',
           'Give feedback at the end, and say what you would like next time.',
         ],
@@ -157,19 +195,59 @@ const def: GuideDefV2 = {
           'Watch how the cut takes shape in the mirror.',
           'Decide at the end if you would sit in that chair again.',
         ],
+        [
+          'Think about the cut you wear most, and find a photo of it.',
+          'Look through a few pages and note which ones list that cut.',
+          'Send a short question and see how clearly it is answered.',
+          'Go for a first visit, and describe the cut in plain words.',
+          'Judge the result in the mirror, and again once the hair has settled.',
+        ],
+        [
+          'Decide what kind of visit you like, quick and calm or chatty.',
+          'Read the pages of two or three barbers and compare them on that.',
+          'Pick one, and tell the barber at the start what you prefer.',
+          'Say at the end how the visit felt, and what you would change.',
+        ],
+        [
+          'Read the list of cuts on a page and see which ones match your style.',
+          'Check that the hours would fit your week.',
+          'Ask any question you have, and notice how it is answered.',
+          'Sit down and describe the cut you want.',
+          'Decide at the end whether to go back.',
+        ],
+        [
+          'List the three things you want most from a haircut.',
+          'Look for a barber whose page speaks to those things.',
+          'Try a first visit with a cut you know well.',
+          'Compare the result with your list.',
+          'Stay if it matches, and try another barber if it does not.',
+        ],
+        [
+          'Ask a friend which barber they use, and why.',
+          'Look at that barber\'s page to see if it suits you.',
+          'Go for a first visit and bring a photo.',
+          'Check the cut from every side before you stand up.',
+        ],
+        [
+          'Pick a calm moment and write a few words about the cut you want.',
+          'Bring those words and a photo to the first visit.',
+          'Say them out loud before the cutting starts.',
+          'Watch the mirror as the cut takes shape.',
+          'Tell the barber what you think when it is done.',
+        ],
       ],
     },
     local: {
       h: 'Check the details',
       variants: [
         [
-          'Look for {shop} at {address} when you plan the visit.',
+          'Look for {shop} at {address}.',
           'Check the {link:hours} page before you set out.',
-          'Plan the trip to {shop} in {place} so you arrive without a rush.',
+          'Write down the cut you want before you go.',
         ],
         [
           'Read the {link:services} page to see the cuts you can ask for.',
-          'Find the way to {shop} on the {link:location} page.',
+          'Find the way to {shop}.',
           'Choose the cut first, then the time.',
         ],
         [
@@ -184,13 +262,43 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {svc:haircut} page before you decide.',
-          'Keep the {link:location} page handy for the way there.',
+          'Keep the {link:location} page handy for the way back to {shop}.',
           'Think about whether the visit fits your week.',
         ],
         [
-          'Read the {svc:fade} page if you want that cut.',
-          'Look at the {link:hours} page, then plan the trip to {shop}.',
+          'Check the {link:hours} page, then plan the trip to {shop}.',
           'Ask a question first if anything is unclear.',
+          'Write down what you want from the visit.',
+        ],
+        [
+          'Plan the trip to {shop} in {place}.',
+          'Check the {link:hours} page, so the visit fits your day.',
+          'Keep a photo of the cut you want ready.',
+        ],
+        [
+          'The {link:location} page shows the way to {shop}.',
+          'Read the {link:services} page to see which cuts match your list.',
+          'Choose the cut you want first.',
+        ],
+        [
+          'Use {phone} to ask what a cut involves.',
+          'Find the way to {shop}.',
+          'Decide whether a quick visit or a talkative one suits you.',
+        ],
+        [
+          'Read the {svc:fade} page if you want that cut.',
+          'Plan the trip to {shop} in {place}.',
+          'Bring a photo to show what you have in mind.',
+        ],
+        [
+          'Check the {link:hours} page before you choose a time.',
+          'Read the {link:contact} page if you want to ask a question first.',
+          'Say what you want in plain words.',
+        ],
+        [
+          'Once you have a short list, plan the trip to {shop} in {place}.',
+          'Read the {link:services} page to see which cuts are listed.',
+          'Ask a question before you decide.',
         ],
       ],
     },
@@ -227,6 +335,36 @@ const def: GuideDefV2 = {
           'Keep a photo of the cut you like.',
           'A regular barber can learn your hair over time.',
         ],
+        [
+          'Be specific about the sides, the back and the top, and a barber can follow your plan.',
+          'If you are unsure, bring a photo and describe what you like about it.',
+          'Ask a question whenever something is unclear.',
+        ],
+        [
+          'Give feedback calmly and in plain words.',
+          'A barber who listens will often adjust the cut on the spot.',
+          'Say thank you, and mention what you would like next time.',
+        ],
+        [
+          'A first cut is a fair test of how well you two understand each other.',
+          'Judge the cut a few days later, once the hair has settled.',
+          'If the cut is close, give a second visit a chance before you decide.',
+        ],
+        [
+          'Keep your own notes on what works: the length, the shape and the finish.',
+          'Bring those notes to every first visit with a new barber.',
+          'A short note saves a long explanation.',
+        ],
+        [
+          'Choose a barber you feel comfortable asking questions.',
+          'Comfort in the chair matters as much as the cut.',
+          'Move on without fuss if the fit is not right.',
+        ],
+        [
+          'Check the cut from the front, the sides and the back before you stand up.',
+          'Mention any adjustment while the barber is still at the chair.',
+          'A small tweak on the spot is easier than a fix later.',
+        ],
       ],
     },
   },
@@ -234,34 +372,66 @@ const def: GuideDefV2 = {
     {
       q: 'Why does the choice of barber matter?',
       variants: [
-        ['A haircut depends on how well you and your barber understand each other.', 'The same photo can give different results with different barbers.', 'A barber you can talk to makes the whole visit easier.'],
-        ['Over a few visits a barber can learn how your hair sits.', 'That makes each cut faster to describe and easier to repeat.', 'It is worth choosing with care.'],
+        ['A haircut depends on how well you and your barber understand each other, so the choice matters.', 'The same photo can give different results with different barbers.', 'A barber you can talk to makes the whole visit easier.'],
+        ['Over a few visits a barber can learn how your hair sits, which makes the choice matter.', 'That makes each cut faster to describe and easier to repeat.', 'It is worth choosing with care.'],
         ['Your barber shapes the cut, and also how the visit feels.', 'Some people like a calm visit and others like advice.', 'Look for the one that suits you.'],
-        ['The cut is only half of it.', 'The other half is the conversation before it.', 'A clear chat means fewer surprises.'],
-        ['Hair types differ, and so do requests.', 'A barber who asks questions will usually get closer to what you want.', 'That saves you from a cut you need to fix.'],
-        ['Think of it as a long-term arrangement.', 'A barber you can rely on to listen makes every later visit easier.', 'So take the first choice seriously.'],
+        ['The cut is only half of it, because the conversation before the cut counts too.', 'A clear chat means fewer surprises.', 'Choose a barber you can talk to.'],
+        ['Hair types differ, and so do requests, so the match matters.', 'A barber who asks questions will usually get closer to what you want.', 'That saves you from a cut you need to fix.'],
+        ['It matters because a barber you can rely on to listen makes every later visit easier.', 'Think of it as a long-term arrangement.', 'Take the first choice seriously.'],
+        ['The choice matters most when you want a specific shape.', 'A barber who reads your photo and your hair together can match them.', 'Ask questions and watch the answers.'],
+        ['It matters because you wear the result, and fixing a cut takes time.', 'A clear request and a listening barber avoid most problems.', 'Say what you want in plain words.'],
       ],
     },
     {
       q: 'How can you choose a barber on a first visit?',
       variants: [
-        ['Read the shop page first.', 'Look at the cuts it lists, the hours and the location.', 'Then go for a first visit and see how the chat goes.'],
+        ['Read the shop page first, and look at the cuts it lists, the hours and the location.', 'Then go for a first visit and see how the chat goes.', 'Judge the cut once the hair has settled.'],
         ['Ask a question before you book, and notice how it is answered.', 'Describe the cut you want in plain words.', 'Check the result in the mirror.'],
         ['Bring a photo and show it.', 'See if the barber asks about the sides, the back and the top.', 'Judge the cut once the hair has settled.'],
-        ['Pick a cut you know well for the first visit.', 'That makes the result easy to judge.', 'Try something new on a later visit.'],
-        ['Decide what matters to you, such as a calm visit or a quick one.', 'Compare pages on those points.', 'Go and see which one fits.'],
-        ['Listen to how the barber talks about the cut.', 'Notice whether you feel heard.', 'Decide at the end if you would come back.'],
+        ['Pick a cut you know well for the first visit, so the result is easy to judge.', 'Try something new on a later visit.', 'Stay if the conversation works.'],
+        ['Decide what matters to you, such as a calm visit or a quick one, and compare pages on that.', 'Go and see which one fits.', 'Trust how you feel at the end.'],
+        ['Listen to how the barber talks about the cut, and notice whether you feel heard.', 'Check the cut in the mirror from every side.', 'Decide at the end if you would come back.'],
+        ['Start with the cut you want and a few simple questions.', 'Notice whether the barber answers in plain words.', 'A calm, clear chat is a good sign.'],
+        ['Use the first visit as a fair trial rather than a final verdict.', 'Describe the cut, watch the mirror and give feedback.', 'Decide afterwards whether to return.'],
       ],
     },
     {
       q: 'What should you ask a new barber?',
       variants: [
-        ['Ask which length suits your hair type.', 'Ask how the cut will look as it grows out.', 'Ask how to style it at home.'],
+        ['Ask which length suits your hair type, how the cut will look as it grows out and how to style it at home.', 'Listen to how the questions are answered.', 'Write the answers down.'],
         ['Ask your barber to explain any term you do not know.', 'Ask what the cut involves before it starts.', 'Ask for a change at any point.'],
         ['Ask how often to come back for the same shape.', 'Ask what to say next time to get the same cut.', 'Ask what your barber thinks of the photo you brought.'],
-        ['A question at the start saves a fix at the end.', 'Ask how the cut will be done.', 'Ask if the plan suits your hair.'],
-        ['Ask what your barber would change about the cut.', 'Ask how long the shape will last before it needs a tidy-up.', 'Ask any question you have, and listen to the answer.'],
+        ['Start with how the cut will be done, since a question at the start saves a fix at the end.', 'Ask if the plan suits your hair.', 'Ask anything else that comes to mind.'],
+        ['Ask what your barber would change about the cut, and how long the shape will last before it needs a tidy-up.', 'Ask any question you have, and listen to the answer.', 'Keep notes for the next visit.'],
         ['Start with the question that matters most to you.', 'Ask it before you sit down.', 'Ask another as the cut goes on.'],
+        ['Ask how your hair type affects the cut.', 'Ask what to say to get the shape you want.', 'Ask what to avoid asking for.'],
+        ['Ask what a good photo looks like for your hair.', 'Ask what the cut needs to look good as it grows out.', 'Ask when to plan a tidy-up.'],
+      ],
+    },
+    {
+      q: 'Can you switch barbers if you are not happy?',
+      variants: [
+        ['Yes, you can switch barbers at any time, and plenty of people try a few before they settle.', 'Tell the barber what you did not like first, if you feel comfortable.', 'Keep a photo of the cut you want for the next try.'],
+        ['Yes, and it helps to say what went wrong before you go.', 'A clear note about length or shape lets a new barber start from the right place.', 'Give the new barber a fair first try.'],
+        ['Yes, it is your choice, and a change is easy to make.', 'Think about what was missing, such as a clear chat or a cut that matched your photo.', 'Look for that on the next shop page.'],
+        ['Usually it is worth a conversation first, because a small misunderstanding is easy to fix.', 'Say what you would like different next time.', 'Switch if the answers do not help.'],
+        ['Yes, and a fresh start can be useful.', 'Bring a photo and describe the cut in plain words.', 'See how the new barber reads it.'],
+        ['You can switch whenever the fit is not right.', 'Judge the last cut once the hair has settled before you decide.', 'Take your notes with you.'],
+        ['Yes, and there is no need to feel awkward about it.', 'Choose a barber whose page lists the cut you want.', 'Ask a question before you book.'],
+        ['Yes, you can, and a short note about what went wrong is a good start.', 'Decide whether the issue was the cut or the chat.', 'Pick the next barber with that in mind.'],
+      ],
+    },
+    {
+      q: 'How do you know if a barber listens?',
+      variants: [
+        ['A barber who listens asks about the sides, the back and the top before the cutting starts.', 'The plan gets repeated back to you.', 'Questions get clear answers.'],
+        ['Notice whether the barber looks at your photo and your hair together.', 'A listening barber checks with you as the cut goes on.', 'You feel free to speak up.'],
+        ['Look for questions about how you style your hair.', 'A barber who listens wants to know what you like and what you do not.', 'Say something early and see how it is taken.'],
+        ['Say what you want in plain words, and see whether the cut matches.', 'Ask for a small change in the middle.', 'A listening barber adjusts without fuss.'],
+        ['A barber who listens leaves time at the end for a look in the mirror.', 'Anything you want to change gets heard.', 'Tell the barber what you think.'],
+        ['The first sign is how the barber replies to your first sentence.', 'Short questions and a clear plan are good signs.', 'Rushing past your request is a sign to speak up.'],
+        ['Pay attention to how the barber handles a question.', 'A calm answer in plain words shows attention.', 'Repeat your request if it was missed.'],
+        ['You will usually know within a few minutes.', 'A barber who listens asks, checks and confirms.', 'Trust that feeling when you decide whether to come back.'],
       ],
     },
   ],

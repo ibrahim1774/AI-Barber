@@ -1,4 +1,4 @@
-// V2 guide topic `warm-weather-cuts`: cuts that suit hot weather, with no claim about any shop's town or climate.
+// V2 guide topic `warm-weather-cuts`: wordings and answers (see docs/guide-writer-brief.md)
 import type { GuideDefV2 } from '../guideLibraryV2.js';
 
 const def: GuideDefV2 = {
@@ -54,12 +54,46 @@ const def: GuideDefV2 = {
         [
           'Warm weather is a good time to try something shorter.',
           'A crew cut, a buzz cut or a short textured crop are easy to wear and easy to manage.',
-          'Visit {shop} in {place} with an idea of the length, and ask what suits the shape of your head.',
+          'Ask what suits the shape of your head, and describe the length you have in mind.',
         ],
         [
           'If you spend the day outdoors, plan a cut that keeps a clean line through wind, sun and a hat.',
           'Shorter lengths tend to hold their shape with less effort.',
           'Tell your barber how you spend your time, and the cut can be planned around it.',
+        ],
+        [
+          'Warm weather changes what you want from a haircut.',
+          'Hair over the ears and at the back of the neck feels heavy first, so the sides and the back are the place to begin.',
+          'A short back and sides with a top you can style is the usual request.',
+          'Say how short you want to go and your barber can plan the blend.',
+        ],
+        [
+          'A cut for hot days should dry fast and look fine with almost no styling.',
+          'Crew cuts, buzz cuts and short crops all fit that description.',
+          'Pick the shape which suits your head and the way you spend your days.',
+        ],
+        [
+          'A big chop is not the only way to prepare for hot weather.',
+          'A modest change, such as slightly tighter sides, can make a real difference.',
+          'Tell your barber you want to go lighter without losing your usual style.',
+          'Ask to see the length in the mirror as the cut goes on.',
+        ],
+        [
+          'Humid weather can make wavy and curly hair puff up, and straight hair lie flat.',
+          'A good cut works with the way your hair already behaves.',
+          'Describe what your hair does on a sticky day and ask for a shape to match.',
+          'A barber can adjust the length on top to suit.',
+        ],
+        [
+          'Think about a hat, a cap or a helmet before you pick a length.',
+          'Headwear flattens the top, and short sides stay tidy under it.',
+          'Say what you wear and your barber can plan the cut around it.',
+        ],
+        [
+          'A warm weather cut starts with a simple question: what bothers you on a hot day?',
+          'For some people it is hair on the neck, for others it is hair over the ears or a heavy top.',
+          'Name the spot and ask your barber to start with that area.',
+          'The rest of the cut can stay familiar.',
         ],
       ],
     },
@@ -103,6 +137,26 @@ const def: GuideDefV2 = {
           'Keep a little length on top if you are unsure.',
         ],
       ],
+      pool: [
+        'Tell your barber the cut is for warm weather and say how short you want the sides.',
+        'Ask for tighter sides and a lighter top when the days get hot.',
+        'Bring a photo of a short cut you like.',
+        'Ask for a clean neckline, since a short cut shows the back of the neck.',
+        'Choose a length you can fix with a quick comb on a busy morning.',
+        'Say if you wear a cap most days, because a cap changes where the hair sits.',
+        'Ask for a soft fade if you want a gentle change from the sides to the top.',
+        'Ask for a crew cut if you want short sides with a little length on top.',
+        'A buzz cut is the shortest option and needs almost no styling.',
+        'Describe the sides, the back and the top in plain words, one part at a time.',
+        'Ask for texture on top when straight hair feels flat and heavy in humid weather.',
+        'Ask your barber for a shape which suits wavy or curly hair in humid weather.',
+        'Start with a small change if you are not sure how short to go.',
+        'Ask which guard number was used on the sides and keep a note of the number.',
+        'Check the cut in the mirror from the front, the sides and the back before you stand up.',
+        'Think about how you spend your days outdoors before you choose a length.',
+        'Ask for the back and sides to be tapered smoothly so the shape ages gently.',
+        'Plan the next visit before you leave the chair.',
+      ],
     },
     steps: {
       h: 'How to plan it',
@@ -144,6 +198,48 @@ const def: GuideDefV2 = {
           'Describe it to your barber in plain words, one part at a time.',
           'Ask which length is the easiest to manage.',
         ],
+        [
+          'Think about where hot days bother you most, such as the neck, the ears or the forehead.',
+          'Choose a length for the sides and the back which takes care of those spots.',
+          'Decide how much length to keep on top.',
+          'Sit down and describe the three parts to your barber in plain words.',
+          'Check the cut in the mirror from the front, the sides and the back.',
+        ],
+        [
+          'Save a photo of a short cut you like.',
+          'Decide which parts of the cut you want to copy.',
+          'Show the photo when you sit down and say how short the sides should be.',
+          'Ask your barber how the shape will look as it grows out.',
+          'Plan the next visit before you leave the chair.',
+        ],
+        [
+          'Tell your barber the cut is for warm weather.',
+          'Say whether you wear a cap, a helmet or nothing at all.',
+          'Agree on the length of the sides, the back and the top.',
+          'Watch the first pass in the mirror and speak up if the length looks off.',
+          'Ask for a clean neckline as the cut wraps up.',
+        ],
+        [
+          'Look at your hair in the mirror and notice where it feels heavy.',
+          'Pick one change, such as shorter sides or a lighter top.',
+          'Say that change first when you sit down.',
+          'Add anything else you want once the first part is done.',
+          'Ask how to style the cut on a quick morning.',
+        ],
+        [
+          'Choose between a buzz cut, a crew cut and a short crop.',
+          'Find a photo of the style you picked.',
+          'Explain how you plan to wear the cut on hot days.',
+          'Ask which guard number suits the sides.',
+          'Look at the result from every side before you stand up.',
+        ],
+        [
+          'Say how long it has been since your last cut and what you want to change.',
+          'Describe the sides and the back first, since they matter most on a hot day.',
+          'Describe the top, and say how much time you want to spend styling it.',
+          'Ask your barber to blend the sides smoothly into the top.',
+          'Ask when to come back so the shape stays tidy.',
+        ],
       ],
     },
     local: {
@@ -151,8 +247,8 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Open the {svc:haircut} page before you decide.',
-          'Check the {link:hours} page before you choose a time.',
-          'Plan the trip to {shop} in {place} so you arrive without a rush.',
+          'Decide how short you want the sides before you sit down.',
+          'Plan the trip to {shop} in {place}.',
         ],
         [
           'Look at the {link:services} page to see the cuts you can ask for.',
@@ -170,14 +266,45 @@ const def: GuideDefV2 = {
           'Think about the trip home too, since a short cut feels different in the wind.',
         ],
         [
-          'Plan the trip to {shop} with a little time to spare.',
-          'Keep the {link:location} page handy for the way there.',
+          'Plan the trip to {shop} before you set out.',
+          'Check the {link:hours} page for a time that suits you.',
           'Say that the cut is for warm weather as soon as you sit down.',
         ],
         [
           'Look at the {link:hours} page and plan a visit that fits your week.',
           'Open the {svc:haircut} page before you settle on a style.',
           'Ask your barber how long the cut will hold its shape.',
+        ],
+        [
+          'Pick the length you want before the day of the visit.',
+          'Visit {shop}.',
+          'Look at the {link:hours} page to choose a time.',
+          'Say that the cut is for warm weather as soon as you sit down.',
+        ],
+        [
+          'Check the {link:hours} page, then plan the trip to {shop}.',
+          'Bring a photo of a short cut you like.',
+          'Say how the sides and the back should feel on a hot day.',
+        ],
+        [
+          'The {link:location} page shows the way to {shop}.',
+          'Choose the sides, the back and the top before you sit down.',
+          'A few plain words about length go a long way in the chair.',
+        ],
+        [
+          'Read the {svc:haircut} page, then decide how short to go.',
+          'Find the way to {shop}.',
+          'Ask your barber how the shape will look as it grows out.',
+        ],
+        [
+          'Use {phone} if you have a question about a cut for warm weather.',
+          'Once the cut is chosen, plan the trip to {shop} in {place}.',
+          'Bring a photo of the length you have in mind.',
+        ],
+        [
+          'The {link:contact} page is a good place to ask about a lighter cut.',
+          'Look for {shop} at {address}.',
+          'Mention your hat or cap when you sit down.',
         ],
       ],
     },
@@ -214,6 +341,36 @@ const def: GuideDefV2 = {
           'Ask about texture on top, and about a taper for a clean line at the sides.',
           'Check the cut in the mirror before you stand up.',
         ],
+        [
+          'A short cut shows every edge, so the neckline matters.',
+          'Ask your barber for a clean line at the back and around the ears.',
+          'Look at the back with a hand mirror before you stand up.',
+        ],
+        [
+          'Take a photo of the finished cut from the front and the side.',
+          'Show the photo at the next visit and say what to keep.',
+          'Small notes like that make the next cut easier to describe.',
+        ],
+        [
+          'Ask your barber which guard number was used on the sides.',
+          'Write the number down and name it when you come back.',
+          'That way the length stays steady from one visit to the next.',
+        ],
+        [
+          'If hot days make your hair look flat, ask for a little texture on top.',
+          'If humid days make your hair puff up, ask for a shape with a bit more weight.',
+          'Say which of the two sounds like you.',
+        ],
+        [
+          'Comb your hair into place while it is damp and let it dry in that shape.',
+          'A short cut settles quickly and needs little more.',
+          'Ask your barber which direction to comb the top.',
+        ],
+        [
+          'Hats leave marks on hair, and a short cut shows them less.',
+          'A little texture on top helps the shape spring back.',
+          'Ask your barber how the sides and the top will sit under your usual hat.',
+        ],
       ],
     },
   },
@@ -221,34 +378,236 @@ const def: GuideDefV2 = {
     {
       q: 'What kind of haircut suits warm weather?',
       variants: [
-        ['A shorter cut with tighter sides and back is the usual choice.', 'Keep some length on top if you like to style it.', 'Ask your barber what suits your hair type.'],
-        ['Look for a cut that feels light and needs little styling.', 'A crew cut, a buzz cut and a short crop are all easy to manage.', 'Pick the one that matches the length you like.'],
-        ['Think about how you spend your days.', 'If you are outdoors a lot, a shorter shape that stays tidy is easiest.', 'Tell your barber what a normal day looks like.'],
-        ['There is no one cut for everyone.', 'A good cut for warm weather is one that feels comfortable and suits your hair.', 'Show a photo and describe the length.'],
-        ['Start with what bothers you on a hot day, such as hair on your neck or around your ears.', 'Ask your barber to shorten those areas first.', 'Check the shape in the mirror before you leave.'],
-        ['Ask for a shape that is easy to wash and dry.', 'Fast mornings are easier with a cut that sits well on its own.', 'Say how much time you want to spend styling it.'],
+        [
+          'A shorter cut with tighter sides and back is the usual choice.',
+          'Keep some length on top if you like to style it.',
+          'Ask your barber what suits your hair type.',
+        ],
+        [
+          'Look for a cut that feels light and needs little styling.',
+          'A crew cut, a buzz cut and a short crop are all easy to manage.',
+          'Pick the one that matches the length you like.',
+        ],
+        [
+          'A shorter shape which stays tidy outdoors is the easiest choice.',
+          'Ask for tighter sides and a back that holds a clean line.',
+          'Tell your barber what a normal day looks like, so the length can be planned around it.',
+        ],
+        [
+          'It depends on your hair, but short sides with a light top is the usual answer.',
+          'Straight hair often likes a little texture on top, and wavy or curly hair likes room to move.',
+          'Show a photo and describe the length you want.',
+        ],
+        [
+          'Usually a cut which shortens the neck and ear areas, since those spots feel heavy first.',
+          'Ask your barber to start there and blend upward.',
+          'Check the shape in the mirror before you leave.',
+        ],
+        [
+          'A cut which is easy to wash and dry suits warm weather well.',
+          'Fast mornings are easier with a shape that sits well on its own.',
+          'Say how much time you want to spend styling.',
+        ],
+        [
+          'A crew cut, a buzz cut or a short textured crop are the three common picks.',
+          'The crew cut keeps a little length on top, the buzz cut keeps almost none and the crop sits between them.',
+          'Ask your barber which of the three matches your hair and your habits.',
+        ],
+        [
+          'Often a lighter version of your usual style is enough, so a full change is not required.',
+          'Ask for shorter sides and a slightly lighter top, and keep the parting or the shape you like.',
+          'Say what you want to keep.',
+        ],
+        [
+          'A neat neckline matters as much as the length in warm weather.',
+          'The back of the neck is on show, so ask for a clean line there.',
+          'Pair it with tidy sides and a top you can style quickly.',
+        ],
       ],
     },
     {
       q: 'How short should you go for warm weather?',
       variants: [
-        ['Go as short as you are happy with, and no shorter.', 'If you are not sure, start with a small change.', 'It is easy to take more off at the next visit.'],
-        ['Think about how your hair looks at different lengths.', 'Show your barber a photo, and ask how it will suit your hair.', 'Check the length in the mirror as the cut goes on.'],
-        ['The sides and the back are the parts that matter most for comfort.', 'Take those shorter and keep the top at a length you can style.', 'Ask your barber to taper them smoothly.'],
-        ['Say a number one guard or a number two guard if you know the guard you like.', 'If you do not, describe the length in plain words, such as short or very short.', 'Ask your barber to start longer and go shorter if you want.'],
-        ['A good rule is to choose a length you could live with even if it is a little longer than planned.', 'That leaves room for the cut to grow out.', 'Tell your barber about it.'],
-        ['Ask your barber to show the guard against your hair before cutting.', 'A barber will often do that if you ask.', 'Pick the length you like from there.'],
+        [
+          'Go as short as you are happy with, and no shorter.',
+          'If you are not sure, start with a small change.',
+          'It is easy to take more off at the next visit.',
+        ],
+        [
+          'It depends on your hair and your habits, so the answer starts with a photo.',
+          'Show your barber a short cut you like and ask how it would sit on your hair.',
+          'Check the length in the mirror as the cut goes on.',
+        ],
+        [
+          'Go shortest on the sides and the back, since those parts matter most for comfort.',
+          'Keep the top at a length you can style.',
+          'Ask your barber to taper the sides smoothly.',
+        ],
+        [
+          'A number two guard on the sides is a common short choice, and you can always go shorter.',
+          'If you do not know guard numbers, describe the length in plain words, such as short or very short.',
+          'Ask your barber to start longer and go shorter if you want.',
+        ],
+        [
+          'Pick a length you could live with even if it came out a little longer than planned.',
+          'That leaves room for the cut to grow out.',
+          'Tell your barber about your plan.',
+        ],
+        [
+          'Start longer than you think and go shorter if you like the look.',
+          'Ask your barber to show the guard against your hair before cutting.',
+          'A barber will often do that if you ask.',
+        ],
+        [
+          'Go short enough to feel lighter, but keep enough on top to style.',
+          'The sides and the back can go very short while the top keeps some length.',
+          'Say which parts matter most to you.',
+        ],
+        [
+          'For a first try, a small step is usually the right size.',
+          'Slightly shorter sides show the change without a big risk.',
+          'Take more off at the next visit if you like the feel.',
+        ],
+        [
+          'A buzz cut sits at the shortest end of the range, so choose it only if you like very short hair.',
+          'A crew cut or a short crop leaves some length on top for styling.',
+          'Ask your barber to explain the choices before you pick.',
+        ],
       ],
     },
     {
       q: 'Does a short cut need more upkeep?',
       variants: [
-        ['A short cut often needs a visit more often, because the shape shows when it grows out.', 'Ask your barber how often that is for your style.', 'Plan the next visit before you leave.'],
-        ['Styling usually takes less time with a short cut.', 'Visits tend to be more regular, so it balances out.', 'Ask your barber what rhythm suits your hair.'],
-        ['The neckline and the sides show the change first.', 'A clean edge helps a short cut stay tidy for longer.', 'Ask for a clean finish at the back of the neck.'],
-        ['It depends on the cut and on how quickly your hair grows.', 'A buzz cut can look fine for a while, and a sharp crop shows change sooner.', 'Ask your barber about your own hair.'],
-        ['Think about how much you like the shape of the cut on day one.', 'If that matters, plan visits to keep it.', 'If it does not, a softer cut is easier to live with.'],
-        ['Short cuts forgive less when the sides grow out unevenly.', 'A blend that is soft at the start tends to age better.', 'Say so if you want to stretch the time between visits.'],
+        [
+          'Usually a short cut needs visits a little more often, because the shape shows when it grows out.',
+          'Ask your barber what rhythm suits your style.',
+          'Plan the next visit before you leave.',
+        ],
+        [
+          'Yes in one way and no in another: styling takes less time, and visits tend to come more often.',
+          'The two roughly balance out.',
+          'Ask your barber what rhythm suits your hair.',
+        ],
+        [
+          'Mostly the edges need care, since the neckline and the sides show change first.',
+          'A clean edge helps a short cut stay tidy for longer.',
+          'Ask for a clean finish at the back of the neck.',
+        ],
+        [
+          'It depends on the cut and on your hair.',
+          'A buzz cut can look fine for a good while, and a sharp crop shows change sooner.',
+          'Ask your barber about your own hair.',
+        ],
+        [
+          'It depends on how much you care about the sharp shape on day one.',
+          'If the crisp look matters, plan visits to keep it.',
+          'If not, a softer cut is easier to live with.',
+        ],
+        [
+          'Usually yes, because short cuts forgive less when the sides grow out unevenly.',
+          'A blend that is soft at the start tends to age better.',
+          'Say so if you want to stretch the time between visits.',
+        ],
+        [
+          'Not always, since a softer short cut can go a long time between visits.',
+          'Ask for a gradual blend rather than a sharp step.',
+          'The shape then loosens gently as it grows out.',
+        ],
+        [
+          'A cut with some length on top needs less upkeep than a very short one.',
+          'The top can sit a bit longer before it looks untidy.',
+          'Ask your barber how your style behaves as it grows out.',
+        ],
+      ],
+    },
+    {
+      q: 'Should the sides be shorter than the top in warm weather?',
+      variants: [
+        [
+          'Usually yes, because short sides let air in while the top keeps enough length to style.',
+          'Ask for a smooth blend between the two.',
+          'Say how much difference you like.',
+        ],
+        [
+          'It depends on your style, but shorter sides are the common choice for hot days.',
+          'A very short top suits a buzz cut, and a longer top suits a crop or a side part.',
+          'Describe the look you want and ask your barber to match it.',
+        ],
+        [
+          'Not necessarily, since one even length all over works fine if you like it.',
+          'A single guard all over is simple and easy to keep.',
+          'Ask your barber which guard number gives the length you want.',
+        ],
+        [
+          'Yes, if you like to style the top, because the contrast gives the cut shape.',
+          'Short sides with a longer top also stay neat as the cut grows out.',
+          'Ask for a soft blend rather than a hard step.',
+        ],
+        [
+          'Sides a little shorter than the top is a good starting point for warm weather.',
+          'You can go tighter if you want a lighter feel.',
+          'Show a photo to make the difference clear.',
+        ],
+        [
+          'It depends on whether you like contrast, so say what you picture.',
+          'Some people like a clear step between sides and top, and others like an even length.',
+          'Ask your barber to show both options in the mirror before the cut starts.',
+        ],
+        [
+          'Yes for most styles, but keep the sides long enough to blend.',
+          'A very short side with a long top can look abrupt.',
+          'Ask for a blend in between.',
+        ],
+        [
+          'Usually yes, and the neckline should be short and neat as well.',
+          'The sides, the back and the neckline work as a set in warm weather.',
+          'Ask your barber to match all three.',
+        ],
+      ],
+    },
+    {
+      q: 'Do you need a different cut for humid days?',
+      variants: [
+        [
+          'Not always, but humid weather can change how your hair behaves, so mention it.',
+          'Wavy and curly hair tends to puff up, and straight hair tends to lie flat.',
+          'Ask for a shape which works with what your hair does.',
+        ],
+        [
+          'Often a small change is enough, such as a little less weight on top.',
+          'Lighter hair on top dries faster and sits better in sticky air.',
+          'Ask your barber how much to lighten it.',
+        ],
+        [
+          'Yes if humid days make your hair hard to manage, because a shorter cut gives it less to do.',
+          'Ask for a length you can comb into shape quickly.',
+          'Say which part gives you trouble.',
+        ],
+        [
+          'It depends on your hair type, so start by describing how your hair behaves.',
+          'Curly hair may want more room, and fine straight hair may want a little texture.',
+          'A barber can suggest a shape after seeing your hair dry.',
+        ],
+        [
+          'Not if your usual cut already works, so there is no need to change for the sake of it.',
+          'Mention the weather anyway and ask whether a tweak would help.',
+          'A small change to the length on top is often all it takes.',
+        ],
+        [
+          'Usually a lighter cut is easier on humid days.',
+          'Shorter sides and a lighter top leave less hair for the air to work on.',
+          'Ask your barber where to take weight out.',
+        ],
+        [
+          'Not a different cut as such, but one with some texture handles humid days better than a flat, even shape.',
+          'Ask for texture on top and a tidy neckline.',
+          'Check the shape in the mirror before you leave.',
+        ],
+        [
+          'Yes, if frizz bothers you, ask your barber about a shape with a little weight left on top.',
+          'Weight keeps wavy and curly hair from puffing too wide.',
+          'Ask what length works for your hair.',
+        ],
       ],
     },
   ],

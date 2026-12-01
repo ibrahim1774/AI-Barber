@@ -23,10 +23,10 @@ import { WRITTEN_TOPICS } from './guideLibraryV2/index.js';
 /** How many wordings every V2 text has. */
 export const V2_WORDINGS = 6;
 /** Whole written wordings per prose block (owner decision 2026-11-30: coherence wins over sentence mixing, so variety between sites comes from MORE whole wordings): at least this many, at most V2_MAX_WORDINGS. */
-export const V2_MIN_WORDINGS = 10;
-export const V2_MAX_WORDINGS = 16;
+export const V2_MIN_WORDINGS = 16;
+export const V2_MAX_WORDINGS = 20;
 /** Whole answers per FAQ question, questions per topic, and standalone items in a points pool. */
-export const V2_MIN_FAQ_ANSWERS = 8;
+export const V2_MIN_FAQ_ANSWERS = 12;
 export const V2_MIN_FAQ_QUESTIONS = 5;
 export const V2_MIN_POOL = 12;
 
