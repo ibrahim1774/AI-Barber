@@ -88,7 +88,7 @@ const def: GuideDefV2 = {
           'Learn them here, and the visit turns into a short, easy chat.',
         ],
         [
-          'Light, a steady pace and small passes are what make a trim come out even.',
+          'A barber trims with light pressure, a steady pace and small passes, and that is what makes a trim come out even.',
           'A barber works in that way so the length can be judged after every pass.',
           'You can help by saying early what you want and checking the mirror as the shape appears.',
         ],
@@ -192,7 +192,7 @@ const def: GuideDefV2 = {
           'Decide how short you want the beard and how sharp you want the edges.',
           'Tell your barber the length in plain words, such as short, medium or full.',
           'A barber usually combs the beard downward, so every hair lies straight and the real length shows.',
-          'A guard on the clippers sets the length, and trimmers draw the neckline and the cheek line.',
+          'Your barber sets the length with a guard on the clippers, then draws the neckline and the cheek line with trimmers.',
           'Look at the left and the right side in the mirror, and ask for any change before you stand up.',
         ],
         [
@@ -205,40 +205,40 @@ const def: GuideDefV2 = {
         [
           'A dry beard is easiest to judge, because wet hair springs back and looks longer than it is.',
           'The comb comes first, so there are no knots or twists.',
-          'The sides are trimmed first, then the chin, with the same guard throughout.',
-          'The moustache is shaped and kept clear of the lip.',
+          'Your barber trims the sides first, then the chin, with the same guard throughout.',
+          'Your barber shapes the moustache and keeps it clear of the lip.',
           'Step back and check the whole shape from the front.',
         ],
         [
           'Ask your barber to begin with a guard longer than you think you need.',
-          'One slow pass over the whole beard, with the grain, shows how much length is left.',
+          'Your barber makes one slow pass over the whole beard, with the grain, to show how much length is left.',
           'If the beard is still too long, your barber goes down one guard number and repeats the pass.',
           'Say stop when the beard looks even from the front and from each side.',
         ],
         [
-          'The neckline is set before the length, because the neckline frames the whole beard.',
-          'Picture a soft curve from just behind the ears to a point above the throat, with everything below the curve taken away.',
-          'The cheek line follows in a soft curve, and only the hair that strays below the curve is removed.',
+          'Your barber sets the neckline before the length, because the neckline frames the whole beard.',
+          'Picture a soft curve from just behind the ears to a point above the throat, with everything below the curve taken away by your barber.',
+          'The cheek line follows in a soft curve, and your barber removes only the hair that strays below the curve.',
           'The length is judged once the edges are in place.',
         ],
         [
           'Tell your barber what you like about your beard and what bothers you.',
           'A barber looks for the longest hairs and the uneven spots before a guard goes on.',
-          'Work moves from the cheeks toward the chin in small passes.',
+          'Your barber works from the cheeks toward the chin in small passes.',
           'A comb goes through the beard once more, and any gap shows up in the mirror.',
         ],
         [
           'Say whether you want a light tidy or a reshape.',
           'A barber picks a guard to match, then clips the beard in even passes with the grain.',
-          'Trimmers follow the edges lightly along the cheek line and under the jaw.',
+          'Your barber follows the edges lightly with trimmers along the cheek line and under the jaw.',
           'Brush the beard flat with a hand and look for any hair that sticks out past the line.',
           'Ask for a quick look from the side before the visit ends.',
         ],
         [
           'Bring the beard in as it is, with no tidy-up beforehand, so your barber can see the real shape.',
           'Point at the area that bothers you most, such as the chin or the cheeks.',
-          'The guard goes on, and the passes begin with the longest setting.',
-          'The edges get trimmed after the length is even.',
+          'Your barber puts the guard on and begins with the longest setting.',
+          'Your barber trims the edges once the length is even.',
           'Take a last look in the mirror and ask for anything to be adjusted.',
         ],
         [
@@ -257,7 +257,7 @@ const def: GuideDefV2 = {
         [
           'Say what has changed since your last trim, such as extra length or a patch that looks thin.',
           'A barber usually works the length across the cheeks and the chin with a guard.',
-          'Edges come next, with trimmers set along the cheek line and the neckline.',
+          'Edges come next, as your barber sets trimmers along the cheek line and the neckline.',
           'A final comb-through and a mirror check show whether the shape matches what you asked for.',
         ],
         [
@@ -269,9 +269,9 @@ const def: GuideDefV2 = {
         ],
         [
           'A barber begins by looking at the beard from the front and from each side.',
-          'The hair is combed down, and a first pass marks out the longest areas.',
-          'The cheek line and the neckline come next, drawn with trimmers.',
-          'The moustache and the sideburns are blended in.',
+          'The hair is combed down, and the barber marks out the longest areas first.',
+          'The barber draws the cheek line and the neckline next, with trimmers.',
+          'The barber blends in the moustache and the sideburns.',
           'Finally, loose hair is brushed away and you check the shape in a mirror.',
         ],
         [
@@ -285,7 +285,7 @@ const def: GuideDefV2 = {
           'Start with a photo of the beard you want, or of your own beard on a good day.',
           'Show it to your barber and point at the length and the edges you like.',
           'Your barber picks a guard and tries it on one cheek so you can judge the length.',
-          'The rest of the beard follows with that guard, and trimmers set the lines.',
+          'Your barber does the rest of the beard with that guard, and sets the lines with trimmers.',
           'Last, compare the mirror with the photo and ask for any change.',
         ],
         [
@@ -296,8 +296,8 @@ const def: GuideDefV2 = {
         [
           'Begin with the area that matters most to you, such as the chin or the cheeks, and say so.',
           'Your barber sets a guard for the cheeks and works toward the chin, keeping each pass light.',
-          'A different guard can go on for the chin if you want it longer or shorter.',
-          'Trimmers then set the lines along the cheeks and under the jaw.',
+          'Your barber can switch to a different guard for the chin if you want it longer or shorter.',
+          'Your barber then sets the lines with trimmers along the cheeks and under the jaw.',
           'At the end, hold a mirror up and check that both sides look the same.',
         ],
         [
@@ -409,7 +409,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Hair does not go back on, so slow always beats fast.',
-          'When in doubt, ask for a little more length and trim again later.',
+          'When in doubt, ask for a little more length and book a trim again later.',
           'Each visit makes it easier to describe what you want.',
         ],
         [
@@ -506,7 +506,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Ask for a guard longer than you think you need, because a barber can always go shorter on the next pass.', 'Ask which number was used, and note it for next time.', 'A longer number leaves more length, and a shorter number leaves less.'],
         ['It depends on the length you want.', 'A short beard often uses a number one or two guard, and a fuller beard uses a longer one.', 'Ask your barber which guard length was used last time.'],
-        ['One guard for the whole beard gives an even length, and two guards give shorter sides and a longer chin.', 'Say which look you want before the passes begin.', 'Guards change between passes, not in the middle of a pass.'],
+        ['One guard for the whole beard gives an even length, and two guards give shorter sides and a longer chin.', 'Say which look you want before the passes begin.', 'A barber changes guards between passes, not in the middle of a pass.'],
         ['Ask for the longest guard first and check the result in the mirror.', 'Your barber can go down one setting at a time.', 'Tell your barber to stop when the length matches the look you want.'],
         ['The guard is only a starting point, so bring a photo of the beard you want.', 'Compare the photo with the mirror after the first pass.', 'The mirror tells you when to stop.'],
         ['Ask your barber to suggest a guard, because the right one depends on your beard.', 'A barber can see how your beard sits and how the hair lies.', 'Use that suggestion as your starting point from then on.'],
@@ -522,7 +522,7 @@ const def: GuideDefV2 = {
       q: 'Should a beard be trimmed wet or dry?',
       variants: [
         ['Dry is usually easier, because the length you see is the length you get.', 'Wet hair springs back and looks longer than it is.', 'A comb goes through the dry beard first.'],
-        ['A dry trim is usually the easier choice, since it shows the real length.', 'Trimmers handle the edges on a dry beard as well.', 'Check the shape once everything is dry.'],
+        ['A dry trim is usually the easier choice, since it shows the real length.', 'A barber can use trimmers on the edges of a dry beard as well.', 'Check the shape once everything is dry.'],
         ['Usually dry, because wet hair can hide uneven spots.', 'Dry hair shows exactly where the beard needs work.', 'Wait until the beard is dry before the finishing touches.'],
         ['Dry works best for most trims, though a tangled beard may need a comb first.', 'A smooth, dry beard cuts more evenly.', 'A barber goes slowly around the chin.'],
         ['A dry beard gives a barber a clear view of the length, which is why a dry trim is common.', 'Ask your barber what they prefer for your beard.', 'Say so if you came straight from a wash.'],
@@ -539,17 +539,17 @@ const def: GuideDefV2 = {
       q: 'How can you fix an uneven beard trim?',
       variants: [
         ['Ask your barber to even out the rest to match, a little at a time, because a big move rarely helps.', 'A barber can often blend a short patch into the rest of the beard.', 'Show the spot and say what bothers you.'],
-        ['Take a photo and look at it with fresh eyes, since some uneven spots look worse in the mirror than they are.', 'If the spot still bothers you, ask your barber to look at it.', 'A light pass around the spot can blend it in.'],
+        ['Take a photo and look at it with fresh eyes, since some uneven spots look worse in the mirror than they are.', 'If the spot still bothers you, ask your barber to look at it.', 'Your barber can blend it in with a light pass around the spot.'],
         ['Ask your barber to blend the step, using a longer guard around the short patch.', 'A barber can use light passes and check the mirror often.', 'A barber stops as soon as the step disappears.'],
         ['A barber can usually blend an uneven trim, so ask for a visit rather than waiting.', 'Show the spot and say what happened.', 'Your barber may suggest a slightly shorter overall length.'],
         ['Give the hair some time if you can, because the beard keeps filling in and a patch often evens out.', 'Then ask for the edges to be tidied once the beard has settled.', 'Tell your barber which spot bothered you.'],
         ['Look at the neckline and the cheek line first, because a sharp edge makes small uneven spots less noticeable.', 'Ask your barber to set the lines before touching the length.', 'Then judge the length again.'],
         ['Ask for the whole beard to be taken to one length, which is the quickest way to hide a patch.', 'This works because every part then matches.', 'It means a shorter beard for a while, so say if you are happy with that.'],
-        ['Say what happened and ask for a blend, because a blend is the usual answer for a step in the length.', 'A barber works from the longest area toward the shortest in small passes.', 'The steps soften with each pass.'],
-        ['Tell your barber early, and the fix is usually simple.', 'A change of guard length over the patch often hides the step.', 'Ask to see the result from the front and from the side.'],
+        ['Say what happened and ask for a blend, because a blend is the usual answer for a step in the length.', 'A barber works from the longest area toward the shortest in small passes.', 'Each pass from your barber softens the step.'],
+        ['Tell your barber early, and the fix is usually simple.', 'A barber can change the guard length over the patch, which often hides the step.', 'Ask to see the result from the front and from the side.'],
         ['Start by telling your barber, because an uneven spot can often be blended rather than redone.', 'A barber can take the longer areas down to match the short one, in small steps.', 'Show the spot in the mirror and say what bothers you.'],
         ['Wait until the hair has settled before you judge it, because a fresh trim can look more uneven than it is.', 'Brush the beard, look from the front and from both sides, and note any spot that still stands out.', 'Then ask your barber to look at that spot.'],
-        ['Point out whether the uneven spot is too short or too long, because the fix is different for each.', 'A short spot calls for the hair around it to be blended down to it.', 'A long spot is simply taken down to match.', 'Say which one you see.'],
+        ['Point out whether the uneven spot is too short or too long, because the fix is different for each.', 'A short spot calls for your barber to blend the hair around it down to it.', 'A long spot is simply taken down to match.', 'Say which one you see.'],
       ],
     },
     {

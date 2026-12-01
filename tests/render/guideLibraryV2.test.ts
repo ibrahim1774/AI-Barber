@@ -74,6 +74,7 @@ describe('the real V2 library', () => {
       if (!g) continue;
       out[`${id}.meta`] = hash({ titles: g.titles, blurbs: g.blurbs, descriptions: g.descriptions, when: g.when ?? null, allow: g.allow, allowTools: g.allowTools ?? null, svcGuides: g.svcGuides ?? null });
       for (const [b, blk] of Object.entries(g.blocks)) blk?.variants.forEach((v, i) => { out[`${id}.${b}#${i}`] = hash(v); });
+      for (const [b, blk] of Object.entries(g.blocks)) (blk?.pool ?? []).forEach((t, i) => { out[`${id}.${b}.pool#${i}`] = hash(t); });
       (g.faq ?? []).forEach((f, i) => { out[`${id}.faq${i}.q`] = hash(f.q); f.variants.forEach((v, j) => { out[`${id}.faq${i}#${j}`] = hash(v); }); });
     }
     return out;

@@ -807,7 +807,7 @@ const def: GuideDefV2 = {
           "Ask your barber to keep the sides even."
         ],
         [
-          "Yes, as long as the sides are blended well, because a hat sits right over them.",
+          "Yes, as long as your barber blends the sides well, because a hat sits right over them.",
           "Ask your barber to check the blend around the ears.",
           "Look at it in the mirror from both sides."
         ],

@@ -60,7 +60,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Think of a shave as a short routine with a few clear stages.',
-          'The hair is softened with warmth, covered, shaved in slow strokes and checked.',
+          'Your barber softens the hair with warmth, covers it with lather, shaves in slow strokes and checks.',
           'You only need to talk at the start and at the end.',
         ],
         [
@@ -110,7 +110,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Your barber is watching more than the razor during a shave.',
-          'The way the hair lies, the shape of the jaw and the places where a pass needs extra care all guide the work.',
+          'The way the hair lies, the shape of the jaw and the spots that need extra care all guide the work of your barber.',
           'You help most by saying how close you want the finish and where you care about it most.',
         ],
         [
@@ -124,8 +124,8 @@ const def: GuideDefV2 = {
           'Read them once, and you will know what each pause in the chair means.',
         ],
         [
-          'A beard that is being shaved off needs a different plan from a beard that is only being shaped.',
-          'Long hair is usually trimmed down first, then lathered and shaved.',
+          'Shaving a beard off is a different job for your barber than shaping it.',
+          'A barber usually trims long hair down first, then lathers and shaves.',
           'Tell your barber your plan and how long the hair is, so the order of work is clear.',
         ],
       ],
@@ -196,34 +196,34 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Your barber starts with a warm towel over the face to soften the hair.',
-          'A thick lather goes on next, applied with a brush in small circles.',
-          'The razor follows in slow, even strokes, with the grain first.',
+          'Your barber applies a thick lather next, with a brush in small circles.',
+          'Then the barber shaves in slow, even strokes, with the grain first.',
           'A final check in the mirror shows whether any spots need a second pass.',
         ],
         [
           'You sit back as the chair tilts, so your barber can get at the jaw and the neck.',
-          'The hair is warmed and covered with lather.',
-          'The first pass goes with the grain, and a second pass goes across it for a closer finish if you ask.',
+          'Your barber warms the hair and covers it with lather.',
+          'Your barber makes the first pass with the grain, and a second pass across it for a closer finish if you ask.',
           'Your barber looks over the edges and tidies any last spots.',
           'A damp towel often ends the visit.',
         ],
         [
           'The barber begins by checking your beard and asking what you want.',
-          'Warm towels and lather come next, which soften the hair before the razor touches it.',
-          'The razor works in short, careful strokes, section by section.',
+          'Your barber puts on warm towels and lather next, which soften the hair before the razor touches it.',
+          'Your barber shaves in short, careful strokes, section by section.',
           'The edges and neckline get the last attention, so the outline gets a clean finish.',
         ],
         [
           'Tell your barber the finish you want, whether it is a full shave or a shaped edge.',
-          'The face is warmed and covered with lather, so the razor glides.',
+          'Your barber warms the face and covers it with lather, so the razor glides.',
           'The barber works in small sections and wipes the blade often.',
           'You get a mirror check at the end, and a chance to ask for another pass.',
         ],
         [
           'First comes the chat about what you want.',
-          'Then a hot towel, a brush and plenty of lather.',
-          'Then the razor, in slow strokes that follow the grain.',
-          'Then a last look at the whole shape, with a second pass where you ask for one.',
+          'Then your barber uses a hot towel, a brush and plenty of lather.',
+          'Then your barber shaves in slow strokes that follow the grain.',
+          'Then a last look at the whole shape, with a second pass from your barber where you ask for one.',
         ],
         [
           'A shave is built in layers: warm, lather, razor, check.',
@@ -234,46 +234,46 @@ const def: GuideDefV2 = {
         [
           'Say what you want, and ask your barber to explain anything you are unsure about.',
           'The chair goes back, and a hot towel rests on the face for a while.',
-          'A brush spreads the lather over the area to be shaved.',
+          'Your barber spreads the lather with a brush over the area to be shaved.',
           'The razor moves in short, steady strokes, and the barber stretches the area flat as it goes.',
           'A cool towel and a look in the mirror finish the visit.',
         ],
         [
           'Choose the finish before you sit down: full, light or edges only.',
           'Tell your barber, and ask which areas will be done first.',
-          'The towel and lather go on, and the first pass follows the direction the hair lies.',
-          'A second pass across the grain is added only if you ask for a closer finish.',
+          'Your barber puts the towel and lather on, and the first pass follows the direction the hair lies.',
+          'Your barber adds a second pass across the grain only if you ask for a closer finish.',
         ],
         [
           'Settle in and let your barber check the hair and the shape.',
           'A warm towel goes over the lower face and the neck.',
-          'Lather goes on in an even layer.',
-          'The razor shapes the outline first, then the cheeks and the neck.',
+          'Your barber puts the lather on in an even layer.',
+          'Your barber shapes the outline first, then the cheeks and the neck.',
           'Look at the result in the mirror and ask for changes before you stand up.',
         ],
         [
           'Mention how long it has been since your last shave.',
           'A barber usually tilts the chair back and warms the hair with a towel.',
-          'Lather and the razor follow in small sections, with plenty of pauses to check the work.',
+          'Your barber works in small sections, with plenty of pauses to check the work.',
           'A quick wipe and a look at the edges close the job.',
         ],
         [
           'Check in with your barber about the finish you picked.',
           'The towel comes first, because warm hair is easier to cut cleanly.',
-          'After the towel, lather is brushed on and the razor starts at the cheeks.',
+          'After the towel, your barber brushes on the lather and starts at the cheeks.',
           'The neck and the edges are shaped once the cheeks are done.',
           'You see the result in the mirror and say if any spot needs another pass.',
         ],
         [
           'Sit down and say which areas you want shaved, such as the cheeks, the neck or the whole face.',
           'A barber warms the hair, spreads lather and begins the first pass.',
-          'The razor moves with the grain over the cheeks and the neck, a small area at a time.',
+          'Your barber moves the razor with the grain over the cheeks and the neck, a small area at a time.',
           'Ask for an extra pass on any spot you want closer, and look at the result in the mirror.',
         ],
         [
           'Your barber starts by looking at the hair and asking how close you want the finish.',
-          'If the hair is long, clippers take it down first, so the razor has less to do.',
-          'A warm towel and a layer of lather follow, and then the razor works in short strokes.',
+          'If the hair is long, your barber takes it down with clippers first, so the razor has less to do.',
+          'A warm towel and a layer of lather follow, and then your barber shaves in short strokes.',
           'At the end, a damp towel and a mirror check tell you how it went.',
         ],
         [
@@ -285,27 +285,27 @@ const def: GuideDefV2 = {
         ],
         [
           'A barber begins with the cheeks, where the hair usually lies in a steady direction.',
-          'The jaw comes next, and a spare hand holds the area flat so the razor moves evenly.',
+          'The jaw comes next, and your barber holds the area flat with a spare hand so the razor moves evenly.',
           'The neck follows, taken slowly because the hair there lies in several ways.',
           'The edges around the ears and the neckline are shaped once the main areas are done.',
           'Finally, a damp towel goes over the face and you look at the result in the mirror.',
         ],
         [
           'Show your barber the length of the hair as it is, and say whether you want it all off.',
-          'Long hair is trimmed down with clippers before anything else.',
-          'A warm towel softens what is left, and lather goes on in an even layer.',
-          'The razor then follows the grain in slow strokes, one area at a time.',
+          'Your barber trims long hair down with clippers before anything else.',
+          'A warm towel softens what is left, and your barber puts on lather in an even layer.',
+          'The barber then follows the grain with the razor in slow strokes, one area at a time.',
           'At the end, look at the finish in the mirror and ask for a second pass where you want more.',
         ],
         [
           'Tell your barber the finish you want, such as smooth, light or shaped.',
-          'The towel, the lather and the razor follow in that order, with a pause to check after each pass.',
+          'Your barber uses the towel, the lather and the razor in that order, with a pause to check after each pass.',
           'Finish by asking for a look in the mirror and a change to any spot you want closer.',
         ],
         [
           'Take a moment to settle in the chair and let your barber look at the hair and the shape.',
           'The chair goes back, and a hot towel covers the lower face for a short while.',
-          'A brush works the lather in until the hair stands up softly.',
+          'Your barber works the lather in with a brush until the hair stands up softly.',
           'Short razor strokes follow, and the barber wipes the blade between passes.',
           'A last damp towel and a look at the edges close the visit.',
         ],
@@ -418,7 +418,7 @@ const def: GuideDefV2 = {
         [
           'The barber leads, and you can still ask for changes.',
           'If you want a closer finish, say so after the first pass.',
-          'It is easier to add a pass than to undo one.',
+          'It is easier for your barber to add a pass than to undo one.',
         ],
         [
           'Warm towels and lather are part of the method, not an optional extra.',
@@ -508,13 +508,13 @@ const def: GuideDefV2 = {
       q: 'What happens during a barber shave?',
       variants: [
         [
-          'A warm towel softens the hair, then lather goes on, and the razor follows in slow strokes, one section at a time.',
+          'A warm towel softens the hair, then your barber puts on lather and shaves in slow strokes, one section at a time.',
           'The barber checks the finish in the mirror at the end.',
           'You mostly sit back and relax.',
         ],
         [
           'The barber starts with a chat about the finish you want.',
-          'Then come the warm towel, the lather and the razor.',
+          'Then your barber uses the warm towel, the lather and the razor.',
           'A second pass is possible if you ask for a closer result.',
         ],
         [
@@ -538,8 +538,8 @@ const def: GuideDefV2 = {
           'A barber usually explains as the work goes on.',
         ],
         [
-          'The chair tilts back, a hot towel goes on and a brush spreads the lather.',
-          'The razor then moves in short, careful strokes.',
+          'The chair tilts back, your barber puts a hot towel on and spreads the lather with a brush.',
+          'The barber then shaves in short, careful strokes.',
           'A mirror check and a damp towel end the visit.',
         ],
         [
@@ -549,12 +549,12 @@ const def: GuideDefV2 = {
         ],
         [
           'The visit moves through four stages: warmth, lather, razor and a final look.',
-          'A warm towel softens the hair, a brush spreads the lather, and the razor follows in short strokes.',
+          'A warm towel softens the hair, your barber spreads the lather with a brush, and the razor follows in short strokes.',
           'You can ask for another pass at the end.',
         ],
         [
           'Your barber talks through the finish with you, then warms the area with a towel and covers it in lather.',
-          'The razor works in small sections, and the blade is wiped often.',
+          'Your barber works in small sections and wipes the blade often.',
           'A damp towel and a mirror check close the visit.',
         ],
         [
@@ -709,7 +709,7 @@ const def: GuideDefV2 = {
         ],
         [
           'It takes longer than a quick shave, and the exact time depends on the finish and the area.',
-          'A full face takes longer than a neckline, and a second pass adds time.',
+          'A full face takes longer than a neckline, and a second pass from your barber adds time.',
           'Allow extra time so nothing is rushed.',
         ],
         [
@@ -734,7 +734,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A full shave takes longer than a shaped edge, so the time depends on which you want.',
-          'A second pass adds a little time and a closer finish.',
+          'A second pass from your barber adds a little time and a closer finish.',
           'Speak up if you need to leave at a set time.',
         ],
         [
@@ -749,7 +749,7 @@ const def: GuideDefV2 = {
         ],
         [
           'It takes longer than a quick shave, and the time depends on three things: the area, the finish and how long the hair is.',
-          'A full face with a second pass takes longest, and a neckline takes least.',
+          'A full face with a second pass from your barber takes longest, and a neckline takes least.',
           'Say how much time you have so your barber can plan.',
         ],
         [
@@ -784,7 +784,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Start with how close you want the finish.',
-          'A close finish takes extra passes, and a light one takes fewer.',
+          'A close finish means extra passes for your barber, and a light one needs fewer.',
           'Say it in your own words.',
         ],
         [

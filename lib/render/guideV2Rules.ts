@@ -62,7 +62,9 @@ const RULES: { id: string; re: RegExp }[] = [
   // The reader operating a tool with a task verb in any phrasing ("Tidy the neckline with a small pair of trimmers", "Even out the cheek line with a beard trimmer")
   { id: 'R3e', re: /\b(?:tidy|tidying|even|evening|neaten|fix|fixing|shape|shaping|touch up|clean up|remove|removing|shorten|define|sharpen|smooth|trim|trimming|cut|cutting|shave|shaving|clip|clipping|edge|edging|taper|tapering|fade|fading|blend|blending)\b[^.?]*\b(?:with|using|use|via)\s+(?:a|an|the|your|some|any|small|short)\s+(?:[\w-]+\s+){0,3}(?:pair\s+of\s+)?(?:clippers?|trimmers?|razors?|scissors|shears)\b|\b(?:with|using)\s+(?:your|a|an|the|some)\s+(?:[\w-]+\s+){0,3}(?:pair\s+of\s+)?(?:clippers?|trimmers?|razors?|scissors|shears)\s+(?:at|when|if|once|to)\b/i },
   // The reader as the one cutting: an imperative cutting verb, "shorten it", "light passes", "a longer guard can blend". Only a sentence that names the barber as the one acting may use these.
-  { id: 'R3f', re: /^(?:trim|shorten|blend|cut|clip)\s+(?:the|your|it|them|a|any|more|some|off|down|when|once|if|as)\b|^shave\s+(?:the|your|it)\b|^stop (?:when|once|as soon as) (?:the|your) (?:length|beard|cut|trim|guard|step)\b|,\s*(?:shorten|trim|blend|cut|clip|shave|even out|tidy up|neaten)\s+(?:it|them|the\s+\w+)\b|\b(?:light|slow|gentle|careful)\s+passes?\b|\b(?:longer|shorter|smaller|bigger)\s+guard\b[^.?]*\b(?:can|will|to)\s+(?:blend|even|fix|hide|soften)/i },
+  { id: 'R3f', re: /^(?:trim|shorten|blend|cut|clip)\s+(?:the|your|it|them|a|any|more|some|off|down|when|once|if|as)\b|^shave\s+(?:the|your|it)\b|^stop (?:when|once|as soon as) (?:the|your) (?:length|beard|cut|trim|guard|step)\b|,\s*(?:shorten|trim|blend|cut|clip|shave|even out|tidy up|neaten)\s+(?:it|them|the\s+\w+)\b|\b(?:longer|shorter|smaller|bigger)\s+guard\b[^.?]*\b(?:can|will|to)\s+(?:blend|even|fix|hide|soften)|^stop (?:when|once|as soon as) (?:the|it|they|you)\s+(?:\w+\s+){0,3}(?:join|length|blend|lines?|edges?|cut|trim|beard|guard|step|shape|fade|finish|outline|taper|look)\b|^(?:pick|choose|begin with|start with|use|try|take|go with|select|switch to)\s+(?:a|an|the|your)\s+(?:[\w-]+\s+){0,3}guards?\b|\bwork(?:s|ing)?\s+(?:at|up|down|across|along|around)\s+the\b|\bwork(?:s|ing)?\s+(?:up|down)\b|\b(?:is|are|gets?|been|being)\s+(?:trimmed|blended|shaved|clipped|tapered|faded)\b/i },
+  // A pass of the tool with nobody named and nothing asked or watched ("A light pass around the spot can blend it in."): the barber is the one who makes it.
+  { id: 'R3g', re: /\b(?:first|second|third|last|final|another|extra|slow|light|quick|small|short|gentle|careful|single|each|few|a|one|the)\s+pass(?:es)?\b(?!\s+on\b)/i },
 ];
 
 // The only sentences that may name the shop: a navigation phrase, an optional leading clause ("Once the cut is chosen, ...") and an optional plain place / route tail. Anything after it is a claim.
@@ -120,7 +122,8 @@ export function guideV2CopyProblems(text: string, opts: { allow?: readonly Vocab
   if (/[{}]/.test(bare)) out.push('token: stray brace');
   if (!bare.trim()) out.push('empty');
   for (const { id, re } of RULES) {
-    if ((id === 'R3e' || id === 'R3f') && /\b(?:barbers?|stylists?)\b/i.test(bare)) continue; // what a barber does with a tool is fine; the reader doing it is not
+    if ((id === 'R3e' || id === 'R3f' || id === 'R3g') && /\b(?:barbers?|stylists?)\b/i.test(bare)) continue;
+    if (id === 'R3g' && /\b(?:ask|say|tell|check|watch|look|compare|speak|expect|see|agree|mention|request|want|razor|grain|walk|comb|dryer|fingers|brush|aftercare|mirror)\b/i.test(bare)) continue; // what a barber does with a tool is fine; the reader doing it is not
     const m = re.exec(bare); if (m) out.push(`${id}: ${m[0].trim()}`);
   }
   // A sentence that names the shop may only be a fixed NAVIGATION sentence (plan the trip to {shop}, find the way to {shop}, visit, read about, check the hours / location page): anything else

@@ -46,7 +46,7 @@ const def: GuideDefV2 = {
         [
           'A clear request covers the sides, the back, the top and the finish.',
           'The finish is the neckline, the edge around the ears and the edge at the front.',
-          'Say each part in turn, and ask your barber to repeat the cut back to you.',
+          'Say each part in turn, and ask your barber to repeat your request back to you.',
           'Treat this page as a checklist before you sit down in the chair.',
         ],
         [
@@ -123,7 +123,7 @@ const def: GuideDefV2 = {
           'Stand at your own mirror and note what you like about your current cut.',
           'Write down what you want to change.',
           'Show your barber the note, or read it out.',
-          'Ask your barber to say the cut back in their own words.',
+          'Ask your barber to say back what you asked for, in their own words.',
         ],
         [
           'Begin with the part that matters most to you.',
@@ -193,7 +193,7 @@ const def: GuideDefV2 = {
         [
           'Bring a photo and a few plain sentences.',
           'Say the sides, the back and the top, in that order.',
-          'Ask your barber to say the cut back before the cutting starts.',
+          'Ask your barber to say back what you asked for before the cutting starts.',
         ],
         [
           'Words for length mean different things on different heads, so point to a spot when you can.',
@@ -228,7 +228,7 @@ const def: GuideDefV2 = {
       q: 'What should you say when you ask for a haircut?',
       variants: [
         ['Give the length for the sides, the back and the top.', 'Say how you want the neckline finished.', 'Mention how you style your hair.'],
-        ['Start with the cut you want, then add the details.', 'Use plain words for length, and show a photo if you have one.', 'Ask your barber to repeat the cut back to you before the cutting starts.'],
+        ['Start with the cut you want, then add the details.', 'Use plain words for length, and show a photo if you have one.', 'Ask your barber to read your request back to you before the cutting starts.'],
         ['Keep the request short and specific, because a clear request is easy to follow.', 'Name each part of the cut and the length you want there.', 'Add one line about how you style your hair.'],
         ['Begin with what you like about your current cut.', 'Then say what you would change, and by how much.', 'If you are unsure about the length, ask for advice.'],
         ['Say it in parts: the sides, the back and the top.', 'Say one thing about each.', 'Finish by saying how the neckline and the edge around the ears should look.'],
@@ -429,7 +429,7 @@ def.blocks.tip!.variants.push(
 );
 def.faq![0].variants.push(
   ['Say the cut you have in mind, then give the length for each part.', 'Add how you style your hair, and mention the finish at the neckline.', 'Show a photo to back up the words.'],
-  ['Keep it to a few clear sentences.', 'Cover the sides, the back, the top and the neckline.', 'Ask your barber to repeat the cut back before the cutting starts.'],
+  ['Keep it to a few clear sentences.', 'Cover the sides, the back, the top and the neckline.', 'Ask your barber to say your request back before the cutting starts.'],
 );
 def.faq![1].variants.push(
   ['Yes, bring a photo if you can, and add plain words for the length.', 'A photo is most useful next to a short note about what you like in it.', 'If the hair is different from yours, say so.'],
@@ -512,7 +512,7 @@ def.blocks.steps!.variants.push(
     'Choose one photo that shows the shape you like.',
     'Write one line for the sides, one for the back and one for the top.',
     'Show the photo and read the lines when you sit down.',
-    'Ask your barber to repeat the cut back to you before the cutting starts.',
+    'Ask your barber to repeat your request back to you before the cutting starts.',
     'Look at the cut in the mirror when it is done, and ask for any small change.',
   ],
   [

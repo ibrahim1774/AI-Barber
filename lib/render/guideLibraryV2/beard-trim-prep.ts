@@ -834,7 +834,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A little, and the shape you want matters just as much.',
-          'If the gap between your beard and your goal is small, one pass may be enough.',
+          'If the gap between your beard and your goal is small, your barber may need only one pass.',
           'If it is big, your barber may work in stages.',
           'Ask how the change breaks down.',
         ],

@@ -585,7 +585,7 @@ const def: GuideDefV2 = {
         ["A barber who listens repeats your plan in a few words and asks about anything unclear.", "Watch whether the questions are about your hair and your routine.", "Notice if the cut follows what you said."],
         ["Look at what happens when you ask for a change in the middle of the cut.", "A listening barber pauses, checks the mirror with you and adjusts.", "A barber who carries on without a word may have missed it."],
         ['The signs are small: eye contact in the mirror, a nod at a photo and a question about the sides.', 'Those signs show a barber who is listening.', "Speak up early if you do not see them."],
-        ["You can tell by the questions the barber asks before the clippers come out.", "Questions about length, style and routine show that the barber wants the full picture.", 'Answer clearly and see whether the next step from the barber matches your words.'],
+        ["You can tell by the questions the barber asks before the clippers come out.", "Questions about length, style and routine show that the barber wants the full picture.", 'Answer clearly and watch whether what the barber does next matches your words.'],
       ],
     },
   ],

@@ -192,7 +192,7 @@ const def: GuideDefV2 = {
           'Describe the hairline in a few plain words: straight, rounded or natural.',
           'Keep still while the hairline is outlined.',
           'Tell your barber if a temple looks higher than the other.',
-          'Confirm the neckline shape before the trimmers go there.',
+          'Confirm the neckline shape before your barber trims there.',
         ],
         [
           'Look in the mirror and decide which edge bothers you most.',
@@ -253,7 +253,7 @@ const def: GuideDefV2 = {
         [
           'Ask your barber to explain the shape that suits your hairline.',
           'Choose between straight, rounded and natural for the front.',
-          'Stay relaxed while the trimmers work along the edge.',
+          'Stay relaxed while your barber trims along the edge.',
           'Check that both temples sit at the same height.',
           'Confirm the neckline shape before you stand up.',
         ],

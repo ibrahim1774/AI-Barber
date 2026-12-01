@@ -142,7 +142,7 @@ const def: GuideDefV2 = {
           'Bring a short list of what you saw to your next visit.',
         ],
         [
-          'Choose a guard that matches the length you want, and say if you would rather start longer.',
+          'Tell your barber the guard that matches the length you want, and say if you would rather start longer.',
           'A number two guard leaves a little length, and a number four guard leaves more.',
           'Ask your barber which size suits your hair.',
           'Write the number down so you can ask for the same cut again.',
@@ -225,7 +225,7 @@ const def: GuideDefV2 = {
           'Look for the lines where two lengths meet, since that is where uneven spots show.',
           'Ask your barber how that line was blended.',
           'Comb the hair away from the line and check again.',
-          'Stop when the join looks soft and even, then ask what to say next time.',
+          'Ask your barber to stop when the join looks soft and even, then ask what to say next time.',
         ],
         [
           'Before the visit, look at your current cut in good light and note which part has softened.',
@@ -486,7 +486,7 @@ const def: GuideDefV2 = {
         [
           'Going shorter is always possible, and going longer is not.',
           'Keep that in mind when you choose a guard.',
-          'Ask for the longer guard first, then work down.',
+          'Ask your barber for the longer guard first, then to work down.',
         ],
         [
           'A barber often finishes a clipper cut with a comb and a small trim for the details.',
@@ -516,23 +516,23 @@ const def: GuideDefV2 = {
           'Ask to see the difference on a small patch at the back before you commit.',
         ],
         [
-          'Pick the guard closest to the length you want, and ask to go one size longer for the first pass.',
+          'Ask for the guard closest to the length you want, and ask your barber to go one size longer for the first pass.',
           'That leaves room to adjust.',
           'Adjust after you see the result in the mirror.',
         ],
         [
-          'Pick the guard from your last cut if you liked the length.',
+          'Ask for the guard from your last cut if you liked the length.',
           'Ask your barber which guard was used, and write the number down.',
           'Use that number as a starting point next time.',
         ],
         [
-          'Pick a longer guard, because longer guards are more forgiving.',
-          'Shorter guards show every small slip.',
-          'Ask to work up to the short length in a few steps.',
+          'Ask your barber for a longer guard first, because longer guards are more forgiving.',
+          'A barber using a shorter guard has less room for a small slip.',
+          'Ask your barber to work up to the short length in a few steps.',
         ],
         [
-          'Begin with a longer guard than you think you need, and work at the back first, since it is the part you see least.',
-          'Ask for a guard on the back first, and then the same guard on the sides.',
+          'Ask your barber to begin with a longer guard than you think you need, and to work at the back first, since it is the part you see least.',
+          'Ask for the same guard on the sides once the back looks right.',
           'Look at the match in the mirror.',
         ],
         [
@@ -572,7 +572,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'A barber uses a shorter guard below the line and a longer guard above it.',
-          'The clippers are flicked out as they move up through the join.',
+          'A barber flicks the clippers out as they move up through the join.',
           'Check from a few angles, and ask for more blending until it looks soft.',
         ],
         [
@@ -592,12 +592,12 @@ const def: GuideDefV2 = {
         ],
         [
           'A barber blends with light pressure and short strokes, so the line between two lengths softens.',
-          'Small passes work better than one long pass.',
+          'A barber gets better results with small passes than with one long pass.',
           'Say when the line disappears and you are happy.',
         ],
         [
           'A barber softens a harsh join with another pass using a longer guard.',
-          'Small passes are easy to repeat until the join looks right.',
+          'A barber can repeat small passes until the join looks right.',
           'Ask for another pass if you can still see a line.',
         ],
         [
@@ -817,7 +817,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Look at the lines where two lengths meet, in good light.',
-          'A soft join means the blend is good, and a hard step means it needs another pass.',
+          'A soft join means the blend is good, and a hard step means your barber needs another pass.',
           'Ask for that pass before you stand up.',
         ],
         [

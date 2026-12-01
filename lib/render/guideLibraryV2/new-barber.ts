@@ -224,7 +224,7 @@ const def: GuideDefV2 = {
           'Arrive knowing what you want, and say it in a few short sentences.',
           'Ask what your barber suggests.',
           'Decide which parts of the suggestion to keep.',
-          'Confirm the new version before the cutting starts.',
+          'Confirm the changed request before the cutting starts.',
         ],
         [
           'Look at your hair in the mirror, and note what you like and what bugs you.',

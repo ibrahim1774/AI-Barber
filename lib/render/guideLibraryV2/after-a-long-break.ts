@@ -412,7 +412,7 @@ const def: GuideDefV2 = {
         [
           'Say plainly that it has been a long gap.',
           'Start with the cut you want, then fill in the details.',
-          'Ask your barber to repeat the cut back to you.',
+          'Ask your barber to say back what you asked for.',
         ],
         [
           'A big change is easy to start and hard to undo, so describe it with care.',

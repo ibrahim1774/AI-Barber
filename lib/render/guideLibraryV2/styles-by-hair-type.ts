@@ -461,7 +461,7 @@ const def: GuideDefV2 = {
         [
           'Hair type is only one part of a good cut, and the shape of your head and your routine matter too.',
           'Tell your barber about all three.',
-          'Ask which of the three to adjust first.',
+          'Ask your barber which of the three to adjust first.',
         ],
         [
           'Words travel better than style names, so describe the shape you want.',

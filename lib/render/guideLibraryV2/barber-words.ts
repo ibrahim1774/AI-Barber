@@ -288,7 +288,7 @@ const def: GuideDefV2 = {
         [
           'A word can mean a slightly different thing from one barber to the next.',
           'Go over the cut in plain terms before the cutting starts.',
-          'Ask your barber to repeat the cut back to you.',
+          'Ask your barber to repeat your request back to you.',
         ],
         [
           'A photo and a word work well together, because each backs up the other.',
@@ -458,7 +458,7 @@ const def: GuideDefV2 = {
           'Show a photo to explain how much of the outline you want shaped.',
         ],
         [
-          'A line-up is the edge work along the hairline, and you may also hear it called a shape-up or an edge-up.',
+          'A line-up is the edge work a barber does along the hairline, and you may also hear it called a shape-up or an edge-up.',
           'The job is the same whatever the word: to define the edges.',
           'Ask your barber which word they use, and use it too.',
         ],
@@ -513,7 +513,7 @@ const def: GuideDefV2 = {
       q: 'What does a guard number mean?',
       variants: [
         [
-          'A guard clips onto the clippers and sets how much hair is left after each pass.',
+          'A guard clips onto the clippers a barber uses and sets how much hair is left.',
           'A bigger number means more length, and a smaller number means less.',
           'If you do not know the number, say the length in plain words.',
         ],

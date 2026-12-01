@@ -630,10 +630,10 @@ const seenOnPage = (page: PageState | undefined, extra: readonly SentenceKey[], 
  */
 function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void, page?: PageState, opts: { min?: number; firstRequired?: boolean; question?: string } = {}): Seg[][] {
   if (!variants.length) return [];
-  // The owner's pick is honoured as it is: a picked wording prints even when some of its sentences had to go.
+  // The owner's pick is honoured as it is: the picked wording alone prints even when some of its sentences had to go (same validity as guideVariant: a whole number below the count and within G2_PICK_CAP).
   const pk = readPick(d, `g2.${key}`);
-  const min = pk !== null && Number.isInteger(pk) && pk >= 0 && pk < variants.length ? 1 : opts.min ?? 1;
-  let best: { out: Seg[][]; used: string[] } | null = null;
+  const picked = pk !== null && Number.isInteger(pk) && pk >= 0 && pk < variants.length && pk <= G2_PICK_CAP ? pk : -1;
+  let best: { out: Seg[][]; used: string[]; need: number } | null = null;
   for (const i of tryOrder(guideVariant(d, key, variants.length), variants.length)) {
     const out: Seg[][] = [];
     const used: string[] = [];
@@ -653,10 +653,11 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
     });
     // An answer starts with the sentence that answers: a wording that lost its first sentence is not used.
     if (opts.firstRequired && out.length && used[0] !== variants[i][0]) continue;
-    if (out.length && (!best || out.length > best.out.length)) best = { out, used };
-    if (out.length >= min) break;
+    const need = i === picked ? 1 : opts.min ?? 1;
+    if (out.length && (!best || out.length > best.out.length)) best = { out, used, need };
+    if (out.length >= need) { best = { out, used, need }; break; }
   }
-  if (!best || best.out.length < min) return [];
+  if (!best || best.out.length < best.need) return [];
   best.used.forEach((t) => { onTemplate?.(t); if (page) ideasOf(t).forEach((x) => page.ideas.add(x)); });
   if (page) best.out.forEach((sg) => { page.texts.add(segsText(sg)); page.keys.push(keyOf(segsText(sg))); });
   return best.out;

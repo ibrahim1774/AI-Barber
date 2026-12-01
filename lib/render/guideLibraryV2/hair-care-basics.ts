@@ -566,12 +566,12 @@ const def: GuideDefV2 = {
     {
       q: 'How do you keep hair from tangling?',
       variants: [
-        ['Comb gently, and start from the ends before you work up to the top.', 'Use a wide comb for long or curly hair.', 'Comb while the hair is damp, and go slowly if it snags.'],
+        ['Comb gently, and start from the ends before you move up to the top.', 'Use a wide comb for long or curly hair.', 'Comb while the hair is damp, and go slowly if it snags.'],
         ['Pat the hair dry with a towel instead of rubbing, because rubbing tangles the ends.', 'Comb the hair while it is still damp.', 'Ask your barber which comb suits your hair.'],
         ['A smooth pillow case helps, because the hair moves less while you sleep.', 'Comb the hair into place in the morning.', 'Ask your barber if a shorter length would be easier to manage.'],
         ['Keep a comb handy and use it every morning, so small knots never grow into large ones.', 'Replace a comb that snags.', 'Ask your barber what to use for your hair type.'],
         ['Ask your barber about the length, because the length can change how much your hair tangles.', 'Mention the places where knots form.', 'Ask for a cut that makes those places easier.'],
-        ['Start from the ends and work up, and never pull hard against a knot.', 'Hold the hair above the knot while you comb.', 'Ask your barber for advice if knots keep coming back.'],
+        ['Start from the ends and move up, and never pull hard against a knot.', 'Hold the hair above the knot while you comb.', 'Ask your barber for advice if knots keep coming back.'],
         ['Tie long hair loosely instead of tightly.', 'A loose band lets the hair move.', 'Ask your barber how to wear your length.'],
         ['Comb hair when it is damp, not when it is soaking wet or bone dry.', 'Damp hair is easier to guide.', 'Ask your barber to show you how they comb your hair.'],
         ['Choose a comb with wide teeth, because it moves through hair with fewer snags.', 'Hold the hair above the knot and work from the ends upward.', 'Ask your barber which comb they would pick for your hair.'],
