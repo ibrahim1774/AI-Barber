@@ -464,7 +464,7 @@ const def: GuideDefV2 = {
         [
           'A formal style should feel comfortable as well as look smart.',
           'If a shape feels fussy, ask for a simpler version.',
-          'Say so early in the chair, and your barber can adjust.',
+          'Tell your barber early in the chair, and your barber can adjust.',
         ],
         [
           'Pick a style you can recreate on a rushed morning.',

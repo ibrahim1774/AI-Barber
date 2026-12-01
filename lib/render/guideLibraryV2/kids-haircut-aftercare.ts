@@ -580,7 +580,7 @@ const def: GuideDefV2 = {
         ['Start by checking the cut once the hair is dry and combed the way the barber showed.', 'Judge it after a night of sleep.', 'Tell the barber what you noticed.'],
         ['Ask for a tidy-up, and say exactly what you want changed.', 'A barber can often fix a small difference in a few minutes.', 'Leave a longer length for the barber to work with.'],
         ['Stay positive in front of your child, because children pick up on moods.', 'Say what you like about the cut, and keep notes on what you would change.', 'Bring those notes next time.'],
-        ["Say so politely before you leave the chair, and point to what you expected.", "A barber can usually adjust a small difference on the spot.", "Offer a photo or a few words about the length you had in mind."],
+        ["Tell your barber politely before you leave the chair, and point to what you expected.", "A barber can usually adjust a small difference on the spot.", "Offer a photo or a few words about the length you had in mind."],
         ["Give it a few mornings first, because hair looks different once it is dry and combed.", "If it still looks off, note exactly which part and take a photo.", "Take both to the barber and ask for a tidy-up."],
         ["Stay upbeat in front of your child, and talk to the barber afterwards.", "Say what the cut looks like and what you wanted instead.", "A clear, kind request gives the barber something to act on."],
         ["Ask whether the difference can be fixed with a small change or needs time.", "Shorter hair cannot be made longer, so choose changes with care.", "Tell the barber what to do differently next time, and note down the words you used."],

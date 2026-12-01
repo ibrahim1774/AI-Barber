@@ -489,7 +489,7 @@ const def: GuideDefV2 = {
           'Mention both when you describe your hair, and ask for a cut that suits each part.',
         ],
         [
-          'Pictures of finished cuts hide a lot of work behind them.',
+          'Photos of finished cuts hide a lot of work behind them.',
           'The person in the photo may have styled their hair carefully to get that shape.',
           'Ask your barber how much effort the cut needs on your hair, and decide if that suits your mornings.',
         ],

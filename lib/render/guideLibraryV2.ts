@@ -88,7 +88,7 @@ const FACT = /\{(?:address|phone|openDays|areas|svc:[a-z-]+|link:[a-z]+)\}/;
  */
 const DEFINITE: [string, RegExp, RegExp][] = [
   ['photo', /\b(?:the|your|that|this) (?:photo|picture)s?\b/i, /\b(?:photos?|pictures?)\b/i],
-  ['note', /\b(?:the|your|that|this) (?:notes?|list)\b/i, /\b(?:notes?|list|write|written|jot)\b/i],
+  ['note', /\b(?:the|your|that|this) (?:notes?|list)\b/i, /\b(?:notes?|list|write|written)\b/i],
   ['plan', /\bthe plan\b/i, /\bplan\b/i],
   ['occasion', /\bthe (?:occasion|event|date)\b/i, /\b(?:occasion|event|date|wedding|party)\b/i],
 ];
@@ -122,6 +122,8 @@ export function guideV2ShapeProblems(def: GuideDefV2): string[] {
     b.variants.forEach((v, i) => { if (v.length < 3 || v.length > 5) out.push(`${id}#${i}: ${v.length} sentences (3 to 5 needed)`); });
     if (new Set(b.variants.map((v) => v.join(' '))).size !== b.variants.length) out.push(`${id}: two wordings are identical`);
     b.variants.forEach((v, i) => danglingReferences(v).forEach((m) => out.push(`${id}#${i}: ${m}`)));
+    // The place name belongs to a navigation sentence ("Plan the trip to {shop} in {place}.") and to titles / blurbs / descriptions, never stuffed into advice ("Tell your barber in {place} ...").
+    for (const v of [...b.variants, ...(b.pool ? [b.pool] : [])]) for (const t of v) if (/\{place\}/.test(t) && !/\{shop\}/.test(t)) out.push(`${id}: {place} only inside a navigation sentence with {shop}: ${t}`);
     if (id === 'local') b.variants.forEach((v, i) => { if (!v.some((t) => FACT.test(t))) out.push(`local#${i}: no sentence with a shop-fact token ({address} {phone} {openDays} {svc:..} {link:..})`); });
     if (id !== 'steps' && id !== 'points' && b.h === undefined && id !== 'intro') out.push(`${id}: needs a heading \`h\` (two or more words, no final stop)`);
     if (id === 'points') {
@@ -132,11 +134,13 @@ export function guideV2ShapeProblems(def: GuideDefV2): string[] {
     }
   }
   const faq = def.faq ?? [];
+  for (const f of faq) for (const v of f.variants) for (const t of v) if (/\{place\}/.test(t)) out.push(`faq: no {place} in an answer: ${t}`);
   if (faq.length < V2_MIN_FAQ_QUESTIONS) out.push(`faq: at least ${V2_MIN_FAQ_QUESTIONS} questions`);
   faq.forEach((f, i) => {
     if (f.variants.length < V2_MIN_FAQ_ANSWERS || f.variants.length > V2_MAX_WORDINGS) out.push(`faq[${i}]: ${f.variants.length} whole answers (${V2_MIN_FAQ_ANSWERS} to ${V2_MAX_WORDINGS} needed)`);
     f.variants.forEach((v, j) => { if (v.length < 3 || v.length > 5) out.push(`faq[${i}]#${j}: ${v.length} sentences (3 to 5 needed)`); });
     if (new Set(f.variants.map((v) => v.join(' '))).size !== f.variants.length) out.push(`faq[${i}]: two answers are identical`);
+    f.variants.forEach((v, j) => { if (/^(?:then|so|and|but|also|next|instead|otherwise|say so|those|these|after that|finally)\b/i.test(v[0])) out.push(`faq[${i}]#${j}: an answer starts with the sentence that answers the question, not a connector: ${v[0]}`); });
     f.variants.forEach((v, j) => danglingReferences(v, f.q).forEach((m) => out.push(`faq[${i}]#${j}: ${m}`)));
   });
   return out;

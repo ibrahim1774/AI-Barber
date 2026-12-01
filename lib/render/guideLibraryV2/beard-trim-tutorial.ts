@@ -345,7 +345,7 @@ const def: GuideDefV2 = {
         [
           'Look at the {link:services} page to see what you can ask for.',
           'Take a photo of a trim you liked.',
-          'Tell your barber in {place} how often you like to come back.',
+          'Tell your barber how often you like to come back.',
         ],
         [
           'Keep the {link:location} page handy for the way back to {shop}.',
@@ -384,7 +384,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Open the {svc:beard-trim} page to see how the service is described.',
-          'Tell your barber in {place} whether you want a light tidy or a full reshape.',
+          'Tell your barber whether you want a light tidy or a full reshape.',
           'Ask to see the back of the jaw in a second mirror before you go.',
         ],
         [

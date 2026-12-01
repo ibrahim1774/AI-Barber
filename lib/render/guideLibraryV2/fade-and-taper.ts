@@ -53,7 +53,7 @@ const def: GuideDefV2 = {
           'Picture the hair at your ears and your neckline.',
           'With a taper it gets a little shorter as it goes down, and with a fade it gets a lot shorter.',
           'That detail is why a taper looks softer and a fade looks sharper.',
-          'Decide which look you want before you sit down in {place}.',
+          'Decide which look you want before you sit down.',
         ],
         [
           'If you want a cut that still looks fine as it grows out, a taper is a calm place to start.',
@@ -122,7 +122,7 @@ const def: GuideDefV2 = {
         [
           'The two cuts differ in mood more than in method.',
           'A taper is understated and neat, and a fade is crisp and defined.',
-          'Think about the mood you want from your sides before you sit down in {place}.',
+          'Think about the mood you want from your sides before you sit down.',
           'The right word follows.',
         ],
         [
@@ -164,7 +164,7 @@ const def: GuideDefV2 = {
           'Ask your barber to explain the difference in plain words.',
           'Ask which blend suits the way your hair sits and the shape of your head.',
           'If you are unsure, start with a taper, because it is easier to go shorter next time than longer.',
-          'Say so early if you want to see the sides before the final pass.',
+          'Tell your barber early if you want to see the sides before the final pass.',
         ],
         [
           'A low fade starts short low down at the ears and the neckline, and a high fade starts further up the head.',
@@ -418,7 +418,7 @@ const def: GuideDefV2 = {
           'Bring a photo that shows the back as well as the sides.',
         ],
         [
-          'The {link:services} page lists what you can ask for in {place}.',
+          'The {link:services} page lists what you can ask for.',
           'Choose the cut that matches a photo you saved.',
           'Say your choice and the top length when you sit down.',
         ],

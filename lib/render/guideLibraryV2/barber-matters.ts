@@ -52,7 +52,7 @@ const def: GuideDefV2 = {
           'Try one visit, judge it fairly and decide from there.',
         ],
         [
-          'If you are choosing between a few barbers in {place}, compare them on the same things.',
+          'If you are choosing between a few barbers, compare them on the same things.',
           'Look at the cuts they list, how easy they are to contact and how clear their page is.',
           'A short list of questions helps, and the first visit answers the rest.',
         ],
@@ -327,7 +327,7 @@ const def: GuideDefV2 = {
         [
           'Use {phone} if you have a question before you decide.',
           'Look at the {link:hours} page before you choose a time.',
-          'Compare what you read with what you want from a barber in {place}.',
+          'Compare what you read with what you want from a barber.',
         ],
         [
           'Read the {link:contact} page if you want to ask something first.',

@@ -72,7 +72,7 @@ describe('whole wordings (owner decision 2026-11-30, final: coherence wins over 
     expect(text(page(stampedSite(WEB_SIX, { sel: ['first-visit-in-place'] }), 'first-visit-in-place'))).toContain('Then say how short');
   });
   it('the points block draws 3 to 5 standalone items from its pool in a seeded order (the one place items are picked one by one)', () => {
-    const pool = Array.from({ length: 14 }, (_, i) => `Bring a photo of cut number ${'abcdefghijklmn'[i]} you have in mind.`.replace(/ number [a-n]/, ` style ${'abcdefghijklmn'[i]}`));
+    const pool = ['Bring a photo that shows style a from the front.', 'Mention style b only if you can describe the sides.', 'Arrive early with a clear idea of style c.', 'Think about how much time style d takes each morning.', 'Ask what keeps style e tidy for longer.', 'Compare style f with the cut you wear now.', 'Check whether style g suits the way your hair grows.', 'Pick one detail of style h that matters most.', 'Say out loud which part of style i you like.', 'Leave room to adjust style j after the first minutes.', 'Tell the barber how style k should feel at the back.', 'Choose between style l and a softer version.', 'Describe style m with a word for the sides and a word for the top.', 'Decide how neat style n should look by evening.'];
     install('first-visit-in-place', fixtureDef({ blocks: { ...fixtureDef().blocks, points: { h: 'Things to say', variants: fixtureDef().blocks.points!.variants, pool } } }));
     const sets = new Set<string>(); const counts = new Set<number>();
     for (let seed = 1; seed <= 40; seed++) {

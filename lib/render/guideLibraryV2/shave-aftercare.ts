@@ -335,7 +335,7 @@ const def: GuideDefV2 = {
         [
           'Look at the {link:services} page to see what you can ask for.',
           'Look at the {link:hours} page, then plan the visit.',
-          'Tell your barber in {place} how long the finish looked right.',
+          'Tell your barber how long the finish looked right.',
         ],
         [
           'Plan a first visit to {shop}.',
@@ -365,7 +365,7 @@ const def: GuideDefV2 = {
         [
           'Open the {svc:shave} page to see the shave options again.',
           'Look at the {link:hours} page to pick a time before a big event.',
-          'Tell your barber in {place} what you would change.',
+          'Tell your barber what you would change.',
         ],
         [
           'Look at the {link:hours} page to pick a time before your next occasion.',

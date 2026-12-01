@@ -322,7 +322,7 @@ const def: GuideDefV2 = {
         [
           'Find the way to {shop} on the {link:location} page.',
           'Plan some extra time for the visit, because a shave is a slow job.',
-          'Tell your barber in {place} what finish you want.',
+          'Tell your barber what finish you want.',
         ],
         [
           'Use {phone} if you have a question about a shave.',
@@ -353,7 +353,7 @@ const def: GuideDefV2 = {
         [
           'Check the {link:hours} page, then plan the trip to {shop}.',
           'Think about whether you want the neckline shaped too.',
-          'Tell your barber in {place} how long it has been since your last shave.',
+          'Tell your barber how long it has been since your last shave.',
         ],
         [
           'See the {svc:shave} page to learn what the service covers.',
@@ -392,7 +392,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Read the {link:services} page to see what a shave can include.',
-          'Tell your barber in {place} how long it has been since your last shave.',
+          'Tell your barber how long it has been since your last shave.',
           'Ask for the steps to be explained before the towel goes on.',
         ],
         [

@@ -56,7 +56,7 @@ const def: GuideDefV2 = {
           'Use these ideas to hold the cut steady until then.',
         ],
         [
-          'Right after a haircut in {place}, the cut has its sharpest finish.',
+          'Right after a haircut, the cut has its sharpest finish.',
           'From there you are holding on to the shape for as long as you can.',
           'A good comb, a quick check in the mirror and a photo from the first morning go a long way.',
         ],
@@ -324,7 +324,7 @@ const def: GuideDefV2 = {
           'Ask for an edge-up if that is all you need.',
         ],
         [
-          'Read the {link:services} page to see what you can ask for in {place}.',
+          'Read the {link:services} page to see what you can ask for.',
           'Decide whether you want a full cut or a quick edge-up.',
           'Say your choice when you sit down.',
         ],

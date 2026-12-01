@@ -35,7 +35,7 @@ const def: GuideDefV2 = {
           'Start with a photo of the cut you want, because a picture shows the shape and the length faster than words do.',
           'Then add a few plain words about the sides, the back and the top.',
           'The photo and the words do more together than either one alone.',
-          'Bring both when you head out in {place}.',
+          'Bring both when you head out.',
         ],
         [
           'Words for length mean different things to different people, so point to a spot on your head or on a photo.',
@@ -62,8 +62,8 @@ const def: GuideDefV2 = {
           'Keep the plan in plain words that you both can repeat.',
         ],
         [
-          'Plan the cut before you head out in {place}, so the request is clear when you sit down.',
-          'Jot down the length you want for each part, and bring the note along.',
+          'Plan the cut before you head out, so the request is clear when you sit down.',
+          'Jot down the length you want for each part, and bring a note along.',
           'Save a photo as well, so the words and the picture tell the same story.',
         ],
       ],
@@ -134,7 +134,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Save a photo and a short note on your phone.',
-          'Take both along when you head out in {place}.',
+          'Take both along when you head out.',
           'Show the photo when you sit down, and read the note line by line.',
           'Once the first part is done, look in the mirror and say what to adjust.',
         ],
@@ -249,7 +249,7 @@ const def: GuideDefV2 = {
     {
       q: 'What can you do if the cut is not what you asked for?',
       variants: [
-        ['Say so early, while the cut is still under way.', 'Point to the part you mean in the mirror.', 'Ask for a change in plain words.'],
+        ['Tell your barber early, while the cut is still under way.', 'Point to the part you mean in the mirror.', 'Ask for a change in plain words.'],
         ['Look in the mirror before you stand up.', 'Ask your barber to adjust the part that is off.', 'Show a photo again if that helps.'],
         ['A small change is easy to make while you are still in the chair.', 'Describe what you see and what you wanted.', 'Then ask what can be done.'],
         ['Stay in the chair and look at the cut from the front, the sides and the back.', 'Say which part differs from a plan.', 'Ask what the next step could be.'],
@@ -436,7 +436,7 @@ def.faq![1].variants.push(
   ['Yes, a photo makes the request faster, and it takes only a moment to show.', 'Photos from the front, the side and the back give the full picture.', 'If you only have one, say what the other sides should look like.'],
 );
 def.faq![2].variants.push(
-  ['Say so early, and describe what you see in the mirror.', 'Point to the spot, and say what you wanted there.', 'Ask what is possible from this point.'],
+  ['Tell your barber early, and describe what you see in the mirror.', 'Point to the spot, and say what you wanted there.', 'Ask what is possible from this point.'],
   ['Speak up as soon as you notice, because an early change is easy.', 'Name the part that is off, such as the sides or the neckline.', 'Ask your barber how to fix it, and look again once the change is done.'],
 );
 def.faq!.push(
@@ -628,7 +628,7 @@ def.faq![1].variants.push(
   ['Yes, a photo helps most when you also explain it.', 'Say what draws you to the cut, such as the short sides or the longer top.', 'Ask your barber how that shape would work with your hair.'],
 );
 def.faq![2].variants.push(
-  ['Say so calmly and as early as you can, and point to the part that differs.', 'Describe what you asked for and what you see in the mirror.', 'Ask your barber what can be done from here.'],
+  ['Tell your barber calmly and as early as you can, and point to the part that differs.', 'Describe what you asked for and what you see in the mirror.', 'Ask your barber what can be done from here.'],
   ['Compare the cut with a photo or a short note, one part at a time.', 'Name the part that does not match, such as the neckline or the sides.', 'Ask for a small change, and check the mirror again.'],
   ['Pause, take a breath and describe the gap between a plan and the result.', 'Do not wait until the end if you notice it earlier.', 'Ask what options are left, and choose the one that feels right.'],
   ['Ask your barber to look at it with you in the mirror.', 'Say what you wanted and what you see, in plain words.', 'Agree on a fix, and ask what to say next time so the request is clearer.'],

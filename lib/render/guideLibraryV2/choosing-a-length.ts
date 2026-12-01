@@ -589,7 +589,7 @@ const def: GuideDefV2 = {
         [
           'Use your fingers to show the length if that helps.',
           'Point to the spot on your head where you want the change to start.',
-          'Say so early if the cut is heading somewhere you did not expect.',
+          'Tell your barber early if the cut is heading somewhere you did not expect.',
         ],
         [
           'Go through the sides, the back and the top, one at a time.',
@@ -619,7 +619,7 @@ const def: GuideDefV2 = {
         [
           'Describe the length by showing how much hair you want to keep, using your fingers or a photo.',
           'Point to the spot where the change should start, such as above the ears or at the neckline.',
-          'Say so early if the cut starts to go somewhere you did not expect.',
+          'Tell your barber early if the cut starts to go somewhere you did not expect.',
         ],
         [
           'Describe a length by pointing at where it should end.',
@@ -647,7 +647,7 @@ const def: GuideDefV2 = {
       q: 'What should you do if the length is not what you pictured?',
       variants: [
         [
-          'Say so before you stand up.',
+          'Tell your barber before you stand up.',
           'Describe the part that is off, and say what you wanted instead.',
           'Ask your barber to adjust it.',
         ],
@@ -667,7 +667,7 @@ const def: GuideDefV2 = {
           'Ask your barber what can be done.',
         ],
         [
-          'Say so as soon as you notice, while the cut is still in progress and the length can be changed.',
+          'Tell your barber as soon as you notice, while the cut is still in progress and the length can be changed.',
           'Ask your barber to show you the length in the mirror, and point at the part that is off.',
           'Write a plan down, so it is clear at the next visit.',
         ],
@@ -677,7 +677,7 @@ const def: GuideDefV2 = {
           'Remember the words that worked, and use them again.',
         ],
         [
-          'Say so straight away, before the cut is finished, and point at the part that looks off.',
+          'Tell your barber straight away, before the cut is finished, and point at the part that looks off.',
           'Describe what you wanted instead, and show a photo if you have one.',
           'Ask whether the length can be adjusted now or is better left to the next visit.',
         ],

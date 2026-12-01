@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
           'If a big day is coming, resist the urge to try something completely new.',
           'A cut you already know suits you is the steady choice, and a barber can still sharpen the shape around the edges.',
           'Save the bold change for a time with no event coming up, when you can live with it.',
-          'Plan the cut in {place} around the event, not the other way round.',
+          'Plan the cut around the event, not the other way round.',
         ],
         [
           'Start with photos of cuts you like.',

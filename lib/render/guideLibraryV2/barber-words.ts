@@ -56,7 +56,7 @@ const def: GuideDefV2 = {
           'If a word still sounds odd, ask for a plain explanation.',
         ],
         [
-          'This short set covers the words you are most likely to hear in {place}.',
+          'This short set covers the words you are most likely to hear in the chair.',
           'Each word gets one sentence.',
           'Read a list once, then come back to it before your next visit.',
         ],

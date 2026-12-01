@@ -52,7 +52,7 @@ import type { WebsiteData } from '../../types';
 import { structuralGuide } from './familyKeywords.js';
 import { GUIDE_ALL_IDS, GUIDE_PAGE_IDS, GUIDES_DIR, isGuidePageId, isLegacyGuideId, type GuidePageId, type LegacyGuideId } from './guideIds.js';
 import { GUIDE_HUB, GUIDE_LIBRARY, GUIDE_UI, type GuideDef, type StyleId } from './guideLibrary.js';
-import { GUIDE_HUB_V2, GUIDE_LIBRARY_V2, GUIDE_UI_V2, type GuideBlockV2, type GuideDefV2, type GuideWhenV2, type V2BlockId } from './guideLibraryV2.js';
+import { danglingReferences, GUIDE_HUB_V2, GUIDE_LIBRARY_V2, GUIDE_UI_V2, type GuideBlockV2, type GuideDefV2, type GuideWhenV2, type V2BlockId } from './guideLibraryV2.js';
 import { guideSentenceProblems, guideV2SentenceProblems } from './guideLint.js';
 import { fnv1a, resolveSentence, segsText, variantIndex, type CopyEnv, type Seg } from './guides.js';
 import { nicheOf } from './honest.js';
@@ -586,22 +586,56 @@ export function ideasOf(tpl: string): string[] {
   if (/\{link:hours\}|\{openDays\}/.test(tpl)) out.push('hours');
   if (/\{phone\}|\{link:contact\}/.test(tpl)) out.push('phone');
   if (/\{link:services\}/.test(tpl)) out.push('services');
+  // Ideas of advice that recur across blocks of one topic: said once per page.
+  if (/\bphotos?\b[^.?]*\b(?:front|sides?|back|angles?)\b|\b(?:front|sides?|back|angles?)\b[^.?]*\bphotos?\b/i.test(tpl)) out.push('photo-angles');
+  if (/\b(?:style|styles|styling)\b[^.?]*\b(?:routine|normal morning|usual morning|each morning|every morning|day to day)\b|\b(?:routine|normal morning|usual morning)\b[^.?]*\bstyl/i.test(tpl)) out.push('style-routine');
+  if (/\b(?:rested|well[- ]rested|fed|a nap|a snack|calm breakfast)\b/i.test(tpl)) out.push('child-rested');
+  if (/\b(?:special day|big day|day of (?:the|your) (?:event|wedding|party)|event date|date is fixed)\b/i.test(tpl)) out.push('special-day');
+  if (/\bfront\b[^.?]*\btemples?\b[^.?]*\bneckline\b|\bhairline\b[^.?]*\btemples?\b[^.?]*\bneckline\b/i.test(tpl)) out.push('order-front-temples-neckline');
+  if (/\b(?:note|notes|write down|jot down|list)\b[^.?]*\b(?:phone|screen|pocket)\b|\b(?:phone|screen)\b[^.?]*\b(?:note|notes|list)\b/i.test(tpl)) out.push('note-on-phone');
   return out;
 }
 
 /** Page state shared by the blocks of one guide: the ideas already spent and the shop data already printed. */
-interface PageState { ideas: Set<string>; facts: Set<string>; texts: Set<string> }
+interface PageState { ideas: Set<string>; facts: Set<string>; texts: Set<string>; keys: SentenceKey[] }
+
+/** What a sentence is compared by: its words, and its runs of three words. */
+interface SentenceKey { words: Set<string>; shingles: Set<string> }
+const keyOf = (text: string): SentenceKey => {
+  const w = text.toLowerCase().match(/[a-z']+/g) ?? [];
+  const shingles = new Set<string>();
+  for (let i = 0; i + 2 < w.length; i++) shingles.add(`${w[i]} ${w[i + 1]} ${w[i + 2]}`);
+  return { words: new Set(w), shingles };
+};
+const overlap = (a: Set<string>, b: Set<string>): number => { let n = 0; for (const x of a) if (b.has(x)) n++; return n; };
+/** Is this sentence nearly the same as one already printed on the page: three-word runs shared by more than half of the shorter one (or of the union), or most of the words shared (Jaccard 0.6, six words or more)? */
+export function nearDuplicate(a: SentenceKey, b: SentenceKey): boolean {
+  if (a.shingles.size >= 3 && b.shingles.size >= 3) {
+    const n = overlap(a.shingles, b.shingles);
+    if (n / Math.min(a.shingles.size, b.shingles.size) > 0.5 || n / (a.shingles.size + b.shingles.size - n) > 0.5) return true;
+  }
+  if (a.words.size >= 6 && b.words.size >= 6) { const n = overlap(a.words, b.words); if (n / (a.words.size + b.words.size - n) >= 0.6) return true; }
+  return false;
+}
+const seenOnPage = (page: PageState | undefined, extra: readonly SentenceKey[], text: string): boolean => {
+  if (!page) return false;
+  const k = keyOf(text);
+  return page.keys.some((x) => nearDuplicate(k, x)) || extra.some((x) => nearDuplicate(k, x));
+};
 
 /**
  * ONE whole written wording of a block (owner decision 2026-11-30, final: coherence wins over mixing). The wording is chosen per site by the seed (or the owner's pick) and printed in its
  * written order. Within it, a sentence is dropped when its token has no value, when it repeats an idea (location, hours, contact, services page) the page already spent, or when it is
  * dependent on a sentence that was dropped. The next wording is tried when nothing is left.
  */
-function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void, page?: PageState): Seg[][] {
+function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonly (readonly string[])[], def: GuideDefV2, onTemplate?: (tpl: string) => void, page?: PageState, opts: { min?: number; firstRequired?: boolean; question?: string } = {}): Seg[][] {
   if (!variants.length) return [];
+  let best: { out: Seg[][]; used: string[] } | null = null;
   for (const i of tryOrder(guideVariant(d, key, variants.length), variants.length)) {
     const out: Seg[][] = [];
     const used: string[] = [];
+    const mine: SentenceKey[] = [];
+    const printed: string[] = [];
     const taken = new Set(page?.ideas ?? []); // ideas spent so far, on the page and earlier in this wording
     let prevDropped = false;
     variants[i].forEach((tpl, j) => {
@@ -609,12 +643,20 @@ function v2Sentences(env: CopyEnv, d: SeededSite, key: string, variants: readonl
       const repeats = !!page && ideas.some((x) => taken.has(x));
       let segs = repeats || (j > 0 && prevDropped && isDependentSentence(tpl)) ? null : v2Resolve(env, tpl, def, 'sentence');
       if (segs && page?.texts.has(segsText(segs))) segs = null; // the same resolved sentence is never printed twice on a page
+      if (segs && seenOnPage(page, mine, segsText(segs))) segs = null; // nor one that says nearly the same thing as a sentence already printed
+      if (segs && danglingReferences([...printed, segsText(segs)], opts.question).length) segs = null; // "the photo" with no sentence left that named a photo
       prevDropped = !segs;
-      if (segs) { out.push(segs); used.push(tpl); ideas.forEach((x) => taken.add(x)); }
+      if (segs) { out.push(segs); used.push(tpl); printed.push(segsText(segs)); mine.push(keyOf(segsText(segs))); ideas.forEach((x) => taken.add(x)); }
     });
-    if (out.length) { used.forEach((t) => { onTemplate?.(t); if (page) ideasOf(t).forEach((x) => page.ideas.add(x)); }); if (page) out.forEach((sg) => page.texts.add(segsText(sg))); return out; }
+    // An answer starts with the sentence that answers: a wording that lost its first sentence is not used.
+    if (opts.firstRequired && out.length && used[0] !== variants[i][0]) continue;
+    if (out.length && (!best || out.length > best.out.length)) best = { out, used };
+    if (out.length >= (opts.min ?? 1)) break;
   }
-  return [];
+  if (!best || best.out.length < (opts.min ?? 1)) return [];
+  best.used.forEach((t) => { onTemplate?.(t); if (page) ideasOf(t).forEach((x) => page.ideas.add(x)); });
+  if (page) best.out.forEach((sg) => { page.texts.add(segsText(sg)); page.keys.push(keyOf(segsText(sg))); });
+  return best.out;
 }
 
 /** `points` with a pool of STANDALONE items: a site draws 3 to 5 of them in a seeded order (an unordered list: no item leans on another). Tokens without a value, repeated ideas and repeated text are skipped. */
@@ -627,8 +669,8 @@ function v2Pool(env: CopyEnv, d: SeededSite, key: string, pool: readonly string[
     if (out.length >= want) break;
     if (ideasOf(tpl).some((x) => page.ideas.has(x))) continue;
     const segs = v2Resolve(env, tpl, def, 'sentence');
-    if (!segs || page.texts.has(segsText(segs))) continue;
-    out.push(segs); onTemplate?.(tpl); page.texts.add(segsText(segs)); ideasOf(tpl).forEach((x) => page.ideas.add(x));
+    if (!segs || page.texts.has(segsText(segs)) || danglingReferences([segsText(segs)]).length || seenOnPage(page, out.map((x) => keyOf(segsText(x))), segsText(segs))) continue;
+    out.push(segs); onTemplate?.(tpl); page.texts.add(segsText(segs)); page.keys.push(keyOf(segsText(segs))); ideasOf(tpl).forEach((x) => page.ideas.add(x));
   }
   return out;
 }
@@ -644,7 +686,7 @@ export const isDependentSentence = (t: string): boolean => DEPENDENT.test(t);
 
 /** Heading pools (varied per site): the topic's own heading plus these neutral ones, each meaning something that fits any body of that block. All are checked by the V2 lint in the tests. */
 export const GENERIC_HEADINGS: Record<'points' | 'steps' | 'local' | 'tip', readonly string[]> = {
-  points: ['Good to know', 'A few pointers'],
+  points: ['Good to know', 'A few pointers', 'Things worth knowing', 'A few things to know'],
   steps: ['Step by step', 'The steps in order'],
   local: [], // the local block keeps the topic's own heading: its sentences differ too much for a shared one to fit
   tip: ['Keep in mind', 'One more thing', 'A last word'],
@@ -683,7 +725,7 @@ export function guideBlurbOf(d: SeededSite, id: GuidePageId, env?: CopyEnv): str
 function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuides?: unknown }, id: GuidePageId, def: GuideDefV2, env: CopyEnv): GuideView {
   const ov = guideOverrides(d);
   const used: string[] = []; // every template printed
-  const page: PageState = { ideas: new Set(), facts: new Set(), texts: new Set() };
+  const page: PageState = { ideas: new Set(), facts: new Set(), texts: new Set(), keys: [] };
   const display = ['intro', 'points', 'steps', 'local', 'tip'] as const;
   const present = display.filter((b) => def.blocks[b] || (V2_OWN_KEYS.includes(b) && ov.has(`guides.${id}.${b}`)));
   // Resolution order differs from print order: the local block is resolved first so it keeps the location / hours / contact ideas, and the other blocks drop their repeats.
@@ -698,8 +740,10 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
     if (mine !== undefined) items = (kind === 'list' ? lines(mine) : paragraphs(mine)).map(textSegs);
     else if (isLegacyGuideId(id) && V2_OWN_KEYS.includes(b) && hasLegacyPick(d, id, b)) items = asItems(kind, libraryBlock(d, id, b as 'intro' | 'points' | 'tip').sentences.map(textSegs));
     else if (b === 'points' && blk?.pool?.length && readPick(d, `g2.${id}.points`) === null) items = asItems(kind, v2Pool(env, d, `${id}.points`, blk.pool, def, (t) => used.push(t), page));
-    else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def, (t) => used.push(t), page));
-    const hpool = b === 'intro' ? [h] : [h, ...GENERIC_HEADINGS[b]].filter(Boolean);
+    else items = asItems(kind, v2Sentences(env, d, `${id}.${b}`, blk?.variants ?? [], def, (t) => used.push(t), page, b === 'local' ? { min: 2 } : {}));
+    // A drawn list of standalone points (a pool) gets a GENERIC heading only: the topic's own heading ("The four types") would promise a content the 3 to 5 drawn items do not all fit.
+    const pooled = b === 'points' && !!blk?.pool?.length && mine === undefined && readPick(d, `g2.${id}.points`) === null;
+    const hpool = b === 'intro' ? [h] : pooled ? [...GENERIC_HEADINGS.points] : [h, ...GENERIC_HEADINGS[b]].filter(Boolean);
     const heading = hpool.length > 1 && h !== '' && mine === undefined ? hpool[hash32(`${seedOf(d)}:g2.${id}.${b}.h`) % hpool.length] : h;
     if (items.length) made.set(b, { id: b, h: heading, kind, items });
   }
@@ -710,12 +754,13 @@ function resolveGuideV2(d: Pick<WebsiteData, 'extraPages' | 'copy'> & { seoGuide
   if (pi >= 0 && si >= 0 && hash32(`${seedOf(d)}:g2.${id}.order`) % 2 === 1) [blocks[pi], blocks[si]] = [blocks[si], blocks[pi]];
   // Which questions a site shows, and in which order, varies by seed (three of the topic's questions); each answer is ONE whole written answer to that question.
   const questions = (def.faq ?? []).map((f, i) => ({ f, i })).sort((a, b) => hash32(`${seedOf(d)}:g2.${id}.faqq.${a.i}`) - hash32(`${seedOf(d)}:g2.${id}.faqq.${b.i}`));
-  const faqCount = Math.min(3, questions.length);
-  const faq = questions.slice(0, faqCount).flatMap(({ f, i }) => {
+  const faq: { q: string; items: Seg[][] }[] = [];
+  for (const { f, i } of questions) {
+    if (faq.length >= 3) break; // three of the topic's questions; the next one steps in when a question has no answer for this shop
     const q = v2Resolve(env, f.q, def, 'question');
-    const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page)) : [];
-    return q && items.length ? [{ q: segsText(q).trim(), items }] : [];
-  });
+    const items = q ? asItems('p', v2Sentences(env, d, `${id}.faq${i}`, f.variants, def, (t) => used.push(t), page, { firstRequired: true, question: q ? segsText(q) : '' })) : [];
+    if (q && items.length) faq.push({ q: segsText(q).trim(), items });
+  }
   const text = (b: V2BlockId): string[] => blocks.find((x) => x.id === b)?.items.map((it) => segsText(it)) ?? [];
   const intro = text('intro');
   const title = guideTitleOf(d, id, env);

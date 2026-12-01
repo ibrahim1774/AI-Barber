@@ -216,3 +216,12 @@ Each topic is a file `lib/render/guideLibraryV2/<id>.ts`. For topics that alread
 
 
 **Owner rule (2026-11-30):** guides never give DIY cutting or trimming instructions and never suggest skipping the barber. A tool (clippers, trimmers, razor, guard) is described only as what a barber does or what to ask for. Styling and care advice (comb, dry, brush, products excluded) is fine. Indexing: only guides the owner edited, plus at most 3 seeded guides whose topic matches one of the shop's real services, are indexable; address, phone, shop name, place and links never make a guide unique.
+
+## Round 5 rules (2026-12-01)
+
+- Every wording, pool item and FAQ answer is self-contained: "the photo", "your note", "the list", "the plan", "the occasion" are only used after the same wording (or the question) has named the thing ("a photo of a cut you like", then "the photo"). The check prints `refers to "the photo" before anything named it`.
+- The first sentence of an FAQ answer answers the question itself (yes / no / usually / the timing / the actual advice), never a connector ("Then", "So", "Say so").
+- `{shop}` only in a plain navigation sentence inside `local`, never in a title, blurb or description. The renderer drops that sentence on a site with no address and no Location page. `{place}` only inside such a sentence (and in titles, blurbs and descriptions), never in advice ("Tell your barber in {place} ...").
+- Banned in any phrasing: "the barbers here", "thrown in / included with the cut", ordinal durations ("until the third week", "in the first days"), trend claims ("this season", "everywhere", "trending"), "many / most / plenty of people", and the reader using clippers or trimmers ("Tidy the neckline with a small pair of trimmers"). The clause before a navigation sentence uses plain time and condition words only.
+- A drawn list of points always gets a generic heading. The area guide intro names `{areas}` in every wording.
+- Indexing: a topic is indexable only with a service of its own kind (beard topics: a beard service, never just a shave; long hair: a long-hair or scissor service; kids: a kids service; shave topics: a shave service).

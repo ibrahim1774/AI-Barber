@@ -306,7 +306,7 @@ const def: GuideDefV2 = {
           'Tell your barber that plan before the cutting starts.',
           'Ask which guard leaves enough length for it.',
           'Watch the top in the mirror as the sides come in.',
-          'Say so as soon as the length looks right.',
+          'Tell your barber as soon as the length looks right.',
         ],
       ],
     },
@@ -446,7 +446,7 @@ const def: GuideDefV2 = {
         [
           'A number and a place, such as a number two on the sides, make a clear request.',
           'A barber can work from that, and a photo fills in the rest.',
-          'Say so early if the length looks different from what you pictured.',
+          'Tell your barber early if the length looks different from what you pictured.',
         ],
         [
           'Keep a note of the guard numbers from a cut you liked.',
@@ -788,7 +788,7 @@ const def: GuideDefV2 = {
         [
           'Sit upright with your head level, because a tilted head makes the sides look uneven.',
           'Look at each ear, since the hair around them should match in height.',
-          'Say so before you stand up if one side looks different.',
+          'Tell your barber before you stand up if one side looks different.',
         ],
         [
           'Run a comb through the top and the sides to see whether the length looks even.',

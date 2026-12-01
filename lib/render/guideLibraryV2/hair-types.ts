@@ -217,7 +217,7 @@ const def: GuideDefV2 = {
           'A short chat at the start of the visit is useful too.',
         ],
         [
-          'If you are planning a cut in {place}, choose a time from the {link:hours} page that gives you room to talk.',
+          'If you are planning a cut, choose a time from the {link:hours} page that gives you room to talk.',
           'Ask what the hair will do once it is a little longer.',
           'Take notes on what your barber says, and use them at the next visit.',
         ],
@@ -338,7 +338,7 @@ const def: GuideDefV2 = {
         [
           'Check the cut in the mirror from the sides and the back before you leave the chair.',
           'Hair type can hide a small difference when you only look from the front.',
-          'Say so politely if one side sits differently from the other.',
+          'Tell your barber politely if one side sits differently from the other.',
         ],
         [
           'Say what you like about how your hair behaves, not only what bothers you.',

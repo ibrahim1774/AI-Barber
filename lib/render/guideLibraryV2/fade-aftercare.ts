@@ -84,7 +84,7 @@ const def: GuideDefV2 = {
         [
           'Hair does not stand still after a cut, and the sides of a fade show the change first.',
           'Short hair on the sides is where the blend lives, so even a little returning length changes the shape.',
-          'Fade aftercare in {place} is about slowing that down with a calm routine.',
+          'Fade aftercare is about slowing that down with a calm routine.',
         ],
         [
           'If you just got a fade, resist the urge to fix a stray hair at the bathroom mirror.',

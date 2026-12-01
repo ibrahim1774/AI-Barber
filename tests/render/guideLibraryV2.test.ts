@@ -138,12 +138,12 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
   });
   it('ALLOWED: everyday words, general time advice, book / appointment as advice, tool names, spelled-out guard numbers, any opening verb or subject, what a barber typically does', () => {
     const fine = [
-      'The top is usually the part to decide first.', 'Ask for more length on top and less on the sides.', 'Most people pick a length they can style in the morning.', 'Say how long since your last cut.',
+      'The top is usually the part to decide first.', 'Ask for more length on top and less on the sides.', 'Pick a length you can style in the morning.', 'Say how long since your last cut.',
       'Every few weeks, the neckline grows out and loses its shape.', 'A few minutes in the mirror tells you what to change.', 'Book ahead if you can, and plan the next visit before you leave.',
       'Listen to your barber and add a note about the length you like.', 'Follow the shape of the cut as it grows out.', 'A short cut is better than a long one for a busy week.', 'Shorter sides look tidier than longer ones.',
       'If you feel nervous, stay calm and say so.', 'Treat the first visit as a chat.', 'Praise the parts you like, and say what to change.', 'A barber uses clippers with a number two guard for an even length.',
       'A barber uses trimmers for the edges, and a razor finishes the neckline.', 'Run a comb through the hair before you pick a guard.', 'A barber often checks the neckline before the finish.', 'Your barber will ask how you style your hair.',
-      'The sides are the part most people notice first.', 'Hair that is longer than you remember needs a plan.', 'Leave a little extra length if you are unsure.', 'Feel free to ask about the next visit.',
+      'The sides are the part you notice first.', 'Hair that is longer than you remember needs a plan.', 'Leave a little extra length if you are unsure.', 'Feel free to ask about the next visit.',
       'Make an appointment for the next visit before you go.', 'Call ahead if the plan changes.', 'You can ask for a change at any point.',
     ];
     for (const t of fine) expect(bad(t), t).toEqual([]);

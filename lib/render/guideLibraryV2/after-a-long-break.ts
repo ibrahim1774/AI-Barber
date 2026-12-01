@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Before you sit down, decide whether you want your old cut back or something new.',
-          'Say so early, because a plan is different for each.',
+          'Tell your barber early, because a plan is different for each.',
           'Ask your barber to run through the plan before the cutting starts.',
         ],
         [
@@ -205,7 +205,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Decide whether you want a big change or a gradual one.',
-          'Say so before the first cut.',
+          'Tell your barber before the first cut.',
           'Look at the length in the mirror after the first stage.',
           'Ask for a change if it is not what you pictured.',
         ],
@@ -324,7 +324,7 @@ const def: GuideDefV2 = {
           'Keep a photo on your phone as a backup.',
         ],
         [
-          'Read the {link:services} page to see what you can ask for in {place}.',
+          'Read the {link:services} page to see what you can ask for.',
           'Decide which service is closest to the cut you have in mind.',
           'Say your choice in plain words when you sit down.',
         ],

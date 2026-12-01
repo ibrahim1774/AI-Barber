@@ -210,7 +210,7 @@ const def: GuideDefV2 = {
           'Do it before the clippers come out.',
         ],
         [
-          'Use {phone} if you want to ask a question before you come to {place}.',
+          'Use {phone} if you want to ask a question before you come in.',
           'Describe your face shape if you know it, or just say what you want to change.',
           'Bring a photo in any case.',
         ],

@@ -47,7 +47,7 @@ const def: GuideDefV2 = {
         ],
         // 2: a short chat
         [
-          'This page is a short guide to a first visit in {place}.',
+          'This page is a short guide to a first visit.',
           'A haircut is a conversation between you and your barber, and most of the work happens in the first minute.',
           'Describe the cut you want, mention anything that bothers you about your hair, and ask whatever comes to mind.',
         ],
@@ -66,7 +66,7 @@ const def: GuideDefV2 = {
         ],
         // 5: starts from the place
         [
-          'Choosing a barber in {place} is easier when you read the page, check the details and plan ahead.',
+          'Choosing a barber is easier when you read the page, check the details and plan ahead.',
           'Decide on the cut before you sit down, so the time in the chair goes on the details instead of the basics.',
           'Write down the length you want for the sides, the back and the top, and bring the note along.',
         ],
@@ -251,7 +251,7 @@ const def: GuideDefV2 = {
         ['Start with a photo, then add words.', 'Say which part of the photo you like and which part you would change.', 'Ask your barber to repeat back to you whatever plan you agree.'],
         ['Say what you like about your current cut.', 'Say what you would change, and why.', 'Ask your barber to explain any term you do not know.'],
         ['The clearest description is short and specific.', 'Name the length for each part, and mention how you style your hair.', 'Confirm a plan before the cutting starts.'],
-        ['Show the length with your fingers if that helps.', 'Point to the part you mean in a photo you show.', 'Say so early if the cut is going somewhere you did not expect.'],
+        ['Show the length with your fingers if that helps.', 'Point to the part you mean in a photo you show.', 'Tell your barber early if the cut is going somewhere you did not expect.'],
         ['Use the mirror to describe what you see.', 'Say what you want to keep and what you want to change.', 'Check the sides and the back at the end, and ask for any adjustment.'],
       ],
     },

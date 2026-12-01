@@ -46,7 +46,7 @@ const def: GuideDefV2 = {
         [
           'Hairstyle names are a shortcut for a bundle of choices: the length on top, the shape of the sides and the way it all blends.',
           'Once you know the names, a chat with your barber gets quicker.',
-          'Browse the ideas, then bring a photo along for the visit in {place}.',
+          'Browse the ideas, then bring a photo along for the visit.',
         ],
         [
           'Maybe you want a fresh cut and are not sure what to call it.',
