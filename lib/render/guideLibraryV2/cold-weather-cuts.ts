@@ -480,7 +480,7 @@ const def: GuideDefV2 = {
         [
           "Collars and scarves rub against the back of the neck.",
           "A tapered neckline lies flat under them.",
-          "Ask for that finish and look at the back in a hand mirror."
+          "Ask for a tapered neckline and look at the back in a hand mirror."
         ],
         [
           "Static can make fine hair fly about on cold, dry days.",

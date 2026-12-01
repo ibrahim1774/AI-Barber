@@ -502,7 +502,7 @@ const def: GuideDefV2 = {
         [
           "Expect the first cut to look a little uneven, because small heads move.",
           "Hair that looks rough on the first day often settles once it has been combed a few times.",
-          "A tidy-up later can even out the shape.",
+          "A tidy-up by the barber later can even out the shape.",
         ],
         [
           "A chat about a favourite toy or a pet can take your child's mind off the sounds.",

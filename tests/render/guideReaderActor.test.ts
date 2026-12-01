@@ -4,35 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { GUIDE_LIBRARY_V2 as L } from '../../lib/render/guideLibraryV2';
 
-const READER_ACT = [
-  /\b(?:go|going) (?:a step |one step |much |a little |a bit |slightly )?(?:shorter|tighter|lighter|further)\b(?!\s+between)/i,
-  /\bstart (?:one size |one setting |a little |a bit |slightly |a touch )?(?:longer|shorter)\b/i,
-  /\bbegin (?:with )?(?:a )?(?:longer|shorter) guard\b/i,
-  /\btak(?:e|ing) (?:a lot of |the )?(?:weight|more|a lot|a little|a bit|some|too much)(?: \w+)? (?:out|off)\b/i,
-  /\badjust (?:it|them|as you go|the (?:cut|length|shape|sides|top))\b/i,
-  /(?:^|\b(?:to|and|then|can|should|will|you)\s)tidy (?:the|your|up)\b/i,
-  /\bleave\b[^.?]*\balone (?:for|until|at first)\b/i,
-  /\bfor (?:a|the) (?:first )?(?:few|couple of) days\b[^.?]*\b(?:leave|alone|untouched)\b|\b(?:leave|alone|untouched)\b[^.?]*\bfor (?:a|the) (?:first )?(?:few|couple of) days\b/i,
-  /^(?:trim|shave|cut|clip|snip|neaten|blend) (?:the|your|it|them|a|any|more|some|off|down|back|stray)\b/i,
-  /\byou (?:then |can |could |should |may |will )?(?:trim|shave|clip|blend|shorten|snip)\b/i,
-  /\bwork (?:up|down)\b/i,
-  /\b(?:in (?:small |a few )?(?:steps|stages)|a little at a time)\b/i,
-];
-const BARBER = /\b(?:barbers?|stylists?)\b/i;
-const ASKS = /^(?:ask|tell|say|request|mention)\b/i;
-
-/** The clauses of `text` that do something for the reader, with no barber named in them. */
-export function readerActorHits(text: string): string[] {
-  const out: string[] = [];
-  for (const raw of text.split(/[;:,]|\b(?:then|but|while|so)\b/i)) {
-    const c = raw.trim().replace(/^(?:and|then|so)\s+/i, '');
-    if (!c || BARBER.test(c)) continue;
-    if (ASKS.test(c) && !/\band (?:go|start|take|trim|shave|cut|adjust|tidy)\b/i.test(c)) continue;
-    if (/\?$/.test(text.trim())) continue; // a question about doing it yourself is answered by its answers, which are scanned
-    for (const re of READER_ACT) { const m = re.exec(c); if (m) { out.push(`${m[0]} :: ${text}`); break; } }
-  }
-  return out;
-}
+import { readerActorHits } from './helpers/readerActor';
 
 const strings: [string, string][] = [];
 for (const [id, def] of Object.entries<any>(L)) {

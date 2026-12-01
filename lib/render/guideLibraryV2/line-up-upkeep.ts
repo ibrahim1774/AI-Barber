@@ -238,7 +238,7 @@ const def: GuideDefV2 = {
           'Take a photo of each from the front, the side and the back.',
           'Style the top away from the hairline each morning.',
           'Check the edges in the mirror every few days.',
-          'Plan a refresh when two of them look soft.',
+          'Plan a refresh when two of the three edges look soft.',
         ],
         [
           'Think about how sharp you like a line-up.',
@@ -280,7 +280,7 @@ const def: GuideDefV2 = {
           'Take a photo of the hairline from the front and the neckline from the back.',
           'Comb the top away from the front edge each morning.',
           'Compare the mirror with the photos every few days.',
-          'Plan the refresh when the line no longer matches them.',
+          'Plan the refresh when the line no longer matches the photos.',
         ],
         [
           'Ask your barber how the shape will soften over the first few days.',

@@ -627,7 +627,7 @@ const def: GuideDefV2 = {
         [
           'A taper, in most cases, because the neckline and the area near the ears lose their tidy look more slowly.',
           'Both cuts soften in those spots first.',
-          'A quick tidy there can keep the shape for longer, if your barber agrees.',
+          'A quick tidy-up by your barber there can keep the shape for longer.',
         ],
         [
           'The answer depends on the contrast: a fade has more contrast, and more contrast shows change sooner.',

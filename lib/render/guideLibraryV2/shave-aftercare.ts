@@ -661,7 +661,7 @@ const def: GuideDefV2 = {
         ],
         [
           'No, leave the edges to a barber, because the neck and the jaw are hard to see well.',
-          'A quick tidy keeps the shape without a full shave.',
+          'A quick tidy-up by your barber keeps the shape without a full shave.',
           'Ask what is possible.',
         ],
         [

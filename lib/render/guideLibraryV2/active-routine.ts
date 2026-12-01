@@ -633,7 +633,7 @@ const def: GuideDefV2 = {
           "A cap presses the top, so a little texture helps it spring back."
         ],
         [
-          "Keep the neckline and the ears tidy, and the rest follows more easily.",
+          "Ask your barber for a quick tidy-up of the neckline and the ears, and the rest follows more easily.",
           "These are the edges that show when the headwear comes off.",
           "Combined with a top that resets with a comb, the cut looks fine."
         ]

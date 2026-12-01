@@ -107,7 +107,7 @@ const def: GuideDefV2 = {
           'Ask your barber to show you their way if you like.',
         ],
         [
-          'If your hair looks different on your own than it did in the barber\'s chair, you are not alone.',
+          'If your hair looks different at home than it did in the barber\'s chair, you are not alone.',
           'A barber styles with the cut in mind, and a few small habits at home can close the gap.',
           'Read on for simple steps to try.',
         ],
@@ -249,7 +249,7 @@ const def: GuideDefV2 = {
           'Hold a comb in one hand and the dryer in the other.',
           'Comb a small section into place, and dry that section.',
           'Move along the top one section at a time.',
-          'Check the finished shape in the mirror, and fix any spot that stands up.',
+          'Check the finished shape in the mirror, and settle any hair that stands up.',
         ],
         [
           'Choose a loose finish or a smooth finish for the day.',
@@ -282,7 +282,7 @@ const def: GuideDefV2 = {
           'Wet the hair lightly so it is easy to move.',
           'Style the top first, then the sides and the back.',
           'Dry each part in the direction you shaped it.',
-          'Check the neckline in a hand mirror and fix any spot that stands up.',
+          'Check the neckline in a hand mirror and settle any hair that stands up.',
         ],
         [
           'Run your fingers through dry hair to see where it falls.',

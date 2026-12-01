@@ -50,7 +50,7 @@ export function fixtureDef(over: Partial<GuideDefV2> = {}): GuideDefV2 {
 /** A tutorial topic: tool words allowed (owner decision 2026-11-29), linked to the shop's beard-trim service. */
 export function tutorialDef(): GuideDefV2 {
   const STEPS = [
-    'A barber uses the trimmers along the neckline and around the ears.', 'Clippers with a guard keep the length even.', 'The trimmers handle the edges, then the line is checked in the mirror.',
+    'A barber uses the trimmers along the neckline and around the ears.', 'Clippers with a guard keep the length even.', 'A barber lets the trimmers handle the edges, then checks the line in the mirror.',
     'A barber starts with a guard on the clippers and works in short passes.', 'Check the shape in a mirror after each pass.', 'A razor finishes the neckline.', 'Say how short you want the sides and the back.',
   ];
   return fixtureDef({

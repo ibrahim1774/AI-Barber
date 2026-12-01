@@ -518,11 +518,11 @@ const def: GuideDefV2 = {
         [
           'Book when the neckline and the cheek line start to look soft.',
           'Those are the first parts to lose their shape.',
-          'A quick tidy keeps the beard on track.',
+          'A quick tidy-up by your barber keeps the beard on track.',
         ],
         [
           'There is no fixed rhythm, and you can settle into one that matches your routine.',
-          'A quick tidy now and then, with a fuller trim when the length bothers you, keeps the shape steady.',
+          'A quick tidy-up by your barber now and then, with a fuller trim when the length bothers you, keeps the shape steady.',
           'Ask your barber what suits your beard.',
         ],
         [

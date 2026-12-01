@@ -609,8 +609,8 @@ const def: GuideDefV2 = {
           'Plan your visit for that point.',
         ],
         [
-          'Find out what your cut needs most, like the neckline or the sides, and care for that part.',
-          'Give that part a little attention in the mirror.',
+          'Find out what your cut needs most, like the neckline or the sides, and keep an eye on that part.',
+          'Look at that part in the mirror now and then.',
           'Mention it at your next visit.',
         ],
         [

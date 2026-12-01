@@ -64,7 +64,7 @@ const def: GuideDefV2 = {
         [
           'A line-up is quick, but it rewards a clear request.',
           'The hairline, the temples and the neckline each have a choice of shape.',
-          'Decide on all three before you sit down, and the cut takes care of itself.',
+          'Decide on all three before you sit down, and your barber can take it from there.',
         ],
         [
           'A line-up is the outline of a haircut, drawn along the hairline, the temples and the neckline.',

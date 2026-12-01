@@ -310,7 +310,7 @@ const def: GuideDefV2 = {
       ],
     },
     local: {
-      h: 'When to ask a barber',
+      h: 'What your barber can do',
       variants: [
         [
           'See the {svc:beard-trim} page for what your barber can do with the shape.',
@@ -433,8 +433,8 @@ const def: GuideDefV2 = {
           'Small leftover bits often show up only after brushing.',
         ],
         [
-          'A quick tidy fits between visits, and a full trim resets the shape and the lines.',
-          'Using both keeps the beard consistent.',
+          'A quick tidy-up by your barber fits between visits, and a full trim resets the shape and the lines.',
+          'A barber who does both keeps the beard consistent.',
           'Tell your barber what you noticed between visits.',
         ],
         [

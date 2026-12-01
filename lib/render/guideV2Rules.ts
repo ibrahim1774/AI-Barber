@@ -70,6 +70,10 @@ const RULES: { id: string; re: RegExp }[] = [
   // Someone at home does the cutting: a friend, a partner, "yourself", "at home" with a cutting verb.
   { id: 'R3l', re: /\b(?:a|your|the) (?:friend|partner|mate|family member|relative|housemate)\b[^.?]*\b(?:trim|shave|cut\s+(?:the|your|it|them|a|some|more)|clip|tidy|neaten|snip|go shorter|run the)\b|\bsomeone at home\b/i },
   { id: 'R3m', re: /\b(?:trim|shave|clip|neaten|snip|touch up|clean up|tidy up|tidy)\b[^.?]*\b(?:at home|(?<!ask )yourself)\b|\b(?:at home|(?<!ask )yourself)\b[^.?]*\b(?:trim|shave|clip|neaten|snip|touch up|clean up|tidy up)\b|\bkeep (?:the|your) \w+ tidy[^.?]*\bat home\b|\b(?:go over|run|work on)\b[^.?]*\bat home\b/i },
+  // Cutting paraphrases that name no tool: bulk off, thin out, bring the length down, even up, lower the guard, a quick tidy / once-over, going over it, the touch-ups, a home trim. Only a clause that names the barber may use them.
+  { id: 'R3n', re: /\b(?:take|taking) the bulk off\b|\bthin(?:ning)? out the\b|\bbring(?:ing)? the length down\b|\blower the guard\b|\beven(?:ing)? up\b|\bshortening the (?:longer|uneven|patch)\b|\bgo(?:ing)? over (?:it|them|the \w+) (?:lightly|again|once more)\b|\bhandle the (?:touch-?ups|trim|edges)\b|\btouch-?ups?\b|\b(?:home|diy) (?:trim|cut|haircut|shave)\b|\b(?:quick |light )?once-over\b|\b(?:give|do) (?:the|your) \w+ (?:a )?(?:quick |light )?(?:tidy|trim|shave|clean-?up|once-over)\b|\bquick (?:tidy|clean-?up)\b|\bfix the (?:uneven|patch|spot|line|edge)\b/i },
+  // The barber is never optional: "a barber is optional", "whether you visit a barber or not", "you do not always need a barber", "on your own", "the way your barber showed you", "between barber visits ... trim".
+  { id: 'R4o', re: /\bbarber (?:is|are) optional\b|\bwhen to (?:ask|see|visit|book|use) a barber\b|\bif you need a barber\b|\bwhether you (?:visit|see|go to|use) a barber\b|\b(?:do not|don't|need not) (?:always )?need a barber\b|\bwith or without a barber\b|\bif you (?:go to|see|visit) a barber\b|\bbetween barber visits\b|\b(?:tidy|trim|shave|cut|neaten|edge|clean up)\b[^.?]*\bthe way your barber showed you\b|\bon your own\b(?!\s+(?:hair|face|head|beard|cut|neck|look))/i },
 ];
 
 // The only sentences that may name the shop: a navigation phrase, an optional leading clause ("Once the cut is chosen, ...") and an optional plain place / route tail. Anything after it is a claim.
@@ -102,7 +106,10 @@ function clauseAround(text: string, at: number, len: number): string {
   return text.slice(start, end);
 }
 
-const CLAUSE_CUT = /^(?:(?:trim|shave|cut|clip|neaten|tidy|snip|sharpen|shorten|blend|remove)\s+(?:the|your|it|them|a|any|more|some|off|down|back|stray|all|each|every|that|this|up|over|along|around|across)\b|take (?:a little|a bit|some|more|too much|the (?:sides|top|back|length|weight|hair))\s+(?:\w+\s+)?off\b|go (?:a (?:little|bit|step) |one step |slightly )?(?:shorter|tighter|lighter|further)\b|start (?:a (?:little|bit) |one size |one setting |slightly )?(?:shorter|longer)\b|work (?:up|down|at|on|along)\b|run the\b|touch up\b|clean up\b|make a (?:\w+ )?(?:pass|cut)\b)/i;
+const CLAUSE_HAIR_OK = /\b(?:comb|brush|parting|towel|hat|cap|headwear|routine|habits?|styling|fingers|dryer|morning)\b/i;
+/** Does a clause after `idx` start by asking or telling a barber? */
+const later = (clauses: string[], idx: number): boolean => clauses.slice(idx + 1).some((c) => /^\s*(?:and\s+)?(?:ask|tell|say)\b/i.test(c));
+const CLAUSE_CUT = /^(?:(?:trim|shave|cut|clip|neaten|tidy|snip|sharpen|shorten|blend|remove)\s+(?:the|your|it|them|a|any|more|some|off|down|back|stray|all|each|every|that|this|up|over|along|around|across)\b|take (?:a little|a bit|some|more|too much|the (?:sides|top|back|length|weight|hair))\s+(?:(?!time\b)\w+\s+)?off\b|go (?:a (?:little|bit|step) |one step |slightly )?(?:shorter|tighter|lighter|further)\b|start (?:a (?:little|bit) |one size |one setting |slightly )?(?:shorter|longer)\b|work (?:up|down|at|on|along)\b|run the\b|touch up\b|clean up\b|make a (?:\w+ )?(?:pass|cut)\b|fix (?:the|an|any) (?:uneven|patch|spot|line|edge)\b)/i;
 
 const properNouns = (text: string): string[] => {
   const out: string[] = [];
@@ -146,15 +153,22 @@ export function guideV2CopyProblems(text: string, opts: { allow?: readonly Vocab
     const lead = /^(?:\s*(?:and|then|,)\s*)+/.exec(m[0])?.[0].length ?? 0;
     const at = m.index + lead; const len = m[0].length - lead;
     // The barber is the actor only in the clause that does the cutting: "Ask your barber to trim the edges" is fine, "Your barber sets the length, and you trim the edges" is not.
-    if ((id === 'R3e' || id === 'R3f' || id === 'R3g') && /\b(?:barbers?|stylists?)\b/i.test(clauseAround(bare, at, len))) continue;
+    if ((id === 'R3e' || id === 'R3f' || id === 'R3g' || id === 'R3n') && /\b(?:barbers?|stylists?)\b/i.test(clauseAround(bare, at, len))) continue;
     if (id === 'R3f' && /^\s*(?:ask|tell|say|request|mention)\b/i.test(clauseAround(bare, at, len))) continue; // asking for it is not doing it
+    if (id === 'R3n' && /\b(?:asks?|asking|call|phone)\b/i.test(clauseAround(bare, at, len))) continue; // asking about a quick tidy is not doing one
+    if (id === 'R3f' && CLAUSE_HAIR_OK.test(clauseAround(bare, at, len))) continue; // a comb, a parting, a hat: the reader's own styling
+    if (id === 'R3f' && /^(?:start|go|take)\b/i.test(m[0].slice(lead)) && (/,\s*(?:and\s+)?(?:ask|tell|say)\b[^.?]*\bbarber\b/i.test(bare.slice(at + len)) || (/^\s*(?:if|when)\b/i.test(bare) && /,\s*(?:and\s+)?(?:ask|tell|say)\b/i.test(bare.slice(at + len))))) continue; // "..., and tell your barber" / "..., ask about a fade" hands the choice over
     if (id === 'R3g' && /\b(?:ask|say|tell|check|watch|look|compare|speak|expect|see|agree|mention|request|walk|aftercare|mirror)\b/i.test(clauseAround(bare, at, len))) continue; // asking about or watching a pass is fine
     out.push(`${id}: ${m[0].trim()}`);
   }
   // R3k: a clause that STARTS with a cutting instruction is the reader's, wherever it sits in the sentence ("..., then trim the sides", "..., and go a little shorter"), unless the clause names the barber.
-  for (const clause of bare.split(/[;:,]|\b(?:then|but|while|so)\b/i)) {
+  const clauses = bare.split(/[;:,]|\b(?:then|but|while|so)\b/i);
+  for (const [idx, clause] of clauses.entries()) {
     const c = clause.trim().replace(/^(?:and|then|so)\s+/i, '');
     if (!c || /\b(?:barbers?|stylists?)\b/i.test(c) || /^(?:ask|tell|say|request|mention)\b/i.test(c)) continue;
+    // Styling words (comb, parting, hat, towel, routine, time ...) are the reader's own; a later clause that asks or tells the barber hands the start/go choice over ("Start a little longer if you are unsure, and tell your barber.").
+    if (CLAUSE_HAIR_OK.test(c)) continue;
+    if (/^(?:start|go)\b/i.test(c) && (later(clauses, idx) && (/\bbarber\b/i.test(clauses.slice(idx + 1).join(',')) || /^\s*(?:if|when)\b/i.test(bare)))) continue;
     if (CLAUSE_CUT.test(c)) { out.push(`R3k: ${c.slice(0, 40)}`); break; }
   }
   // A sentence that names the shop may only be a fixed NAVIGATION sentence (plan the trip to {shop}, find the way to {shop}, visit, read about, check the hours / location page): anything else

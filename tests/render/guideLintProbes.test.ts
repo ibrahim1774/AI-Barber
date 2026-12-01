@@ -139,3 +139,80 @@ describe('guide lint probes (round 5)', () => {
     });
   }
 });
+
+// Round 11: the paraphrases that escaped the verb lists (para.ts) must be caught by the lint or the reader-actor net, and plain styling must not be (fp.ts).
+import { guideV2CopyProblems } from '../../lib/render/guideV2Rules';
+import { readerActorHits } from './helpers/readerActor';
+const ESCAPED = [
+  'Between visits, a quick once-over of the neckline keeps things sharp.',
+  'Shorten the sideburns a touch if they grow past the ear.',
+  'Snip any stray hairs that stick out over the lip.',
+  'If the beard looks uneven, even it out before it gets worse.',
+  'A small pair of nail scissors is handy for the moustache.',
+  'Clean up the outline every few days to keep the look.',
+  'Your brother or a friend could tidy the back for you.',
+  'Many people keep the edges sharp on their own.',
+  'You might want to shape the beard a little each week.',
+  'Take the bulk off the sides when it starts to puff out.',
+  'Keep the neck clear by going over it lightly.',
+  'Doing the line-up on your own is possible with practice.',
+  'If you are confident, you could handle the touch-ups.',
+  'A home trim between visits keeps it neat.',
+  'Thin out the top when it feels heavy.',
+  'Bring the length down a little when it reaches your collar.',
+  'Edge the hairline every week to keep it crisp.',
+  'It is fine to trim your own beard between visits.',
+  'You do not always need a barber for a small tidy-up.',
+  'Fix the uneven patch by shortening the longer side.',
+  'Can you cut it yourself? You can, but a barber is easier.',
+  'Some people prefer to handle the beard themselves.',
+  'Shaping the beard is something you can learn over time.',
+  'Give the neckline a quick tidy before an event.',
+  'Lower the guard by one and go over the sides again.',
+  'Even up the sideburns so they match.',
+  'A barber is optional for a simple trim.',
+  'Whether you visit a barber or not, keep the edges neat.',
+];
+const STYLING = [
+  'Ask your barber to tidy the neckline.',
+  'Leave the edges to your barber.',
+  'A barber can go shorter at the next visit.',
+  'Comb the beard downward each morning.',
+  'Keep the cut neat with a comb.',
+  'Look after the cut at home with a little product.',
+  'Ask yourself what look you want before the visit.',
+  'Wash the hair at home and let it dry.',
+  'Take a photo at home to show your barber.',
+  'Tell your barber if the sides feel too short.',
+  'The barber trims the length first and then the edges.',
+  'Practise the style at home with a comb and a little water.',
+  'Ask for a shorter guard on the sides.',
+  'Check the neckline in the mirror at home.',
+  'Your partner can take a photo of the back for you.',
+  'Run the comb through the top in the morning.',
+  'Remove the hat slowly so the top keeps its shape.',
+  'Take the cap off, then run a comb through the hair.',
+  'Work on one habit at a time, such as combing the top.',
+  'If you want to go further, ask about a fade.',
+  'Clean up the parting with a comb and a little water.',
+  'Touch up the parting with a wet comb.',
+  'Ask a friend to take a photo of the back.',
+  'A friend can tell you whether the back looks even.',
+  'Dry the hair at home with a towel, then comb it.',
+  'Wash your hair at home the night before.',
+  'Ask your partner to check the back of your neck.',
+  'Remove the towel and let the hair settle.',
+  'Start a little longer if you are unsure, and tell your barber.',
+  'Take some time off between visits if the cut still looks good.',
+  'Shave time off your morning with a simpler style.',
+  'Cut down on styling time with a shorter top.',
+  'Trim the routine to two steps.',
+  'Go shorter on the styling time, not the hair.',
+  'Blend the routine into your morning.',
+  'Neaten the parting with a comb.',
+];
+describe('paraphrases of the reader cutting, and plain styling', () => {
+  for (const s of ESCAPED) it(`caught: ${s}`, () => { expect(guideV2CopyProblems(s).length + readerActorHits(s).length).toBeGreaterThan(0); });
+  for (const s of STYLING) it(`styling is fine: ${s}`, () => { expect(guideV2CopyProblems(s).filter((x) => /^R(?:3|4o)/.test(x))).toEqual([]); expect(readerActorHits(s)).toEqual([]); });
+  for (const s of ['When to ask a barber', 'If you need a barber, book a time.', 'A barber is optional for a simple trim.']) it(`barber optional: ${s}`, () => { expect(guideV2CopyProblems(s).filter((x) => /^R4o/.test(x)).length).toBeGreaterThan(0); });
+});

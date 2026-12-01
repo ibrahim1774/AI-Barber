@@ -44,7 +44,7 @@ const def: GuideDefV2 = {
         ],
         [
           "Children's hair changes shape quickly, and a cut with a clean neckline on the first day softens as it grows out.",
-          'That is normal, and it is the reason a quick tidy-up now and then is worth planning.',
+          'That is normal, and it is the reason a quick tidy-up by your barber now and then is worth planning.',
           'Look for the neckline and the sides losing their edge, and that is your sign.',
         ],
         [
