@@ -720,7 +720,7 @@ const def: GuideDefV2 = {
         ],
         [
           'As short as you feel comfortable with, since a formal style looks neater with even sides.',
-          'If you are unsure, start longer and go shorter in small steps.',
+          'If you are unsure, ask your barber to start longer and go shorter in small steps.',
           'Look in the mirror after each step.',
         ],
         [

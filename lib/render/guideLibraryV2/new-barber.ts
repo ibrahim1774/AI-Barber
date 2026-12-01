@@ -237,7 +237,7 @@ const def: GuideDefV2 = {
           'Decide on the length you want for the sides and the top.',
           'Say the lengths out loud when you sit down.',
           'Ask your barber if the cut suits your hair type.',
-          'Ask your barber to change the cut with you if the answer is no.',
+          'If the answer is no, ask your barber what to change.',
         ],
         [
           'Tell your barber how your hair behaves on a normal day.',

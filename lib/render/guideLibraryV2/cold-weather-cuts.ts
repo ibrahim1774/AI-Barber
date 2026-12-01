@@ -185,7 +185,7 @@ const def: GuideDefV2 = {
         "Let hair dry fully before a hat goes on, because damp hair takes the shape of the hat.",
         "Ask your barber to blend the sides smoothly into the top.",
         "Think about whether you wear a cap, a beanie or a hood most days.",
-        "Start with a little extra length on top if you are unsure how much to keep.",
+        "Ask for a little extra length on top if you are unsure how much to keep.",
         "Ask your barber how the cut will look under a hat as the sides grow out.",
         "Check the shape in the mirror from the front, the sides and the back before you stand up.",
         "Plan the next visit before you leave the chair.",
@@ -304,7 +304,7 @@ const def: GuideDefV2 = {
           "At the end, check the result with the hat on if you have it with you."
         ],
         [
-          "Begin by deciding whether you want to keep length on top or go shorter.",
+          "Begin by deciding whether you want to keep length on top or ask for it shorter.",
           "Show a photo and point to the part you like.",
           "Ask for the neckline and the ears to be tidied so they sit neatly under a collar.",
           "Look at the shape from the side and the back, then ask for any change.",
@@ -439,7 +439,7 @@ const def: GuideDefV2 = {
         ],
         [
           "If you are not sure how short to go, keep a little extra length.",
-          "It is easy to take more off at the next visit, and impossible to put it back.",
+          "It is easy for a barber to take more off at the next visit, and impossible to put it back.",
           "Say so if you want a gentle step."
         ],
         [
@@ -488,7 +488,7 @@ const def: GuideDefV2 = {
           "Ask your barber how much length suits your hair."
         ],
         [
-          "If you are unsure how much length to keep on top, start longer.",
+          "If you are unsure how much length to keep on top, ask for it longer to start with.",
           "More can come off at the next visit, but length cannot be put back.",
           "Say so when you sit down."
         ],
@@ -703,7 +703,7 @@ const def: GuideDefV2 = {
         ],
         [
           "A little extra length is a steady middle path if you are unsure.",
-          "Length cannot be put back, so the careful move is to start slightly longer.",
+          "Length cannot be put back, so the careful move is to ask for slightly more at first.",
           "Tell your barber you want to see how the cut sits before going shorter."
         ],
         [

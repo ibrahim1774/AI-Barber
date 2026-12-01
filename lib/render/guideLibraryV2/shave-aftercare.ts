@@ -134,7 +134,7 @@ const def: GuideDefV2 = {
       h: 'Habits that help',
       variants: [
         [
-          'Leave the lines alone at first, so the shape stays as your barber set it.',
+          'Leave the lines to your barber, so the shape stays as it was set.',
           'Resist the urge to touch up a spot between visits.',
           'Check the look in daylight once in a while, because it shows small changes.',
           'Take a photo right after the visit so you can compare later.',
@@ -500,7 +500,7 @@ const def: GuideDefV2 = {
       q: 'What should you do after a shave?',
       variants: [
         [
-          'Leave the lines alone at first, take a photo and plan the next visit.',
+          'Leave the lines to your barber, take a photo and plan the next visit.',
           'The photo lets you compare as the finish softens.',
           'Plan the next visit when the lines start to blur.',
         ],
@@ -685,7 +685,7 @@ const def: GuideDefV2 = {
           'A photo from behind, taken by a friend, makes the spot easier to describe.',
         ],
         [
-          'Usually not, because a small slip along the jaw or the neck is hard to hide.',
+          'No, because a small slip along the jaw or the neck is hard to hide.',
           'A short visit is the better answer for any spot that bothers you.',
           'Show your barber a photo of the spot to make the request clear.',
         ],

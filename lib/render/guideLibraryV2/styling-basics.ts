@@ -202,7 +202,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Decide on the look for the day, a clean look or a loose one.',
-          'Work from the front to the back, shaping as you dry.',
+          'Dry from the front to the back, shaping as you go.',
           'Use your fingers for a loose finish or a comb for a clean finish.',
           'Look in the mirror and fix one spot at a time.',
           'Stop as soon as it looks right.',
@@ -280,7 +280,7 @@ const def: GuideDefV2 = {
         [
           'Decide how much time you have this morning.',
           'Wet the hair lightly so it is easy to move.',
-          'Shape the top first, then the sides and the back.',
+          'Style the top first, then the sides and the back.',
           'Dry each part in the direction you shaped it.',
           'Check the neckline in a hand mirror and fix any spot that stands up.',
         ],
@@ -294,7 +294,7 @@ const def: GuideDefV2 = {
           'Dampen your hair and comb it straight back to begin from a neutral shape.',
           'Part it where it falls most naturally.',
           'Dry along the part, with the dryer moving slowly.',
-          'Tidy the front with a comb and a quick look in the mirror.',
+          'Settle the front with a comb and a quick look in the mirror.',
           'Stop there, because extra fuss can undo the shape.',
         ],
         [

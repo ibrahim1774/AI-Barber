@@ -163,7 +163,7 @@ const def: GuideDefV2 = {
         [
           'Ask your barber to explain the difference in plain words.',
           'Ask which blend suits the way your hair sits and the shape of your head.',
-          'If you are unsure, start with a taper, because it is easier to go shorter next time than longer.',
+          'If you are unsure, start with a taper, because your barber can always take the sides shorter next time.',
           'Tell your barber early if you want to see the sides before the final pass.',
         ],
         [
@@ -676,7 +676,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'If you are unsure, start with a taper.',
-          'It is easy to go shorter next time.',
+          'It is easy for your barber to go shorter next time.',
           'Tell your barber you want to see how it feels first.',
         ],
         [
@@ -715,7 +715,7 @@ const def: GuideDefV2 = {
           'Ask your barber to pick the blend that matches.',
         ],
         [
-          'A taper is the gentle choice for a first visit, because you can go shorter next time.',
+          'A taper is the gentle choice for a first visit, because your barber can go shorter next time.',
           'If a photo of the cut you like shows very short sides, ask for a fade instead.',
           'Say which look you are aiming for.',
         ],
@@ -787,7 +787,7 @@ const def: GuideDefV2 = {
         [
           'A fade can be as short as your barber can take it, and a taper stops earlier.',
           'Say how short you want the neckline, and ask your barber to confirm it.',
-          'You can always go shorter on a later visit.',
+          'Your barber can always go shorter on a later visit.',
         ],
         [
           'A fade usually ends much shorter than a taper at the very bottom.',

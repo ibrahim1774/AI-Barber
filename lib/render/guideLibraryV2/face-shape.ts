@@ -330,7 +330,7 @@ const def: GuideDefV2 = {
         [
           'Small changes show up more on some face shapes than others.',
           'A little more length at the sides can alter the outline a lot on a narrow face.',
-          'Go in small steps, and say what you notice.',
+          'Ask for small steps, and say what you notice.',
         ],
         [
           'If you love a style that does not match your shape, ask how to adapt the style.',
@@ -360,7 +360,7 @@ const def: GuideDefV2 = {
         [
           'A small change at the sides often shows more than a big change on top.',
           'Ask your barber to try a little length or a little less width first.',
-          'See how the outline looks, then decide whether to go further.',
+          'See how the outline looks, then decide whether to ask for more.',
         ],
         [
           'If a friend told you what suits your face, check it against the mirror.',

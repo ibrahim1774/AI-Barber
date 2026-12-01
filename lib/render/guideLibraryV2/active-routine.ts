@@ -421,8 +421,8 @@ const def: GuideDefV2 = {
           "Ask for a shape that recovers when you take it off."
         ],
         [
-          "If you are not sure how short to go, start with a small change.",
-          "It is easy to take more off at the next visit, and impossible to put it back.",
+          "If you are not sure how short to go, ask for a small change first.",
+          "It is easy for a barber to take more off at the next visit, and impossible to put it back.",
           "Say so if you want a gentle step."
         ],
         [

@@ -160,8 +160,8 @@ const def: GuideDefV2 = {
         ],
         // 4: err on long
         [
-          'If you are not sure, start a little longer than you think you want.',
-          'It is easy to take more off and impossible to put it back.',
+          'If you are not sure, ask your barber to start a little longer than you think you want.',
+          'It is easy for a barber to take more off and impossible to put it back.',
           'Ask your barber to show you the length in the mirror before the cut is finished.',
         ],
         // 5: frame
@@ -183,7 +183,7 @@ const def: GuideDefV2 = {
         'Arrive with dry hair styled your usual way, so the length is easy to judge.',
         'Tell your barber if your hair curls or waves as it gets longer.',
         'Curly hair springs up when cut, so wet hair can look longer than the finished length.',
-        'Start a little longer than you think you want, because more can always come off.',
+        'Ask your barber to start a little longer than you think you want, because more can always come off.',
         'Ask to see the length in the mirror before the cut is finished.',
         'Decide how you want the ears and the neck to look, since they frame any length.',
         'Mention any glasses, cap or helmet you wear, because gear can change what works.',
@@ -261,7 +261,7 @@ const def: GuideDefV2 = {
           'Confirm the length before the cutting starts.',
         ],
         [
-          'Decide to start a little longer than you think you want.',
+          'Decide to ask your barber to start a little longer than you think you want.',
           'Tell your barber about that plan when you sit down.',
           'Ask to see the length in the mirror during the cut.',
           'Say whether to go shorter once you see it.',
@@ -426,8 +426,8 @@ const def: GuideDefV2 = {
         ],
         [
           'Hair is easy to take off and hard to put back.',
-          'If you are unsure, go a little longer and see how it sits.',
-          'You can always ask to go shorter at the end.',
+          'If you are unsure, ask for a little more length and see how it sits.',
+          'You can always ask your barber to go shorter at the end.',
         ],
         [
           'Say what you want to keep as well as what you want to change.',
@@ -467,11 +467,11 @@ const def: GuideDefV2 = {
         [
           'Your hair type changes what a length looks like.',
           'Thick hair can sit differently from fine hair, and curls can look shorter once they spring up.',
-          'Ask your barber what to expect for your hair type, and adjust the length to suit.',
+          'Ask your barber what to expect for your hair type and what length would suit it.',
         ],
         [
           'A length is a choice you can change at any visit.',
-          'If you want a fresh look, go shorter or let the top grow out.',
+          'If you want a fresh look, ask for something shorter or let the top grow out.',
           'Tell your barber what you have in mind, and ask how to get there.',
         ],
         [
@@ -518,7 +518,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Think about how much time you want to spend on your hair as the weeks go by.',
-          'If you want little styling, go short, and if you like to style more, go longer.',
+          'If you want little styling, ask for a short cut, and if you like to style more, ask for a longer one.',
           'Ask your barber which one suits your hair type.',
         ],
         [
@@ -563,7 +563,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Choose by the problem you want to solve.',
-          'If your hair gets in your eyes, go shorter on top, and if short hair looks flat on you, go a little longer.',
+          'If your hair gets in your eyes, ask for less on top, and if short hair looks flat on you, ask for a little more length.',
           'Tell your barber the problem, and let them suggest the length.',
         ],
         [

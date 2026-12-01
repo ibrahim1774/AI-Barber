@@ -136,6 +136,9 @@ export function guideV2ShapeProblems(def: GuideDefV2): string[] {
   const faq = def.faq ?? [];
   for (const f of faq) for (const v of f.variants) for (const t of v) if (/\{place\}/.test(t)) out.push(`faq: no {place} in an answer: ${t}`);
   if (faq.length < V2_MIN_FAQ_QUESTIONS) out.push(`faq: at least ${V2_MIN_FAQ_QUESTIONS} questions`);
+  // A question about doing it yourself ("Should you tidy your beard before a visit?", "Can you tidy a shave between visits?") gets a clear answer first, never a hedge.
+  const HEDGE = /^(?:usually not|not usually|it depends|it is usually (?:better|wiser) not|it is (?:better|wiser) not|mostly no|probably not|often not|generally not|not always|better not|leave\b[^.]*\balone at first)/i;
+  faq.forEach((f, i) => { if (/^(?:should|can|could|may) you (?:tidy|trim|shave|fix|cut|touch|neaten|edge|blend|clip)\b/i.test(f.q)) f.variants.forEach((v, j) => { if (HEDGE.test(v[0])) out.push(`faq[${i}]#${j}: a question about doing it yourself needs a clear answer first (No, because ... and your barber), not "${v[0]}"`); }); });
   faq.forEach((f, i) => {
     if (f.variants.length < V2_MIN_FAQ_ANSWERS || f.variants.length > V2_MAX_WORDINGS) out.push(`faq[${i}]: ${f.variants.length} whole answers (${V2_MIN_FAQ_ANSWERS} to ${V2_MAX_WORDINGS} needed)`);
     f.variants.forEach((v, j) => { if (v.length < 3 || v.length > 5) out.push(`faq[${i}]#${j}: ${v.length} sentences (3 to 5 needed)`); });

@@ -225,7 +225,7 @@ const def: GuideDefV2 = {
           'Plan the next visit when the shape starts to soften.',
         ],
         [
-          'Leave the cut alone at first, and enjoy it.',
+          'Enjoy the cut, and leave any edges to your barber.',
           'A little later, practise the styling your barber showed you.',
           'Compare the mirror with a photo from the day of the cut every few days.',
           'Plan the next visit when the shape no longer matches.',
@@ -311,7 +311,7 @@ const def: GuideDefV2 = {
           'Pat the hair dry with a towel, and skip any hard rubbing.',
           'Comb the top in the direction it was cut.',
           'Let the hair dry for a while and watch how it settles.',
-          'Shape the top with your fingers once it is nearly dry.',
+          'Settle the top with your fingers once it is nearly dry.',
           'Look at the finished shape in the mirror, and leave the edges as they are.',
         ],
       ],

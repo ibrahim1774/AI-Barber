@@ -159,7 +159,7 @@ const def: GuideDefV2 = {
           'Be specific about length, because long hair offers a lot of places to stop.',
           'Point to the spot on your shoulder, back or chest where you want the hair to end.',
           'Ask your barber to cut a little less than that, so you can decide on the day.',
-          'You can always take more off after you see the shape.',
+          'A barber can always take more off after you see the shape.',
         ],
       ],
       pool: [
@@ -384,7 +384,7 @@ const def: GuideDefV2 = {
       variants: [
         ['Tell your barber how much you are happy to lose, and show the spot with your fingers.', 'Ask for a light tidy of the ends only.', 'Check the line in the mirror before the cut is finished.'],
         ['Ask for a dusting, which is a very small trim of the ends.', 'It keeps the shape and leaves the length almost as it was.', 'Say so again if the cut seems to be going shorter than you planned.'],
-        ['Start with less than you think you need.', 'You can ask for a little more at the end, and that is far easier than bringing length back.', 'A barber will usually go along with a cautious start.'],
+        ['Ask your barber to start with less than you think you need.', 'You can ask for a little more at the end, and that is far easier than bringing length back.', 'A barber will usually go along with a cautious start.'],
         ['Be clear about where the hair should end.', 'Point to a spot on your shoulder or back, and ask your barber to stop a touch above that spot.', 'That leaves room to decide on the day.'],
         ['Say that you are keeping the length, and your barber will focus on the ends and the shape.', 'Add any details, like a straight or curved line at the back.', 'Check the result when the hair is dry.'],
         ['Ask your barber to cut a small section first and show you the result.', 'You can then say yes or ask for a little more.', 'That gives you control without making the visit much longer.'],

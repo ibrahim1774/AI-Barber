@@ -480,7 +480,7 @@ def.blocks.intro!.variants.push(
     'Your hair type changes how a cut turns out, so mention it when you ask.',
     'Straight, wavy, curly and coily hair all sit differently at the same length.',
     'Say which one is yours, and say how your hair behaves when it is a little longer.',
-    'A barber can then adjust the cut so the shape holds.',
+    'A barber can change the cut from there so the shape holds.',
   ],
   [
     'Do not forget the finish: say how you want the neckline and the edges.',
@@ -637,7 +637,7 @@ def.faq![3].variants.push(
   ['Use a comparison: shorter than now, the same as now or a little longer.', 'Pair it with a spot on your head or a spot on a photo.', 'Ask your barber to confirm the length before the cutting starts.'],
   ['Name where the length should stop, such as above the ears or at the collar.', 'Say it for each part of the cut, one part at a time.', 'Add a photo if you have one, to show the shape.'],
   ['Describe how the length should behave, such as long enough to comb over or short enough to leave alone.', 'That gives your barber a goal, not just a measurement.', 'Check the length in the mirror once the first part is done.'],
-  ['Ask your barber to show a few lengths against your head before the cutting starts.', 'Pick the one you like, and say it back.', 'If you are unsure, start longer and go shorter later.'],
+  ['Ask your barber to show a few lengths against your head before the cutting starts.', 'Pick the one you like, and say it back.', 'If you are unsure, ask your barber to start longer and go shorter later.'],
 );
 def.faq![4].variants.push(
   ['Yes, you can ask for advice at any point.', 'Ask for it early, while the hair is still long and the cut can change.', 'Say what you think of the advice, and decide in plain words.'],

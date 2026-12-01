@@ -14,12 +14,12 @@ const def: GuideDefV2 = {
     'Learn a simple routine for asking for a haircut.',
     'Learn these steps for asking for a haircut in {place}.',
     'Read a tutorial on asking for a cut.',
-    'Learn to prepare, describe, confirm, check and adjust.',
+    'Learn to prepare, describe, confirm, check and ask for a change.',
     'See how to go from a photo to a clear request.',
     'Use a short routine before and during your next haircut.',
   ],
   descriptions: [
-    'Read a step-by-step tutorial for asking for a haircut: prepare, describe, confirm, check and adjust.',
+    'Read a step-by-step tutorial for asking for a haircut: prepare, describe, confirm, check and ask for a change.',
     'Read a tutorial for asking for a haircut in {place}, from the photo to the look in the mirror.',
     'Learn the steps for asking for a cut in {place}, from the plan you make at home to the last small change.',
     'Read a short routine for asking for a haircut: what to prepare, what to say and what to check.',
@@ -62,7 +62,7 @@ const def: GuideDefV2 = {
           'The steps below turn that note into a clear request.',
         ],
         [
-          'A haircut request has five parts: prepare, describe, confirm, check and adjust.',
+          'A haircut request has five parts: prepare, describe, confirm, check and ask for a change.',
           'Each part is short, and each part answers one question.',
           'Keep the five parts in order, and the visit runs smoothly.',
         ],
@@ -94,7 +94,7 @@ const def: GuideDefV2 = {
         ],
         [
           'A tutorial for asking for a haircut can be short, because each step does one job.',
-          'You prepare, you describe, you confirm, you check and you adjust.',
+          'You prepare, you describe, you confirm, you check and you ask for any change.',
           'Learn them in that order, and use them as a checklist in the chair.',
           'The steps feel natural after a visit or two.',
         ],
@@ -569,7 +569,7 @@ const def: GuideDefV2 = {
         [
           'Choose a direction, not a final answer: shorter, tidier or lighter, for example.',
           'Say that word to your barber, and ask what it looks like on your hair.',
-          'Take a small step, and go further next visit if you like the result.',
+          'Ask for a small step, and for more at the next visit if you like the result.',
         ],
         [
           'Bring a few photos instead of one, and say what you like in each.',
@@ -819,7 +819,7 @@ const def: GuideDefV2 = {
         [
           'Check it in three passes: the outline, the length and the finish.',
           'The outline is the overall shape, the length is how much is left, and the finish is the neckline and the edges.',
-          'Take each pass slowly, and mention anything that differs from your plan.',
+          'Check each stage as it goes, and mention anything that differs from your plan.',
         ],
         [
           'Check it from a few steps back if you can, because the shape is easier to judge from a distance.',

@@ -319,7 +319,7 @@ const def: GuideDefV2 = {
       h: 'Plan a beard visit',
       variants: [
         [
-          'See the {svc:beard-trim} page if you want a barber to set the shape for you.',
+          'See the {svc:beard-trim} page for what your barber can do with the shape.',
           'Check the {link:hours} page before you pick a time.',
           'Say how you want the neckline and the cheek line to look when you sit down.',
         ],
@@ -415,7 +415,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Ask for less off than you think you need, because hair does not go back on.',
-          'You can always go shorter at the next visit if the length is still too long.',
+          'A barber can always go shorter at the next visit if the length is still too long.',
           'A slow change beats a big surprise every time.',
         ],
         [

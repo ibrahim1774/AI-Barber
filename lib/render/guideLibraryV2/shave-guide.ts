@@ -210,7 +210,7 @@ const def: GuideDefV2 = {
         [
           'The barber begins by checking your beard and asking what you want.',
           'Your barber puts on warm towels and lather next, which soften the hair before the razor touches it.',
-          'Short, careful strokes follow from your barber, section by section.',
+          'The shaving itself is done in short, careful strokes, one section at a time.',
           'The edges and neckline get the last attention, so the outline gets a clean finish.',
         ],
         [
@@ -241,7 +241,7 @@ const def: GuideDefV2 = {
         [
           'Choose the finish before you sit down: full, light or edges only.',
           'Tell your barber, and ask which areas will be done first.',
-          'Your barber puts the towel and lather on, and the first pass follows the direction the hair lies.',
+          'Your barber puts the towel and lather on and makes the first pass in the direction the hair lies.',
           'Your barber adds a second pass across the grain only if you ask for a closer finish.',
         ],
         [

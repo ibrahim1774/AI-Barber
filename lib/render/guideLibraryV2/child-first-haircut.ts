@@ -469,7 +469,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Pick a simple shape for a first cut.',
-          'The sides can stay a little long, and a later visit can go shorter.',
+          'The sides can stay a little long, and the barber can go shorter at a later visit.',
           'Ask the barber to leave extra length if you are not sure.',
         ],
         [
@@ -589,7 +589,7 @@ const def: GuideDefV2 = {
     {
       q: 'Which cut suits a first haircut?',
       variants: [
-        ['A simple, short and even shape suits a first haircut.', 'Keep the sides a little longer than you think you want.', 'A later visit can always go shorter.'],
+        ['A simple, short and even shape suits a first haircut.', 'Keep the sides a little longer than you think you want.', 'A barber can always go shorter at a later visit.'],
         ['It depends on your child and the hair, so ask the barber what usually works.', 'A basic shape is easier to do on a wriggly child.', 'Bring a photo to show what you have in mind.'],
         ['Pick a basic cut with a tidy neckline and an even length on top.', 'Keep the details few, so the visit stays short.', 'Add a style on a later visit once your child is used to the chair.'],
         ['A simple shape that suits your child\'s hair is a good choice.', 'Look at photos together and let your child point to one.', 'Show the choice to the barber at the start.'],

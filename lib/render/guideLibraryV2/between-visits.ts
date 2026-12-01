@@ -554,7 +554,7 @@ const def: GuideDefV2 = {
           'Take a photo of the area so you can point to the right place.',
         ],
         [
-          'Usually it is wiser to leave them for your barber, because a stray that looks small in the mirror can turn into a visible gap in the line.',
+          'Leave them for your barber, because a stray that looks small in the mirror can turn into a visible gap in the line.',
           'Comb the hair in its usual direction first, as many strays lie flat after that.',
           'If a spot keeps showing, ask for a tidy there at your visit.',
         ],

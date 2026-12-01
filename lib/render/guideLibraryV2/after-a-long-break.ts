@@ -110,7 +110,7 @@ const def: GuideDefV2 = {
           'Photos can fill in what words miss.',
         ],
         [
-          'A cut on grown-out hair can be built up in stages, from the outline to the sides and then the top.',
+          'A barber can build a cut on grown-out hair in stages, from the outline to the sides and then the top.',
           'You can follow along in the mirror and speak up as it takes shape.',
           'That way you decide how much comes off.',
           'Ask for the stages to be explained if you are curious.',
@@ -450,7 +450,7 @@ const def: GuideDefV2 = {
           'A barber can only plan around what you say, so name the details.',
         ],
         [
-          'Start with a little more length than you think you want.',
+          'Ask for a little more length than you think you want at first.',
           'Hair is easy to shorten and impossible to put back.',
           'Ask for a second pass if the first leaves the length too long.',
         ],
@@ -597,7 +597,7 @@ const def: GuideDefV2 = {
           'Ask your barber what the length allows.',
         ],
         [
-          'If you are unsure, start with a moderate change.',
+          'If you are unsure, ask for a moderate change.',
           'Look at it in the mirror and ask for more if you want it.',
           'Remember what you liked, and use it next time.',
         ],

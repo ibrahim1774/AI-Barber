@@ -103,7 +103,7 @@ const def: GuideDefV2 = {
           "A barber can take those areas in first and leave the top for a second decision."
         ],
         [
-          "Warm weather cuts come in steps rather than one big jump.",
+          "Warm weather cuts come as a few small changes rather than one big jump.",
           "A little off the sides is the gentle step, a short crop is the middle one, and a buzz cut is the boldest.",
           "Pick the step that matches how you feel about change, and say so when you sit down."
         ],
@@ -124,7 +124,7 @@ const def: GuideDefV2 = {
           "If your current cut asks for more than that, say so as soon as you sit down."
         ],
         [
-          "A trip, an outdoor event or a long holiday can all be reasons to go lighter.",
+          "A trip, an outdoor event or a long holiday can all be reasons to ask for something lighter.",
           "Say what is coming up, because it changes how short and how sharp you may want the cut.",
           "A barber can also tell you how it will look as it grows out."
         ]
@@ -183,7 +183,7 @@ const def: GuideDefV2 = {
         "Describe the sides, the back and the top in plain words, one part at a time.",
         "Ask for texture on top when straight hair feels flat and heavy in humid weather.",
         "Ask your barber for a shape which suits wavy or curly hair in humid weather.",
-        "Start with a small change if you are not sure how short to go.",
+        "Ask for a small change first if you are not sure how short to go.",
         "Ask which guard number was used on the sides and keep a note of the number.",
         "Check the cut in the mirror from the front, the sides and the back before you stand up.",
         "Think about how you spend your days outdoors before you choose a length.",
@@ -295,7 +295,7 @@ const def: GuideDefV2 = {
           "At the end, ask what to say next time to get the same result."
         ],
         [
-          "Begin with a small change, such as slightly tighter sides.",
+          "Ask for a small change first, such as slightly tighter sides.",
           "Look at the result in the mirror and decide whether you want it shorter still.",
           "If you do, ask your barber to go a little further and check again.",
           "Ask for the top to be lightened once the sides are settled.",
@@ -424,8 +424,8 @@ const def: GuideDefV2 = {
           "Plan the next visit before you leave."
         ],
         [
-          "If you are not sure how short to go, start with a small change.",
-          "It is easy to take more off at the next visit, and impossible to put it back.",
+          "If you are not sure how short to go, ask for a small change first.",
+          "It is easy for a barber to take more off at the next visit, and impossible to put it back.",
           "Say so if you want a gentle step."
         ],
         [
@@ -593,8 +593,8 @@ const def: GuideDefV2 = {
       "variants": [
         [
           "Go as short as you are happy with, and no shorter.",
-          "If you are not sure, start with a small change.",
-          "It is easy to take more off at the next visit."
+          "If you are not sure, ask for a small change first.",
+          "It is easy for a barber to take more off at the next visit."
         ],
         [
           "It depends on your hair and your habits, so the answer starts with a photo.",
@@ -607,7 +607,7 @@ const def: GuideDefV2 = {
           "Ask your barber to taper the sides smoothly."
         ],
         [
-          "A number two guard on the sides is a common short choice, and you can always go shorter.",
+          "A number two guard on the sides is a common short choice, and a barber can always go shorter.",
           "If you do not know guard numbers, describe the length in plain words, such as short or very short.",
           "Ask your barber to start longer and go shorter if you want."
         ],
@@ -617,7 +617,7 @@ const def: GuideDefV2 = {
           "Tell your barber about your plan."
         ],
         [
-          "Start longer than you think and go shorter if you like the look.",
+          "Ask your barber to start longer than you think and to go shorter if you like the look.",
           "Ask your barber to show the guard against your hair before cutting.",
           "A barber will often do that if you ask."
         ],
@@ -654,7 +654,7 @@ const def: GuideDefV2 = {
         [
           "A good rule is to go one step shorter than your usual cut and see how that feels.",
           "If your sides usually sit on a number three guard, ask for a number two next time.",
-          "You can always go shorter at the following visit."
+          "A barber can always go shorter at the following visit."
         ]
       ]
     },
@@ -865,7 +865,7 @@ const def: GuideDefV2 = {
         [
           "It depends on your hair type, so describe what your hair does first.",
           "Curly hair often needs room to move, straight hair often needs a little texture, and wavy hair sits between the two.",
-          "Your barber can then adjust the length and the shape on top."
+          "Your barber can change the length and the shape on top from there."
         ]
       ]
     }

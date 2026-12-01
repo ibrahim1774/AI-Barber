@@ -409,7 +409,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'Keep the habits short and cheerful.',
-          'Leave the shaping to the barber, and tidy only what looks loose.',
+          'Leave the shaping to the barber, and comb only what looks loose.',
           'Plan the next visit before the cut looks worn out.',
         ],
         [

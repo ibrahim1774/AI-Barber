@@ -313,7 +313,7 @@ const def: GuideDefV2 = {
       h: 'When to ask a barber',
       variants: [
         [
-          'See the {svc:beard-trim} page if you want a barber to set the shape.',
+          'See the {svc:beard-trim} page for what your barber can do with the shape.',
           'Check the {link:hours} page to find a time for a reset.',
           'Take a photo of your beard before the visit, so your barber can see where you are starting.',
         ],
@@ -536,7 +536,7 @@ const def: GuideDefV2 = {
       ],
     },
     {
-      q: 'How can you fix an uneven beard trim?',
+      q: 'What can a barber do about an uneven beard trim?',
       variants: [
         ['Ask your barber to even out the rest to match, a little at a time, because a big move rarely helps.', 'A barber can often blend a short patch into the rest of the beard.', 'Show the spot and say what bothers you.'],
         ['Take a photo and look at it with fresh eyes, since some uneven spots look worse in the mirror than they are.', 'If the spot still bothers you, ask your barber to look at it.', 'Your barber can blend it in with a light pass around the spot.'],

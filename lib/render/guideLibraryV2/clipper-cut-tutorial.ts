@@ -51,7 +51,7 @@ const def: GuideDefV2 = {
           'Knowing it helps you describe a cut and check the result in the mirror.',
         ],
         [
-          'A clipper cut suits short, even styles such as a crew cut or a buzz cut, and your barber can tell you whether it suits yours.',
+          'A clipper cut suits short, even styles such as a crew cut or a buzz cut, and your barber can say whether it fits you.',
           'A sharper shape, such as a clean edge around the ears, takes extra care from your barber.',
           'Use this page to learn the words, so you can ask for the exact finish you want.',
         ],
@@ -414,7 +414,7 @@ const def: GuideDefV2 = {
           'Check the mirror often.',
         ],
         [
-          'A clipper cut suits a short, even style, and your barber can tell you whether it suits yours.',
+          'A clipper cut suits a short, even style, and your barber can say whether it fits you.',
           'For anything with more shape, ask your barber what is possible.',
           'Show a photo so the cut matches what you want.',
         ],
@@ -503,11 +503,11 @@ const def: GuideDefV2 = {
   },
   faq: [
     {
-      q: 'Which guard should you start with?',
+      q: 'Which guard should you ask for first?',
       variants: [
         [
           'Ask your barber to start with a longer guard than you think you need.',
-          'Going shorter in small steps is easy, and hair cannot be put back.',
+          'A barber can go shorter in small steps, and hair cannot be put back.',
           'Ask your barber which size matches your cut.',
         ],
         [
@@ -531,13 +531,13 @@ const def: GuideDefV2 = {
           'Ask your barber to work up to the short length in a few steps.',
         ],
         [
-          'Ask your barber to begin with a longer guard than you think you need, and to work at the back first, since it is the part you see least.',
+          'Ask your barber to begin with a longer guard than you think you need and to work at the back first, since it is the part you see least.',
           'Ask for the same guard on the sides once the back looks right.',
           'Look at the match in the mirror.',
         ],
         [
           'Start one size longer than the length you picture.',
-          'A longer guard leaves room to go shorter, and nothing can be added back.',
+          'A longer guard leaves a barber room to go shorter, and nothing can be added back.',
           'Tell your barber you would like to work down in small steps, and look in the mirror after each pass.',
         ],
         [
@@ -546,7 +546,7 @@ const def: GuideDefV2 = {
           'Ask your barber to explain the choice in plain words, and write the number down for a later visit.',
         ],
         [
-          'Ask your barber for a guard longer than the length you picture, and to go down from there.',
+          'Ask your barber to start with a guard longer than the length you picture and finish at the length you want.',
           'A barber can always take more off.',
           'Ask which number leaves the length you have in mind.',
         ],

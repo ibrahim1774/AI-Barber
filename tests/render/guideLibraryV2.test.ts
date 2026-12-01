@@ -143,7 +143,7 @@ describe('guideV2SentenceProblems (loosened 2026-11-30: guides only)', () => {
       'Every few weeks, the neckline grows out and loses its shape.', 'A few minutes in the mirror tells you what to change.', 'Book ahead if you can, and plan the next visit before you leave.',
       'Listen to your barber and add a note about the length you like.', 'Follow the shape of the cut as it grows out.', 'A short cut is better than a long one for a busy week.', 'Shorter sides look tidier than longer ones.',
       'If you feel nervous, stay calm and say so.', 'Treat the first visit as a chat.', 'Praise the parts you like, and say what to change.', 'A barber uses clippers with a number two guard for an even length.',
-      'A barber uses trimmers for the edges, and a razor finishes the neckline.', 'Run a comb through the hair before you pick a guard.', 'A barber often checks the neckline before the finish.', 'Your barber will ask how you style your hair.',
+      'A barber uses trimmers for the edges, and a razor finishes the neckline.', 'Run a comb through the hair before you leave the house.', 'A barber often checks the neckline before the finish.', 'Your barber will ask how you style your hair.',
       'The sides are the part you notice first.', 'Hair that is longer than you remember needs a plan.', 'Leave a little extra length if you are unsure.', 'Feel free to ask about the next visit.',
       'Make an appointment for the next visit before you go.', 'Call ahead if the plan changes.', 'You can ask for a change at any point.',
     ];

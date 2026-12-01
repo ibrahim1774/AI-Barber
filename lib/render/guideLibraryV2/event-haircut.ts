@@ -443,7 +443,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Bold changes are better saved for a time with no event on the calendar.',
-          'Before a big day, tidy what already works.',
+          'Before a big day, ask your barber to tidy what already works.',
           'Say so if you want the sides sharp and the top soft, or the other way round.',
         ],
         [
@@ -664,7 +664,7 @@ const def: GuideDefV2 = {
           'Ask your barber for a quick lesson in the chair.',
         ],
         [
-          'Usually it is better to tidy your usual cut and keep the shape the same.',
+          'Usually no: ask your barber to tidy your usual cut and keep the shape the same.',
           'It looks sharp, feels familiar and needs no practice.',
           'Say so if that is what you want.',
         ],
@@ -794,7 +794,7 @@ const def: GuideDefV2 = {
           'Check the back with a second mirror.',
         ],
         [
-          'Work from the neckline and the sides first, then shape the top.',
+          'Start with the neckline and the sides, then the top.',
           'Working from the outside in keeps the outline neat.',
           'Look in the mirror from the front and the sides before you go.',
         ],

@@ -540,7 +540,7 @@ const def: GuideDefV2 = {
         [
           'A guard is a length setting, and a number two guard leaves a little length.',
           'Choose one for the sides and one for the back, and say both.',
-          'You can always go shorter, so ask for a different guard if the first pass is not what you pictured.',
+          'A barber can always go shorter, so ask for a different guard if the first pass is not what you pictured.',
         ],
         [
           'A guard number is a code for a length, and a higher number leaves more hair.',

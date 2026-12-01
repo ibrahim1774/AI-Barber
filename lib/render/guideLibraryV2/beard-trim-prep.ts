@@ -154,7 +154,7 @@ const def: GuideDefV2 = {
         ],
         [
           'Let the beard stay as it is just before the visit, so your barber has length to work with.',
-          'You can always go shorter, but you cannot go longer.',
+          'A barber can always go shorter, but cannot go longer.',
           'Comb your beard on the day, so the length is easy to see.',
           'Leave the edges alone, because the cheek line and neckline are the first things your barber will set.',
         ],
@@ -414,7 +414,7 @@ const def: GuideDefV2 = {
       h: 'Keep in mind',
       variants: [
         [
-          'Start a little longer than you think you want, because length is easy to take off and hard to put back.',
+          'Ask your barber to start a little longer than you think you want, because length is easy to take off and hard to put back.',
           'You can always ask for a second pass.',
           'It is much better to go short in two steps than in one.',
         ],
@@ -435,7 +435,7 @@ const def: GuideDefV2 = {
         ],
         [
           'If you are nervous about a new look, ask for a small change first.',
-          'You can always go further next time.',
+          'A barber can always go further next time.',
           'Take a photo afterwards to remember what you chose.',
         ],
         [
@@ -444,7 +444,7 @@ const def: GuideDefV2 = {
           'Your barber can adjust the trim to match your routine.',
         ],
         [
-          'A beard is easy to shorten and hard to lengthen, so go in steps.',
+          'A beard is easy to shorten and hard to lengthen, so ask your barber to go in steps.',
           'Ask your barber to start longer than your target and check the mirror.',
           'You can always ask for a bit more off.',
         ],
@@ -580,14 +580,14 @@ const def: GuideDefV2 = {
       q: 'Should you tidy your beard before a visit?',
       variants: [
         [
-          'Usually not, because your barber needs length to work with.',
+          'No, because your barber needs length to work with.',
           'A rushed trim before a visit can leave uneven spots.',
           'Comb the beard and leave the rest to the chair.',
         ],
         [
           'No, it is better to arrive with the beard as it is.',
           'A beard with a little extra length gives your barber more options.',
-          'You can always go shorter, but you cannot go longer.',
+          'A barber can always go shorter, but cannot go longer.',
         ],
         [
           'No, in most cases the beard is easier to shape when you leave it alone beforehand.',
@@ -595,32 +595,32 @@ const def: GuideDefV2 = {
           'A comb is all you need on the day.',
         ],
         [
-          'Usually not, but if you already did, say so when you sit down.',
+          'No, but if you already did, say so when you sit down.',
           'Your barber can often shape the beard so it looks intentional.',
           'Bring a photo of what you were aiming for.',
         ],
         [
-          'It is usually better not to.',
+          'No, leave it for your barber.',
           'A beard that is a little overgrown is easier to shape than one that was cut unevenly.',
           'Wait for the chair, and describe what you want.',
         ],
         [
-          'It depends on how much time has passed since your last trim.',
+          'No, leave the trimming to your barber, even if it has been a while since your last trim.',
           'If the beard is very long, a barber may want to shorten the length first.',
           'Ask your barber what they prefer when you book.',
         ],
         [
-          'Usually not, because the shape is easier to plan from the full length.',
+          'No, because the shape is easier to plan from the full length.',
           'Let your barber see the beard as it sits.',
           'Describe what bothers you, and point to the spot.',
         ],
         [
-          'Not usually, since a barber sets the neckline and the cheek line from the natural outline.',
+          'No, since a barber sets the neckline and the cheek line from the natural outline.',
           'Changing those lines beforehand makes the shape harder to set.',
           'Tell your barber if anything has already changed.',
         ],
         [
-          'Usually not, because your barber needs the beard as it sits.',
+          'No, because your barber needs the beard as it sits.',
           'A trim beforehand can leave uneven lengths that are harder to even out.',
           'Brush it and bring a photo of your target.',
           'The shaping happens in the chair.',
@@ -638,7 +638,7 @@ const def: GuideDefV2 = {
           'Your barber will work with what is there.',
         ],
         [
-          'It depends on how long it has been, but the answer is still usually to leave it for your barber.',
+          'No, leave it for your barber, even if it has been a while.',
           'A beard that is a little long gives more to work with than one that was cut unevenly.',
           'If it feels out of control, say so when you book.',
           'Your barber can suggest how to arrive.',
@@ -793,7 +793,7 @@ const def: GuideDefV2 = {
         ],
         [
           'It matters somewhat, since longer hair gives your barber more options.',
-          'You can always go shorter, but not longer.',
+          'A barber can always go shorter, but not longer.',
           'Arrive with the beard as it is.',
         ],
         [

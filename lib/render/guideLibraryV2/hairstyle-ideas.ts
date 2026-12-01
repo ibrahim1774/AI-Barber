@@ -131,7 +131,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'A crew cut is short on the sides and the back, with the top kept a little longer and easy to comb forward.',
-          'A buzz cut is the same short length all over, which a barber does with clippers and a single guard.',
+          'A buzz cut is one short length all over, and a barber gets it with a single guard on the clippers.',
           'A side part is a classic shape with a clear parting on one side and the hair combed neatly across.',
           'A comb over sweeps the top across to one side, usually with shorter sides to frame it.',
         ],
@@ -213,7 +213,7 @@ const def: GuideDefV2 = {
         [
           'Start with a style close to your current cut, so the change is easy to picture.',
           'Move one thing at a time, such as shorter sides or a longer top.',
-          'Check the mirror at the end and decide whether to go further next visit.',
+          'Check the mirror at the end and decide whether to ask for more at the next visit.',
         ],
         [
           'Read through the styles and mark any that sound right.',
@@ -412,7 +412,7 @@ const def: GuideDefV2 = {
           'Ask your barber what to change for your hair.',
         ],
         [
-          'Most styles can be made shorter or longer, so start a little longer if you are unsure.',
+          'Most styles can be made shorter or longer, so ask your barber to start a little longer if you are unsure.',
           'Your barber can always take more off, but cannot put length back.',
           'Say how you want to style the cut at home.',
         ],

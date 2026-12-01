@@ -646,7 +646,7 @@ const def: GuideDefV2 = {
       variants: [
         [
           'It depends on the style you wear.',
-          'A neat style is better off with an early visit, and a loose style can go longer.',
+          'A neat style is better off with an early visit, and a loose style can wait longer.',
           'Decide how much change you are happy to live with, and plan the visit for that point.',
         ],
         [
