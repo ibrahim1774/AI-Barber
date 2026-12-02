@@ -18,6 +18,9 @@ Ask `GET /api/shop/plan` (bearer). With the plan answer switched on the response
 | `account` | A web account the rollout covers, AND the draft engine is really usable on the server (`WEB_APP_RELIABILITY`, `WEB_APP_CHECKOUT` and `WEB_APP_ENTITLEMENTS` all on); otherwise the same account is `web-only` | Uses the draft store and the drafted publish (sections 3 and 4). The draft is the only copy that is edited. No old iOS publish, no old Restore. |
 | `web-only` | A web account the rollout does not cover yet, including while the switch is fully off | No editing, no autosave, no paywall, no publish. Show the "your website is managed on the web" text. Every draft, publish and kept-copy call answers 403 `not-account-mode`. |
 | `device` | Apple accounts, two-site accounts, and accounts with nothing yet | Today's behaviour exactly: the phone copy, `/api/ios/publish`, `/api/ios/site`, the Apple paywall. |
+| `device` with `capabilities.unpaidWebDraft: true` | Only with `UNPAID_DRAFT_SHARE=1` and `ACCOUNT_PLAN_V2=1`, and only when the request carries `X-PB-Build`: an unpaid account that started on the web. Kind `neither`, a web draft row in this Stripe mode, no App Store purchase row of any state or environment (a Sandbox one counts), no `site_owners` row | Device mode exactly as above (the phone copy, the Apple paywall, `/api/ios/publish`), plus: read and save the web draft with `GET` / `PUT /api/web-app/draft` (section 3, "Unpaid web draft"). No drafted publish and no kept copies (both stay 403 `not-account-mode`). |
+
+`capabilities.unpaidWebDraft` is either `true` or absent. Absent means today's device behaviour exactly: it is absent with the switch off, without the header, with `ACCOUNT_PLAN_V2` off, for any kind but `neither`, with `siteMode: "unknown"`, and when one of its reads fails. It costs three small reads (draft row, App Store rows, `site_owners`), only for a native `neither` caller with the switch on; the kind is the plan answer's own.
 
 Rules:
 
@@ -50,6 +53,17 @@ With the switch off (today) both cases are 401, so the app cannot tell them apar
 | 413 `draft_too_large` (`maxBytes`) | Over 1 MB | Nothing to retry; reduce the data. |
 | 429 `rate_limited` | Too many saves (about 120 a minute) | Wait the `Retry-After` seconds. |
 | 503 `temporarily-unavailable` or `save_unavailable` | The server could not decide or save | Try again later; never fall back to the old route. |
+
+**Unpaid web draft (the one native exception, switch `UNPAID_DRAFT_SHARE`, read as `=== '1'`, default off).** A caller in `device` mode may use `GET` and `PUT /api/web-app/draft` (with `X-PB-Build`) when the server's check allows it. The check is the same one behind `capabilities.unpaidWebDraft` (section 2): switch on, header present, kind exactly `neither`, a `web_app_drafts` row in this Stripe mode, no `ios_purchases` row of the account (any state, any environment), no `site_owners` row. It is asked only after the account-mode check said 403 `not-account-mode` for kind `neither`, so an account-mode caller is answered exactly as before. Switch off: every answer above is exactly as before and nothing new is read.
+
+- `GET`: 200 `{ draft: { id, site_data, updated_at, deployed_url, revision, webBinding } }`, `Cache-Control: no-store`. An unpaid account has no live web site, so expect `deployed_url` and `webBinding` to be null; the app must not show them as a live address either way.
+- `PUT { id, site_data, expectedRevision }`: send the `id` and `revision` the GET gave. A different `id` replaces the draft's id (one draft per account). The revision rule is the usual one: `expectedRevision` must equal the stored revision, else 409 `draft_changed` with the current `draft`. On success, 200 `{ draft, seoProblems }` with `revision` = `expectedRevision` + 1. The same content under the same `id` again is 200 with no new revision.
+- The server stores `site_data` with `source: "web-app"` whatever the phone sends (the same stamp as a browser save). The phone sets its own copy's `source` to `ios` before its `sites` write and before `/api/ios/publish`.
+- A native save never writes a live address back.
+- The phone never creates a draft row. If the row is gone between the check and the read, the answer is 403 `not-account-mode`.
+- 403 `not-account-mode`: the share is not (or no longer) allowed. That covers the switch being off, an App Store purchase row (the barber paid on the iPhone, or a Sandbox purchase), a `site_owners` row, no draft row, and one of the three reads failing (it fails closed). The app stops the draft saves quietly and refreshes the plan; it is not an error for the barber. After a card plan or Free on the web the account is kind `web`: the plan answer then says `account` (the same draft keeps working, now in account mode) or `web-only` (403 here, as for any web-only caller).
+- 503 `temporarily-unavailable`: the kind could not be read (today's answer for any native caller).
+- 400, 401, 404, 413, 429 and 503 `save_unavailable` as in the table above. The 429 comes before the check.
 
 ## 4. Drafted publish (account mode only)
 
@@ -205,7 +219,7 @@ The order inside the call: every site is taken offline first, then the domain is
 | Route and gate | Active when | Notes |
 |---|---|---|
 | `/api/ios/publish`, `/api/ios/site` (409 `use-account-publish`) | `ACCOUNT_PLAN_V2=1` | Off: identical to a header-less call, no reads. The only gate on a route that device mode uses. |
-| `/api/web-app/draft`, `/api/web-app/publish` (403 `not-account-mode`, 409 `use-drafted-publish`) | Header present (routes need `WEB_APP_CHECKOUT`, `WEB_APP_RELIABILITY`) | The app calls these only in `account` mode, so a device-mode app never reaches them. |
+| `/api/web-app/draft`, `/api/web-app/publish` (403 `not-account-mode`, 409 `use-drafted-publish`) | Header present (routes need `WEB_APP_CHECKOUT`, `WEB_APP_RELIABILITY`) | The app calls these only in `account` mode, so a device-mode app never reaches them. One exception: with `UNPAID_DRAFT_SHARE=1`, a device-mode app whose plan answer has `capabilities.unpaidWebDraft: true` uses the draft `GET` and `PUT` (section 3, "Unpaid web draft"). The publish route never makes that exception. |
 | `/api/account/kept-copy` (403 `not-account-mode`) | Header-independent: always requires account mode | Account mode only. |
 | `/api/ios/delete-account`, `/api/ios/take-offline` (single routes, new fields) | `ACCOUNT_PLAN_V2=1` and `X-PB-Build` | Otherwise exactly today's answers. |
 | `/api/web-app/take-offline`, `/api/web-app/delete-account` (403 `not-account-mode` for `device`) | Header AND `ACCOUNT_PLAN_V2=1` | Left working; the app does not use them. With `ACCOUNT_PLAN_V2` off a call that carries the header behaves exactly as a browser call. |
@@ -224,7 +238,7 @@ viewOnly?: { reason: 'apple'; site: { slug: string; url: string } | null; planAc
              tier: 'website' | 'bookings' | 'store' | null; cardPlan: boolean; oldDraft: boolean } | null
 ```
 
-`null` = not an Apple account. `planActive` is false when the purchase holding the Apple address has ended. `cardPlan` is true when the Apple account also pays a card plan. `oldDraft` is true when a `web_app_drafts` row exists for the account in this Stripe mode. If the lookup fails the field is left out (logged) and the web behaves as today.
+`null` = not an Apple account. `planActive` is false when the purchase holding the Apple address has ended. `cardPlan` is true when the Apple account also pays a card plan. `oldDraft` is true when a `web_app_drafts` row exists for the account in this Stripe mode. With `UNPAID_DRAFT_SHARE=1` (section 3, "Unpaid web draft"), it is false when that draft was last saved no later than the last App Store publish of the account's Apple address. That time is `ios_purchases.published_at`, which each App Store publish stamps; on Production only Production rows count. The phone published the shared draft itself, so nothing in it was left unpublished. If either time is missing or unreadable, `oldDraft` stays true. If the lookup fails the field is left out (logged) and the web behaves as today.
 
 Three refusals, all 403 `{ "error": "app-store-account" }`:
 - `PUT /api/web-app/draft` from a browser (no `X-PB-Build`), nothing written. `GET` is unchanged, and a native caller keeps `nativeModeGate`.
@@ -259,7 +273,7 @@ Paying twice (server only, no route or field changes; switch `OVERLAP_EMAIL_V2`,
 
 503 `temporarily-unavailable` when the server could not decide: show a retry, never "no plan".
 - `POST /api/shop/setup`: 503 `temporarily-unavailable` is answered before anything is created, so a retry is safe. When the purchase may not be tied, the shop is still set up and `shop.purchaseLinked` is `false`.
-- `GET /api/shop/plan` also returns `kind` (`web`, `apple`, `mixed`, `neither`), `site`, and `capabilities.siteMode` when the plan answer is on.
+- `GET /api/shop/plan` also returns `kind` (`web`, `apple`, `mixed`, `neither`), `site`, and `capabilities.siteMode` when the plan answer is on. With `UNPAID_DRAFT_SHARE=1` and the header it may also return `capabilities.unpaidWebDraft: true` (section 2). `POST /api/shop/plan` never carries it.
 - Free and the kind: with `FREE_IS_WEB=1`, a Free account (price group `free`) with no site is a `web` account (so `siteMode` is `account` or `web-only`, and the app shows no Apple paywall). An Apple address still wins. Revoking Free (admin `revoke-free`) puts a never-published account back to `neither`; an account that already published a web site stays `web` (the existing published-address rule). With the switch unset Free is not read for the kind.
 
 ## 8. Switches and the order they go on
@@ -284,3 +298,4 @@ All default to off. With every switch off the server behaves exactly as before.
 10. **1.2 is live in the App Store.** The steps below depend on it: the app's single routes, its `expect` field and its wording from `outcome` exist only in 1.2. (Older phones keep working with every step above: without the header, answers are as before.)
 11. `SAFE_TAKE_OFFLINE=1`, after 10 and after `ACCOUNT_PLAN_V2`: "take my website offline" keeps the stored copy and photos instead of deleting them. For the app this means an Apple take offline no longer needs `confirm-purge` (nothing would be purged, `contentKept` is true), a web site's `domainReattachesOnPublish` becomes true, the web's `/me` `takeOfflineKeepsContent` and the web take-offline `contentKept` become true for browsers (6b), and `lib/publishSite.ts` stops sweeps and old checkout paths from re-publishing a removed site (only the owner's own publish brings it back). Turn it on only when the app words its messages from `outcome`. Before it goes on, read the known fault in the 6b table (a publish before the next domain sweep loses the refund of a domain order that was still waiting).
 12. `AUTH_OUTAGE_503=1`: sign-in outages answer 503 instead of 401 (section 2b). Turn it on together with the 1.2 app, which handles the 503 correctly; older builds treat a 503 as a plain failure.
+13. `UNPAID_DRAFT_SHARE=1`: turn it on only after the app build that reads `capabilities.unpaidWebDraft` (build 66) is live in the App Store, and after step 4 (`ACCOUNT_PLAN_V2=1`; the field uses the plan answer's kind). An unpaid account that started on the web can then open and edit its web draft on the iPhone in device mode (sections 2 and 3). Off: no route reads anything new and every answer is as before. Turned off again later: the field disappears, the draft calls go back to 403 `not-account-mode`, and the app goes on in plain device mode with its own copy.

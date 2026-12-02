@@ -82,6 +82,11 @@ export interface PlanDeps {
   planLive?(userId: string): Promise<boolean>;
   /** ONE_SITE_GUARD: "may this account take this purchase?" (lib/account/mayTake.ts), asked before the shop link or the account link is written. Absent or off: today's behaviour. */
   tie?: TieCheck;
+  /**
+   * UNPAID_DRAFT_SHARE: wired by api/shop/plan.ts ONLY for a native caller (X-PB-Build) with the switch on (lib/account/siteMode.ts unpaidDraftAllowed,
+   * given the plan answer's kind). Asked only when ACCOUNT_PLAN_V2 gave the kind 'neither'. true adds `capabilities.unpaidWebDraft: true`. Absent: nothing read.
+   */
+  unpaidWebDraft?(userId: string): Promise<boolean>;
 }
 
 type Auth = string | string[] | undefined;
@@ -181,10 +186,16 @@ export async function getPlan(auth: Auth, deps: PlanDeps): Promise<FlowResult> {
       if (b) blockedExtra = { blockedPurchaseChecked: true, blockedPurchase: { reason: b.reason, originalTransactionId: b.originalTransactionId, ...(a.user.email ? { accountEmail: a.user.email } : {}), ...(b.reason !== 'other-apple-id' && deps.planLive ? { planLive: await deps.planLive(a.user.id).catch(() => true) } : {}) } };
     } catch (e: any) { console.error('[shop/plan] blocked purchase lookup failed (left out):', e?.message || e); }
   }
-  if (!deps.memberProfileLive) return { status: 200, body: v2 ? { ...view, ...v2.fields, ...blockedExtra, capabilities: { siteMode: v2.siteMode } } : { ...view, ...blockedExtra } };
+  // UNPAID_DRAFT_SHARE (the dep exists only for a native caller with the switch on): `capabilities.unpaidWebDraft: true` when the phone may share the
+  // account's web draft. Only for the kind 'neither' from the plan answer (so only with ACCOUNT_PLAN_V2=1, and never for siteMode 'unknown'). A failed
+  // read leaves the field out. Absent dep: nothing below differs from before.
+  const unpaid = deps.unpaidWebDraft && v2 && (v2.fields as { kind?: unknown }).kind === 'neither' && v2.siteMode === 'device'
+    ? await deps.unpaidWebDraft(a.user.id).catch(() => false) : false;
+  const unpaidCap = unpaid === true ? { unpaidWebDraft: true as const } : {};
+  if (!deps.memberProfileLive) return { status: 200, body: v2 ? { ...view, ...v2.fields, ...blockedExtra, capabilities: { siteMode: v2.siteMode, ...unpaidCap } } : { ...view, ...blockedExtra } };
   // A failed probe reads as "not live": the app then keeps website-only fields in site JSON.
   const memberProfile = await deps.memberProfileLive().catch(() => false);
-  return { status: 200, body: { ...view, ...(v2?.fields ?? {}), ...blockedExtra, capabilities: { memberProfile, ...(v2 ? { siteMode: v2.siteMode } : {}) } } };
+  return { status: 200, body: { ...view, ...(v2?.fields ?? {}), ...blockedExtra, capabilities: { memberProfile, ...(v2 ? { siteMode: v2.siteMode } : {}), ...unpaidCap } } };
 }
 
 /**
