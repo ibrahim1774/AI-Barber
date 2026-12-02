@@ -19,7 +19,8 @@ import {
   PAYER_REFRESH_MS, WEB_REFUND_REASONS, type DomainFlowDeps, type DomainStatusBody,
 } from '../ios/domainFlow.js';
 import {
-  OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
+  OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
+  handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow,
 } from '../ios/domainsRepo.js';
 import { withTimeout, TimeoutError } from '../ios/timeout.js';
@@ -691,8 +692,9 @@ export interface ManualSweepSummary {
 // ─── reconnect a hand-set-up domain after a take offline (DOMAIN_KEEP_ON_OFFLINE=1, H22) ───
 
 // alerts_sent (lib/ios/domainsRepo.ts): RECONNECT_SEEN = when the sweep first saw this lifted row waiting (the stuck alert's clock);
-// RECONNECT_TRY = the last republish attempt (at most one deploy per RECONNECT_RETRY_MS, one a day once support was alerted).
-export { RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK };
+// RECONNECT_TRY = the last republish attempt (at most one deploy per RECONNECT_RETRY_MS, one a day once support was alerted);
+// RECONNECT_ON_PROJECT = an attempt put the name on the project (taken off again once the subscription is not paid any more).
+export { RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK, RECONNECT_ON_PROJECT };
 export const RECONNECT_RETRY_MS = HOUR;
 export const RECONNECT_RETRY_STUCK_MS = 24 * HOUR;
 export const RECONNECT_STUCK_MS = 24 * HOUR;
@@ -712,7 +714,32 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
   const { repo, now, hooks, vercel } = env.flow;
   const m = env.manual;
   const key = row.original_transaction_id;
-  if (!rowStillPaid(row, now())) return 'skipped'; // the paid period is over: nothing to put back (the status says expired)
+  const project = projectFor(row.site_slug);
+  /**
+   * The name (and www) off the project again when an attempt put it there (RECONNECT_ON_PROJECT: a DNS-pending attempt leaves it attached
+   * on purpose), then the marker cleared. 'absent' is fine. Throws on a Vercel or database failure: the marker stays, the next sweep retries.
+   */
+  const offProject = async (): Promise<void> => {
+    const fresh = (await repo.get(key)) ?? row;
+    if (!fresh.alerts_sent?.[RECONNECT_ON_PROJECT]) return;
+    if (!vercel) throw new Error('VERCEL_TOKEN is not set; cannot take the name off the project');
+    await vercel.removeProjectDomain(project, `www.${fresh.domain}`);
+    await vercel.removeProjectDomain(project, fresh.domain);
+    const marks = { ...(fresh.alerts_sent ?? {}) };
+    delete marks[RECONNECT_ON_PROJECT];
+    await repo.update(key, ['detached'], { alerts_sent: marks });
+  };
+  if (!rowStillPaid(row, now())) {
+    // The paid period is over: nothing to put back (the status says expired). A name an earlier attempt left on the project comes off.
+    if (row.alerts_sent?.[RECONNECT_ON_PROJECT]) {
+      const held = await repo.acquireLease(key, now(), ACTION_LEASE_MS);
+      if (held) {
+        try { await offProject(); } catch (e) { console.error(`[domains/manual] ${key}: taking the unpaid name off the project failed (retried next sweep):`, errMsg(e)); }
+        finally { await repo.releaseLease(key, held).catch((e) => console.error(`[domains/manual] ${key}: releasing the lease failed:`, errMsg(e))); }
+      }
+    }
+    return 'skipped';
+  }
   if (!m.siteLive) return 'skipped';
   let why = '';
   const stuck = async () => {
@@ -721,7 +748,7 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
     if (!Number.isFinite(seen)) { await setMarker(repo, key, RECONNECT_SEEN, iso(now()), fresh); return; }
     if (now() - seen < RECONNECT_STUCK_MS) return;
     await alertOnce(fresh, RECONNECT_STUCK, `Domain not reconnected after 24 hours: ${row.domain}`,
-      `The owner published the site again after taking it offline, but its hand-set-up custom domain has not been put back on the site for over 24 hours. The subscription is still paid. The sweep keeps trying every 10 minutes (at most one republish an hour); check the Vercel project's domains, DNS and HTTPS.\n\nDomain: ${row.domain}\nSite: ${row.site_slug}\nVercel project: ${projectFor(row.site_slug)}\nSubscription: ${subOf(row)}\nLast reason: ${why || 'unknown'}`,
+      `The owner published the site again after taking it offline, but its hand-set-up custom domain has not been put back on the site for over 24 hours. The subscription is still paid. The sweep keeps checking every 10 minutes and from now on republishes at most once a day; check the Vercel project's domains, DNS and HTTPS.\n\nDomain: ${row.domain}\nSite: ${row.site_slug}\nVercel project: ${projectFor(row.site_slug)}\nSubscription: ${subOf(row)}\nLast reason: ${why || 'unknown'}`,
       { repo, now, notifySupport: env.notifySupport ?? env.flow.notifySupport });
   };
   try {
@@ -735,26 +762,27 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
   if (budget < RECONNECT_MIN_DEPLOY_MS) return 'waiting'; // not enough of this run left for a deploy: the next sweep
   const lease = await repo.acquireLease(key, now(), ACTION_LEASE_MS);
   if (!lease) return 'waiting';
-  const project = projectFor(row.site_slug);
-  let attached = false;
-  const detachAgain = async () => {
-    if (!attached || !vercel) return;
-    await vercel.removeProjectDomain(project, `www.${row.domain}`).catch((e) => console.error(`[domains/manual] ${key}: reconnect undo (www) failed:`, errMsg(e)));
-    await vercel.removeProjectDomain(project, row.domain).catch((e) => console.error(`[domains/manual] ${key}: reconnect undo failed:`, errMsg(e)));
-  };
+  const detachAgain = () => offProject().catch((e) => console.error(`[domains/manual] ${key}: reconnect undo failed (retried next sweep):`, errMsg(e)));
   try {
     const cur = (await repo.get(key)) ?? row;
     if (cur.state !== 'detached' || cur.failure_reason !== OWNER_REPUBLISHED) return 'skipped'; // taken offline again, or moved meanwhile
     // The subscription first, recorded (a refund or a cancel now marks the row revoked, so it is not tried again): never attach an unpaid name.
     const p = await withTimeout(env.flow.payer(cur), 8_000, 'payer status');
     await refreshFromPayer(cur, p, env.flow);
-    if (!p.active) { why = 'the subscription is not active'; return 'waiting'; }
+    // Not paid any more: never attach, and a name an earlier (DNS-pending) attempt left on the project comes off.
+    if (!p.active) { why = 'the subscription is not active'; await offProject(); return 'waiting'; }
     // Simulated (Stripe test mode) rows and the staging stub never touch Vercel.
     const real = !cur.simulated && !m.verifyStub;
     if (real) {
       if (!vercel) { why = 'VERCEL_TOKEN is not set'; return 'waiting'; }
+      // Recorded BEFORE the name goes on the project, so a later unpaid sweep (or a failed undo) knows to take it off again.
+      const before = (await repo.get(key)) ?? cur;
+      if (!before.alerts_sent?.[RECONNECT_ON_PROJECT]
+        && !(await repo.update(key, ['detached'], { alerts_sent: { ...(before.alerts_sent ?? {}), [RECONNECT_ON_PROJECT]: iso(now()) } }))) {
+        why = 'the row moved during the reconnect';
+        return 'waiting';
+      }
       await vercel.addProjectDomain(project, cur.domain);
-      attached = true;
       await vercel.addProjectDomain(project, `www.${cur.domain}`, cur.domain);
       const chk = await liveChecks(cur, env);
       if (!chk.ok) {
@@ -781,7 +809,7 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
       if (String(base ?? '').replace(/\/+$/, '').toLowerCase() !== `https://${cur.domain}`.toLowerCase()) { why = `public base is ${base ?? 'unresolved'}`; return 'waiting'; }
     }
     const marks = { ...((await repo.get(key))?.alerts_sent ?? cur.alerts_sent ?? {}) };
-    for (const k of [RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK]) delete marks[k];
+    for (const k of RECONNECT_MARKERS) delete marks[k];
     const at = iso(now());
     const moved = await repo.update(key, ['detached'], { state: 'manual_live', failure_reason: null, linked_at: at, dns_ready_at: at, detached_at: null, last_error: null, alerts_sent: marks });
     if (!moved) { why = 'the row moved during the reconnect'; return 'waiting'; }

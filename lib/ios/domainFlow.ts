@@ -40,7 +40,7 @@ import { GRACE_MS } from './lapse.js';
 import { withTimeout } from './timeout.js';
 import { candidateDomains, eligiblePrice, isComDomain, normalizeLabel } from './domainNames.js';
 import {
-  ATTACHED_STATES, DomainConflict, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
   domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow, type DomainSource, type DomainState, type DomainsRepo,
 } from './domainsRepo.js';
@@ -285,6 +285,12 @@ export interface DomainStatusBody {
    * server turned Vercel auto-renew back on and asked support to renew it by hand. It goes live once the name is registered again.
    */
   renewing?: boolean;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1, App Store domains only, on state 'failed:registration-expired' (the name is gone): true when the domain
+   * subscription is still paid (the slot is unused: a new name on it, no new payment), false when it is not (an unpaid lapsed domain
+   * retired 45 days after its registration expired: a new name needs the subscription bought again).
+   */
+  slotPaid?: boolean;
   vercel?: { verified: boolean | null; dnsOk: boolean | null; ssl: 'ready' | 'pending' | null };
 }
 
@@ -331,6 +337,7 @@ export function statusBody(row: DomainRow | null, now: number = Date.now()): Dom
   if (row.simulated) b.sandbox = true;
   if (row.state === 'failed') b.canRetry = true;
   if (b.state === 'linking' && domainKeepOnOfflineOn() && renewalAsked(row)) b.renewing = true;
+  if (domainKeepOnOfflineOn() && row.source === 'apple' && row.state === 'failed' && row.failure_reason === 'registration-expired') b.slotPaid = rowStillPaid(row, now);
   if (b.state === 'disconnected') {
     // A publish lifts the mark (liftOwnerRemoved); the domain sweep then re-attaches a registration the machine bought, and the manual
     // sweep puts a hand-set-up name back with the Mark live checks (lib/webApp/domainManual.ts).
@@ -627,8 +634,10 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
         if (!owned) {
           // Only a CONFIRMED gone registration frees the slot (and auto-renew goes OFF first).
           if (!sim && !(await confirmedGone(row.domain, deps))) {
-            // H159 (DOMAIN_KEEP_ON_OFFLINE=1, App Store): paid again: do not wait with renewal off until the name is lost.
-            if (domainKeepOnOfflineOn() && row.source === 'apple') return askRenewal(deps, row);
+            // H159 (DOMAIN_KEEP_ON_OFFLINE=1, App Store): paid again: do not wait with renewal off until the name is lost. Not for a row its
+            // owner removed (an explicit claim on a site taken offline): the sweep never puts that one back, so it keeps the old wait until a
+            // publish lifts the mark, and the next sweep then asks for the renewal (renewalAsked, keptAutoRenew: the same rows).
+            if (domainKeepOnOfflineOn() && row.source === 'apple' && row.failure_reason !== OWNER_REMOVED) return askRenewal(deps, row);
             return wait(deps, row, 'registration expired at Vercel; waiting (it may still renew)');
           }
           if (!sim && !(await forceRenewOff(row.domain, deps, { longExpired: true }))) return wait(deps, row, 'auto-renew OFF failed; retried');
@@ -700,9 +709,11 @@ export async function syncAutoRenew(row: DomainRow, deps: DomainFlowDeps): Promi
   const markSynced = async (extra: Partial<DomainRow> = {}) =>
     (await deps.repo.update(row.original_transaction_id, OWNED_STATES, { auto_renew_synced: true, ...extra }, { auto_renew: row.auto_renew })) ?? row;
   if (row.simulated) return row.auto_renew_synced ? row : markSynced();
-  // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain (detached by a take offline) is managed by hand, like manual_live: the
-  // column only mirrors Stripe, and Vercel is never written (it may be registered elsewhere, or renewed by hand).
-  if (domainKeepOnOfflineOn() && handSetUp(row)) return row.auto_renew_synced ? row : markSynced();
+  // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain (detached by a take offline) whose renewal was turned off while its period is
+  // still paid is left alone at Vercel (the paid period may still need the registration). Otherwise the rule below applies: kept renewing
+  // while the subscription renews (nothing is written for a name that is not on the team), and OFF once the paid period is over, so
+  // Vercel never keeps renewing a name nobody pays for (and turns it back on when a past-due subscription is paid after all).
+  if (domainKeepOnOfflineOn() && handSetUp(row) && !row.auto_renew && rowStillPaid(row, deps.now())) return row.auto_renew_synced ? row : markSynced();
   try {
     const v = registrar(deps);
     const owned = await v.owned(row.domain);
@@ -1253,8 +1264,9 @@ export async function sweepDomains(
    */
   async function settleGone(row: DomainRow, s: PayerStatus): Promise<DomainRow> {
     // DOMAIN_KEEP_ON_OFFLINE=1: a PAID hand-set-up website domain is never judged (or written at Vercel) on what the Vercel registration says.
-    // Once its subscription ended it is retired as before (failed when the name is gone), so it does not hold the name for good.
-    if (domainKeepOnOfflineOn() && handSetUp(row) && s.active) return row;
+    // Once its subscription ended it is retired as before (failed when the name is gone), so it does not hold the name for good; but not
+    // while a reconnect attempt may have left the name on the project (RECONNECT_ON_PROJECT): the web sweep takes it off first.
+    if (domainKeepOnOfflineOn() && handSetUp(row) && (s.active || row.alerts_sent?.[RECONNECT_ON_PROJECT])) return row;
     let gone: boolean;
     try {
       gone = await confirmedGone(row.domain, deps);

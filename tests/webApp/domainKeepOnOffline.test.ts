@@ -430,6 +430,8 @@ describe('H22: a hand-set-up website domain comes back on the next publish, with
     expect(subject).toBe(`Domain not reconnected after 24 hours: ${DOMAIN}`);
     expect(text).toContain('Last reason: the site is not live');
     expect(text).toContain(`Subscription: sub_k1`);
+    // The whole text: from this alert on a republish is tried at most once a day (RECONNECT_RETRY_STUCK_MS), and the mail says so.
+    expect(text).toBe(`The owner published the site again after taking it offline, but its hand-set-up custom domain has not been put back on the site for over 24 hours. The subscription is still paid. The sweep keeps checking every 10 minutes and from now on republishes at most once a day; check the Vercel project's domains, DNS and HTTPS.\n\nDomain: ${DOMAIN}\nSite: ${SLUG}\nVercel project: ${projectFor(SLUG)}\nSubscription: sub_k1\nLast reason: the site is not live`);
     expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
   });
 
@@ -819,5 +821,286 @@ describe('H22 review: a hand-set-up name is left alone only while paid; reconnec
     w.tick(3600_000);
     await w.sweep();
     expect(w.row().state).toBe('manual_live');
+  });
+});
+
+describe('H56 review round 1: kept rows, unpaid hand-set-up names, the reconnect undo, H159 owner-removed rows, slotPaid', () => {
+  it('switch on: a kept domain whose paid period is over does not hide a newer refused and refunded order in the panel', async () => {
+    keepOn();
+    const now = Date.now();
+    const repo = fakeDomainsRepo([
+      blankRow({ original_transaction_id: 'stripe:old', source: 'stripe', site_slug: SLUG, domain: 'old.com', state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(now - 400 * DAY), linked_at: iso(now - 390 * DAY), paid_until: iso(now - 5 * DAY), auto_renew: false, updated_at: iso(now - 5 * DAY) }),
+      blankRow({ original_transaction_id: 'stripe:new', source: 'stripe', site_slug: SLUG, domain: 'new.com', state: 'failed', failure_reason: 'taken', refunded_at: iso(now - DAY), updated_at: iso(now - DAY) }),
+    ]);
+    const panel = { authorize: async () => ({ ok: true, target: SLUG, actor: 'web-user', userId: 'u1' } as any), flow: { repo }, getSubscription: vi.fn(async () => null) } as unknown as PanelDeps;
+    expect((await webRowFor(SLUG, { flow: { repo } }))!.original_transaction_id).toBe('stripe:new');
+    expect((await webDomainPanelStatus({ siteId: SLUG }, 'Bearer t', panel)).body).toMatchObject({ domain: 'new.com', state: 'failed:taken', refunded: true });
+    // Still paid: the kept one wins (as before this fix).
+    await repo.update('stripe:old', null, { paid_until: iso(now + 100 * DAY) });
+    expect((await webRowFor(SLUG, { flow: { repo } }))!.original_transaction_id).toBe('stripe:old');
+  });
+
+  it('switch on, hand-set-up name on the Vercel team: left alone while the renewal is off but paid; once the paid period is over the sweep turns Vercel auto-renew off', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    expect((await webDomainRenewal('cancel-renewal', { siteId: SLUG }, 'Bearer t', w.panel, w.clock)).status).toBe(200);
+    await w.sweep();
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalled(); // still paid: the registration is not touched
+    w.tick(201 * DAY);
+    w.subs.sub_k1 = mkSub({ status: 'canceled', cancel_at_period_end: true, ended_at: (T0 + 200 * DAY) / 1000 });
+    await w.sweep();
+    expect(w.reg.api.setAutoRenew).toHaveBeenCalledWith(DOMAIN, false);
+    expect(w.renewsAtVercel()).toBe(false);
+    expect(w.row()).toMatchObject({ state: 'detached', auto_renew: false });
+    expect(statusBody(w.row(), w.clock()).state).toBe('expired');
+  });
+
+  it('switch on, hand-set-up name on the Vercel team: past due turns Vercel auto-renew off, and paying after all turns it back on', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    w.tick(201 * DAY);
+    w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: (T0 + 565 * DAY) / 1000 });
+    await w.sweep();
+    expect(w.renewsAtVercel()).toBe(false);
+    w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: true });
+    expect(w.renewsAtVercel()).toBe(true);
+    expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+  });
+
+  it('switch on: DNS pending left the name on the project, then the subscription is cancelled: the next sweep takes it off again', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    (w.reg.api.domainConfig as any).mockResolvedValue({ misconfigured: true });
+    await w.sweep();
+    expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+    expect(w.row().alerts_sent).toHaveProperty('reconnect-on-project');
+    w.subs.sub_k1 = mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000) });
+    await w.sweep();
+    expect(w.onProject()).toEqual([]);
+    expect(w.row()).toMatchObject({ state: 'detached' });
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-on-project');
+    for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+    expect(w.onProject()).toEqual([]);
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+  });
+
+  it('switch on: DNS pending left the name on the project, then the paid period ran out (renewal was off): the next sweep takes it off again', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    expect((await webDomainRenewal('cancel-renewal', { siteId: SLUG }, 'Bearer t', w.panel, w.clock)).status).toBe(200);
+    await w.repo.liftOwnerRemoved!(SLUG);
+    (w.reg.api.domainConfig as any).mockResolvedValue({ misconfigured: true });
+    await w.sweep();
+    expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+    w.tick(201 * DAY);
+    w.subs.sub_k1 = mkSub({ status: 'canceled', cancel_at_period_end: true, ended_at: (T0 + 200 * DAY) / 1000 });
+    await w.sweep();
+    expect(w.onProject()).toEqual([]);
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-on-project');
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+  });
+
+  it('switch on, name at another registrar: an unpaid row is not retired while a reconnect attempt may have left the name on the project; off the project first, retired after', async () => {
+    keepOn();
+    let live = true;
+    const w = world({ hand: true, outside: true, siteLive: async () => live });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    (w.reg.api.domainConfig as any).mockResolvedValue({ misconfigured: true });
+    await w.sweep();
+    expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+    live = false; // no attempt (so no payer read) for a while
+    w.tick(13 * 3600_000);
+    w.subs.sub_k1 = mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000) });
+    await w.sweep(); // the refresh pass sees the cancel first; the row is kept until the web pass took the name off
+    expect(w.onProject()).toEqual([]);
+    expect(w.row().state).toBe('detached');
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+    expect(w.onProject()).toEqual([]);
+  });
+
+  it('switch on: the Mark live checks find the subscription ended after the first payer read: off the project again, never manual_live', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    let reads = 0;
+    w.getSubscription.mockImplementation(async () => (++reads === 1 ? mkSub() : mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000) })));
+    await w.sweep();
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(w.onProject()).toEqual([]);
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-on-project');
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+  });
+
+  it('switch on: the public base after the republish must be the domain: a mismatch keeps it linking (retried), a match makes it manual_live', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    w.fm.deps.resolveBase = vi.fn(async () => `https://${SLUG}.vercel.app`);
+    await w.sweep();
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(1);
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+    expect(statusBody(w.row(), w.clock()).state).toBe('linking');
+    w.fm.deps.resolveBase = vi.fn(async () => `https://${DOMAIN}/`);
+    w.tick(3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null });
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-on-project');
+  });
+
+  it('switch on: a take offline between the first read and the lease: re-read under the lease, nothing attached', async () => {
+    keepOn();
+    const box: { w?: ReturnType<typeof world> } = {};
+    const w = world({ hand: true, siteLive: async () => { await box.w!.takeOffline(); return true; } });
+    box.w = w;
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    expect(w.onProject()).toEqual([]);
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+  });
+
+  it('switch on: a lifted row whose paid period is over is not put back, even while Stripe still reads active', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    await w.repo.update(KEY, null, { paid_until: iso(T0 - DAY) });
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+    expect(w.onProject()).toEqual([]);
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+  });
+
+  it('switch on: no renewal reminder for a disconnected hand-set-up domain whose paid period is already over', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.update(KEY, null, { paid_until: iso(T0 - DAY) });
+    await w.sweep(); await w.sweep();
+    expect(w.fm.toOrders().filter((x) => /^Domain renewal due/.test(x.mail.subject))).toHaveLength(0);
+  });
+
+  it('switch on: canTurnOffRenewal is false when the subscription has a cancel date (cancel_at)', async () => {
+    keepOn();
+    const w = world();
+    await w.takeOffline();
+    w.subs.sub_k1 = mkSub({ cancel_at: (T0 + 100 * DAY) / 1000 });
+    expect((await webDomainPanelStatus({ siteId: SLUG }, 'Bearer t', w.panel)).body).toMatchObject({ state: 'disconnected', canTurnOffRenewal: false });
+  });
+});
+
+describe('H159 review round 1: owner-removed rows, a failing auto-renew write, slotPaid', () => {
+  const OTID = '2000000777';
+  const YEAR = 365 * DAY;
+  function appleWorld(daysAfterExpiry: number, payer: Partial<{ active: boolean; autoRenew: boolean | null; expiresAt: number }> = {}) {
+    let now = T0;
+    const clock = () => now;
+    const reg = fakeRegistrar({ now: clock });
+    reg.seed(DOMAIN, 1, false);
+    now = T0 + YEAR + daysAfterExpiry * DAY;
+    const repo = fakeDomainsRepo([blankRow({
+      original_transaction_id: OTID, source: 'apple', site_slug: SLUG, domain: DOMAIN, state: 'detached', failure_reason: null,
+      vercel_bought_at: iso(T0), linked_at: iso(T0), registration_expires_at: iso(T0 + YEAR), detached_at: iso(T0 + YEAR - DAY),
+      paid_until: iso(now + YEAR), auto_renew: false, auto_renew_synced: true, payer_checked_at: iso(now),
+    })], clock);
+    const hooks = { onDomainLinked: vi.fn(async (): Promise<unknown> => 'republished'), onDomainUnlinked: vi.fn(async () => {}) };
+    const notifySupport = vi.fn(async (_s: string, _t: string) => {});
+    const s = { active: true, autoRenew: true as boolean | null, expiresAt: now + YEAR, revoked: false, ...payer };
+    const flow = {
+      repo, vercel: reg.api, contact: null, verifyDomain: vi.fn(), verifySite: vi.fn(), payer: vi.fn(async () => s),
+      sitePurchase: async () => null, hooks, now: clock, notifySupport,
+    } as unknown as DomainFlowDeps;
+    return {
+      reg, repo, hooks, notifySupport, flow, clock, s,
+      tick: (ms: number) => { now += ms; },
+      sweep: async () => { await sweepDomains(flow, { deadline: now + 120_000 }); now += 10 * 60_000; },
+      row: () => repo.rows.get(OTID)!,
+    };
+  }
+
+  it('switch on: an explicit claim on a row its owner removed keeps the old wait (nothing asked, nothing turned on); once a publish lifts the mark the sweep asks for the renewal', async () => {
+    keepOn();
+    const w = appleWorld(10);
+    await w.repo.update(OTID, null, { failure_reason: OWNER_REMOVED });
+    const { advanceSlot } = await import('../../lib/ios/domainFlow.js');
+    const r = await advanceSlot(OTID, w.s, w.flow);
+    expect(r.status).toBe(202);
+    expect(r.body).toMatchObject({ state: 'expired' });
+    expect(r.body).not.toHaveProperty('renewing');
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalledWith(DOMAIN, true);
+    expect(w.notifySupport).not.toHaveBeenCalled();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: false, last_error: 'registration expired at Vercel; waiting (it may still renew)' });
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalledWith(DOMAIN, true);
+    expect(w.notifySupport).not.toHaveBeenCalled();
+    await w.repo.clearOwnerRemoved(SLUG); // the app's publish lifts the owner's removal
+    await w.sweep();
+    expect(w.reg.api.setAutoRenew).toHaveBeenCalledWith(DOMAIN, true);
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'linking', renewing: true });
+  });
+
+  it('switch on: turning Vercel auto-renew back on fails: support is told so, the row still wants it on, and the next sweep asks Vercel again', async () => {
+    keepOn();
+    const w = appleWorld(10);
+    const real = w.reg.api.setAutoRenew;
+    w.reg.api.setAutoRenew = vi.fn(async () => { throw new Error('vercel 500'); }) as any;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', auto_renew: true });
+    expect(w.row().alerts_sent).toHaveProperty('renew-asked');
+    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'linking', renewing: true });
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    expect(w.notifySupport.mock.calls[0][1]).toBe(`An App Store custom domain was paid again after it lapsed, but its registration has expired at Vercel (it is not released yet). Turning auto-renew back on at Vercel failed; the sweep retries it every 10 minutes. Vercel may not renew an expired name by itself: renew it by hand in Vercel now. Once Vercel shows it registered again, the domain sweep puts it back on the site. If it cannot be renewed, the row is failed 45 days after the expiry and the barber picks another name on the paid slot.\n\nDomain: ${DOMAIN}\nSite: ${SLUG}\nLast known expiry: ${iso(T0 + YEAR)}`);
+    w.reg.api.setAutoRenew = real;
+    await w.sweep();
+    expect(w.reg.api.setAutoRenew).toHaveBeenCalledWith(DOMAIN, true);
+    expect(w.reg.registered.get(DOMAIN)!.renew).toBe(true);
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+  });
+
+  it('switch on: the name gone on a paid slot answers slotPaid true', async () => {
+    keepOn();
+    const w = appleWorld(50);
+    await w.sweep();
+    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'failed:registration-expired', canRetry: true, slotPaid: true });
+  });
+
+  it('switch on: an unpaid lapsed domain retired 45 days after its expiry answers slotPaid false; switch off: no slotPaid', async () => {
+    for (const on of [true, false]) {
+      vi.unstubAllEnvs();
+      if (on) keepOn();
+      const w = appleWorld(50, { active: false, autoRenew: false, expiresAt: T0 + YEAR });
+      await w.repo.update(OTID, null, { paid_until: iso(T0 + YEAR) });
+      w.tick(13 * 3600_000);
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+      const b = statusBody(w.row(), w.clock());
+      expect(b).toMatchObject({ state: 'failed:registration-expired', canRetry: true });
+      if (on) expect(b.slotPaid).toBe(false);
+      else expect(b).not.toHaveProperty('slotPaid');
+    }
+  });
+
+  it('switch on: a website (Stripe) row never carries slotPaid', () => {
+    keepOn();
+    const b = statusBody(blankRow({ original_transaction_id: 'stripe:x', source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'failed', failure_reason: 'registration-expired', paid_until: iso(T0 + DAY) }), T0);
+    expect(b).not.toHaveProperty('slotPaid');
   });
 });

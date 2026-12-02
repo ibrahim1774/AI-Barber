@@ -61,7 +61,12 @@ export const handSetUp = (r: Pick<DomainRow, 'source' | 'vercel_bought_at'>): bo
 export const RECONNECT_SEEN = 'seen:reconnect';
 export const RECONNECT_TRY = 'reconnect-try';
 export const RECONNECT_STUCK = 'reconnect-stuck';
-export const RECONNECT_MARKERS: readonly string[] = [RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK];
+/**
+ * Set (under the row's lease) right before a reconnect attempt adds the name to the Vercel project; cleared once the name is off the
+ * project again, or when the reconnect finishes (manual_live). While it is set the name may be on the project although the row is detached.
+ */
+export const RECONNECT_ON_PROJECT = 'reconnect-on-project';
+export const RECONNECT_MARKERS: readonly string[] = [RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK, RECONNECT_ON_PROJECT];
 /** The row's own record says the period is paid: not refunded, not revoked, paid_until in the future (display and cheap filters only). */
 export function rowStillPaid(r: Pick<DomainRow, 'refunded_at' | 'revoked_at' | 'paid_until'>, now: number): boolean {
   return !r.refunded_at && !r.revoked_at && Date.parse(r.paid_until || '') > now;

@@ -590,14 +590,16 @@ export function domainPortalForm(customer: string, returnUrl: string, subscripti
 }
 
 /**
- * The site's website-bought domain row: the one holding the site, else (DOMAIN_KEEP_ON_OFFLINE=1) a kept domain its owner took offline,
- * else the most recent. The kept one wins over a newer failed or refunded row, so its status, renewal and portal stay reachable.
+ * The site's website-bought domain row: the one holding the site, else (DOMAIN_KEEP_ON_OFFLINE=1) a kept domain its owner took offline
+ * whose period is still paid, else the most recent. The kept one wins over a newer failed or refunded row while it is paid, so its status,
+ * renewal and portal stay reachable.
  */
 export async function webRowFor(slug: string, deps: Pick<PanelDeps, 'flow'>) {
   const rows = (await deps.flow.repo.all()).filter((r) => r.site_slug === slug && r.source === 'stripe');
   const holding = rows.find((r) => !['failed', 'detached', 'transferred'].includes(r.state));
   const byRecent = (a: DomainRow, b: DomainRow) => b.updated_at.localeCompare(a.updated_at);
-  const kept = domainKeepOnOfflineOn() ? rows.filter(isKeptStripeRow).sort(byRecent)[0] : undefined;
+  // Only while its period is still paid: a kept domain whose paid period is over must not hide a newer order (refused, refunded).
+  const kept = domainKeepOnOfflineOn() ? rows.filter((r) => isKeptStripeRow(r) && rowStillPaid(r, Date.now())).sort(byRecent)[0] : undefined;
   return holding ?? kept ?? rows.sort(byRecent)[0] ?? null;
 }
 
