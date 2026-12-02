@@ -970,14 +970,16 @@ describe('review round 4: the owner alert states the current takeover rule and, 
     const unknown = await refused([oldSandbox()], 'alert', true, { shops: () => [{ original_transaction_id: 'GONE', environment: null }] });
     expect(unknown.sandboxLines[1]).toBe('takeover: refused, a shop of the account is tied to purchase GONE (unknown environment), which is not a Sandbox one.');
   });
-  it('switch on, the purchase already has its own slug: names it, and nothing new is read', async () => {
+  it('the purchase already has its own slug: the switch on names it, the switch off says "off"; nothing new is read either way', async () => {
     for (const mode of ['alert', 'enforce'] as const) {
-      const own = purchase({ original_transaction_id: NEW, user_id: null, site_slug: X_SLUG, published_at: '2026-09-01T00:00:00Z', expires_at: FUTURE });
-      const o = await refused([oldSandbox(), own], mode, true, { over: { bindingOwner: async () => null } });
-      expect(o.r).toEqual(BODY);
-      expect(o.sandboxLines).toEqual([RULE, `takeover: refused, this purchase already has its own address (${X_SLUG}).`]);
-      expect(o.purchaseReads).toBe(0);
-      expect(o.shopReads).toBe(0);
+      for (const takeover of [true, false]) {
+        const own = purchase({ original_transaction_id: NEW, user_id: null, site_slug: X_SLUG, published_at: '2026-09-01T00:00:00Z', expires_at: FUTURE });
+        const o = await refused([oldSandbox(), own], mode, takeover, { over: { bindingOwner: async () => null } });
+        expect(o.r).toEqual(BODY);
+        expect(o.sandboxLines).toEqual([RULE, takeover ? `takeover: refused, this purchase already has its own address (${X_SLUG}).` : 'takeover: not tried, SANDBOX_TAKEOVER is off.']);
+        expect(o.purchaseReads).toBe(0);
+        expect(o.shopReads).toBe(0);
+      }
     }
   });
   it('switch on, a full page of purchases: names it', async () => {
@@ -1021,7 +1023,8 @@ describe('review round 4: the owner alert states the current takeover rule and, 
       expect(sandboxTakeoverOf(NEW, env, rows, NOW)).toEqual((want as any).bound ?? null);
     }
   });
-  it('a Production purchase: no rule line and no takeover line (the switch on or off)', async () => {
+  // Regression guard only: this also passes on the code before H84's alert change (Production never had a Sandbox line), so it is not proof of the fix.
+  it('guard (passes on the old code too): a Production purchase gets no rule line and no takeover line (the switch on or off)', async () => {
     const prodOld = purchase({ original_transaction_id: OLD, environment: 'Production', site_slug: 'fresh-cuts', published_at: '2026-10-01T00:00:00Z' });
     for (const takeover of [false, true]) {
       resetDifferentAppleIdAlerts();
