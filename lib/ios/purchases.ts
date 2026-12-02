@@ -95,7 +95,7 @@ export interface PurchasesRepo {
   liveSitesOfUser?(userId: string): Promise<PurchaseRow[]>;
   /**
    * SANDBOX_TAKEOVER only (lib/account/sandboxTakeover.ts): every purchase linked to this account, with a slug or not, removed or not, at most
-   * ALL_OF_USER_LIMIT rows (a full page means "maybe more": no takeover). Optional for older fakes (absent: no takeover).
+   * ALL_OF_USER_LIMIT (50) rows (a full page means "maybe more": no takeover). Optional for older fakes (absent: no takeover).
    */
   allOfUser?(userId: string): Promise<PurchaseRow[]>;
   /** 019: unclaimed rows (no user, no slug, not revoked/removed) whose claim_expires_at has passed. */
@@ -109,8 +109,11 @@ export interface PurchasesRepo {
 }
 
 const TABLE = 'ios_purchases';
-/** allOfUser's page size (SANDBOX_TAKEOVER): a full page may hide a row, so it never allows a takeover. */
-export const ALL_OF_USER_LIMIT = 100;
+/**
+ * allOfUser's page size (SANDBOX_TAKEOVER): a full page may hide a row, so it never allows a takeover. The same page as the shared account
+ * check's (lib/account/mayTake.ts APPLE_PURCHASES_PAGE, the kind facts' limit=50), so publish's own check and the tie never disagree.
+ */
+export const ALL_OF_USER_LIMIT = 50;
 const iso = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString());
 
 function fail(op: string, error: { message?: string } | null): never {

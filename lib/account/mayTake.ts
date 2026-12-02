@@ -283,6 +283,17 @@ export async function checkTie(uid: string, otid: string, where: string, deps: T
 }
 
 const enc = encodeURIComponent;
+/**
+ * SANDBOX_TAKEOVER only: the purchases the account's shops are tied to (ab_shops.ios_otid), each with its environment (null = no row). The
+ * shop-link rule's live reader for mayTake AND for publish's own takeover check (lib/ios/publishFlow.ts), so both ask the same question.
+ */
+export async function liveShopPurchases(uid: string): Promise<{ original_transaction_id: string; environment: string | null }[]> {
+  const rest = async (path: string): Promise<any[]> => ((await sbRest(path)) ?? []) as any[];
+  const ids = [...new Set((await rest(`ab_shops?owner_id=eq.${enc(uid)}&ios_otid=not.is.null&select=ios_otid&limit=10`)).map((s) => s.ios_otid as string))];
+  if (!ids.length) return [];
+  const ps = await rest(`ios_purchases?original_transaction_id=in.(${ids.map(enc).join(',')})&select=original_transaction_id,environment`);
+  return ids.map((id) => ({ original_transaction_id: id, environment: (ps.find((p) => p.original_transaction_id === id)?.environment as string | undefined) ?? null }));
+}
 export function liveMayTakeDeps(): MayTakeDeps {
   const rest = async (path: string): Promise<any[]> => ((await sbRest(path)) ?? []) as any[];
   return {
@@ -296,12 +307,7 @@ export function liveMayTakeDeps(): MayTakeDeps {
     isFree: isFreeOrUnknown, // the same rule as the GET plan check (lib/account/planLive.ts): a missing table or failed read never claims the plan ended
     async purchaseOfSlug(slug) { return (await rest(`ios_purchases?site_slug=eq.${enc(slug)}&select=original_transaction_id,user_id&limit=1`))[0] ?? null; },
     // SANDBOX_TAKEOVER only (never called with the switch off).
-    async shopPurchases(uid) {
-      const ids = [...new Set((await rest(`ab_shops?owner_id=eq.${enc(uid)}&ios_otid=not.is.null&select=ios_otid&limit=10`)).map((s) => s.ios_otid as string))];
-      if (!ids.length) return [];
-      const ps = await rest(`ios_purchases?original_transaction_id=in.(${ids.map(enc).join(',')})&select=original_transaction_id,environment`);
-      return ids.map((id) => ({ original_transaction_id: id, environment: (ps.find((p) => p.original_transaction_id === id)?.environment as string | undefined) ?? null }));
-    },
+    shopPurchases: liveShopPurchases,
     async purchaseSlug(otid) { const r = (await rest(`ios_purchases?original_transaction_id=eq.${enc(otid)}&select=site_slug&limit=1`))[0]; return r && r.site_slug !== undefined ? { site_slug: r.site_slug } : null; },
     // GUARD_CARD_FIRST only (never called with the switch off).
     stripeMode: liveStripeMode,

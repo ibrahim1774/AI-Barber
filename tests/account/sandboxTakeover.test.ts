@@ -53,8 +53,11 @@ const link = (r: any) => ({ user_id: r?.user_id ?? null, site_slug: r?.site_slug
 
 const throwingSites = (): SitesDeps => new Proxy({} as SitesDeps, { get: (_t, name) => () => { throw new Error(`the address table must not be touched with the guard off (${String(name)})`); } });
 
-function world(rows: any[], o: { mode: GuardMode; sites?: SitesDeps; takeover?: boolean; env?: 'Production' | 'Sandbox'; over?: Partial<PublishDeps> }) {
+type ShopLink = { original_transaction_id: string; environment: string | null };
+function world(rows: any[], o: { mode: GuardMode; sites?: SitesDeps; takeover?: boolean; env?: 'Production' | 'Sandbox'; over?: Partial<PublishDeps>; shops?: () => ShopLink[] }) {
   const db = fakePurchasesDb(rows);
+  // One shop-link source for both the tie (mayTake) and publish's own takeover check (review round 3). Default: no shop.
+  const shopPurchases = vi.fn(async (_uid: string) => (o.shops ? o.shops() : []));
   const repo = supabasePurchases(db.client);
   const alert = vi.fn(async (_s: string, _l: string[]) => {});
   // The real tie (checkTie + mayTakePurchase) over the same rows, with the switch as given (liveTieDeps reads it from the environment).
@@ -65,7 +68,7 @@ function world(rows: any[], o: { mode: GuardMode; sites?: SitesDeps; takeover?: 
     purchase: async (otid) => (db.row(otid) as any) ?? null,
     purchaseOfSlug: async (slug) => { const p = [...db.rows.values()].find((r) => r.site_slug === slug); return p ? { original_transaction_id: p.original_transaction_id, user_id: p.user_id } : null; },
     purchaseSlug: async (otid) => { const r = db.row(otid); return r ? { site_slug: (r.site_slug as string | null) ?? null } : null; },
-    shopPurchases: async () => [],
+    shopPurchases,
   };
   const report = vi.fn(async () => {});
   const tie = (uid: string, otid: string, where: string) => checkTie(uid, otid, where, { mode: () => o.mode, mayTake: (u, t, m) => mayTakePurchase(u, t, mayDeps, { guard: m, sandboxTakeover: (o.takeover ?? sandboxTakeoverOn()) && takeoverAt(where) }), report });
@@ -77,9 +80,9 @@ function world(rows: any[], o: { mode: GuardMode; sites?: SitesDeps; takeover?: 
     readPending: vi.fn(async () => null), userOf: vi.fn(async (t: string) => (t === 'tok' ? { id: USER } : null)),
     emailOf: vi.fn(async () => 'demo@example.com'),
     now: () => NOW, guardMode: () => o.mode, sites: o.sites, webPublishInProgress: async () => false, tie, alert,
-    sandboxTakeover: o.takeover, ...o.over,
+    sandboxTakeover: o.takeover, shopPurchases, ...o.over,
   };
-  return { db, deps, alert, report, run: () => runIosPublish({ transactionId: '2000000555', siteData: siteData() } as any, deps, { authorization: 'Bearer tok' }) };
+  return { db, deps, alert, report, shopPurchases, run: () => runIosPublish({ transactionId: '2000000555', siteData: siteData() } as any, deps, { authorization: 'Bearer tok' }) };
 }
 
 const MODES: GuardMode[] = ['off', 'alert', 'enforce'];
@@ -772,6 +775,93 @@ describe('review round 2', () => {
     // The page size is the live reader's (source pin on lib/account/kind.ts).
     const kindSrc = readFileSync(new URL('../../lib/account/kind.ts', import.meta.url), 'utf8');
     expect(kindSrc).toMatch(new RegExp(`applePurchases: \\(uid\\) => rest\\(\`ios_purchases\\?user_id=eq\\.\\$\\{enc\\(uid\\)\\}&select=[a-z_,]+&limit=${APPLE_PURCHASES_PAGE}\`\\)`));
+  });
+});
+
+describe('review round 3: publish asks the same shop-link and full-page rules as mayTake', () => {
+  const PROD_LIVE = '1000000777';
+  /** A live Production purchase with no site yet. */
+  const prodLive = (over: Record<string, unknown> = {}) => purchase({ original_transaction_id: PROD_LIVE, environment: 'Production', site_slug: null, expires_at: FUTURE, ...over });
+  /** n purchases of the account: the demo account's ended Sandbox one (it holds the address) plus n - 1 more ended Sandbox ones with a site. */
+  const endedRows = (n: number) => [oldSandbox(), ...Array.from({ length: n - 1 }, (_, i) => oldSandbox({ original_transaction_id: `O${i}`, site_slug: `s${i}` }))];
+
+  /** Everything a publish changes or sends, for one guard mode and switch position. */
+  async function outcome(rows: any[], mode: GuardMode, takeover: boolean, opts: { shops?: () => ShopLink[]; over?: Partial<PublishDeps> } = {}) {
+    resetDifferentAppleIdAlerts();
+    vi.mocked(reportBlocked).mockClear();
+    const s = sitesFor(mode);
+    const t = world(rows.map((r) => ({ ...r })), { mode, sites: s.deps, takeover, shops: opts.shops, over: opts.over });
+    const r = await t.run();
+    // A new slug ends in a random suffix (chooseSlug): compared as `<name>-*`, so two runs that bind a new slug compare equal.
+    return JSON.parse(JSON.stringify({
+      r, link: link(t.db.row(NEW)), rows: s.rows?.map((x) => `${x.slug}:${x.published_once}`) ?? null,
+      alerts: t.alert.mock.calls.length, tieReports: t.report.mock.calls.map((c: any) => c[0].reason),
+      blocked: vi.mocked(reportBlocked).mock.calls.map((c: any) => `${c[0].reason}@${c[0].where}`),
+      shopReads: t.shopPurchases.mock.calls.length,
+    }).replace(new RegExp(`${OLD_SLUG}-[a-z0-9]+`, 'g'), `${OLD_SLUG}-*`));
+  }
+  async function onEqualsOff(rows: any[], modes: GuardMode[], opts: { shops?: () => ShopLink[]; over?: Partial<PublishDeps> } = {}) {
+    const out: Record<string, unknown> = {};
+    for (const mode of modes) {
+      const { shopReads: _a, ...off } = await outcome(rows, mode, false, opts);
+      const { shopReads: _b, ...on } = await outcome(rows, mode, true, opts);
+      expect(on, `guard ${mode}`).toEqual(off);
+      out[mode] = on;
+    }
+    return out as Record<GuardMode, any>;
+  }
+
+  it('a shop tied to a live Production purchase NOT linked to the account: no takeover at publish; at every guard mode on equals off', async () => {
+    const out = await onEqualsOff([oldSandbox(), prodLive({ user_id: null })], MODES, { shops: () => [{ original_transaction_id: PROD_LIVE, environment: 'Production' }] });
+    for (const mode of MODES) {
+      expect(out[mode]).toMatchObject({ r: { status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } }, link: { user_id: null, site_slug: null }, alerts: 1, blocked: [] });
+      expect(out[mode].r.body).not.toHaveProperty('reason');
+    }
+  });
+
+  it('a shop tied to a purchase of unknown environment, a failed shop read, or no shop reader at publish: no takeover; on equals off', async () => {
+    const rows = [oldSandbox()];
+    await onEqualsOff(rows, MODES, { shops: () => [{ original_transaction_id: 'GONE', environment: null }] });
+    await onEqualsOff(rows, MODES, { shops: () => { throw new Error('ab_shops read failed'); } });
+    // Publish has no shop reader while the tie's says the shop is on the old Sandbox purchase: publish still refuses as today.
+    await onEqualsOff(rows, MODES, { shops: () => [{ original_transaction_id: OLD, environment: 'Sandbox' }], over: { shopPurchases: undefined } });
+  });
+
+  it('a purchase already linked to the account, shop tied to an unlinked Production purchase: the address step does not move the Sandbox row; on equals off', async () => {
+    const out = await onEqualsOff([oldSandbox(), prodLive({ user_id: null }), purchase({ original_transaction_id: NEW, user_id: USER })], ['alert', 'enforce'], { shops: () => [{ original_transaction_id: PROD_LIVE, environment: 'Production' }] });
+    expect(out.enforce).toMatchObject({ r: { status: 409, body: { error: 'account-has-site', slug: OLD_SLUG, reason: 'other-apple-id' } }, rows: [`${OLD_SLUG}:true`] });
+    expect(out.alert).toMatchObject({ r: { status: 200 }, rows: [`${OLD_SLUG}:true`], blocked: ['other-apple-id@ios/publish address'] });
+  });
+
+  it(`publish's full page is mayTake's (${APPLE_PURCHASES_PAGE} rows): ${APPLE_PURCHASES_PAGE} ended Sandbox purchases never take over at any guard mode (on equals off); ${APPLE_PURCHASES_PAGE - 1} do`, async () => {
+    expect(ALL_OF_USER_LIMIT).toBe(APPLE_PURCHASES_PAGE);
+    const out = await onEqualsOff(endedRows(APPLE_PURCHASES_PAGE), MODES);
+    for (const mode of MODES) expect(out[mode]).toMatchObject({ r: { status: 409, body: { error: 'account-has-site' } }, link: { user_id: null, site_slug: null } });
+    for (const mode of MODES) {
+      const on = await outcome(endedRows(APPLE_PURCHASES_PAGE - 1), mode, true);
+      expect(on.r.status, `guard ${mode}`).toBe(200);
+      expect(on.link.user_id).toBe(USER);
+    }
+  });
+
+  it('a shop tied to the old Sandbox purchase, or to the new one, still takes over at every guard mode; publish reads the shop link only with the switch on', async () => {
+    for (const shop of [OLD, NEW]) {
+      for (const mode of MODES) {
+        const on = await outcome([oldSandbox()], mode, true, { shops: () => [{ original_transaction_id: shop, environment: 'Sandbox' }] });
+        expect(on.r.status, `${shop} guard ${mode}`).toBe(200);
+        expect(on).toMatchObject({ link: { user_id: USER }, alerts: 0, tieReports: [], blocked: [] });
+        expect(on.shopReads).toBeGreaterThan(0);
+        const off = await outcome([oldSandbox()], mode, false, { shops: () => [{ original_transaction_id: shop, environment: 'Sandbox' }] });
+        expect(off.shopReads).toBe(0);
+      }
+    }
+  });
+
+  it('the live wiring reads the shop links with the same reader as mayTake (source pins)', () => {
+    const pub = readFileSync(new URL('../../lib/ios/publishFlow.ts', import.meta.url), 'utf8');
+    expect(pub.slice(pub.indexOf('export function liveDeps'), pub.indexOf('export async function liveUserOf'))).toContain('shopPurchases: liveShopPurchases,');
+    const may = readFileSync(new URL('../../lib/account/mayTake.ts', import.meta.url), 'utf8');
+    expect(may.slice(may.indexOf('export function liveMayTakeDeps'), may.indexOf('export function liveTieDeps'))).toContain('shopPurchases: liveShopPurchases,');
   });
 });
 

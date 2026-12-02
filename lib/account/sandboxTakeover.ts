@@ -5,6 +5,9 @@
 //   - A Production purchase never takes over, and a Production row is never displaced: ANY other Production purchase of the account (with a site
 //     or not, live or not; for example a paying one the shop is tied to before it has a site) means no takeover.
 //   - Any other purchase of the account whose environment is missing or unknown means no takeover.
+//   - A shop of the account tied to another purchase that is not Sandbox (linked to the account or not) means no takeover, and so does a full
+//     page of the account's purchases (50 rows). The callers apply both: mayTake (every tie point) and publish's own check read the same shop
+//     links (lib/account/mayTake.ts liveShopPurchases) and the same page size.
 //   - Only a purchase with no slug of its own takes over (a true first bind; the callers check it): a bound one would keep its own slug while the
 //     account's address row stayed on the old purchase's slug.
 //   - A Sandbox purchase of the account with no site does not stop it (a first purchase is not stopped by one either).

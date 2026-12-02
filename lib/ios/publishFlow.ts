@@ -25,7 +25,7 @@ import {
   type VersionedPending,
 } from '../publishSite.js';
 import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from './appleVerify.js';
-import { liveTie, type TieCheck } from '../account/mayTake.js';
+import { liveShopPurchases, liveTie, type TieCheck } from '../account/mayTake.js';
 import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
 import { reportBlocked } from '../account/blocked.js';
@@ -150,6 +150,12 @@ export interface PublishDeps {
   render?(p: Pick<PendingSite, 'siteData' | 'imageUrlMap'>): SiteFile[];
   /** SANDBOX_TAKEOVER (tests): overrides the env var (lib/account/sandboxTakeover.ts). Absent: read from the environment. */
   sandboxTakeover?: boolean;
+  /**
+   * SANDBOX_TAKEOVER only, read only when every other rule allows a takeover: the purchases the account's shops are tied to, each with its
+   * environment (lib/account/mayTake.ts liveShopPurchases, the same reader mayTake asks). A shop tied to another purchase that is not Sandbox
+   * (linked to the account or not), no reader, or a failed read: no takeover.
+   */
+  shopPurchases?(uid: string): Promise<{ original_transaction_id: string; environment: string | null }[]>;
   /**
    * The owner alert (lib/webApp/emails.ts alertOwner), sent when a publish is refused because the account already holds a site on a different
    * purchase (a different Apple ID), at most once per account per hour. Absent: no alert. Never changes the answer.
@@ -362,16 +368,21 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   const otid = tx.originalTransactionId;
   // SANDBOX_TAKEOVER (H84, lib/account/sandboxTakeover.ts): the account's other bound purchases when this SANDBOX purchase may take the account
   // over (every other purchase of the account a Sandbox one, every bound one ended), else null. Read at most once (ALL the account's purchases,
-  // with a slug or not), and only where a different-Apple-ID refusal is about to be answered. Switch off, a Production purchase, no reader, a full
-  // page or a failed read: null, so the refusal stands as today. Only a purchase with no slug of its own gets here (a true first bind).
+  // with a slug or not), and only where a different-Apple-ID refusal is about to be answered. The same rules as mayTake's takeover: a full page
+  // (ALL_OF_USER_LIMIT = APPLE_PURCHASES_PAGE) or a shop of the account tied to another purchase that is not Sandbox (one not linked to the
+  // account included; read last, only when everything else allows) means no takeover. Switch off, a Production purchase, no reader or a failed
+  // read: null, so the refusal stands as today. Only a purchase with no slug of its own gets here (a true first bind).
   let takeoverRead: Promise<PurchaseRow[] | null> | null = null;
   const takeoverOf = (uid: string): Promise<PurchaseRow[] | null> => (takeoverRead ??= (async () => {
-    if (!(deps.sandboxTakeover ?? sandboxTakeoverOn()) || tx.environment !== 'Sandbox' || !deps.repo.allOfUser) return null;
+    if (!(deps.sandboxTakeover ?? sandboxTakeoverOn()) || tx.environment !== 'Sandbox' || !deps.repo.allOfUser || !deps.shopPurchases) return null;
     try {
       const rows = await deps.repo.allOfUser(uid);
-      return rows.length >= ALL_OF_USER_LIMIT ? null : sandboxTakeoverOf(otid, tx.environment, rows, deps.now());
+      const bound = rows.length >= ALL_OF_USER_LIMIT ? null : sandboxTakeoverOf(otid, tx.environment, rows, deps.now());
+      if (!bound) return null;
+      if ((await deps.shopPurchases(uid)).some((p) => p.original_transaction_id !== otid && p.environment !== 'Sandbox')) return null;
+      return bound;
     } catch (e: any) {
-      console.error(`[ios/publish] ${otid}: sandbox takeover: the account's purchases could not be read, refused as before:`, e?.message || e);
+      console.error(`[ios/publish] ${otid}: sandbox takeover: the account's purchases or shop links could not be read, refused as before:`, e?.message || e);
       return null;
     }
   })());
@@ -835,6 +846,7 @@ export function liveDeps(): PublishDeps {
     tie: liveTie,
     alert: alertOwner,
     alertClaim: liveMaintenanceDeps(),
+    shopPurchases: liveShopPurchases,
     clearDomainRemoval: (slug) => supabaseDomains().clearOwnerRemoved(slug),
     now: () => Date.now(),
   };
