@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { Loader2, Globe, KeyRound, CheckCircle2, Copy, Check, RotateCcw } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { onboardAuthErrorMessage, onboardRequestHeaders } from '../services/onboardClient';
 
 /*
  * /onboard — set up a Client Site portal from the browser.
@@ -124,19 +124,9 @@ export const OnboardClientSite: React.FC = () => {
       try {
         // H70: send the signed-in session token when there is one. No
         // session: the request goes exactly as before.
-        let token: string | undefined;
-        try {
-          const { data } = await supabase.auth.getSession();
-          token = data.session?.access_token || undefined;
-        } catch {
-          token = undefined;
-        }
         const resp = await fetch('/api/client-site-onboard', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          headers: await onboardRequestHeaders(),
           body: JSON.stringify(submitted),
         });
         let json: { ok?: boolean; error?: string } & Partial<OnboardResult> = {};
@@ -149,10 +139,9 @@ export const OnboardClientSite: React.FC = () => {
               : `Onboarding failed (${resp.status}). Try again in a minute.`
           );
         }
-        if (resp.status === 401 || resp.status === 403) {
-          // Only answered when the server needs a sign-in (CLIENT_ONBOARD_ADMIN=1).
-          throw new Error(`${json.error || 'Not authorized'}. Sign in at /admin first, then try again.`);
-        }
+        // 401/403: only answered when the server needs a sign-in (CLIENT_ONBOARD_ADMIN=1).
+        const authError = onboardAuthErrorMessage(resp.status, json);
+        if (authError) throw new Error(authError);
         if (!resp.ok || !json.ok) throw new Error(json.error || 'Onboarding failed');
         setResult({
           slug: json.slug || '',
