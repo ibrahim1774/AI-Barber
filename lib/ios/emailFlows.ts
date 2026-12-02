@@ -50,6 +50,10 @@ export interface IosEmailDeps {
   /** The account has any purchase with a live (published, not removed) site. */
   hasPublishedSite(userId: string): Promise<boolean>;
   isSuppressed(email: string): Promise<boolean>;
+  /** IOS_WELCOME_RETRY=1 only: mark this account's row "welcome send failed, retry" (welcome_resend_id = WELCOME_RETRY_MARK). Absent: never marked. */
+  markWelcomeRetry?(userId: string): Promise<void>;
+  /** IOS_WELCOME_RETRY=1 only: marked rows whose welcome is still unsent, signed up in (afterIso, beforeIso), oldest first. Absent: no retry. */
+  welcomeRetryRows?(afterIso: string, beforeIso: string, limit: number): Promise<AccountRow[]>;
   /** The address hard-bounced. Read by the takedown letter always, and by the billing letter and the welcome with MONEY_MAIL_BOUNCE_ONLY=1. Absent: isSuppressed is read instead. */
   isBounced?(email: string): Promise<boolean>;
   /** The address to show for a slug. */
@@ -70,24 +74,34 @@ const errTag = (e: any): string => String(e?.status ?? e?.code ?? e?.type ?? (/^
 export interface AccountCreated { userId: string; email: string; name?: string | null; originalTransactionId: string; environment: 'Production' | 'Sandbox' }
 export type WelcomeResult = 'off' | 'sandbox' | 'no_table' | 'exists' | 'suppressed' | 'sent' | 'error';
 
+/** The live address to name in the welcome, when the first publish has already finished; null otherwise or on any read problem. */
+async function welcomeSiteUrl(deps: IosEmailDeps, otid: string, userId: string, p0?: PurchaseLite | null): Promise<string | null> {
+  try {
+    const p = p0 !== undefined ? p0 : await deps.purchase(otid);
+    if (p?.site_slug && p.published_at && !p.removed_at && !p.taken_down_at && !p.revoked_at && (p.user_id == null || p.user_id === userId)) return await deps.siteUrl(p.site_slug);
+  } catch { /* no address: the "being set up" wording is still true */ }
+  return null;
+}
+
+/** Same rule as the first send: an internal test address, or (MONEY_MAIL_BOUNCE_ONLY=1) a hard bounce, else any opt-out row (H162). */
+const welcomeSuppressed = async (deps: IosEmailDeps, email: string) =>
+  isInternalTestEmail(email) || (await (moneyMailBounceOnlyOn(deps.env) && deps.isBounced ? deps.isBounced(email) : deps.isSuppressed(email)));
+
 /** Called after /api/ios/signup created the account. Never throws. Sends the welcome at most once per account (the state row is the once-only key). */
 export async function onAccountCreated(deps: IosEmailDeps, a: AccountCreated): Promise<WelcomeResult> {
   const welcomeOn = iosEmailOn('IOS_EMAIL_WELCOME', deps.env);
   const notLiveOn = iosEmailOn('IOS_EMAIL_NOT_LIVE', deps.env);
   if (!welcomeOn && !notLiveOn) return 'off';
   if (a.environment !== 'Production') return 'sandbox';
+  let created = false;
   try {
-    const created = await deps.insertAccount({ user_id: a.userId, original_transaction_id: a.originalTransactionId, signup_at: new Date(deps.now()).toISOString() });
+    created = await deps.insertAccount({ user_id: a.userId, original_transaction_id: a.originalTransactionId, signup_at: new Date(deps.now()).toISOString() });
     if (!welcomeOn) return 'off';
     if (!created) return 'exists';
     // It confirms the plan and names the site, it is not a reminder: with MONEY_MAIL_BOUNCE_ONLY=1 only a hard bounce stops it (H162). Off: any row, as before.
-    if (isInternalTestEmail(a.email) || (await (moneyMailBounceOnlyOn(deps.env) && deps.isBounced ? deps.isBounced(a.email) : deps.isSuppressed(a.email)))) return 'suppressed';
+    if (await welcomeSuppressed(deps, a.email)) return 'suppressed';
     // If the first publish has already finished (claim-start sites are published before the account exists), name the live address.
-    let siteUrl: string | null = null;
-    try {
-      const p = await deps.purchase(a.originalTransactionId);
-      if (p?.site_slug && p.published_at && !p.removed_at && !p.taken_down_at && !p.revoked_at && (p.user_id == null || p.user_id === a.userId)) siteUrl = await deps.siteUrl(p.site_slug);
-    } catch { /* no address: the "being set up" wording is still true */ }
+    const siteUrl = await welcomeSiteUrl(deps, a.originalTransactionId, a.userId);
     const id = await deps.send(a.email, iosWelcomeEmail({ firstName: firstNameOf(a.name), siteUrl }), `aibarber-ios:welcome:${a.userId}`);
     await deps.markWelcome(a.userId, id, new Date(deps.now()).toISOString()).catch(() => {});
     console.info('[ios email] welcome sent', { userId: a.userId });
@@ -95,8 +109,72 @@ export async function onAccountCreated(deps: IosEmailDeps, a: AccountCreated): P
   } catch (e: any) {
     if (missing(e)) return 'no_table';
     console.error('[ios email] welcome failed', a.userId, errTag(e), resendWhy(e));
+    // IOS_WELCOME_RETRY=1 (H65): this call made the row and did not send, so mark it for the iOS sweep to retry. Off: nothing written, as before.
+    if (created && welcomeRetryOn(deps.env) && deps.markWelcomeRetry) await deps.markWelcomeRetry(a.userId).catch(() => {});
     return 'error';
   }
+}
+
+// ---------- 1b. Welcome retry (IOS_WELCOME_RETRY) ----------
+
+/** IOS_WELCOME_RETRY (=== '1', default off; read with IOS_EMAIL_WELCOME). */
+export const welcomeRetryOn = (env: Record<string, string | undefined>) => env.IOS_WELCOME_RETRY === '1';
+/** welcome_resend_id while a failed welcome waits for the sweep (never a real Resend id). */
+export const WELCOME_RETRY_MARK = 'retry';
+/** A marked row is retried from this long after sign-up ... */
+export const WELCOME_RETRY_MIN_AGE_MS = 10 * 60_000;
+/** ... until this long after it: under Resend's 24 h idempotency window, so the same key can never send twice. */
+export const WELCOME_RETRY_WINDOW_MS = 23 * HOUR;
+
+export interface WelcomeRetrySummary { sent: number; skipped: number; errors: number; skippedReason?: 'off' }
+
+/**
+ * The iOS sweep's welcome retry (H65). Only rows onAccountCreated marked (its send failed with IOS_WELCOME_RETRY=1), so turning the switch on
+ * mails no backlog. Same checks, wording and idempotency key as the first send; also skips a Sandbox or refunded purchase and a deleted
+ * account. A row that cannot be sent keeps its mark and is tried again until the window ends. Never throws.
+ */
+export async function retryIosWelcomes(deps: IosEmailDeps, opts: { deadlineMs?: number; maxSends?: number } = {}): Promise<WelcomeRetrySummary> {
+  const out: WelcomeRetrySummary = { sent: 0, skipped: 0, errors: 0 };
+  if (!iosEmailOn('IOS_EMAIL_WELCOME', deps.env) || !welcomeRetryOn(deps.env) || !deps.welcomeRetryRows) return { ...out, skippedReason: 'off' };
+  const start = deps.now();
+  const deadline = opts.deadlineMs ?? 30_000;
+  const maxSends = opts.maxSends ?? 10;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  let lastSendAt = 0;
+  let rows: AccountRow[];
+  try { rows = await deps.welcomeRetryRows(iso(start - WELCOME_RETRY_WINDOW_MS), iso(start - WELCOME_RETRY_MIN_AGE_MS), 20); }
+  catch (e: any) { out.errors++; console.error('[ios email] welcome retry read failed', errTag(e)); return out; }
+  for (const row of rows) {
+    if (deps.now() - start >= deadline || out.sent >= maxSends) break;
+    const uid = row.user_id;
+    try {
+      const age = deps.now() - Date.parse(row.signup_at);
+      if (row.welcome_sent_at || !(age >= WELCOME_RETRY_MIN_AGE_MS && age < WELCOME_RETRY_WINDOW_MS)) { out.skipped++; continue; }
+      const user = await deps.adminUser(uid);
+      const email = user?.email?.trim();
+      if (!user || !email) { out.skipped++; continue; } // deleted, or no address
+      if (await welcomeSuppressed(deps, email)) { out.skipped++; continue; }
+      const p = await deps.purchase(row.original_transaction_id);
+      if (!p || p.environment !== 'Production' || p.revoked_at) { out.skipped++; continue; }
+      if (out.sent > 0 && deps.now() - lastSendAt < PACE_MS) await deps.sleep(PACE_MS - (deps.now() - lastSendAt));
+      const siteUrl = await welcomeSiteUrl(deps, row.original_transaction_id, uid, p);
+      let id: string;
+      try { id = await deps.send(email, iosWelcomeEmail({ firstName: firstNameOf(user.name), siteUrl }), `aibarber-ios:welcome:${uid}`); }
+      catch (e: any) {
+        // The same key with a different body (the site went live since): Resend already accepted the first one. Stop retrying it.
+        if (e?.status === 409 && e?.resendName === 'invalid_idempotent_request') { await deps.markWelcome(uid, 'idempotent-conflict', iso(deps.now())); out.skipped++; continue; }
+        throw e;
+      }
+      lastSendAt = deps.now();
+      out.sent++;
+      await deps.markWelcome(uid, id, iso(lastSendAt)).catch(() => {});
+      console.info('[ios email] welcome retry sent', { userId: uid });
+    } catch (e: any) {
+      out.errors++;
+      console.error('[ios email] welcome retry failed', uid, errTag(e), resendWhy(e));
+    }
+  }
+  return out;
 }
 
 // ---------- 2. "Your website isn't live yet" sweep ----------
@@ -318,6 +396,10 @@ export function liveIosEmailDeps(rest0: typeof sbRest = sbRest, env: Record<stri
       return Array.isArray(got) && got.length > 0;
     },
     async markWelcome(uid, id, nowIso) { await rest(row(uid), { method: 'PATCH', prefer: 'return=minimal', body: { welcome_sent_at: nowIso, welcome_resend_id: id, updated_at: nowIso } }); },
+    async markWelcomeRetry(uid) { await rest(`${row(uid)}&welcome_sent_at=is.null`, { method: 'PATCH', prefer: 'return=minimal', body: { welcome_resend_id: WELCOME_RETRY_MARK } }); },
+    async welcomeRetryRows(afterIso, beforeIso, limit) {
+      return (await rest(`${T}?welcome_sent_at=is.null&welcome_resend_id=eq.${WELCOME_RETRY_MARK}&signup_at=gt.${enc(afterIso)}&signup_at=lt.${enc(beforeIso)}&select=${ACOLS}&order=signup_at.asc&limit=${limit}`)) ?? [];
+    },
     async activeRows(limit) { return (await rest(`${T}?stopped_at=is.null&select=${ACOLS}&order=last_checked_at.asc.nullsfirst&limit=${limit}`)) ?? []; },
     async claim(uid, step, nowIso, staleBeforeIso) {
       const got = await rest(`${row(uid)}&step${step}_sent_at=is.null&stopped_at=is.null&or=(claimed_at.is.null,claimed_at.lt.${enc(staleBeforeIso)})&select=${ACOLS}`, {
