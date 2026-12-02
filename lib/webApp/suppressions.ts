@@ -19,9 +19,9 @@ export async function isSuppressed(email: string, rest: Rest = sbRest): Promise<
 }
 
 /**
- * MONEY_MAIL_BOUNCE_ONLY (=== '1', default off): the money letters (the blocked-purchase letter and the Apple billing letter) are stopped only
- * by a hard bounce. An opt-out ("stop" reply, unsubscribe) or a spam complaint is about the reminders and stops those only. Off: they read
- * isSuppressed (any row), as before.
+ * MONEY_MAIL_BOUNCE_ONLY (=== '1', default off): the money letters (the blocked-purchase letter, the Apple billing letter and the iOS welcome)
+ * are stopped only by a hard bounce. An opt-out ("stop" reply, unsubscribe) or a spam complaint is about the reminders and stops those only.
+ * Off: they read isSuppressed (any row), as before. The "your website is offline" letters (TAKEDOWN_EMAIL) read isBounced whatever this says.
  */
 export const moneyMailBounceOnlyOn = (env: Record<string, string | undefined> = process.env): boolean => env.MONEY_MAIL_BOUNCE_ONLY === '1';
 

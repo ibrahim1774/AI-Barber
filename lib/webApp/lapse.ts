@@ -13,6 +13,7 @@ import { alertOwner, iosOverlapEmail, overlapV2Email, sendMail, takedownEmailOn,
 import { contactFor } from './dunning.js';
 import { stampedSiteUrl } from '../ios/siteUrlFor.js';
 import { purchaseLive } from '../ios/lapse.js';
+import { withTimeout } from '../ios/timeout.js';
 import { tierOf, type Tier } from '../ios/tiers.js';
 import { countedApplePurchases, kindEnvOf, liveKindDeps, readKind, type AccountKind, type ApplePurchaseFact } from '../account/kind.js';
 
@@ -179,19 +180,27 @@ export async function liveWebSweepDeps(): Promise<WebSweepDeps> {
       await onPlanResumed(row.slug, await livePlanEndDeps(env));
     },
     // TAKEDOWN_EMAIL (=== '1'): the "your website is offline" letter after a takedown, cut off after 15 s. Off: no such step at all.
-    ...(takedownEmailOn() ? {
-      takenDownMail: async (row: WebSiteRow) => {
-        const { liveWebTakedownMailDeps, onWebTakedown } = await import('./takedownMail.js');
-        const { withTimeout } = await import('../ios/timeout.js');
-        return withTimeout(onWebTakedown(liveWebTakedownMailDeps(), row), TAKEDOWN_MAIL_MS, 'takedown mail');
-      },
-    } : {}),
+    ...(takedownEmailOn() ? { takenDownMail: webTakedownMailStep() } : {}),
     now: () => Date.now(),
   };
 }
 
 /** Longest the takedown letter may hold one row of the web sweep. */
 export const TAKEDOWN_MAIL_MS = 15_000;
+
+/** The live "your website is offline" letter (lib/webApp/takedownMail.ts). Its Stripe, Supabase and Resend calls set no request timeout. */
+async function liveWebTakedownLetter(row: WebSiteRow): Promise<unknown> {
+  const { liveWebTakedownMailDeps, onWebTakedown } = await import('./takedownMail.js');
+  return onWebTakedown(liveWebTakedownMailDeps(), row);
+}
+
+/**
+ * The sweep's takedown mail step (TAKEDOWN_EMAIL=1): the letter, cut off after `ms`, so a hanging Stripe, Supabase or Resend call can hold
+ * one row for at most that long (the late result is ignored). A synchronous throw becomes a rejection. `letter` is injectable for tests.
+ */
+export function webTakedownMailStep(letter: (row: WebSiteRow) => Promise<unknown> = liveWebTakedownLetter, ms: number = TAKEDOWN_MAIL_MS): (row: WebSiteRow) => Promise<unknown> {
+  return (row) => withTimeout(Promise.resolve().then(() => letter(row)), ms, 'takedown mail');
+}
 
 // ---- web subscriber who later bought on iOS: ALERT ONLY, once per subscription ----
 export interface OverlapRow {

@@ -114,13 +114,21 @@ describe('onIosTakedown', () => {
       expect(f.writes).toEqual([]);
     }
   });
-  it('internal test address, or the opt-out list (any row today; only a bounce with MONEY_MAIL_BOUNCE_ONLY=1): checked before the claim', async () => {
+  it('internal test address, or a hard bounce (the only list reason that stops it, whatever MONEY_MAIL_BOUNCE_ONLY says): checked before the claim', async () => {
     const a = fake({ email: 'ibrahim3709+qa@gmail.com' });
     expect(await onIosTakedown(a.d, td())).toBe('suppressed'); expect(a.writes).toEqual([]);
-    for (const [reason, bounceOnly, want] of [['unsubscribe', '', 'suppressed'], ['unsubscribe', '1', 'sent'], ['bounce', '1', 'suppressed']] as const) {
+    for (const [reason, bounceOnly, want] of [['unsubscribe', '', 'sent'], ['complaint', '', 'sent'], ['bounce', '', 'suppressed'], ['unsubscribe', '1', 'sent'], ['bounce', '1', 'suppressed']] as const) {
       const f = fake({ list: { 'sam@example.com': reason }, env: { MONEY_MAIL_BOUNCE_ONLY: bounceOnly } });
       expect(await onIosTakedown(f.d, td()), `${reason} ${bounceOnly}`).toBe(want);
+      expect(f.d.isSuppressed, `${reason} ${bounceOnly}`).not.toHaveBeenCalled();
+      if (want === 'suppressed') expect(f.writes).toEqual([]);
     }
+  });
+  it('a deps without isBounced falls back to the whole list', async () => {
+    const f = fake({ list: { 'sam@example.com': 'unsubscribe' } });
+    delete (f.d as any).isBounced;
+    expect(await onIosTakedown(f.d, td())).toBe('suppressed');
+    expect(f.writes).toEqual([]);
   });
   it('a failed send gives the claim back (so Apple\'s later notice can still send) and never throws', async () => {
     const f = fake({ sendFails: true });
@@ -179,6 +187,13 @@ describe('sweepIos and the takedown letter', () => {
     try {
       const throws = vi.fn(async () => { throw new Error('boom'); });
       expect((await sweepIos({ repo: repo([row('o1', 'a')]), publish: vi.fn(), deployOffline: async () => {}, verify: apple(3), onTakenDown: throws }, 50, { now: () => NOW })).takenDown).toEqual(['a']);
+      const syncThrow = vi.fn((() => { throw new Error('sync boom'); }) as any);
+      const r = repo([row('o1', 'a')]);
+      const out = await sweepIos({ repo: r, publish: vi.fn(), deployOffline: async () => {}, verify: apple(3), onTakenDown: syncThrow }, 50, { now: () => NOW });
+      expect(syncThrow).toHaveBeenCalledTimes(1);
+      expect(out.takenDown).toEqual(['a']);
+      expect(out.takedownFailed).toEqual([]);
+      expect(r.clearTakenDown).not.toHaveBeenCalled();
       const hangs = vi.fn(() => new Promise<never>(() => {}));
       const p = sweepIos({ repo: repo([row('o1', 'a'), row('o2', 'b')]), publish: vi.fn(), deployOffline: async () => {}, verify: apple(3), onTakenDown: hangs }, 50, { now: () => NOW });
       await vi.advanceTimersByTimeAsync(30_000);

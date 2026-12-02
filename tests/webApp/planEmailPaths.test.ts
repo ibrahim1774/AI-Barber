@@ -8,7 +8,7 @@ const O = 'https://www.aibarber.org';
 const base = { email: 'a@b.co', siteUrl: 'https://joes.vercel.app', tier: 'bookings' };
 const both = (m: { subject: string; html: string; text: string }) => [m.subject, m.html, m.text];
 
-beforeEach(() => { vi.stubEnv('WEB_APP_REPLY_TO', ''); vi.stubEnv('PLAN_EMAIL_PATHS', ''); });
+beforeEach(() => { vi.stubEnv('WEB_APP_REPLY_TO', ''); vi.stubEnv('PLAN_EMAIL_PATHS', ''); vi.stubEnv('WEB_APPLE_VIEW_ONLY', ''); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('H6 failed-payment email: "open Billing" (no such screen) becomes the real path behind PLAN_EMAIL_PATHS', () => {
@@ -87,5 +87,52 @@ describe('H63 duplicate-refund and legacy double-payment emails: "Manage plan" (
     const off = iosOverlapEmail({ ...base, overlapByHolder: true, accountEmail: 'a@b.co' }, O);
     vi.stubEnv('PLAN_EMAIL_PATHS', '1');
     expect(both(iosOverlapEmail({ ...base, overlapByHolder: true, accountEmail: 'a@b.co' }, O))).toEqual(both(off));
+  });
+});
+
+// Review round 1: with WEB_APPLE_VIEW_ONLY=1 an Apple account (kind 'apple') that also pays a card plan sees two rows on the web:
+// "Manage subscription" (App Store words only, no portal) and "Manage card plan" (the billing portal). The emails do not know the
+// account's kind, so with both switches on they name both rows. PLAN_EMAIL_PATHS off: the old words whatever WEB_APPLE_VIEW_ONLY says.
+describe('PLAN_EMAIL_PATHS with WEB_APPLE_VIEW_ONLY=1: the path names Manage card plan first, then Manage subscription', () => {
+  const BOTH = 'Manage card plan (or Manage subscription if you do not see it)';
+  const cases: Array<[string, () => { subject: string; html: string; text: string }, string, string]> = [
+    ['failed payment', () => failedPaymentEmail({ ...base, firstName: 'Jack' }, O),
+      'sign in and open Billing to check your details.', `sign in, open Settings, then ${BOTH} to check your details.`],
+    ['duplicate refund', () => duplicateRefundEmail(base, O),
+      'To change your plan, sign in and open Settings, then Manage plan.', `To change your plan, sign in, open Settings, then ${BOTH}.`],
+    ['legacy overlap', () => iosOverlapEmail(base, O),
+      'cancel your web plan: sign in, open Settings, then Manage plan.', `cancel your web plan: sign in, open Settings, then ${BOTH}.`],
+  ];
+
+  it('both on: only that sentence changes, in the HTML and the text part', () => {
+    for (const [name, make, OLD, NEW] of cases) {
+      vi.stubEnv('PLAN_EMAIL_PATHS', ''); vi.stubEnv('WEB_APPLE_VIEW_ONLY', '');
+      const off = make();
+      vi.stubEnv('PLAN_EMAIL_PATHS', '1'); vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+      const on = make();
+      expect(both(on), name).toEqual(both(off).map((s) => s.split(OLD).join(NEW)));
+      expect(on.text, name).toContain(NEW);
+      expect(`${on.html}${on.text}`, name).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+
+  it('PLAN_EMAIL_PATHS off, WEB_APPLE_VIEW_ONLY=1: the old words, unchanged', () => {
+    for (const [name, make, OLD] of cases) {
+      vi.stubEnv('PLAN_EMAIL_PATHS', ''); vi.stubEnv('WEB_APPLE_VIEW_ONLY', '');
+      const plain = make();
+      vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+      const viewOnly = make();
+      expect(both(viewOnly), name).toEqual(both(plain));
+      expect(viewOnly.text, name).toContain(OLD);
+    }
+  });
+
+  it('WEB_APPLE_VIEW_ONLY anything but "1": the single-row wording', () => {
+    vi.stubEnv('PLAN_EMAIL_PATHS', '1');
+    for (const v of ['', '0', 'true', ' 1']) {
+      vi.stubEnv('WEB_APPLE_VIEW_ONLY', v);
+      expect(failedPaymentEmail(base, O).text, v).toContain('sign in, open Settings, then Manage subscription to check your details.');
+      expect(failedPaymentEmail(base, O).text, v).not.toContain('Manage card plan');
+    }
   });
 });

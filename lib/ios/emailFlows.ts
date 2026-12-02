@@ -50,7 +50,7 @@ export interface IosEmailDeps {
   /** The account has any purchase with a live (published, not removed) site. */
   hasPublishedSite(userId: string): Promise<boolean>;
   isSuppressed(email: string): Promise<boolean>;
-  /** MONEY_MAIL_BOUNCE_ONLY=1 only, for the billing letter: the address hard-bounced. Absent: isSuppressed is read, as with the switch off. */
+  /** The address hard-bounced. Read by the takedown letter always, and by the billing letter and the welcome with MONEY_MAIL_BOUNCE_ONLY=1. Absent: isSuppressed is read instead. */
   isBounced?(email: string): Promise<boolean>;
   /** The address to show for a slug. */
   siteUrl(slug: string): Promise<string>;
@@ -80,7 +80,8 @@ export async function onAccountCreated(deps: IosEmailDeps, a: AccountCreated): P
     const created = await deps.insertAccount({ user_id: a.userId, original_transaction_id: a.originalTransactionId, signup_at: new Date(deps.now()).toISOString() });
     if (!welcomeOn) return 'off';
     if (!created) return 'exists';
-    if (isInternalTestEmail(a.email) || (await deps.isSuppressed(a.email))) return 'suppressed';
+    // It confirms the plan and names the site, it is not a reminder: with MONEY_MAIL_BOUNCE_ONLY=1 only a hard bounce stops it (H162). Off: any row, as before.
+    if (isInternalTestEmail(a.email) || (await (moneyMailBounceOnlyOn(deps.env) && deps.isBounced ? deps.isBounced(a.email) : deps.isSuppressed(a.email)))) return 'suppressed';
     // If the first publish has already finished (claim-start sites are published before the account exists), name the live address.
     let siteUrl: string | null = null;
     try {
@@ -247,7 +248,7 @@ export interface TakedownNotice { otid: string; environment: 'Production' | 'San
  * Only for a failed payment: Apple status 3 (billing retry), not revoked. An expiry on purpose (status 2), a refund, Sandbox: nothing.
  * Once only, shared with the "plan has ended" letter: it claims that letter's row (otid, 'expired', the period's expiresDate in ms), so
  * Apple's later EXPIRED (BILLING_RETRY) notice for the same period sends nothing more, and a "plan has ended" letter already sent stops
- * this one. The same stop checks as the billing letter run before the claim. A failed send gives the claim back. Never throws.
+ * this one. The stop checks run before the claim; of the opt-out list only a hard bounce stops it. A failed send gives the claim back. Never throws.
  */
 export async function onIosTakedown(deps: IosEmailDeps, t: TakedownNotice): Promise<BillingResult> {
   if (!takedownEmailOn(deps.env)) return 'off';
@@ -265,7 +266,9 @@ export async function onIosTakedown(deps: IosEmailDeps, t: TakedownNotice): Prom
     const user = await deps.adminUser(p.user_id);
     const email = user?.email?.trim();
     if (!user || !email) return 'no_user';
-    if (isInternalTestEmail(email) || (await (moneyMailBounceOnlyOn(deps.env) && deps.isBounced ? deps.isBounced(email) : deps.isSuppressed(email)))) return 'suppressed';
+    // Only a hard bounce stops this letter, whatever MONEY_MAIL_BOUNCE_ONLY says (new, behind its own switch: no older behaviour to keep,
+    // and a reminder opt-out or complaint must not silence it, H162). A deps without isBounced falls back to the whole list.
+    if (isInternalTestEmail(email) || (await (deps.isBounced ? deps.isBounced(email) : deps.isSuppressed(email)))) return 'suppressed';
     if (!(await deps.claimBilling(key, p.user_id))) return 'duplicate';
     claimed = true;
     const id = await deps.send(email, iosOfflineEmail({ firstName: firstNameOf(user.name) }), `aibarber-ios:offline:${key.otid}:${key.period}`);

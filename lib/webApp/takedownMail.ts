@@ -5,9 +5,11 @@
 // customer cancelled, a dispute, or anything unknown: no letter. Once only: the sweep reaches this step once per takedown (it only takes
 // down rows whose taken_down_at is empty, and calls this after the offline deploy landed); the Resend Idempotency-Key (site + subscription)
 // also drops a second send within 24 hours, e.g. two overlapping sweeps. Never throws: a mail problem must never change a takedown.
+// The opt-out list: only a hard bounce stops this letter, whatever MONEY_MAIL_BOUNCE_ONLY says (a money letter behind its own new switch, so
+// there is no older behaviour to keep, and a reminder opt-out or complaint must not silence it: H162).
 import { contactFor } from './dunning.js';
 import { sendMail, takedownEmailOn, webOfflineEmail, type Mail } from './emails.js';
-import { isBounced, isSuppressed, moneyMailBounceOnlyOn } from './suppressions.js';
+import { isBounced } from './suppressions.js';
 import { stripeCall } from './webAppServer.js';
 import { stampedSiteUrl } from '../ios/siteUrlFor.js';
 
@@ -26,9 +28,8 @@ export interface WebTakedownMailDeps {
   subscription(id: string): Promise<any>;
   /** The account's address and first name (lib/webApp/dunning.ts contactFor: the account's own email, else the Stripe customer's). */
   contact(userId: string | null, customerId: string): Promise<{ email: string | null; firstName: string | null }>;
-  isSuppressed(email: string): Promise<boolean>;
-  /** Read instead of isSuppressed with MONEY_MAIL_BOUNCE_ONLY=1 (a money letter: only a hard bounce stops it). */
-  isBounced?(email: string): Promise<boolean>;
+  /** The address hard-bounced: the only list reason that stops this letter (a missing table means nobody). */
+  isBounced(email: string): Promise<boolean>;
   siteUrl(slug: string): Promise<string | null>;
   send(to: string, mail: Mail, idempotencyKey: string): Promise<string>;
 }
@@ -45,7 +46,7 @@ export async function onWebTakedown(deps: WebTakedownMailDeps, row: { slug: stri
     const { email, firstName } = await deps.contact(row.user_id, customer);
     const to = email?.trim();
     if (!to) return 'no_email';
-    if (await (moneyMailBounceOnlyOn(deps.env) && deps.isBounced ? deps.isBounced(to) : deps.isSuppressed(to))) return 'suppressed';
+    if (await deps.isBounced(to)) return 'suppressed';
     let siteUrl: string | null = null;
     try { siteUrl = await deps.siteUrl(row.slug); } catch { /* the letter goes without the address */ }
     await deps.send(to, webOfflineEmail({ firstName, siteUrl, unpaid: sub.status === 'unpaid' }), `web-app:offline:${row.slug}:${row.stripe_subscription_id}`);
@@ -63,7 +64,6 @@ export function liveWebTakedownMailDeps(env: Record<string, string | undefined> 
     env,
     subscription: (id) => stripeCall(`subscriptions/${enc(id)}`, null, 'GET'),
     contact: (userId, customerId) => contactFor(userId, customerId),
-    isSuppressed: (email) => isSuppressed(email),
     isBounced: (email) => isBounced(email),
     siteUrl: (slug) => stampedSiteUrl(slug),
     send: (to, mail, key) => sendMail(to, mail, fetch, key),

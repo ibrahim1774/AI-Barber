@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { webOfflineEmail } from '../../lib/webApp/emails.js';
 import { endedForNonPayment, onWebTakedown, takedownEmailOn, type WebTakedownMailDeps } from '../../lib/webApp/takedownMail.js';
-import { sweepWebApp, type WebSweepDeps } from '../../lib/webApp/lapse.js';
+import { sweepWebApp, TAKEDOWN_MAIL_MS, webTakedownMailStep, type WebSweepDeps } from '../../lib/webApp/lapse.js';
+import { TimeoutError } from '../../lib/ios/timeout.js';
 import type { WebSiteRow } from '../../lib/webApp/publishFlow.js';
 
 const O = 'https://www.primebarber.org';
@@ -86,7 +87,6 @@ function mailDeps(o: { sub?: any; email?: string | null; list?: Record<string, s
     env: { TAKEDOWN_EMAIL: '1', ...(o.env ?? {}) },
     subscription: vi.fn(async () => (o.sub === undefined ? { status: 'unpaid', customer: 'cus_1' } : o.sub)),
     contact: vi.fn(async () => ({ email: o.email === undefined ? 'jack@example.com' : o.email, firstName: 'Jack' })),
-    isSuppressed: vi.fn(async (e: string) => e in list),
     isBounced: vi.fn(async (e: string) => list[e] === 'bounce'),
     siteUrl: vi.fn(async (slug: string) => `https://${slug}.vercel.app`),
     send: vi.fn(async (to, mail, key) => { if (o.sendFails) throw new Error('resend 500'); sent.push({ to, subject: mail.subject, text: mail.text, key }); return 'rid'; }),
@@ -122,16 +122,18 @@ describe('onWebTakedown', () => {
     expect(await onWebTakedown(d, site)).toBe('no_email');
     expect(sent).toEqual([]);
   });
-  it('the opt-out list: today any row stops it; with MONEY_MAIL_BOUNCE_ONLY=1 only a bounce does', async () => {
-    for (const [reason, bounceOnly, want] of [['unsubscribe', '', 'suppressed'], ['bounce', '', 'suppressed'], ['unsubscribe', '1', 'sent'], ['complaint', '1', 'sent'], ['bounce', '1', 'suppressed']] as const) {
-      const { d } = mailDeps({ list: { 'jack@example.com': reason }, env: { MONEY_MAIL_BOUNCE_ONLY: bounceOnly } });
+  it('the opt-out list: only a bounce stops it, whatever MONEY_MAIL_BOUNCE_ONLY says (an opt-out or complaint is about the reminders)', async () => {
+    for (const [reason, bounceOnly, want] of [['unsubscribe', '', 'sent'], ['complaint', '', 'sent'], ['bounce', '', 'suppressed'], ['unsubscribe', '1', 'sent'], ['complaint', '1', 'sent'], ['bounce', '1', 'suppressed']] as const) {
+      const { d, sent } = mailDeps({ list: { 'jack@example.com': reason }, env: { MONEY_MAIL_BOUNCE_ONLY: bounceOnly } });
       expect(await onWebTakedown(d, site), `${reason} ${bounceOnly}`).toBe(want);
+      expect(sent, `${reason} ${bounceOnly}`).toHaveLength(want === 'sent' ? 1 : 0);
+      expect(d.isBounced).toHaveBeenCalledWith('jack@example.com');
     }
   });
   it('never throws: a Stripe, address, list or send failure is "error" and nothing else happens', async () => {
     const a = mailDeps(); (a.d.subscription as any).mockRejectedValueOnce(new Error('stripe 500'));
     expect(await onWebTakedown(a.d, site)).toBe('error');
-    const b = mailDeps(); (b.d.isSuppressed as any).mockRejectedValueOnce(err(500));
+    const b = mailDeps(); (b.d.isBounced as any).mockRejectedValueOnce(err(500));
     expect(await onWebTakedown(b.d, site)).toBe('error'); expect(b.sent).toEqual([]);
     const c = mailDeps({ sendFails: true });
     expect(await onWebTakedown(c.d, site)).toBe('error');
@@ -195,6 +197,47 @@ describe('sweepWebApp and the takedown letter', () => {
     expect(out.takenDown).toEqual(['s1']);
     expect(out.takedownFailed).toEqual([]);
     expect(d.clearTakenDown).not.toHaveBeenCalled();
+  });
+});
+
+describe('webTakedownMailStep: the live mail step is cut off after TAKEDOWN_MAIL_MS', () => {
+  it('a letter that never settles rejects at 15 s, not before', async () => {
+    vi.useFakeTimers();
+    try {
+      expect(TAKEDOWN_MAIL_MS).toBe(15_000);
+      const hangs = vi.fn(() => new Promise<never>(() => {}));
+      let settled: unknown = 'pending';
+      webTakedownMailStep(hangs)(row()).then((v) => { settled = v; }, (e) => { settled = e; });
+      await vi.advanceTimersByTimeAsync(TAKEDOWN_MAIL_MS - 1);
+      expect(settled).toBe('pending');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBeInstanceOf(TimeoutError);
+      expect(hangs).toHaveBeenCalledWith(expect.objectContaining({ slug: 's1' }));
+    } finally { vi.useRealTimers(); }
+  });
+  it('a letter that answers in time: its answer; a synchronous throw: a rejection, not a throw', async () => {
+    expect(await webTakedownMailStep(async () => 'sent', 50)(row())).toBe('sent');
+    const step = webTakedownMailStep((() => { throw new Error('sync boom'); }) as any, 50);
+    let p: Promise<unknown> | undefined;
+    expect(() => { p = step(row()); }).not.toThrow();
+    await expect(p).rejects.toThrow('sync boom');
+  });
+  it('in the sweep: a hanging letter holds a row for at most TAKEDOWN_MAIL_MS, and the next row is still taken down', async () => {
+    vi.useFakeTimers();
+    try {
+      const hangs = vi.fn(() => new Promise<never>(() => {}));
+      const d = sweepDeps({}, webTakedownMailStep(hangs));
+      (d.takedownCandidates as any).mockResolvedValue([row({ slug: 's1' }), row({ slug: 's2', stripe_subscription_id: 'sub_2' })]);
+      let out: any = 'pending';
+      sweepWebApp(d).then((v) => { out = v; });
+      await vi.advanceTimersByTimeAsync(TAKEDOWN_MAIL_MS);
+      expect(out).toBe('pending'); // the first row's letter has just been cut off; the second row's letter is waiting
+      await vi.advanceTimersByTimeAsync(TAKEDOWN_MAIL_MS);
+      expect(out.takenDown).toEqual(['s1', 's2']);
+      expect(out.takedownFailed).toEqual([]);
+      expect(hangs).toHaveBeenCalledTimes(2);
+      expect(d.clearTakenDown).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
   });
 });
 

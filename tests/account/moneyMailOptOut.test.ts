@@ -178,15 +178,22 @@ describe('Apple billing letter (renewal failed, plan ended after a failed paymen
     delete (f.d as any).isBounced;
     expect(await onSubscriptionNotice(f.d, failed)).toBe('suppressed');
   });
-  it('switch on: the "not live yet" reminder and the welcome still stop on an opt-out', async () => {
+  it('switch on: the "not live yet" reminder still stops on an opt-out', async () => {
     const sweep = iosFake({ 'sam@example.com': 'unsubscribe' }, { MONEY_MAIL_BOUNCE_ONLY: '1' });
     await sweepIosNotLive(sweep.d);
     expect(sweep.sent).toEqual([]);
     expect(sweep.rows[0].stop_reason).toBe('suppressed');
     expect(sweep.d.isBounced).not.toHaveBeenCalled();
-    const welcome = iosFake({ 'sam@example.com': 'unsubscribe' }, { MONEY_MAIL_BOUNCE_ONLY: '1' });
-    expect(await onAccountCreated(welcome.d, { userId: 'u9', email: 'sam@example.com', name: 'Sam', originalTransactionId: 'otid9', environment: 'Production' })).toBe('suppressed');
-    expect(welcome.sent).toEqual([]);
-    expect(welcome.d.isBounced).not.toHaveBeenCalled();
+  });
+  // Review round 1: the welcome confirms the plan and names the site; it is not a reminder, so it follows the money-letter rule (was: still stopped on an opt-out).
+  it('switch on: the welcome is stopped only by a bounce; off: any row, as before', async () => {
+    const created = { userId: 'u9', email: 'sam@example.com', name: 'Sam', originalTransactionId: 'otid9', environment: 'Production' as const };
+    for (const [reason, on, want] of [['unsubscribe', '1', 'sent'], ['complaint', '1', 'sent'], ['bounce', '1', 'suppressed'], ['unsubscribe', '', 'suppressed'], ['complaint', '', 'suppressed'], ['bounce', '', 'suppressed']] as const) {
+      const welcome = iosFake({ 'sam@example.com': reason }, { MONEY_MAIL_BOUNCE_ONLY: on });
+      expect(await onAccountCreated(welcome.d, created), `${reason} ${on}`).toBe(want);
+      expect(welcome.sent, `${reason} ${on}`).toHaveLength(want === 'sent' ? 1 : 0);
+      if (on) expect(welcome.d.isSuppressed, reason).not.toHaveBeenCalled();
+      else expect(welcome.d.isBounced, reason).not.toHaveBeenCalled();
+    }
   });
 });
