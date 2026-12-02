@@ -120,6 +120,16 @@ export const removedRepublishFreshOn = (): boolean => process.env.REMOVED_REPUBL
  */
 export const secondAppleIdAdviceOn = (): boolean => process.env.SECOND_APPLE_ID_ADVICE === '1';
 
+/**
+ * FIRST_BIND_RETRY=1 (H15, default off). A first publish whose slug bind THROWS (a database error) gives back the address row it created in this
+ * request, once a re-read of the purchase shows no slug bound (a bind that landed before the error, or a purchase that cannot be re-read, keeps
+ * it); the answer is still 503 temporarily-unavailable. And at ONE_SITE_GUARD=1 the account's OWN Apple row that is unpublished, bound to no
+ * purchase and under 5 minutes old (a first publish still in flight, or one that failed moments ago) is answered 503 temporarily-unavailable
+ * (the app retries by itself; past 5 minutes the row is adopted) instead of 409 account-has-site reason other-apple-id, and is not recorded as a
+ * blocked purchase. Off, the guard off or at alert (where that row never refused): today's behaviour.
+ */
+export const firstBindRetryOn = (): boolean => process.env.FIRST_BIND_RETRY === '1';
+
 export interface PublishDeps {
   /** Overrides the IOS_ALLOW_ACCOUNTLESS_PUBLISH env var (tests). */
   allowAccountlessPublish?: boolean;
@@ -574,6 +584,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
         // The account's one address, taken BEFORE the slug is bound to the purchase.
         let created = false;
         if (caller && mode !== 'off') {
+          // FIRST_BIND_RETRY (H15): the slug of the account's own unpublished Apple row that no purchase holds and that is under 5 minutes old.
+          let retrySlug: string | null = null;
           let took = await tryTake(caller, tx.environment, candidate, 'apple', mode, deps.sites);
           if (took.kind === 'refused' && took.existing && !took.existing.published_once) {
             // This account's own UNPUBLISHED row. It is released and re-taken (adopted) only when that is safe:
@@ -595,6 +607,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
                 bound = undefined;
               }
               adopt = bound === null && !!ex.taken_at && Date.now() - Date.parse(ex.taken_at) > 5 * 60_000;
+              if (bound === null && !adopt && !!ex.taken_at && Number.isFinite(Date.parse(ex.taken_at))) retrySlug = ex.slug;
             }
             if (adopt) {
               await tryRelease(caller, tx.environment, ex.slug, mode, deps.sites);
@@ -618,12 +631,32 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
             if (raced?.site_slug && raced.site_slug === took.existing?.slug) { bound = raced.site_slug; break; }
             // The slug is held by ANOTHER account's row. isTaken now knows that, so the next attempt picks another; in alert mode nothing changes from today.
             if (!took.existing && mode === 'enforce') { console.warn(`[ios/publish] ${otid}: ${candidate} is held by another account's address row; choosing again`); continue; }
+            // FIRST_BIND_RETRY (H15): that row is a first publish still in flight or one that failed moments ago (a bind error, a crash after the take),
+            // not a site on a different Apple ID: 503 (the app retries by itself; past 5 minutes the row is adopted), never recorded as a blocked purchase.
+            if (mode === 'enforce' && retrySlug && took.existing?.holder === 'apple' && took.existing.slug === retrySlug && firstBindRetryOn()) {
+              console.warn(`[ios/publish] ${otid}: FIRST_BIND_RETRY: the account's own address ${retrySlug} is an unpublished first publish under 5 minutes old with no purchase bound; 503, retry`);
+              return unavailable;
+            }
             // The account holds another address (a web site, or one on a different purchase). Recorded and alerted (never emailed: the purchase is already the account's).
             if (took.existing) await reportBlocked({ otid, uid: caller, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', slug: took.existing.slug, environment: tx.environment, email: false, where: 'ios/publish address' });
             if (mode === 'enforce' && took.existing) return { status: 409, body: { error: 'account-has-site', slug: took.existing.slug, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', ...(await ownEmail(deps, caller, tx.environment)) } };
           }
         }
-        if (await deps.repo.bindSlug(otid, candidate)) {
+        let won: boolean;
+        try {
+          won = await deps.repo.bindSlug(otid, candidate);
+        } catch (e) {
+          // FIRST_BIND_RETRY (H15): a bind that threw gives back the row this request created, so the retry is a plain first publish. Only when a
+          // re-read shows no slug bound: a bind that landed before the error keeps its row, and an unreadable purchase keeps it too (no guess).
+          if (created && caller && firstBindRetryOn()) {
+            let unbound = false;
+            try { const now = await deps.repo.get(otid); unbound = !!now && now.site_slug == null; } catch { /* unknown: keep the row */ }
+            if (unbound) await tryRelease(caller, tx.environment, candidate, mode, deps.sites);
+            else console.warn(`[ios/publish] ${otid}: FIRST_BIND_RETRY: the bind of ${candidate} failed and the purchase shows a slug or could not be read; the address row is kept`);
+          }
+          throw e;
+        }
+        if (won) {
           bound = candidate;
           break;
         }
