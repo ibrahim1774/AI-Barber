@@ -71,8 +71,9 @@ export interface PayerStatus {
   ended?: true;
   /**
    * Set (true) only for a Stripe subscription 'unpaid': its retries ran out and Stripe makes no more attempts, so it is not paid now, but it
-   * has not ended: paying its open invoice makes it active again. Absent otherwise. Read only with DOMAIN_KEEP_ON_OFFLINE=1 (the operator is
-   * told not to renew a kept hand-set-up name, which is not retired).
+   * has not ended: paying its open invoice makes it active again. Absent otherwise. Read only with DOMAIN_KEEP_ON_OFFLINE=1: a kept
+   * hand-set-up name is kept and the operator is not told to stop renewing it; it is retired only once its registration on the Vercel
+   * team is gone (released).
    */
   unpaid?: true;
 }
@@ -401,8 +402,8 @@ export async function refreshFromPayer(row: DomainRow, s: PayerStatus, deps: Pic
       patch.auto_renew = want;
       patch.auto_renew_synced = false;
     }
-    // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain paid again (an 'unpaid' subscription whose open invoice was paid) has not ended:
-    // its ended marks go, so it reads as kept again and a later real end tells the orders inbox again. The whole map is written: built from
+    // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain that reads paid has not ended: ended marks an earlier read left (a payer failure
+    // read as ended) go, so it reads as kept again and a later real end tells the orders inbox again. The whole map is written: built from
     // a fresh read, so no other marker (a reconnect attempt's RECONNECT_ON_PROJECT) is lost.
     if (domainKeepOnOfflineOn() && s.active && handSetUp(row) && isKeptStripeRow(row) && (row.alerts_sent?.[KEPT_ENDED] || row.alerts_sent?.[ENDED_MAIL_SENT])) {
       const marks = { ...((await deps.repo.get(otid))?.alerts_sent ?? row.alerts_sent ?? {}) };
@@ -1292,14 +1293,25 @@ export async function sweepDomains(
     // (RECONNECT_ON_PROJECT): the web sweep takes it off first.
     if (domainKeepOnOfflineOn() && handSetUp(row)) {
       if (!(s.ended || s.unpaid) || row.alerts_sent?.[RECONNECT_ON_PROJECT]) return row;
-      // A KEPT one, ended or unpaid: marked first, so the web pass tells the orders inbox to stop renewing the name (even when the row is
-      // retired below). Paid again, refreshFromPayer clears the mark, so a later end is told again.
-      if (isKeptStripeRow(row) && !row.alerts_sent?.[KEPT_ENDED]) {
+      if (!s.ended) {
+        // 'unpaid': kept (it reads expired; paid again it is disconnected and comes back on publish), and nobody is told to stop renewing
+        // the name, since it may still be paid. Retired below only once Vercel shows the name's own registration on the team expired past
+        // the grace window (released: paying again cannot bring it back), so a released name is not held for good. A name Vercel does not
+        // hold (registered at another registrar) is kept: the server cannot see its registration.
+        if (row.state !== 'detached') return row;
+        try {
+          const reg = await registrar(deps).lookup(row.domain);
+          if (!reg || reg.expiresAt >= deps.now() - GONE_AFTER_EXPIRY_MS) return row;
+        } catch {
+          return row;
+        }
+      } else if (isKeptStripeRow(row) && !row.alerts_sent?.[KEPT_ENDED]) {
+        // A KEPT one that has really ended: marked first, so the web pass tells the orders inbox to stop renewing the name (even when the
+        // row is retired below).
         const stamped = await deps.repo.update(row.original_transaction_id, ['detached'], { alerts_sent: { ...(row.alerts_sent ?? {}), [KEPT_ENDED]: iso(deps.now()) } });
         if (!stamped) return row; // moved meanwhile: the next pass
         row = stamped;
       }
-      if (!s.ended) return row; // unpaid: kept, never retired (it reads expired; paid again it is disconnected and comes back on publish)
     }
     let gone: boolean;
     try {

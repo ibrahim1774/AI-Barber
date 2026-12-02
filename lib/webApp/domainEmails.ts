@@ -124,7 +124,8 @@ export function endedEmail(f: OrderFacts, endLink: string | null): Mail {
 }
 
 /**
- * DOMAIN_KEEP_ON_OFFLINE=1: the period of a hand-set-up domain kept through a take offline is over. The take offline already took the name
+ * DOMAIN_KEEP_ON_OFFLINE=1: the subscription of a hand-set-up domain kept through a take offline has really ended (cancelled; never sent
+ * while it is only 'unpaid', which may still be paid). The take offline already took the name
  * off the project and the domain sweep closes the row by itself, so there is no project step and no Mark ended link (that action is for a
  * connected, manual_live domain only). The one thing left: do not renew the registration.
  */

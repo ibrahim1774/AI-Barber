@@ -73,11 +73,11 @@ export const RECONNECT_MARKERS: readonly string[] = [RECONNECT_SEEN, RECONNECT_T
  */
 export const RECONNECT_CONFLICT = 'reconnect-conflict';
 /**
- * alerts_sent marker (DOMAIN_KEEP_ON_OFFLINE=1): the subscription of a KEPT hand-set-up website domain is not paid any more: really ended
- * (cancelled), or 'unpaid' (Stripe stopped retrying; not a card still being retried). Stamped by the domain sweep's refresh pass before it
- * may retire the row (only once it has really ended); the web pass then sends the orders inbox the kept "Domain period ended" mail once
- * (do not renew the registration), whether the row is still detached or already failed. Cleared with ENDED_MAIL_SENT when the
- * subscription is paid again (an unpaid one whose open invoice was paid), so a later end is told again.
+ * alerts_sent marker (DOMAIN_KEEP_ON_OFFLINE=1): the subscription of a KEPT hand-set-up website domain has really ended (cancelled; not a
+ * card still being retried, and not 'unpaid', which may still be paid). Stamped by the domain sweep's refresh pass before it may retire
+ * the row; the web pass then sends the orders inbox the kept "Domain period ended" mail once (do not renew the registration), whether the
+ * row is still detached or already failed. Cleared with ENDED_MAIL_SENT when the subscription reads paid again (an earlier read taken
+ * for an end), so a later end is told again.
  */
 export const KEPT_ENDED = 'kept-ended';
 /** alerts_sent marker of the orders inbox's "Domain period ended" mail (lib/webApp/domainManual.ts, event 'ended'). */

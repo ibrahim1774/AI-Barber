@@ -776,9 +776,12 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
     const holder = await repo.holdingSite(row.site_slug);
     if (holder && holder.original_transaction_id !== key) return await siteTaken(holder);
     // Another kept domain of the site, bought after this one, is being put back too (both still paid): the newer one goes first, as on
-    // the machine path ("newer wins"); this one then meets it above.
+    // the machine path ("newer wins"); this one then meets it above. Only while the newer one may still come back: once it has waited
+    // 24 hours (its own stuck clock, or its stuck alert), this one is tried (with its own stuck clock); once this one is back, the newer
+    // one meets it above.
+    const newerStuck = (o: DomainRow) => !!o.alerts_sent?.[RECONNECT_STUCK] || now() - Date.parse(o.alerts_sent?.[RECONNECT_SEEN] || '') >= RECONNECT_STUCK_MS;
     if ((await repo.forSite(row.site_slug)).some((o) => o.original_transaction_id !== key && o.failure_reason === OWNER_REPUBLISHED
-      && isKeptStripeRow(o) && rowStillPaid(o, now()) && o.created_at > row.created_at)) return 'waiting';
+      && isKeptStripeRow(o) && rowStillPaid(o, now()) && o.created_at > row.created_at && !newerStuck(o))) return 'waiting';
   } catch (e) {
     console.error(`[domains/manual] ${key}: reading the site's other domains failed (retried next sweep):`, errMsg(e));
     return 'waiting';
@@ -853,7 +856,7 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
     }
     const marks = { ...((await repo.get(key))?.alerts_sent ?? cur.alerts_sent ?? {}) };
     for (const k of RECONNECT_MARKERS) delete marks[k];
-    // Connected again and paid (checked above): an earlier end it got over (an unpaid subscription paid again) is not this one's end.
+    // Connected again and paid (checked above): an ended mark written meanwhile (an earlier read taken for an end) is not this one's end.
     delete marks[KEPT_ENDED];
     delete marks[ENDED_MAIL_SENT];
     delete marks[RECONNECT_CONFLICT]; // back on its site: a later site with another domain is told again
@@ -954,8 +957,8 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
         continue;
       }
 
-      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain whose subscription is not paid any more, ended or unpaid (KEPT_ENDED, stamped by
-      // the domain sweep's refresh pass, also when that pass then retired the row as failed): the orders inbox gets a "Domain period ended" mail once, so the
+      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain whose subscription has really ended (cancelled, not unpaid: KEPT_ENDED, stamped
+      // by the domain sweep's refresh pass, also when that pass then retired the row as failed): the orders inbox gets a "Domain period ended" mail once, so the
       // registration is not renewed at the registrar for a name nobody pays for. Its own variant: the name is already off the project
       // (KEPT_ENDED is stamped only once no reconnect attempt may have left it there) and the sweep closes the row by itself, so no project
       // step and no Mark ended link (that action answers "Not live" for a row that is not manual_live).
