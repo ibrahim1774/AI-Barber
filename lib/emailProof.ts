@@ -1,11 +1,12 @@
-// H27 (2026-12-01 review): accounts the server creates itself are confirmed without proof of the address.
-// /api/ios/signup (pay-then-sign-up) calls the Supabase admin createUser with email_confirm: true, so
-// email_confirmed_at is set although nobody showed they can read that mailbox. Other rules
+// H27 / H72 (2026-12-01 review): accounts the server creates itself are confirmed without proof of the address.
+// /api/ios/signup (pay-then-sign-up) and /api/client-site-onboard (and scripts/onboard-client-site.mjs for a new
+// login) call the Supabase admin createUser with email_confirm: true, so email_confirmed_at is set although nobody
+// showed they can read that mailbox. Other rules
 // treat a confirmed email as proof of ownership (a site_owners row waiting for its checkout email, the admin's
 // set-web-owner and grant-free by email, the backfill, the /recover email lookup). So whoever registers an address
-// through that route could claim what belongs to that address.
+// through those routes could claim what belongs to that address.
 //
-// The mark (always, additive): that createUser call also writes app_metadata.email_proven = false. app_metadata is
+// The mark (always, additive): those createUser calls also write app_metadata.email_proven = false. app_metadata is
 // server-only (a user cannot change it), and nothing reads it unless the switch below is on.
 //
 // EMAIL_PROOF_FOR_CLAIM=1 (off when unset; with it off every rule answers as at b2692669): a marked account counts as

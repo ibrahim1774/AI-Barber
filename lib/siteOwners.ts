@@ -12,9 +12,9 @@
 // row, but only with a CONFIRMED email that equals the checkout email exactly (case-insensitive).
 // RISK: with Supabase "Confirm email" off, email_confirmed_at is set at sign-up, so whoever
 // registers the buyer's address first could claim the site. Turn "Confirm email" on.
-// H27: accounts the server creates confirmed (/api/ios/signup) are marked
-// app_metadata.email_proven=false; with EMAIL_PROOF_FOR_CLAIM=1 they never claim by email until
-// the address is proven (lib/emailProof.ts emailCountsForClaim).
+// H27/H72: accounts the server creates confirmed (/api/ios/signup, /api/client-site-onboard) are
+// marked app_metadata.email_proven=false; with EMAIL_PROOF_FOR_CLAIM=1 they never claim by email
+// until the address is proven (lib/emailProof.ts emailCountsForClaim).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { slugify } from './publishSite.js';
 import { emailCountsForClaim, emailProofMissing, emailProvenOf } from './emailProof.js';

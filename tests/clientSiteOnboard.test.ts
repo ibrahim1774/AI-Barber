@@ -210,7 +210,8 @@ describe.each(['', '0', 'true', 'yes'])('CLIENT_ONBOARD_ADMIN=%j (off): identica
     const r = await post(NEW_SITE);
     expect(r.statusCode).toBe(200);
     expect(r.body).toEqual({ ok: true, slug: 'cutz-by-ant', name: 'Cutz By Ant', liveUrl: 'https://cutz-by-ant.vercel.app', files: 2, pages: 2, resync: false });
-    expect(fake.calls.createUser).toEqual([{ email: 'ant@example.com', password: 'Fresh-ab12-cd34', email_confirm: true }]);
+    // H72: the new login is also marked as not proven (app_metadata, server-only); nothing else changed.
+    expect(fake.calls.createUser).toEqual([{ email: 'ant@example.com', password: 'Fresh-ab12-cd34', email_confirm: true, app_metadata: { email_proven: false } }]);
     expect(fake.calls.uploads).toEqual(['cutz-by-ant/index.html', 'cutz-by-ant/about.html']);
     expect(fake.calls.upserts).toHaveLength(1);
     expect(fake.calls.upserts[0]).toMatchObject({ slug: 'cutz-by-ant', owner: NEW_ID, vercel_project_id: 'prj_cutz-by-ant', portal_password: 'Fresh-ab12-cd34' });
@@ -330,7 +331,8 @@ describe('CLIENT_ONBOARD_ADMIN=1', () => {
     const r = await post(NEW_SITE, 'admin-jwt');
     expect(r.statusCode).toBe(200);
     expect(r.body).toEqual({ ok: true, slug: 'cutz-by-ant', name: 'Cutz By Ant', liveUrl: 'https://cutz-by-ant.vercel.app', files: 2, pages: 2, resync: false });
-    expect(fake.calls.createUser).toEqual([{ email: 'ant@example.com', password: 'Fresh-ab12-cd34', email_confirm: true }]);
+    // H72: the new login is also marked as not proven (app_metadata, server-only); nothing else changed.
+    expect(fake.calls.createUser).toEqual([{ email: 'ant@example.com', password: 'Fresh-ab12-cd34', email_confirm: true, app_metadata: { email_proven: false } }]);
     expect(fake.calls.upserts[0]).toMatchObject({ slug: 'cutz-by-ant', owner: NEW_ID });
     // The admin check never reads the owner list.
     expect(fake.calls.ownerReads).toEqual([]);

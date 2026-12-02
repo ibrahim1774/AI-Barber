@@ -9,6 +9,7 @@ import {
   type OnboardCaller,
   type OwnSiteRow,
 } from '../lib/clientSiteOnboardAuth.js';
+import { UNPROVEN_EMAIL_APP_METADATA } from '../lib/emailProof.js';
 
 /*
  * Onboard a Client Site from the browser (/onboard page) — server-side port
@@ -360,10 +361,13 @@ export default async function handler(req: any, res: any) {
     } else {
       // A new onboard: with the switch on, only the admin gets here (the two
       // H70 checks after the site row read).
+      // H72: confirmed without proof of the address, so marked (lib/emailProof.ts); with
+      // EMAIL_PROOF_FOR_CLAIM=1 this login can never claim a site or anything else by email.
       const { data: created, error: createErr } = await sb.auth.admin.createUser({
         email: clientEmail,
         password,
         email_confirm: true,
+        app_metadata: { ...UNPROVEN_EMAIL_APP_METADATA },
       });
       if (createErr || !created?.user) {
         throw new Error(`Could not create the login: ${createErr?.message || 'unknown error'}`);
