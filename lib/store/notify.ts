@@ -91,6 +91,8 @@ export interface OrderNotifyDeps {
   ownerHasWebPlan?(ownerId: string): Promise<boolean>;
   /** GATE_ANY_SOURCE only: does the owner's account have a live plan from any source? Absent: the live lookup (lib/account/plan.ts). */
   ownerHasLivePlan?(ownerId: string): Promise<boolean>;
+  /** GATE_ANY_SOURCE + OWNER_EMAIL_APPLE_PUSH_ONLY only: is the App Store purchase the shop is tied to live? Absent: the live lookup (lib/webApp/ownerNotify.ts). */
+  linkedAppleLive?(otid: string): Promise<boolean>;
   now(): number;
 }
 
@@ -243,7 +245,7 @@ export function orderCancelledEmail(ctx: OrderNotifyContext, refundedCents: numb
 /** Additive web-app owner email; a no-op unless isWebShop (iOS shops, flag off, no current web plan, lookup error) or deps lack emailOwner/ownerHasWebPlan. Never throws. */
 async function emailOwner(ctx: OrderNotifyContext, deps: OrderNotifyDeps, event: OwnerEvent): Promise<void> {
   if (!deps.emailOwner) return;
-  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan);
+  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan, deps.linkedAppleLive);
 }
 
 async function emailCustomer(ctx: OrderNotifyContext, deps: OrderNotifyDeps, build: () => EmailMessage): Promise<EmailResult> {
