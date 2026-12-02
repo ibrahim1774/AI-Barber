@@ -4,8 +4,10 @@
 // Read-only; the answer comes from web_app_entitlements for this deployment's Stripe mode.
 // takeOfflineKeepsContent (always present, no extra read): would the BROWSER's take offline (POST /api/web-app/take-offline) keep the published copy and photos?
 // True only with SAFE_TAKE_OFFLINE=1. The client words its confirm text from it; a client that does not know the field ignores it.
+// appStore: 'active' | 'linked' | null from lib/webApp/appStoreGuard.ts; with PLAN_MATCHES_GATE=1 and GATE_ANY_SOURCE=1 a 'linked' answer follows the account kind as checkout does (H1).
 import { isEntitledStatus, keyMode } from '../../lib/webApp/stripeCore.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
+import { planMatchesGateOn } from '../../lib/webApp/entitlementGate.js';
 import { needsPhone } from '../../lib/webApp/phoneGate.js';
 import { savedPhoneState } from '../../lib/webApp/contactPhoneLive.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
@@ -39,6 +41,16 @@ export default async function handler(req: any, res: any) {
     // Read-only App Store lookup; fails open (null) so /me never breaks on it.
     let appStore: AppStoreState = null;
     try { appStore = await appStoreStateOf(caller.id, mode); } catch (e: any) { console.error('[web-app me] app store lookup failed:', e?.message || e); }
+    // PLAN_MATCHES_GATE with GATE_ANY_SOURCE (H1, default off): checkout then refuses by the account kind, not by a stray shop tie, so a
+    // 'linked' answer follows the kind exactly as checkout decides it (an Apple or two-site account: 'active' when a counted Apple purchase is
+    // live, else 'linked'; any other account: null, checkout sells to it). Only 'linked' is re-read. A failed read keeps 'linked' (logged).
+    if (appStore === 'linked' && process.env.GATE_ANY_SOURCE === '1' && planMatchesGateOn()) {
+      try {
+        const { accountKindReading } = await import('../../lib/account/kind.js');
+        const k = await accountKindReading(caller.id, mode === 'live' ? 'Production' : 'Sandbox');
+        appStore = k.kind === 'apple' || k.kind === 'mixed' ? (k.liveApplePurchase ? 'active' : 'linked') : null;
+      } catch (e: any) { console.error('[web-app me] account kind lookup failed (appStore kept):', e?.message || e); }
+    }
     // Price-test group. Fails soft to 'base' (a missing table or a Supabase problem never breaks /me).
     let priceGroup: string = 'base';
     try { priceGroup = (await readStoredGroup(caller.id)) ?? 'base'; } catch (e: any) { console.error('[web-app me] price group lookup failed:', e?.message || e); }

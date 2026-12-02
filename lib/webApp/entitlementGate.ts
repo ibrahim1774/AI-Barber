@@ -15,6 +15,13 @@ import { tierOf } from '../ios/tiers.js';
 
 export const webAppEntitlementsOn = (): boolean => process.env.WEB_APP_ENTITLEMENTS === '1';
 
+/**
+ * PLAN_MATCHES_GATE=1 (H1, default off): the plan answer (GET and POST /api/shop/plan) and the `appStore` field of /api/web-app/me follow the
+ * rules the gates and checkout use under GATE_ANY_SOURCE=1, for a shop tied to an Apple purchase that is not live. It changes nothing while
+ * GATE_ANY_SOURCE is off.
+ */
+export const planMatchesGateOn = (): boolean => process.env.PLAN_MATCHES_GATE === '1';
+
 /** The iOS product id whose tier/entitlements match (lib/ios/tiers.ts). `website` is `hosting` there. */
 export function webProductId(tier: Tier, interval: Interval): string {
   return `com.ibrahim1774.aibarber.${tier === 'website' ? 'hosting' : tier}.${interval === 'year' ? 'yearly' : 'monthly'}`;

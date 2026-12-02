@@ -13,7 +13,7 @@ import { entitlementActive, purchaseLive } from './lapse.js';
 import { supabasePurchases, type PurchaseRow } from './purchases.js';
 import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner } from './ownership.js';
 import { tierOf, type Tier } from './tiers.js';
-import { webAppEntitlementsOn } from '../webApp/entitlementGate.js';
+import { gateRow, planMatchesGateOn, webAppEntitlementsOn } from '../webApp/entitlementGate.js';
 import type { AccountPlan } from '../account/plan.js';
 import type { PlanSiteMode } from '../account/siteMode.js';
 import { linkedStillRefused, liveTie, refusedPlanLive, type TieCheck } from '../account/mayTake.js';
@@ -132,6 +132,22 @@ export function planView(shop: Pick<ShopRow, 'ios_otid'>, row: PurchaseRow | nul
   };
 }
 
+/**
+ * The view for a shop. PLAN_MATCHES_GATE=1 (H1, default off): when the shop's tied purchase is not live and the Bookings and Store gates
+ * fall back to the owner's live web plan (gateRow, which does so only with GATE_ANY_SOURCE=1), the answer is that web plan, in the same
+ * shape as for a shop with no Apple link (`linked: false`). Only a tied purchase that is not live is looked past, so GATE_BEST_SOURCE never
+ * changes this answer (contract 6d). Switch off, GATE_ANY_SOURCE off, no live web plan, or a failed web read (logged by gateRow): the tied
+ * purchase's view, exactly as before.
+ */
+async function shopPlanView(shop: Pick<ShopRow, 'ios_otid'>, row: PurchaseRow | null, now: number, userId: string, deps: PlanDeps): Promise<PlanView> {
+  const webOf = deps.webEntitlementOf;
+  if (planMatchesGateOn() && shop.ios_otid && webOf && !purchaseLive(row, now)) {
+    const g = await gateRow<PurchaseRow>({ purchase: async () => row, webEntitlementOf: (uid) => webOf(uid) }, { ios_otid: shop.ios_otid, owner_id: userId });
+    if (g && g !== row) return { ...planView({ ios_otid: g.original_transaction_id }, g, now, userId), linked: false };
+  }
+  return planView(shop, row, now, userId);
+}
+
 const err = (status: number, error: string, extra: Record<string, unknown> = {}): FlowResult => ({ status, body: { error, ...extra } });
 const invalidTx = () => err(400, 'invalid', { field: 'transactionId' });
 
@@ -156,7 +172,7 @@ export async function getPlan(auth: Auth, deps: PlanDeps): Promise<FlowResult> {
     const web = !shop.ios_otid && webAppEntitlementsOn() && deps.webEntitlementOf ? await deps.webEntitlementOf(a.user.id) : null;
     view = web
       ? { ...planView({ ios_otid: web.original_transaction_id }, web, now, a.user.id), linked: false }
-      : planView(shop, row, now, a.user.id);
+      : await shopPlanView(shop, row, now, a.user.id, deps);
     if (view.purchaseAccount === 'other' && row) {
       const other = await otherAccountBody(deps.emailOf, row.user_id, row);
       view = { ...view, ownerHint: other.ownerHint, hasLiveSite: other.hasLiveSite };
@@ -290,7 +306,7 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
   // exactly as it was, and the current plan comes back.
   if (!isActive(tx, now())) {
     const current = shop.ios_otid ? (shop.ios_otid === otid ? row : await deps.purchase(shop.ios_otid)) : null;
-    return { status: 200, body: planView(shop, current, now(), user.id) };
+    return { status: 200, body: await shopPlanView(shop, current, now(), user.id, deps) };
   }
   // ONE_SITE_GUARD: asked before the shop link or the account link is written. Not allowed (or undecidable): nothing is tied and the
   // account's current plan comes back, exactly as for a purchase that is not live. An already-linked purchase is allowed, except with
@@ -302,7 +318,7 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
     if (t.action === 'unavailable') return err(503, 'temporarily-unavailable');
     if (t.action !== 'allow') {
       const current = shop.ios_otid ? (shop.ios_otid === otid ? row : await deps.purchase(shop.ios_otid)) : null;
-      return { status: 200, body: { ...planView(shop, current, now(), user.id), ...blockedPurchaseOf(t, user.email, tx.environment, otid) } };
+      return { status: 200, body: { ...(await shopPlanView(shop, current, now(), user.id, deps)), ...blockedPurchaseOf(t, user.email, tx.environment, otid) } };
     }
   }
   // The shop link first: when another shop already holds this purchase ('taken') nothing is linked.
@@ -332,7 +348,7 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
       console.error('[shop/plan] linking purchase to account failed:', e?.message || e);
     }
   }
-  return { status: 200, body: planView(shop, linkedRow, now(), user.id) };
+  return { status: 200, body: await shopPlanView(shop, linkedRow, now(), user.id, deps) };
 }
 
 /**
