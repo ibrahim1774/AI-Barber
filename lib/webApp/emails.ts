@@ -282,7 +282,7 @@ export function duplicateRefundEmail(i: EmailInput, origin = APP_ORIGIN()): Mail
     lead: `You were charged twice for Prime Barber, so we cancelled the second subscription and refunded it. Your plan stays active: <b style="color:#fff">${esc(plan)}</b>.`,
     facts: facts(i),
     cta: { label: 'Sign in', href: signInLink(origin) },
-    note: 'To change your plan, sign in and open Settings, then Manage plan.',
+    note: planEmailPathsOn() ? 'To change your plan, sign in, open Settings, then Manage subscription.' : 'To change your plan, sign in and open Settings, then Manage plan.',
     origin,
   });
 }
@@ -314,7 +314,7 @@ export function iosOverlapEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
     subject: 'You now pay for Prime Barber twice',
     preheader: 'You have an App Store plan and a web plan. Cancel the web plan to stop paying twice.',
     headline: 'You now pay for Prime Barber twice',
-    lead: 'You have a Prime Barber plan through the App Store and one on the web. Your shop now runs on your App Store plan, so the web plan no longer adds anything. To stop paying twice, cancel your web plan: sign in, open Settings, then Manage plan.',
+    lead: `You have a Prime Barber plan through the App Store and one on the web. Your shop now runs on your App Store plan, so the web plan no longer adds anything. To stop paying twice, cancel your web plan: sign in, open Settings, then ${planEmailPathsOn() ? 'Manage subscription' : 'Manage plan'}.`,
     facts: facts(i),
     cta: { label: 'Manage web plan', href: signInLink(origin) },
     note: site ? `Note: your web site address ${esc(site)} goes offline when the web plan ends.` : undefined,
