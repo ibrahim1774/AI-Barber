@@ -2,17 +2,18 @@
 // before any intent row or lease exists. Off: nothing new is read.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ ios: [] as any[], sites: [] as any[], ent: [] as any[], calls: [] as string[], failIos: false, prepared: 0, ran: 0 }));
+const h = vi.hoisted(() => ({ ios: [] as any[], sites: [] as any[], ent: [] as any[], calls: [] as string[], failIos: false, prepared: 0, ran: 0, group: 'base', signedIn: true, phone: '' }));
 vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
   ...(await orig<any>()),
   webAppEntitlementsOn: () => true, authOutage: () => false,
-  callerFrom: async () => ({ id: 'u1', email: 'o@example.com' }),
+  callerFrom: async () => (h.signedIn ? { id: 'u1', email: 'o@example.com' } : null),
   sbRest: async (path: string, init: any = {}) => {
     h.calls.push(`${init.method ?? 'GET'} ${path}`);
     if (path.startsWith('ios_purchases?')) { if (h.failIos) throw new Error('down'); return h.ios; }
     if (path.startsWith('web_app_sites?')) return h.sites;
     if (path.startsWith('web_app_entitlements?')) return h.ent.length ? [h.ent[0]] : [];
-    if (path.startsWith('web_app_price_groups?')) return [{ price_group: 'base' }];
+    if (path.startsWith('web_app_price_groups?')) return [{ price_group: h.group }];
+    if (path.startsWith('customer_contacts?')) return h.phone ? [{ phone_e164: h.phone }] : [];
     if (path.startsWith('web_app_publish_intents?')) return [{ status: 'live', result: { body: { ok: true } } }];
     return [];
   },
@@ -38,9 +39,11 @@ beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('WEB_APP_RELIABILITY', '1'); vi.stubEnv('WEB_APP_CHECKOUT', '1'); vi.stubEnv('WEB_APP_ENTITLEMENTS', '1');
   vi.stubEnv('SUPABASE_URL', 'https://sb.test'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
-  Object.assign(h, { ios: [], sites: [], ent: [], calls: [], failIos: false, prepared: 0, ran: 0 });
+  Object.assign(h, { ios: [], sites: [], ent: [], calls: [], failIos: false, prepared: 0, ran: 0, group: 'base', signedIn: true, phone: '' });
+  // The saved-phone lookup falls back to the auth admin API: answer "no such user" locally, never the network.
+  vi.stubGlobal('fetch', vi.fn(async () => ({ status: 404, json: async () => null })));
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe('drafted publish endpoint and the view-only guard', () => {
   it('switch on: an Apple account that also pays a card plan gets 403 app-store-account, no intent prepared, none written, no job run', async () => {
@@ -73,5 +76,102 @@ describe('drafted publish endpoint and the view-only guard', () => {
     expect(r.code).toBe(200);
     expect(h.prepared).toBe(1);
     expect(h.calls.some((c) => c.startsWith('GET ios_purchases?'))).toBe(false);
+  });
+});
+
+// A8: an Apple account with NO web plan used to get 402 subscription-inactive, because the plan check ran before the view-only check.
+const nothingStarted = () => { expect(h.prepared).toBe(0); expect(h.ran).toBe(0); expect(h.calls.some((c) => c.includes('web_app_publish_intents'))).toBe(false); };
+const readApple = () => h.calls.some((c) => c.startsWith('GET ios_purchases?'));
+describe('drafted publish endpoint: an Apple account with no web plan (A8)', () => {
+  for (const guard of ['alert', '1']) {
+    describe(`ONE_SITE_GUARD=${guard}`, () => {
+      beforeEach(() => vi.stubEnv('ONE_SITE_GUARD', guard));
+      it('switch on: 403 app-store-account, not 402 subscription-inactive; nothing started', async () => {
+        vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+        h.ios = [apple()];
+        const r = await post();
+        expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'app-store-account' });
+        nothingStarted();
+      });
+      it('switch on: an ended Apple purchase that held an address is still an Apple account (403 app-store-account)', async () => {
+        vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+        h.ios = [{ ...apple(), expires_at: new Date(Date.now() - 5 * 86_400_000).toISOString() }];
+        const r = await post();
+        expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'app-store-account' });
+        nothingStarted();
+      });
+      it('switch on: a live Apple purchase that has not published yet gets 403 app-store-account', async () => {
+        vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+        h.ios = [{ ...apple(), site_slug: null, published_at: null }];
+        const r = await post();
+        expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'app-store-account' });
+        nothingStarted();
+      });
+      it('switch on: an Apple account in the Free group with no phone gets 403 app-store-account, not phone-required', async () => {
+        vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+        h.ios = [apple()]; h.group = 'free';
+        const r = await post();
+        expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'app-store-account' });
+        nothingStarted();
+      });
+      it('switch off: the same Apple account gets 402 subscription-inactive as before, and its kind is never read', async () => {
+        h.ios = [apple()];
+        const r = await post();
+        expect(r.code).toBe(402); expect(r.body).toEqual({ error: 'subscription-inactive' });
+        expect(readApple()).toBe(false);
+        nothingStarted();
+      });
+    });
+  }
+});
+
+describe('drafted publish endpoint: every other answer keeps its place with the switch on (A8)', () => {
+  beforeEach(() => vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1'));
+  it('not signed in: 401 first, the kind is never read', async () => {
+    h.signedIn = false; h.ios = [apple()];
+    const r = await post();
+    expect(r.code).toBe(401); expect(r.body).toEqual({ error: 'unauthorized' });
+    expect(readApple()).toBe(false);
+  });
+  it('an account that is not Apple and has no plan: 402 subscription-inactive', async () => {
+    const r = await post();
+    expect(r.code).toBe(402); expect(r.body).toEqual({ error: 'subscription-inactive' });
+    nothingStarted();
+  });
+  it('a Sandbox Apple row on the live deployment is not an Apple account: 402 subscription-inactive', async () => {
+    h.ios = [{ ...apple(), environment: 'Sandbox' }];
+    const r = await post();
+    expect(r.code).toBe(402); expect(r.body).toEqual({ error: 'subscription-inactive' });
+    nothingStarted();
+  });
+  it('a kind lookup error with no plan: still 402 subscription-inactive (the 503 keeps its place after the plan check)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.failIos = true;
+    const r = await post();
+    expect(r.code).toBe(402); expect(r.body).toEqual({ error: 'subscription-inactive' });
+    nothingStarted();
+    err.mockRestore();
+  });
+  it('a Free account with no saved phone: 403 phone-required', async () => {
+    h.group = 'free';
+    const r = await post();
+    expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'phone-required' });
+    nothingStarted();
+  });
+  it('a Free account with no saved phone and a kind lookup error: still 403 phone-required', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.group = 'free'; h.failIos = true;
+    const r = await post();
+    expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'phone-required' });
+    nothingStarted();
+    err.mockRestore();
+  });
+  it('a Free account with a saved phone and a kind lookup error: the existing 503, nothing started', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.group = 'free'; h.failIos = true; h.phone = '+12125550123';
+    const r = await post();
+    expect(r.code).toBe(503); expect(r.body).toEqual({ error: 'temporarily-unavailable' });
+    nothingStarted();
+    err.mockRestore();
   });
 });
