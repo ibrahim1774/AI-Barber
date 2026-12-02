@@ -269,6 +269,8 @@ export interface IosOverlapSummary { checked: number; notified: string[]; lookup
  *  (a) an Apple account that also pays a card plan (owner alert only today) also gets "cancel the card plan" (appleHolderLetterFits);
  *  (b) a web account whose shop is tied to an App Store purchase, with GATE_ANY_SOURCE=1, gets "cancel the App Store subscription"
  *      (webHolderLetterFits) and NEVER the old "cancel your web plan" letter (it would take the web site offline): no letter when (b) does not fit.
+ *      A failed read of the shop's link sends nothing and releases the claim (the next run decides again). When (b) does not fit, the owner alert
+ *      is the only mail, so its failure releases the claim too and it is sent again.
  * A letter that calls one plan useless is never sent when that plan is the higher tier; the owner alert is then the only mail, as today.
  */
 export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise<IosOverlapSummary> {
@@ -357,9 +359,16 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
     // OVERLAP_EMAIL_V2 (b): no Apple address (the check above ran), the shop's link was READ and is set, and GATE_ANY_SOURCE=1 (so the shop falls back
     // to the web plan when that purchase ends). The old "cancel your web plan" letter would take the web site offline, so it is never sent here: the
     // customer gets letter (b) when every word of it is true (webHolderLetterFits) and the card plan is `active`, otherwise no letter (the owner is told).
+    // A failed link read sends nothing (the shop may be tied, so the old letter could be the wrong one): release so the next run decides again.
     let letterB: 'send' | 'none' | null = null;
     if (state === 'active' && process.env.OVERLAP_EMAIL_V2 === '1' && process.env.GATE_ANY_SOURCE === '1' && process.env.STRIPE_REFUND_ALERTS === '1' && holderKnownFalse && deps.shopHasIosLink) {
       if (linked === undefined) { try { linked = !!(await deps.shopHasIosLink(row.user_id)); } catch { linked = null; } }
+      if (linked === null) {
+        console.warn('[web-app ios-overlap] shop link read failed; releasing the claim');
+        await deps.release(row.stripe_subscription_id).catch(() => {});
+        out.lookupFailed++;
+        continue;
+      }
       if (linked === true) {
         let fits = false;
         if (row.status === 'active' && deps.overlapV2Facts) {
@@ -378,7 +387,16 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
     let note: string;
     if (letterB === 'none') {
       note = 'The shop runs on an App Store purchase. The old letter (cancel the web plan) would take the web site offline, and the new letter does not fit this account (a higher App Store tier, another live App Store purchase, an App Store site, no web site online, or a card plan that is not active). The customer was NOT emailed. Nothing was cancelled. Settle it by hand.';
+      // This alert is the only word anyone gets, so it is not best effort: a failure releases the claim and the next run sends it again.
+      try { await deps.mailOwner(row, state, note, extra); }
+      catch (e: any) {
+        console.error('[web-app ios-overlap] owner alert failed (no customer letter); releasing the claim:', e?.message || e);
+        await deps.release(row.stripe_subscription_id).catch(() => {});
+        out.mailFailed.push(row.stripe_subscription_id);
+        continue;
+      }
       out.ownerOnly.push(row.stripe_subscription_id);
+      continue;
     } else if (state === 'active') {
       try {
         const sent = await deps.mailCustomer(row, letterB === 'send' ? { byHolder: false, overlapV2: 'web-holder' } : { byHolder });
@@ -396,8 +414,8 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
     }
     // The blocked-purchase ledger already alerted the owner for this account: no second alert (the customer email above is unaffected).
     // (Never in the lapsed 'linked' state: that alert is the only one the owner gets there.)
-    // (Never when OVERLAP_EMAIL_V2 sent the customer nothing: then this alert is the only word anyone gets.)
-    if (ledgerAlerted && state === 'active' && letterB !== 'none') continue;
+    // (Never when OVERLAP_EMAIL_V2 sent the customer nothing: that case sent its alert above, the only word anyone gets.)
+    if (ledgerAlerted && state === 'active') continue;
     await deps.mailOwner(row, state, note, extra).catch((e: any) => console.error('[web-app ios-overlap] owner alert failed (best effort):', e?.message || e));
   }
   return out;

@@ -124,6 +124,8 @@ describe('webHolderLetterFits (letter b: "the App Store subscription adds nothin
 type Opts = {
   holder?: boolean; live?: number; state?: 'active' | 'linked' | null; link?: boolean | 'absent' | 'throw';
   facts?: OverlapV2Facts | 'throw' | 'absent'; ledger?: boolean; mail?: 'ok' | 'none' | 'throw'; alertErr?: boolean; row?: Partial<OverlapRow>;
+  /** mailOwner (the subscriber alert of the second path) rejects. */
+  ownerErr?: boolean;
 };
 function deps(o: Opts = {}) {
   const claimed = new Set<string>();
@@ -135,7 +137,7 @@ function deps(o: Opts = {}) {
     claim: vi.fn(async (id: string) => { if (claimed.has(id)) return false; claimed.add(id); return true; }),
     release: vi.fn(async (id: string) => { claimed.delete(id); }),
     mailCustomer: vi.fn(async () => { if (o.mail === 'throw') throw new Error('resend 500'); return o.mail !== 'none'; }),
-    mailOwner: vi.fn(async () => {}),
+    mailOwner: vi.fn(async () => { if (o.ownerErr) throw new Error('resend 500'); }),
     holdsAppleAddress: vi.fn(async () => !!o.holder),
     liveApplePurchases: vi.fn(async () => o.live ?? 1),
     alert: vi.fn(async () => { if (o.alertErr) throw new Error('alert down'); }),
@@ -327,11 +329,57 @@ describe('sweep (b): a web account whose shop is tied to an App Store purchase',
     expect(opts(d)).toEqual({ byHolder: true });
     expect(d.overlapV2Facts).not.toHaveBeenCalled();
   });
-  it('the link read fails, or the link reader is not wired: today\'s old letter', async () => {
-    on(); const a = deps({ link: 'throw' }); await sweepIosOverlap(a);
-    expect(opts(a)).toEqual({ byHolder: false }); expect(a.overlapV2Facts).not.toHaveBeenCalled();
-    const b = deps({ link: 'absent' }); await sweepIosOverlap(b);
+  it('the link read fails: nothing is sent (never the old letter), the claim is released, the next run decides again', async () => {
+    on(); const a = deps({ link: 'throw' });
+    const r = await sweepIosOverlap(a);
+    expect(a.mailCustomer).not.toHaveBeenCalled(); expect(a.mailOwner).not.toHaveBeenCalled(); expect(a.overlapV2Facts).not.toHaveBeenCalled();
+    expect(a.release).toHaveBeenCalledWith('sub_1');
+    expect(r).toEqual({ checked: 1, notified: [], lookupFailed: 1, mailFailed: [], noEmail: [], ownerOnly: [] });
+    a.shopHasIosLink.mockImplementation(async () => true);
+    const r2 = await sweepIosOverlap(a);
+    expect(a.mailCustomer).toHaveBeenCalledTimes(1);
+    expect(opts(a)).toEqual({ byHolder: false, overlapV2: 'web-holder' });
+    expect(r2.notified).toEqual(['sub_1']); expect(a.mailOwner).toHaveBeenCalledTimes(1);
+  });
+  it('the link read fails with OVERLAP_EMAIL_BY_HOLDER off (read only for letter b): the same, nothing sent, released', async () => {
+    on({ OVERLAP_EMAIL_BY_HOLDER: '' }); const a = deps({ link: 'throw' });
+    const r = await sweepIosOverlap(a);
+    expect(a.shopHasIosLink).toHaveBeenCalledTimes(1);
+    expect(a.mailCustomer).not.toHaveBeenCalled(); expect(a.mailOwner).not.toHaveBeenCalled();
+    expect(a.release).toHaveBeenCalledWith('sub_1'); expect(r.lookupFailed).toBe(1);
+  });
+  it('the link reader is not wired: today\'s old letter', async () => {
+    on(); const b = deps({ link: 'absent' }); await sweepIosOverlap(b);
     expect(opts(b)).toEqual({ byHolder: false }); expect(b.overlapV2Facts).not.toHaveBeenCalled();
+  });
+  it('switch off, the link read fails: today\'s old letter, unchanged', async () => {
+    env(); const a = deps({ link: 'throw' }); const r = await sweepIosOverlap(a);
+    expect(opts(a)).toEqual({ byHolder: false });
+    expect(a.release).not.toHaveBeenCalled(); expect(r.notified).toEqual(['sub_1']);
+  });
+  it('no letter and the owner alert fails: the claim is released and the next run sends the alert again', async () => {
+    on(); const d = deps({ link: true, row: { tier: 'website' }, ownerErr: true });
+    const r = await sweepIosOverlap(d);
+    expect(d.mailCustomer).not.toHaveBeenCalled();
+    expect(d.mailOwner).toHaveBeenCalledTimes(1);
+    expect(d.release).toHaveBeenCalledWith('sub_1');
+    expect(r.mailFailed).toEqual(['sub_1']); expect(r.ownerOnly).toEqual([]);
+    d.mailOwner.mockImplementation(async () => {});
+    const r2 = await sweepIosOverlap(d);
+    expect(d.mailCustomer).not.toHaveBeenCalled();
+    expect(d.mailOwner).toHaveBeenCalledTimes(2);
+    expect(d.mailOwner.mock.calls[1][2]).toMatch(/NOT emailed/);
+    expect(r2.ownerOnly).toEqual(['sub_1']); expect(r2.mailFailed).toEqual([]);
+    await sweepIosOverlap(d);
+    expect(d.mailOwner).toHaveBeenCalledTimes(2); // claimed: never alerted twice
+  });
+  it('letter (b) sent and the owner alert fails: the claim stays (the customer is never emailed twice)', async () => {
+    on(); const d = deps({ link: true, ownerErr: true });
+    const r = await sweepIosOverlap(d);
+    expect(r.notified).toEqual(['sub_1']); expect(r.mailFailed).toEqual([]);
+    expect(d.release).not.toHaveBeenCalled();
+    await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1);
   });
   it('OVERLAP_EMAIL_BY_HOLDER off: the link is still read once for letter (b)', async () => {
     on({ OVERLAP_EMAIL_BY_HOLDER: '' }); const d = deps({ link: true }); await sweepIosOverlap(d);
@@ -511,5 +559,24 @@ describe('liveIosOverlapDeps over the wire', () => {
     expect(customerMails(off.outbox)[0].subject).toBe('You now pay for Prime Barber twice');
     expect(customerMails(off.outbox)[0].text).toContain('So that you are not charged twice, cancel the app subscription');
     expect(on1.outbox).toEqual(off.outbox);
+  });
+
+  // Pins the contract sentence (section 7, "Paying twice"): the shop's tie is read as the shop's gates read it (any environment), so on live a
+  // shop tied to a Sandbox purchase counts as tied. With the switch on that can only hold a letter back, never send the old or a wrong one.
+  it('live, the shop is tied to a Sandbox purchase: switch OFF today\'s old letter; switch ON no customer letter, the owner is told', async () => {
+    wire(); env();
+    const sandboxTied = () => { const w = webWorld([purchase({ original_transaction_id: 'S1', environment: 'Sandbox' })]); w.ab_shops = [{ owner_id: 'u1', ios_otid: 'S1' }]; return w; };
+    const off = fakeWorld(sandboxTied(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const old = iosOverlapEmail({ email: 'sam@example.com', firstName: 'Sam', siteUrl: null, tier: 'bookings' });
+    expect(customerMails(off.outbox).map((m) => m.subject)).toEqual([old.subject]);
+    expect(customerMails(off.outbox)[0].text).toBe(old.text);
+
+    vi.stubEnv('OVERLAP_EMAIL_V2', '1');
+    const on1 = fakeWorld(sandboxTied(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(customerMails(on1.outbox)).toEqual([]);
+    expect(on1.outbox).toHaveLength(1);
+    expect(on1.outbox[0].text).toContain('NOT emailed');
   });
 });
