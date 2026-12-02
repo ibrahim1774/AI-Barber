@@ -169,6 +169,53 @@ describe('POST /api/shop/plan: "the current plan comes back" answers follow the 
     expect(r.body).toMatchObject({ tier: 'store', active: true, linked: false, purchaseAccount: 'self' });
   });
 
+  // A live purchase on another Apple ID (o-new) while the shop is still tied to the lapsed one: the tie point (ONE_SITE_GUARD) decides.
+  const NEW = 'o-new';
+  const newTx = { originalTransactionId: NEW, transactionId: '2000000777', productId: `${P}bookings.monthly`, environment: 'Production', expiresAt: Date.parse('2099-01-01T00:00:00.000Z'), revoked: false, status: 1 } as VerifiedTx;
+  const withNewPurchase = (tie: PlanDeps['tie']) => {
+    const f = fakes({ verified: newTx });
+    const lapsed = apple();
+    const fresh = liveApple({ original_transaction_id: NEW, user_id: null });
+    f.deps.purchase = vi.fn(async (otid: string) => (otid === OTID ? { ...lapsed } : otid === NEW ? { ...fresh } : null));
+    f.deps.upsertVerified = vi.fn(async () => ({ ...fresh }));
+    f.deps.setUserIfUnlinked = vi.fn(async () => true);
+    f.deps.tie = tie;
+    return f;
+  };
+  const refuse = vi.fn(async () => ({ action: 'refuse' as const, reason: 'web-account' as const, slug: '', planLive: true }));
+  const allow = vi.fn(async () => ({ action: 'allow' as const }));
+
+  it('ONE_SITE_GUARD=1, the tie is refused (the current plan comes back with blockedPurchase): on, the web plan; off, today\'s answer', async () => {
+    vi.stubEnv('ONE_SITE_GUARD', '1');
+    vi.stubEnv('GATE_ANY_SOURCE', '1');
+    const off = withNewPurchase(refuse);
+    const r0 = await refreshPlan(AUTH, { transactionId: '2000000777' }, off.deps);
+    expect(r0.body).toEqual({ ...oldBody, blockedPurchaseChecked: true, blockedPurchase: { reason: 'web-account', originalTransactionId: NEW, accountEmail: 'a@b.co', planLive: true } });
+    on();
+    const f = withNewPurchase(refuse);
+    const r = await refreshPlan(AUTH, { transactionId: '2000000777' }, f.deps);
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      linked: false, tier: 'store', entitlements: { hosting: true, bookings: true, store: true }, active: true, expiresAt: '2099-01-01T00:00:00.000Z', takenDownAt: null, revoked: false, purchaseAccount: 'self',
+      blockedPurchaseChecked: true, blockedPurchase: { reason: 'web-account', originalTransactionId: NEW, accountEmail: 'a@b.co', planLive: true },
+    });
+    expect(f.deps.setShopOtid).not.toHaveBeenCalled();
+  });
+
+  it('ONE_SITE_GUARD=alert, the tie is allowed (alert only records): the new live purchase is tied and shown, as today, switch on or off', async () => {
+    vi.stubEnv('ONE_SITE_GUARD', 'alert');
+    vi.stubEnv('GATE_ANY_SOURCE', '1');
+    const off = withNewPurchase(allow);
+    const r0 = await refreshPlan(AUTH, { transactionId: '2000000777' }, off.deps);
+    on();
+    const f = withNewPurchase(allow);
+    const r = await refreshPlan(AUTH, { transactionId: '2000000777' }, f.deps);
+    expect(r.body).toEqual(r0.body);
+    expect(r.body).toMatchObject({ linked: true, tier: 'bookings', active: true, purchaseAccount: 'self' });
+    expect(f.deps.setShopOtid).toHaveBeenCalledWith(SHOP, NEW);
+    expect(f.deps.webEntitlementOf).not.toHaveBeenCalled();
+  });
+
   it('a live, just-verified purchase is answered as before', async () => {
     on();
     const live = liveApple();
