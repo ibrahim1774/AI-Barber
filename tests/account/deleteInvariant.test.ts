@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const w = vi.hoisted(() => ({
-  appleSite: false, webSite: false, card: false, appleLive: false, stripeDown: false, kindFails: false, publishInProgress: false, purchaseReadFails: false, orphan: false, verifyFails: '' as '' | 'not-found' | 'apple-unavailable', badToken: false, billingAfterTakedown: false, planReadFails: false, cancelFails: false, domain: false, firstTime: false, blocked: false, sessionsDown: false, grace: false, takeDownFails: false,
+  appleSite: false, webSite: false, card: false, appleLive: false, stripeDown: false, kindFails: false, publishInProgress: false, purchaseReadFails: false, orphan: false, verifyFails: '' as '' | 'not-found' | 'apple-unavailable', badToken: false, billingAfterTakedown: false, planReadFails: false, cancelFails: false, domain: false, firstTime: false, blocked: false, blockedReadFails: 0, sessionsDown: false, grace: false, takeDownFails: false,
   log: { stripe: [] as string[], takenDown: [] as string[], purged: [] as string[], user: 0, content: [] as string[], offline: [] as string[], stamps: [] as string[], base: [] as string[], alerts: 0 },
 }));
 const FUT = new Date(Date.now() + 30 * 86_400_000).toISOString();
@@ -25,7 +25,7 @@ vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
   }),
   sbRest: vi.fn(async (path: string, init: any = {}) => {
     const table = path.split('?')[0];
-    if (table === 'blocked_purchases') return w.blocked ? [{ original_transaction_id: '2000000555' }] : [];
+    if (table === 'blocked_purchases') { if (w.blockedReadFails) throw Object.assign(new Error(`supabase ${w.blockedReadFails}`), { status: w.blockedReadFails }); return w.blocked ? [{ original_transaction_id: '2000000555' }] : []; }
     if (table === 'web_app_sites') {
       if (init.method === 'PATCH') { w.log.stamps.push(Object.keys(init.body ?? {}).filter((k) => k !== 'updated_at').sort().join('+')); return []; }
       return w.webSite ? [{ slug: 'web-site', stripe_subscription_id: 'sub_1', environment: 'live', published_at: 'x', removed_at: null, taken_down_at: null }] : [];
@@ -88,7 +88,7 @@ import iosTakeOffline from '../../api/ios/take-offline.js';
 const res = () => { const r: any = { code: 0, body: null }; r.status = (c: number) => { r.code = c; return r; }; r.json = (b: any) => { r.body = b; return r; }; r.setHeader = () => {}; r.end = () => r; return r; };
 const post = async (h: any, header: boolean, body?: any, auth: string | null = 'Bearer t') => { const r = res(); await h({ method: 'POST', headers: { ...(auth ? { authorization: auth } : {}), ...(header ? { 'x-pb-build': '57' } : {}) }, body }, r); return r; };
 const kindOfWorld = (x: World = w) => (x.appleSite && x.webSite ? 'mixed' : x.webSite || (x.card && !x.appleSite) ? 'web' : x.appleSite || x.appleLive ? 'apple' : 'neither') as 'mixed' | 'web' | 'apple' | 'neither';
-const reset = () => { Object.assign(w, { stripeDown: false, kindFails: false, publishInProgress: false, purchaseReadFails: false, orphan: false, verifyFails: '', badToken: false, billingAfterTakedown: false, planReadFails: false, cancelFails: false, domain: false, firstTime: false, blocked: false, sessionsDown: false, grace: false, takeDownFails: false }); w.log = { stripe: [], takenDown: [], purged: [], user: 0, content: [], offline: [], stamps: [], base: [], alerts: 0 }; };
+const reset = () => { Object.assign(w, { stripeDown: false, kindFails: false, publishInProgress: false, purchaseReadFails: false, orphan: false, verifyFails: '', badToken: false, billingAfterTakedown: false, planReadFails: false, cancelFails: false, domain: false, firstTime: false, blocked: false, blockedReadFails: 0, sessionsDown: false, grace: false, takeDownFails: false }); w.log = { stripe: [], takenDown: [], purged: [], user: 0, content: [], offline: [], stamps: [], base: [], alerts: 0 }; };
 beforeEach(() => { reset(); vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {}); });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -303,6 +303,19 @@ describe('native single routes: the cases the table does not cover (real kind re
     expect((await post(iosDelete, true, { transactionId: '2000000123' })).body.outcome.appleSubscriptionActive).toBe(false);
     reset(); setWorld(none); env(); w.blocked = true;
     expect((await post(iosDelete, true)).body.outcome.appleSubscriptionActive).toBe(true);
+  });
+
+  it('a failed read of the blocked-purchase ledger alone (a missing table, or a database error) is "no row" here: never a 503, the account is deleted, the field is there and false', async () => {
+    // (Only /api/web-app/delete-account leaves the field out for this: tests/webApp/webDeleteOutcome.test.ts. This route must not change.)
+    for (const status of [404, 500]) {
+      reset(); setWorld({ appleSite: false, webSite: false, card: false, appleLive: false }); env(); w.blockedReadFails = status;
+      const r = await post(iosDelete, true);
+      expect([r.code, r.body], String(status)).toEqual([200, { deleted: true, outcome: { cardPlanCanceled: false, appleSubscriptionActive: false } }]);
+      expect(w.log.user, String(status)).toBe(1);
+      // A linked purchase that may still bill answers true whatever the ledger read does.
+      reset(); setWorld({ appleSite: true, webSite: false, card: false, appleLive: true }); env(); w.blockedReadFails = status;
+      expect((await post(iosDelete, true)).body.outcome.appleSubscriptionActive, String(status)).toBe(true);
+    }
   });
 
   it('the card plan was cancelled but a later site-down step fails: 500 delete-failed with cardPlanCanceled:true (not cardCancelFailed), the account is still there', async () => {

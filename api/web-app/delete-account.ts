@@ -6,6 +6,8 @@ import { resumeAfterFailedDelete } from '../../lib/webApp/reliability.js';
 //   appleSubscriptionActive: a linked Apple purchase may still bill (lib/account/nativeRoutes.ts). It only drives a reminder to cancel at Apple, never a decision.
 //     Read once the shop is closed and the card plan cancelled (so a refused delete reads nothing new) and BEFORE any site goes down: a takedown stamp and the user's
 //     deletion both change what the purchase rows say. A read that fails, or does not answer within 3 seconds, leaves the field out. It never fails the delete.
+//     That holds for both reads: the linked purchases, and the list of purchases the one-site guard refused (blockedReadThrows; a missing table is a failed read too).
+//     false is answered only when both were read. true can come from the linked purchases alone (the list is then not asked).
 // AUTH_OUTAGE_503=1 only (contract 2b): a sign-in outage answers 503 temporarily-unavailable with nothing done, never 401. Switch off: the caller is checked exactly as before.
 import { nativeDeleteGate, nativeSingleRoute } from '../../lib/account/siteMode.js';
 import { appleSubscriptionActive } from '../../lib/account/nativeRoutes.js';
@@ -20,7 +22,7 @@ const APPLE_READ_TIMEOUT_MS = 3000;
 async function appleStateOf(userId: string): Promise<boolean | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([appleSubscriptionActive(userId), new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), APPLE_READ_TIMEOUT_MS); })]);
+    return await Promise.race([appleSubscriptionActive(userId, { blockedReadThrows: true }), new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), APPLE_READ_TIMEOUT_MS); })]);
   } catch (e: any) {
     console.error('[web-app/delete-account] Apple state not read, the answer leaves it out:', e?.status ?? e?.message ?? e);
     return undefined;

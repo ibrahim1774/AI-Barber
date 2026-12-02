@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const w = vi.hoisted(() => ({
   card: false, customer: false, site: false, free: false, domainSub: false, firstTime: false, alreadyGone: false,
-  apple: [] as any[], appleSite: false, blocked: false, appleReadFails: false, appleReadHangs: false, blockedReadFails: false,
+  apple: [] as any[], appleSite: false, blocked: false, appleReadFails: false, appleReadHangs: false, blockedReadFails: false as boolean | number,
   stripeDown: false, publishInProgress: false, badToken: false, moveInProgress: false, takeDownFails: false, shopNotClosed: false, bookings: 0, kind: 'web',
   log: [] as string[],
 }));
@@ -39,8 +39,13 @@ vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
     const method = init.method || 'GET';
     L(`db ${method} ${table}`);
     if (method !== 'GET') return [];
-    if (table === 'ios_purchases') { if (w.appleReadFails) throw Object.assign(new Error('supabase 500'), { status: 500 }); if (w.appleReadHangs) return new Promise(() => {}); return w.apple; }
-    if (table === 'blocked_purchases') { if (w.blockedReadFails) throw Object.assign(new Error('supabase 404'), { status: 404 }); return w.blocked ? [{ original_transaction_id: '2000009' }] : []; }
+    // The Apple rows belong to the caller (u1): a read that asks for anyone else finds nothing, so reading the wrong account shows up in the answer.
+    const mine = /[?&]user_id=eq\.u1(&|$)/.test(path);
+    if (table === 'ios_purchases') { if (w.appleReadFails) throw Object.assign(new Error('supabase 500'), { status: 500 }); if (w.appleReadHangs) return new Promise(() => {}); return mine ? w.apple : []; }
+    if (table === 'blocked_purchases') {
+      if (w.blockedReadFails) { const status = w.blockedReadFails === true ? 404 : w.blockedReadFails; throw Object.assign(new Error(`supabase ${status}`), { status }); } // 404: the table is missing (migration 039)
+      return mine && w.blocked ? [{ original_transaction_id: '2000009' }] : [];
+    }
     if (table === 'web_app_sites') return [...(w.site ? [{ slug: 'web-site', stripe_subscription_id: 'sub_1', environment: 'live', published_at: 'x' }] : []), ...(w.free ? [{ slug: 'free-site', stripe_subscription_id: 'free:u1', environment: 'live', published_at: 'x' }] : [])];
     if (table === 'web_app_entitlements') return w.card ? [{ stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', status: 'active', environment: 'live' }] : [];
     if (table === 'web_app_customers') return w.card || w.customer ? [{ stripe_customer_id: 'cus_1' }] : [];
@@ -80,6 +85,7 @@ vi.mock('../../lib/webApp/checkoutSessions.js', () => ({ storedSessionId: async 
 vi.mock('../../lib/account/kind.js', async (orig) => ({ ...(await orig<typeof import('../../lib/account/kind.js')>()), accountKind: async () => w.kind }));
 
 import webDelete from '../../api/web-app/delete-account.js';
+import { appleSubscriptionActive } from '../../lib/account/nativeRoutes.js';
 
 const res = () => { const r: any = { code: 0, body: null }; r.status = (c: number) => { r.code = c; return r; }; r.json = (b: any) => { r.body = b; return r; }; r.setHeader = () => {}; r.end = () => r; return r; };
 const run = async (world: Partial<typeof w> = {}, headers: Record<string, string> = {}) => {
@@ -191,9 +197,30 @@ for (const guard of ['alert', '1']) describe(`web delete answer, ONE_SITE_GUARD=
     expect(r.log).not.toContain('resumeAfterFailedDelete');
   });
 
-  it('a failed read of the refused-purchase ledger alone is "no row", as on the iOS route', async () => {
-    const r = await run({ blockedReadFails: true });
-    expect(r.body).toStrictEqual({ deleted: true, outcome: { cardPlanCanceled: false, appleSubscriptionActive: false } });
+  it('a failed read of the refused-purchase list alone also leaves appleSubscriptionActive out (the server could not tell, so it does not answer false), and the delete goes through', async () => {
+    for (const blockedReadFails of [404, 500, true]) { // 404 and true: the table is missing; 500: the database did not answer
+      reset();
+      const r = await run({ card: true, site: true, blockedReadFails });
+      expect(r.code, String(blockedReadFails)).toBe(200);
+      expect(r.body, String(blockedReadFails)).toStrictEqual({ deleted: true, outcome: { cardPlanCanceled: true } });
+      expect('appleSubscriptionActive' in r.body.outcome, String(blockedReadFails)).toBe(false);
+      expect(r.log).toContain('db GET blocked_purchases'); // it was asked, and failed
+      expect(r.log).toContain('deleteUser');
+      expect(r.log).not.toContain('resumeAfterFailedDelete');
+    }
+    // The same for an account with no plan, and for expired or refunded purchases: nothing said true, so the list was needed and could not be read.
+    for (const world of [{}, { apple: [purchase({ expires_at: PAST, taken_down_at: PAST })] }, { apple: [purchase({ revoked_at: PAST })] }]) {
+      reset();
+      const r = await run({ ...world, blockedReadFails: 500 });
+      expect(r.body, JSON.stringify(world)).toStrictEqual({ deleted: true, outcome: { cardPlanCanceled: false } });
+      expect(r.log).toContain('deleteUser');
+    }
+  });
+
+  it('a linked purchase that already says true answers true: the refused-purchase list is not asked, so its failed read changes nothing', async () => {
+    const r = await run({ apple: [purchase()], blockedReadFails: 500 });
+    expect(r.body).toStrictEqual({ deleted: true, outcome: { cardPlanCanceled: false, appleSubscriptionActive: true } });
+    expect(r.log).not.toContain('db GET blocked_purchases');
   });
 
   it('an Apple read that never answers holds the delete up for 3 seconds at most, then the delete goes on without the field', async () => {
@@ -251,5 +278,42 @@ for (const guard of ['alert', '1']) describe(`web delete answer, ONE_SITE_GUARD=
     r = await run({ card: true, site: true, kind: 'apple' }, { 'x-pb-build': '66' });
     expect([r.code, r.body]).toStrictEqual([403, { error: 'not-account-mode' }]);
     expect(r.log).toEqual([]);
+  });
+});
+
+// The web route asks appleSubscriptionActive to pass a failed refused-purchase read on (blockedReadThrows). Nobody else does: /api/ios/delete-account calls it without the option,
+// and its reading must stay what it was (a failed read of that list alone is "no row", answered false).
+describe('appleSubscriptionActive and a failed read of the refused-purchase list', () => {
+  it('without the option (the iPhone route): false, never a throw, for a missing table and for a database error', async () => {
+    for (const blockedReadFails of [404, 500]) {
+      reset(); Object.assign(w, { blockedReadFails });
+      await expect(appleSubscriptionActive('u1')).resolves.toBe(false);
+      await expect(appleSubscriptionActive('u1', { transactionVerified: false })).resolves.toBe(false);
+      await expect(appleSubscriptionActive('u1', { blockedReadThrows: false })).resolves.toBe(false);
+    }
+  });
+
+  it('with blockedReadThrows (the web delete): the failure is passed on, with its status', async () => {
+    for (const blockedReadFails of [404, 500]) {
+      reset(); Object.assign(w, { blockedReadFails });
+      await expect(appleSubscriptionActive('u1', { blockedReadThrows: true })).rejects.toMatchObject({ status: blockedReadFails });
+    }
+  });
+
+  it('with blockedReadThrows nothing else changes: a linked purchase or a verified transaction answers true without the list, and a list that reads answers as before', async () => {
+    reset(); Object.assign(w, { apple: [purchase()], blockedReadFails: 500 });
+    await expect(appleSubscriptionActive('u1', { blockedReadThrows: true })).resolves.toBe(true);
+    reset(); Object.assign(w, { blockedReadFails: 500 });
+    await expect(appleSubscriptionActive('u1', { blockedReadThrows: true, transactionVerified: true })).resolves.toBe(true);
+    reset(); Object.assign(w, { blocked: true });
+    await expect(appleSubscriptionActive('u1', { blockedReadThrows: true })).resolves.toBe(true);
+    reset();
+    await expect(appleSubscriptionActive('u1', { blockedReadThrows: true })).resolves.toBe(false);
+  });
+
+  it('a failed read of the linked purchases throws with or without the option, as before', async () => {
+    reset(); Object.assign(w, { appleReadFails: true });
+    await expect(appleSubscriptionActive('u1')).rejects.toMatchObject({ status: 500 });
+    await expect(appleSubscriptionActive('u1', { blockedReadThrows: true })).rejects.toMatchObject({ status: 500 });
   });
 });

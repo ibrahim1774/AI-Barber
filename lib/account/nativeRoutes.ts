@@ -25,8 +25,10 @@ const enc = encodeURIComponent;
  * An expired row that the sweep still watches (a bound, published site with no takedown stamped) counts too: Apple has not confirmed the lapse, so it may be in billing retry or grace. A row that
  * the sweep no longer watches (site taken down, or never published) cannot say: its stored expiry is all we know. This flag only drives a reminder, never a decision. THROWS on a failed read of the linked purchases (the caller answers 503 with nothing done); the blocked-purchase read is best
  * effort (a missing table, migration 039, or a failed read counts as no row, logged).
+ * `blockedReadThrows` (only /api/web-app/delete-account sets it): a failed blocked-purchase read THROWS too, when nothing above already answered true. That route then leaves the field out of
+ * its answer ("could not tell", contract 6b) where a plain false would claim there is no Apple subscription. Without the option nothing changes.
  */
-export async function appleSubscriptionActive(uid: string, opts: { transactionVerified?: boolean; now?: number } = {}): Promise<boolean> {
+export async function appleSubscriptionActive(uid: string, opts: { transactionVerified?: boolean; now?: number; blockedReadThrows?: boolean } = {}): Promise<boolean> {
   const now = opts.now ?? Date.now();
   const rows: any[] = (await sbRest(`ios_purchases?user_id=eq.${enc(uid)}&select=original_transaction_id,product_id,environment,expires_at,revoked_at,taken_down_at,site_slug,published_at&limit=50`)) ?? [];
   // Not refunded, and either not expired, or expired but still watched by the sweep with no takedown stamped: Apple has not confirmed the lapse, so it may be in billing retry or grace.
@@ -36,6 +38,7 @@ export async function appleSubscriptionActive(uid: string, opts: { transactionVe
     const blocked: any[] = (await sbRest(`blocked_purchases?user_id=eq.${enc(uid)}&select=original_transaction_id&limit=1`)) ?? [];
     return blocked.length > 0;
   } catch (e: any) {
+    if (opts.blockedReadThrows) throw e;
     console.error('[ios/delete-account] blocked-purchase read failed (reminder only):', e?.status ?? e?.message ?? e);
     return false;
   }

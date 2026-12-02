@@ -55,6 +55,8 @@ const run = async (world: Partial<typeof w> = {}, headers: Record<string, string
   return { code: r.code as number, body: r.body as any, log: [...w.log] };
 };
 const DONE = { deleted: true, outcome: { cardPlanCanceled: false, appleSubscriptionActive: false } };
+/** Every user id that a database call of this run was filtered by. */
+const usersRead = (log: string[]) => [...new Set(log.map((l) => /^db \w+ \w+ (\S+)$/.exec(l)?.[1]).filter(Boolean))];
 
 beforeEach(() => {
   vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('WEB_APP_ENTITLEMENTS', '1');
@@ -85,6 +87,9 @@ describe('AUTH_OUTAGE_503=1: the web delete tells an outage from a bad token', (
     expect(r.log.filter((l) => l.startsWith('base getUser'))).toEqual([]); // one sign-in check, not two
     expect(r.log.filter((l) => l.startsWith('callerFrom'))).toEqual(['callerFrom Bearer tok']);
     expect(r.log.some((l) => l.includes('u-base'))).toBe(false);
+    // The Apple state in the answer is the caller's own: both reads ask for that account, once each, and no database call asks for anyone else.
+    expect(r.log.filter((l) => /ios_purchases|blocked_purchases/.test(l))).toEqual(['db GET ios_purchases u-caller', 'db GET blocked_purchases u-caller']);
+    expect(usersRead(r.log)).toEqual(['u-caller']);
   });
 
   it('any other failure of the check is not called an outage: 401 as a failed check answers today, nothing done', async () => {
@@ -122,6 +127,9 @@ describe('AUTH_OUTAGE_503 unset (or not exactly 1): the web delete checks the ca
       expect(r.log[0]).toBe('base getUser tok');
       expect(r.log).toContain('deleteUser u-base');
       expect(r.log.filter((l) => l.startsWith('callerFrom'))).toEqual([]);
+      // The Apple state in the answer is that same account's.
+      expect(r.log.filter((l) => /ios_purchases|blocked_purchases/.test(l))).toEqual(['db GET ios_purchases u-base', 'db GET blocked_purchases u-base']);
+      expect(usersRead(r.log)).toEqual(['u-base']);
 
       r = await run({ caller: 'outage', base: 'invalid' });
       expect([r.code, r.body]).toStrictEqual([401, { error: 'unauthorized' }]);
