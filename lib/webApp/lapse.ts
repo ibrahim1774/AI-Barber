@@ -176,7 +176,11 @@ export async function liveWebSweepDeps(): Promise<WebSweepDeps> {
 }
 
 // ---- web subscriber who later bought on iOS: ALERT ONLY, once per subscription ----
-export interface OverlapRow { stripe_subscription_id: string; stripe_customer_id: string; user_id: string | null; tier: string; site_slug: string | null; /** web_app_entitlements.status (active, trialing, past_due). */ status?: string }
+export interface OverlapRow {
+  stripe_subscription_id: string; stripe_customer_id: string; user_id: string | null; tier: string; site_slug: string | null; /** web_app_entitlements.status (active, trialing, past_due). */ status?: string;
+  /** web_app_entitlements.cancel_at_period_end: the customer already cancelled the card plan (it runs to the period end). Read only with OVERLAP_EMAIL_V2=1; only `false` lets a new letter go (unknown: no letter). */
+  cancel_at_period_end?: boolean | null;
+}
 
 /**
  * OVERLAP_EMAIL_V2 only: what the two new letters must be true for. Read in this Stripe mode with the DECISION reading of lib/account/kind.ts
@@ -272,6 +276,8 @@ export interface IosOverlapSummary { checked: number; notified: string[]; lookup
  *      A failed read of the shop's link sends nothing and releases the claim (the next run decides again). When (b) does not fit, the owner alert
  *      is the only mail, so its failure releases the claim too and it is sent again.
  * A letter that calls one plan useless is never sent when that plan is the higher tier; the owner alert is then the only mail, as today.
+ * Neither letter goes to a card plan that is not `active` or that is set to cancel at the end of its period (cancel_at_period_end not false):
+ * the customer already cancelled it, so "cancel the web plan" is redundant and "keep your web plan, cancel the App Store one" would end both.
  */
 export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise<IosOverlapSummary> {
   const out: IosOverlapSummary = { checked: 0, notified: [], lookupFailed: 0, mailFailed: [], noEmail: [], ownerOnly: [] };
@@ -293,9 +299,10 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
       } catch (e: any) { console.warn('[web-app ios-overlap] apple lookup failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
       if (holder || live >= 2) {
         // OVERLAP_EMAIL_V2 (a): the customer is also told to cancel the card plan, only where "Manage card plan" exists on the web (WEB_APPLE_VIEW_ONLY),
-        // the card plan is `active`, and every word of the letter is true (appleHolderLetterFits). Read before the claim: a failed read retries next run.
+        // the card plan is `active` and not set to cancel at period end (the customer did not already cancel it), and every word of the letter is
+        // true (appleHolderLetterFits). Read before the claim: a failed read retries next run.
         let letterA = false;
-        if (process.env.OVERLAP_EMAIL_V2 === '1' && process.env.WEB_APPLE_VIEW_ONLY === '1' && holder && live === 1 && row.status === 'active' && deps.overlapV2Facts) {
+        if (process.env.OVERLAP_EMAIL_V2 === '1' && process.env.WEB_APPLE_VIEW_ONLY === '1' && holder && live === 1 && row.status === 'active' && row.cancel_at_period_end === false && deps.overlapV2Facts) {
           try { letterA = appleHolderLetterFits(await deps.overlapV2Facts(row.user_id), row.tier); }
           catch (e: any) { console.warn('[web-app ios-overlap] letter facts failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
         }
@@ -358,7 +365,8 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
     }
     // OVERLAP_EMAIL_V2 (b): no Apple address (the check above ran), the shop's link was READ and is set, and GATE_ANY_SOURCE=1 (so the shop falls back
     // to the web plan when that purchase ends). The old "cancel your web plan" letter would take the web site offline, so it is never sent here: the
-    // customer gets letter (b) when every word of it is true (webHolderLetterFits) and the card plan is `active`, otherwise no letter (the owner is told).
+    // customer gets letter (b) when every word of it is true (webHolderLetterFits) and the card plan is `active` and not set to cancel at period end
+    // (a customer who already cancelled it must not be told to cancel the App Store plan too), otherwise no letter (the owner is told).
     // A failed link read sends nothing (the shop may be tied, so the old letter could be the wrong one): release so the next run decides again.
     let letterB: 'send' | 'none' | null = null;
     if (state === 'active' && process.env.OVERLAP_EMAIL_V2 === '1' && process.env.GATE_ANY_SOURCE === '1' && process.env.STRIPE_REFUND_ALERTS === '1' && holderKnownFalse && deps.shopHasIosLink) {
@@ -371,7 +379,7 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
       }
       if (linked === true) {
         let fits = false;
-        if (row.status === 'active' && deps.overlapV2Facts) {
+        if (row.status === 'active' && row.cancel_at_period_end === false && deps.overlapV2Facts) {
           try { fits = webHolderLetterFits(await deps.overlapV2Facts(row.user_id), row.tier); }
           catch (e: any) {
             // Nothing was sent: release so the next run decides again.
@@ -386,7 +394,7 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
     }
     let note: string;
     if (letterB === 'none') {
-      note = 'The shop runs on an App Store purchase. The old letter (cancel the web plan) would take the web site offline, and the new letter does not fit this account (a higher App Store tier, another live App Store purchase, an App Store site, no web site online, or a card plan that is not active). The customer was NOT emailed. Nothing was cancelled. Settle it by hand.';
+      note = 'The shop runs on an App Store purchase. The old letter (cancel the web plan) would take the web site offline, and the new letter does not fit this account (a higher App Store tier, another live App Store purchase, an App Store site, no web site online, or a card plan that is not active or is already set to cancel). The customer was NOT emailed. Nothing was cancelled. Settle it by hand.';
       // This alert is the only word anyone gets, so it is not best effort: a failure releases the claim and the next run sends it again.
       try { await deps.mailOwner(row, state, note, extra); }
       catch (e: any) {
@@ -424,7 +432,8 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
 export function liveIosOverlapDeps(mode: 'live' | 'test'): IosOverlapDeps {
   const patch = (subId: string, body: Record<string, unknown>, filter = '') => sbRest(`web_app_entitlements?stripe_subscription_id=eq.${enc(subId)}${filter}`, { method: 'PATCH', body, prefer: 'return=representation' });
   return {
-    candidates: async (limit) => (await sbRest(`web_app_entitlements?environment=eq.${mode}&status=in.(active,trialing,past_due)&ios_overlap_notified_at=is.null&select=stripe_subscription_id,stripe_customer_id,user_id,tier,site_slug,status&order=ios_overlap_checked_at.asc.nullsfirst&limit=${limit}`)) ?? [],
+    // cancel_at_period_end is read only with OVERLAP_EMAIL_V2=1 (the only reader), so with the switch off this request is today's.
+    candidates: async (limit) => (await sbRest(`web_app_entitlements?environment=eq.${mode}&status=in.(active,trialing,past_due)&ios_overlap_notified_at=is.null&select=stripe_subscription_id,stripe_customer_id,user_id,tier,site_slug,status${process.env.OVERLAP_EMAIL_V2 === '1' ? ',cancel_at_period_end' : ''}&order=ios_overlap_checked_at.asc.nullsfirst&limit=${limit}`)) ?? [],
     stampChecked: async (id) => { await patch(id, { ios_overlap_checked_at: new Date().toISOString() }); },
     appStoreState: (uid) => appStoreStateOf(uid, mode),
     claim: async (id) => ((await patch(id, { ios_overlap_notified_at: new Date().toISOString() }, '&ios_overlap_notified_at=is.null')) ?? []).length > 0,

@@ -129,7 +129,8 @@ type Opts = {
 };
 function deps(o: Opts = {}) {
   const claimed = new Set<string>();
-  const row: OverlapRow = { stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', site_slug: null, status: 'active', ...o.row };
+  // cancel_at_period_end: false, as the live candidates reader returns it with the switch on (the column is NOT NULL, default false).
+  const row: OverlapRow = { stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', site_slug: null, status: 'active', cancel_at_period_end: false, ...o.row };
   const d: any = {
     candidates: vi.fn(async () => [row].filter((r) => !claimed.has(r.stripe_subscription_id))),
     stampChecked: vi.fn(async () => {}),
@@ -197,6 +198,8 @@ describe('sweep (a): an Apple account that also pays a card plan', () => {
     ['the shop is not tied to the App Store purchase', { holder: true, facts: factsA({ shops: [{ iosOtid: null }] }) }],
     ['the App Store site is offline (taken offline from the app)', { holder: true, facts: factsA({ liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: false }] }) }],
     ['the facts reader is not wired', { holder: true, facts: 'absent' }],
+    ['the card plan is already set to cancel at the end of its period', { holder: true, row: { cancel_at_period_end: true } }],
+    ['whether the card plan is set to cancel is unknown', { holder: true, row: { cancel_at_period_end: undefined } }],
   ];
   for (const [name, o, extra] of noLetter) {
     it(`${name}: no customer letter, exactly today's owner alert`, async () => {
@@ -290,6 +293,10 @@ describe('sweep (b): a web account whose shop is tied to an App Store purchase',
     ['the tied App Store purchase holds an address', { link: true, facts: factsB({ liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: true }] }) }],
     ['the tied purchase ended and another one is live', { link: true, facts: factsB({ liveApple: [{ otid: 'A2', tier: 'bookings', holdsAddress: false, liveSite: false }] }) }],
     ['the facts reader is not wired', { link: true, facts: 'absent' }],
+    // The customer already cancelled the card plan (it runs to the period end): "cancel the App Store subscription, keep your web plan" is false,
+    // and doing it would end both plans.
+    ['the card plan is already set to cancel at the end of its period', { link: true, row: { cancel_at_period_end: true } }],
+    ['whether the card plan is set to cancel is unknown', { link: true, row: { cancel_at_period_end: undefined } }],
   ];
   for (const [name, o, extra] of noLetter) {
     it(`${name}: NO customer letter (never the old one), the owner alert says so`, async () => {
@@ -427,7 +434,16 @@ function fakeWorld(tables: Record<string, Row[]>, users: Record<string, Row>) {
 }
 const FUT = new Date(Date.now() + 30 * 86_400_000).toISOString();
 const purchase = (o: Row = {}): Row => ({ original_transaction_id: 'A1', user_id: 'u1', product_id: 'com.ibrahim1774.aibarber.bookings.monthly', environment: 'Production', expires_at: FUT, revoked_at: null, taken_down_at: null, site_slug: null, published_at: null, removed_at: null, last_notification: null, ...o });
-const entitlement = (o: Row = {}): Row => ({ stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', billing_interval: 'month', site_slug: null, status: 'active', environment: 'live', ios_overlap_notified_at: null, ios_overlap_checked_at: null, created_at: '2026-11-01T00:00:00Z', ...o });
+const entitlement = (o: Row = {}): Row => ({ stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', billing_interval: 'month', site_slug: null, status: 'active', environment: 'live', cancel_at_period_end: false, ios_overlap_notified_at: null, ios_overlap_checked_at: null, created_at: '2026-11-01T00:00:00Z', ...o });
+// Ended App Store purchases (Production, a site product, no address): expired long past the grace hour, or refunded (revoked) with time left.
+const PAST = new Date(Date.now() - 60 * 86_400_000).toISOString();
+const ended = () => [
+  purchase({ original_transaction_id: 'E1', product_id: 'com.ibrahim1774.aibarber.bookings.monthly', expires_at: PAST }),
+  purchase({ original_transaction_id: 'R1', product_id: 'com.ibrahim1774.aibarber.store.monthly', revoked_at: '2026-11-15T00:00:00Z' }),
+];
+// The candidates read (fakeWorld ignores `select`, so the column list is pinned from the request itself).
+const candidatesCall = (calls: string[]) => calls.find((c) => c.startsWith('GET /rest/v1/web_app_entitlements?') && c.includes('ios_overlap_notified_at=is.null'));
+const OLD_CANDIDATES_SELECT = 'select=stripe_subscription_id,stripe_customer_id,user_id,tier,site_slug,status&order=';
 const wire = () => { for (const [k, v] of Object.entries({ SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_ROLE_KEY: 'k', STRIPE_WEBAPP_SECRET_KEY: 'sk_live_x', RESEND_API_KEY: 'rk', WEB_APP_ALERT_EMAIL: 'owner@example.com', WEB_APP_EMAIL_FROM: '', WEB_APP_NUDGE_FROM: '', WEB_APP_REPLY_TO: '' })) vi.stubEnv(k, v); };
 const USERS = { u1: { email: 'sam@example.com', user_metadata: { first_name: 'Sam' } } };
 const appleWorld = (extra: Row[] = []) => ({ ios_purchases: [purchase({ site_slug: 'sams-cuts', published_at: '2026-11-02T00:00:00Z' }), ...extra], ab_shops: [{ owner_id: 'u1', ios_otid: 'A1' }], web_app_sites: [], web_app_entitlements: [entitlement()], blocked_purchases: [] });
@@ -578,5 +594,73 @@ describe('liveIosOverlapDeps over the wire', () => {
     expect(customerMails(on1.outbox)).toEqual([]);
     expect(on1.outbox).toHaveLength(1);
     expect(on1.outbox[0].text).toContain('NOT emailed');
+  });
+
+  // Review round 2: a card plan the customer already cancelled (cancel_at_period_end, active until the period ends).
+  it('the card plan is already set to cancel: switch OFF today\'s old letter and the old candidates read; switch ON no letter (b), the owner is told', async () => {
+    wire(); env();
+    const cancelling = () => { const w = webWorld(); w.web_app_entitlements = [entitlement({ cancel_at_period_end: true })]; return w; };
+    const off = fakeWorld(cancelling(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const old = iosOverlapEmail({ email: 'sam@example.com', firstName: 'Sam', siteUrl: null, tier: 'bookings' });
+    expect(customerMails(off.outbox)).toEqual([{ from: 'Prime Barber <support@davoxa.com>', to: ['sam@example.com'], subject: old.subject, html: old.html, text: old.text }]);
+    expect(candidatesCall(off.calls)).toContain(OLD_CANDIDATES_SELECT); // switch off: the request is today's, the column is never read
+
+    vi.stubEnv('OVERLAP_EMAIL_V2', '1');
+    const on1 = fakeWorld(cancelling(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(candidatesCall(on1.calls)).toContain('select=stripe_subscription_id,stripe_customer_id,user_id,tier,site_slug,status,cancel_at_period_end&');
+    expect(customerMails(on1.outbox)).toEqual([]);
+    expect(on1.outbox).toHaveLength(1);
+    expect(on1.outbox[0].to).toEqual(['owner@example.com']);
+    expect(on1.outbox[0].text).toContain('NOT emailed');
+    expect(on1.outbox[0].text).toContain('set to cancel');
+    expect(on1.calls.some((c) => c.includes('ab_shops?owner_id=eq.u1&select=ios_otid&limit=20'))).toBe(false); // decided before the letter facts are read
+  });
+
+  it('switch ON, an Apple account whose card plan is already set to cancel: no letter (a), the outbox equals today\'s', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    const w = appleWorld(); w.web_app_entitlements = [entitlement({ cancel_at_period_end: true })];
+    const { outbox } = fakeWorld(w, USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    vi.stubEnv('OVERLAP_EMAIL_V2', '');
+    const w0 = appleWorld(); w0.web_app_entitlements = [entitlement({ cancel_at_period_end: true })];
+    const ref = fakeWorld(w0, USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(outbox).toEqual(ref.outbox);
+    expect(customerMails(outbox)).toEqual([]);
+    expect(outbox.map((m) => m.subject)).toEqual([APPLE_SUBJECT]);
+  });
+
+  // Review round 2: only LIVE App Store purchases count in liveApple; an ended one (expired or refunded) must not hold a true letter back.
+  it('overlapV2Facts leaves ended App Store purchases out of liveApple (expired or refunded; the account\'s own and a shop\'s)', async () => {
+    wire();
+    fakeWorld({
+      ios_purchases: [
+        purchase({ site_slug: 'sams-cuts', published_at: '2026-11-02T00:00:00Z' }), ...ended(),
+        purchase({ original_transaction_id: 'T9', user_id: null, product_id: 'com.ibrahim1774.aibarber.store.yearly', revoked_at: '2026-11-15T00:00:00Z' }),
+      ],
+      ab_shops: [{ owner_id: 'u1', ios_otid: 'A1' }, { owner_id: 'u1', ios_otid: 'T9' }],
+      web_app_sites: [], web_app_entitlements: [entitlement()],
+    }, USERS);
+    const f = await liveIosOverlapDeps('live').overlapV2Facts!('u1');
+    expect(f.liveApple).toEqual([{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: true }]);
+    expect(f.kind).toBe('apple');
+  });
+
+  it('switch ON, an ended App Store purchase next to the live one: letter (a) still goes to an Apple account', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    const a = fakeWorld(appleWorld(ended()), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const la = overlapV2Email('apple-holder', { firstName: 'Sam' });
+    expect(customerMails(a.outbox)).toEqual([{ from: la.from, to: ['sam@example.com'], subject: la.subject, html: la.html, text: la.text, reply_to: la.replyTo }]);
+  });
+
+  it('switch ON, an ended App Store purchase next to the live one: letter (b) still goes to a web account', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    const b = fakeWorld(webWorld(ended()), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const lb = overlapV2Email('web-holder', { firstName: 'Sam' });
+    expect(customerMails(b.outbox)).toEqual([{ from: lb.from, to: ['sam@example.com'], subject: lb.subject, html: lb.html, text: lb.text, reply_to: lb.replyTo }]);
   });
 });
