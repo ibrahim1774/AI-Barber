@@ -39,12 +39,12 @@
 //   row is refused the same way, and a rename needs the caller to hold the old address's owner
 //   row (the new address gets the same owner before the deploy).
 //   With LEGACY_DEPLOY_REFUSE_WEB_APP=1 (H19/H73/H77, lib/legacyDeployWebApp.ts) a site made by the new
-//   web app (a web_app_sites row, or an owner row tagged 'webapp:') is refused (403 web-app-site) for
-//   everyone but the admin, and so is a rename from such an address: it publishes only through
-//   /api/web-app/publish, which checks the plan.
+//   web app (an owner row tagged 'webapp:', or a web_app_sites row unless its owner row holds a real
+//   cs_ checkout session) is refused (403 web-app-site) for everyone but the admin, and so is a rename
+//   from such an address: it publishes only through /api/web-app/publish, which checks the plan.
 //   With DEPLOY_DENY_OWN_PROJECTS=1 (H74, lib/ownProjectDeny.ts) the product's own Vercel project names
 //   are refused (403 not-authorized) on a web slug for everyone, the admin included, here and in
-//   authorizeSiteOwner.
+//   authorizeSiteOwner (and lib/checkoutGuard.ts opens no checkout for them).
 //
 // Every lookup fails closed (503): an outage must not turn into an unauthenticated deploy.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';

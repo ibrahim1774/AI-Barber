@@ -1,5 +1,6 @@
-// H19 / H73 / H77: LEGACY_DEPLOY_REFUSE_WEB_APP. A site made by the new web app (a web_app_sites row,
-// or a site_owners row tagged 'webapp:') publishes only through /api/web-app/publish, which checks the
+// H19 / H73 / H77: LEGACY_DEPLOY_REFUSE_WEB_APP. A site made by the new web app (a site_owners row tagged
+// 'webapp:', or a web_app_sites row unless its owner row holds a real cs_ checkout session, a legacy
+// buyer's) publishes only through /api/web-app/publish, which checks the
 // plan. With the switch on, the old /api/deploy-site refuses it for everyone but the admin (403
 // web-app-site), whatever the plan state, so a lapsed, taken-down or removed web site cannot be put
 // back online for free with any HTML. Switch off: every answer is as before and nothing extra is read.
@@ -105,6 +106,20 @@ describe('isWebAppSlug', () => {
     expect(await isWebAppSlug('nothing', d, 100)).toBe(false);
   });
 
+  it('with a web_app_sites row, an owner row holding a real checkout session (a legacy buyer\'s) wins; a row with no session (the admin\'s) does not', async () => {
+    const d = deps(memStore([
+      legacy('row-and-cs', A),
+      legacy('row-and-cs-test', A, { checkout_session_id: 'cs_test_a1B2c3D4e5F6g7H8i9J0' }),
+      legacy('row-and-cs-unclaimed', A, { user_id: null, claim_email: 'buyer@example.com', owner_email: null }),
+      legacy('row-and-backfill', A, { source: 'backfill' }),
+      legacy('row-and-admin', A, { source: 'admin', checkout_session_id: null }),
+      legacy('row-and-odd', A, { checkout_session_id: 'sub_123' }),
+      webAppOwned('row-and-tag', A),
+    ]), { webApp: ['row-and-cs', 'row-and-cs-test', 'row-and-cs-unclaimed', 'row-and-backfill', 'row-and-admin', 'row-and-odd', 'row-and-tag'] });
+    for (const s of ['row-and-cs', 'row-and-cs-test', 'row-and-cs-unclaimed', 'row-and-backfill']) expect(await isWebAppSlug(s, d, 100)).toBe(false);
+    for (const s of ['row-and-admin', 'row-and-odd', 'row-and-tag']) expect(await isWebAppSlug(s, d, 100)).toBe(true);
+  });
+
   it('without the web_app_sites reader or the owner list, only what is there is read', async () => {
     expect(await isWebAppSlug('tagged', { siteOwners: memStore([webAppOwned('tagged', A)]) }, 100)).toBe(true);
     expect(await isWebAppSlug('x', { webAppSite: async () => true }, 100)).toBe(true);
@@ -166,10 +181,33 @@ describe.each([['LEGACY_DEPLOY_OWNER_ROWS off', undefined], ['LEGACY_DEPLOY_OWNE
     expect(await authorizeDeploy(as('a-jwt'), deps(memStore([webAppOwned('fade-lab', A)])))).toEqual(refused);
   });
 
-  it('a web_app_sites row whose owner row has no webapp: tag (or no owner row at all) → 403', async () => {
+  it('a web_app_sites row whose owner row has no session (as the admin sets it), or no owner row at all → 403', async () => {
     expect(await authorizeDeploy(as('a-jwt'), deps(memStore([legacy('fade-lab', A, { checkout_session_id: null })]), { webApp: ['fade-lab'] }))).toEqual(refused);
+    expect(await authorizeDeploy(as('a-jwt'), deps(memStore([legacy('fade-lab', A, { source: 'admin', checkout_session_id: null })]), { webApp: ['fade-lab'] }))).toEqual(refused);
     expect(await authorizeDeploy(as('a-jwt'), deps(memStore(), { webApp: ['fade-lab'] }))).toEqual(refused);
     expect(await authorizeDeploy(as('a-jwt'), deps(undefined, { webApp: ['fade-lab'] }))).toEqual(refused);
+  });
+
+  describe('a web_app_sites row whose owner row holds a real checkout session (a legacy buyer of a slug the web publish bound but never owned) → the legacy rules, as with the switch off', () => {
+    it('the claimed owner is let in; another account gets not-authorized, not web-app-site', async () => {
+      const d = deps(memStore([legacy('fade-lab', A)]), { webApp: ['fade-lab'] });
+      expect(await authorizeDeploy(as('a-jwt'), d)).toEqual({ ok: true, target: 'fade-lab', row: null, actor: 'web-user', userId: A, user: users['a-jwt'] });
+      expect(d.webAppSite).toHaveBeenCalledWith('fade-lab');
+      expect(await authorizeDeploy(as('b-jwt'), deps(memStore([legacy('fade-lab', A)]), { webApp: ['fade-lab'] }))).toEqual({ ok: false, status: 403, error: 'not-authorized' });
+    });
+
+    it('the buyer\'s first browser deploy with its own checkout (owner row unclaimed, not live yet) → ok, first publish', async () => {
+      const store = memStore([legacy('fade-lab', A, { user_id: null, claim_email: 'barber@example.com', owner_email: null })]);
+      const d = deps(store, { webApp: ['fade-lab'], projects: [], sessions: { [SESSION]: proof() } });
+      expect(await authorizeDeploy({ siteId: 'fade-lab', checkoutSessionId: SESSION }, d)).toMatchObject({ ok: true, target: 'fade-lab', actor: 'checkout', checkout: { sessionId: SESSION, firstPublish: true } });
+      expect(d.checkoutSession).toHaveBeenCalledWith(SESSION);
+    });
+
+    it('a rename from that address → as before', async () => {
+      const d = deps(memStore([legacy('fade-lab', A)]), { webApp: ['fade-lab'], projects: ['fade-lab'], claims: { [url('fade-lab')]: [A] } });
+      expect(await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('fade-lab') }), d)).toMatchObject({ ok: true, target: 'new-name', actor: 'web-user' });
+      expect(d.webAppSite).toHaveBeenCalledWith('fade-lab');
+    });
   });
 
   it('a deleted owner\'s web-app row (unclaimed, claim email kept) → 403 for a new account with that email, and nothing is claimed', async () => {
@@ -212,6 +250,28 @@ describe.each([['LEGACY_DEPLOY_OWNER_ROWS off', undefined], ['LEGACY_DEPLOY_OWNE
     const d = deps(store, { projects: ['fade-lab'], claims: { [url('fade-lab')]: [A] } });
     d.webAppSite.mockImplementation(async (s: string) => { if (s === 'fade-lab') throw new Error('db down'); return false; });
     expect(await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('fade-lab') }), d)).toEqual({ ok: false, status: 503, error: 'temporarily-unavailable' });
+    expect(store.insertIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it('a web_app_sites or owner read that hangs → 503 after the lookup timeout (never waits for the route\'s own limit)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const d = { ...deps(memStore([legacy('fade-lab', A)])), lookupTimeoutMs: 20 };
+    d.webAppSite.mockImplementation(() => new Promise<boolean>(() => {}));
+    expect(await authorizeDeploy(as('a-jwt'), d)).toEqual({ ok: false, status: 503, error: 'temporarily-unavailable' });
+    expect(await authorizeDeploy({ siteId: 'fade-lab', checkoutSessionId: SESSION }, d)).toEqual({ ok: false, status: 503, error: 'temporarily-unavailable' });
+    expect(d.checkoutSession).not.toHaveBeenCalled();
+    const slow = memStore([legacy('fade-lab', A)]);
+    (slow.get as any).mockImplementation(() => new Promise(() => {}));
+    expect(await authorizeDeploy(as('a-jwt'), { ...deps(slow), lookupTimeoutMs: 20 })).toEqual({ ok: false, status: 503, error: 'temporarily-unavailable' });
+  });
+
+  it('a read of the rename\'s old address that hangs → 503 after the lookup timeout, nothing written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = memStore([legacy('fade-lab', A)]);
+    const d = { ...deps(store, { projects: ['fade-lab'], claims: { [url('fade-lab')]: [A] } }), lookupTimeoutMs: 20 };
+    d.webAppSite.mockImplementation((s: string) => (s === 'fade-lab' ? new Promise<boolean>(() => {}) : Promise.resolve(false)));
+    expect(await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('fade-lab') }), d)).toEqual({ ok: false, status: 503, error: 'temporarily-unavailable' });
+    expect(d.webAppSite).toHaveBeenCalledWith('fade-lab');
     expect(store.insertIfAbsent).not.toHaveBeenCalled();
   });
 

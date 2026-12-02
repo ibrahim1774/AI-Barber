@@ -10,6 +10,8 @@
 // Switch on, lib/deployAuth.ts refuses these names on a web slug (no ios_purchases row) with 403
 // not-authorized, in authorizeDeploy and authorizeSiteOwner, for everyone, the admin included (no
 // admin task deploys a customer site under one of these names). An app (iOS) slug keeps its rules.
+// lib/checkoutGuard.ts also opens no site checkout for them (409 site-owned, nothing read), since the
+// checkout's own server publish (Stripe webhook, sweeper: lib/publishSite.ts) skips deployAuth.
 //
 // The names are the ones this repo names as its own Vercel projects:
 //   prime-barber-ai   the server and the old aibarber.org dashboard (package.json, docs/RUNBOOK-app-sites.md)

@@ -10,10 +10,15 @@
 //
 // Fails OPEN on a lookup error (logged): a Supabase or auth hiccup must not stop every sale, and
 // refusing here protects nobody's site (deployAuth does).
+//
+// H74 (DEPLOY_DENY_OWN_PROJECTS=1, lib/ownProjectDeny.ts): the product's own Vercel project names are
+// refused (409 site-owned) for everyone, before anything is read, so no checkout is ever paid for one:
+// its Stripe webhook and sweeper publish (lib/publishSite.ts) do not go through deployAuth.
 import { ADMIN_EMAIL } from './admin/auth.js';
 import { bearerOf, type DeployUser } from './deployAuth.js';
 import { slugify } from './publishSite.js';
 import { webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
+import { isDeniedOwnProject } from './ownProjectDeny.js';
 
 /**
  * Fixed siteIds of checkouts that are not a site's own (funnels that create the site later):
@@ -33,6 +38,10 @@ export type CheckoutGuardResult = { ok: true; slug: string } | { ok: false; stat
 export async function checkoutSlugAllowed(siteId: unknown, authorization: unknown, deps: CheckoutGuardDeps): Promise<CheckoutGuardResult> {
   const slug = slugify(String(siteId ?? ''));
   if (!slug) return { ok: false, status: 400, error: 'Invalid siteId' };
+  if (isDeniedOwnProject(slug)) {
+    console.warn(`[checkout] ${slug}: one of the product's own project names (DEPLOY_DENY_OWN_PROJECTS); refusing the checkout`);
+    return { ok: false, status: 409, error: 'site-owned' };
+  }
   if (FUNNEL_SITE_IDS.has(slug) || !deps.siteOwners) return { ok: true, slug };
   try {
     const row = await deps.siteOwners.get(slug);

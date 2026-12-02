@@ -13,8 +13,15 @@
 //     started from a web-app site.
 // The admin and app (iOS) slugs are not affected and never read anything new. A signed-out caller
 // with no checkout session still gets 401 and reads nothing new. A failed read answers 503.
-// Legacy sites (no web_app_sites row; an owner row with a real cs_ session, from the backfill or
-// set by the admin) are not web-app sites, so their answers do not change.
+// Legacy sites are not web-app sites, so their answers do not change: a slug with no web_app_sites
+// row and no 'webapp:' owner row (an owner row from a cs_ checkout, the backfill or the admin, or none).
+// An owner row with a real Stripe checkout session (cs_test_/cs_live_: the old checkout's webhook or
+// the backfill) also wins over a bare web_app_sites row. The web publish binds web_app_sites before
+// it writes its 'webapp:' owner row and can stop in between (owner-email-missing, a crash); a legacy
+// buyer of that slug then gets the cs_ row, and the web publish refuses that slug for good (409
+// slug-owned), so it is a legacy site. No writer ever puts a cs_ id over a 'webapp:' row (only the
+// admin's set-web-owner replaces a row, with no session), so a web-app owner cannot use this. A row
+// with no session (the admin) does not win: the admin can move a web-app site to a new owner that way.
 import { withTimeout } from './ios/timeout.js';
 import type { SiteOwnerStore } from './siteOwners.js';
 
@@ -24,6 +31,8 @@ export const WEB_APP_SITE = 'web-app-site';
 
 /** lib/webApp/publishFlow.ts tags the owner row of every site it binds with this (and a rename copies it, lib/legacyDeployOwner.ts). */
 const WEB_APP_OWNER_TAG = 'webapp:';
+/** A real Stripe checkout session id, as the old checkout's webhook and the backfill write it (lib/siteOwners.ts, lib/siteOwnersBackfill.ts). */
+const LEGACY_CHECKOUT_SESSION = /^cs_(test|live)_/;
 
 export interface WebAppSlugDeps {
   /** Does web_app_sites have a row for this slug (any environment, published or not, taken down or removed)? Throws on an outage. Absent: not read. */
@@ -33,8 +42,9 @@ export interface WebAppSlugDeps {
 }
 
 /**
- * Is this slug a site made by the new web app: a web_app_sites row, or a site_owners row tagged
- * 'webapp:' (claimed or not)? Reads both at once. Throws on a failed read (the caller answers 503).
+ * Is this slug a site made by the new web app: a site_owners row tagged 'webapp:' (claimed or not),
+ * or a web_app_sites row unless the owner row holds a real Stripe checkout session (a legacy buyer's)?
+ * Reads both at once. Throws on a failed or hung read (the caller answers 503).
  */
 export async function isWebAppSlug(slug: string, deps: WebAppSlugDeps, ms: number): Promise<boolean> {
   const [row, owner] = await withTimeout(
@@ -45,5 +55,8 @@ export async function isWebAppSlug(slug: string, deps: WebAppSlugDeps, ms: numbe
     ms,
     'web app site lookup',
   );
-  return row === true || !!owner?.checkout_session_id?.startsWith(WEB_APP_OWNER_TAG);
+  const session = owner?.checkout_session_id ?? '';
+  if (session.startsWith(WEB_APP_OWNER_TAG)) return true;
+  if (LEGACY_CHECKOUT_SESSION.test(session)) return false;
+  return row === true;
 }
