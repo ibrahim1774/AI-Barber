@@ -107,6 +107,12 @@ export function welcomeEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
   });
 }
 
+/**
+ * PLAN_EMAIL_PATHS (=== '1', default off): the plan emails name the screen that exists, "open Settings, then Manage subscription" (the web
+ * Settings row that opens the billing portal), instead of "Billing" / "Manage plan", which exist nowhere. Off: every email unchanged. Read per call.
+ */
+export const planEmailPathsOn = (): boolean => process.env.PLAN_EMAIL_PATHS === '1';
+
 /** Reply-To for customer and owner mail: WEB_APP_REPLY_TO when set, else support@davoxa.com. Read per call so tests and env changes apply. */
 export const replyToAddress = (): string => process.env.WEB_APP_REPLY_TO?.trim() || 'support@davoxa.com';
 
@@ -117,14 +123,16 @@ export const replyToAddress = (): string => process.env.WEB_APP_REPLY_TO?.trim()
 export function failedPaymentEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
   // Gmail filed the "payment didn't go through / Update payment method" version (link to invoice.stripe.com) as spam
   // while the welcome mail reached the inbox. So: no alarm words, and the one link goes to our own sign-in page, never
-  // to Stripe (the customer opens Billing in the app). i.updateUrl is accepted but deliberately not used.
+  // to Stripe (the customer opens Settings, then Manage subscription). i.updateUrl is accepted but deliberately not used.
   const reminder = (i.reminder ?? 0) > 0;
   const href = signInLink(origin);
   const first = firstOf(i.firstName);
   const subject = first ? `${first}, about your Prime Barber plan` : 'About your Prime Barber plan';
   const headline = reminder ? 'Your renewal still needs attention' : 'Your renewal needs attention';
   const planName = PLAN[i.tier] ?? 'barber site hosting';
-  const lead = `The renewal for your ${planName} didn't complete. To keep your site online, sign in and open Billing to check your details.`;
+  // PLAN_EMAIL_PATHS off: "open Billing", today's words (no such screen exists anywhere).
+  const path = planEmailPathsOn() ? 'sign in, open Settings, then Manage subscription' : 'sign in and open Billing';
+  const lead = `The renewal for your ${planName} didn't complete. To keep your site online, ${path} to check your details.`;
   const rows: Array<[string, string]> = [];
   if (i.siteUrl) rows.push(['Site', i.siteUrl.replace(/^https?:\/\//, '')]);
   rows.push(['Plan', TIER_NAME[i.tier] ?? i.tier]);
