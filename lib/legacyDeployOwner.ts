@@ -11,10 +11,11 @@
 // is deployed) and the owner is alerted (api/deploy-site.ts), so a real customer can be given
 // an owner row by hand (scripts/admin-sites.mjs set-web-owner).
 //
-// Not changed by the switch: the owner list's own answer (owner, or 403 for anyone else), a slug
-// whose row is not claimed yet (it keeps the interim rules), the admin, app (iOS) slugs, the paid
-// checkout proof, the co-claim refusal, and the brand-new-project and rename rules. After a rename
-// the new address has no owner row, so the owner's next publish there is refused until it gets one.
+// Not changed by the switch: the owner list's own answer (owner, or 403 for anyone else), the
+// admin, app (iOS) slugs, the paid checkout proof, the co-claim refusal, and the brand-new-project
+// and rename rules. After a rename the new address has no owner row, so the owner's next publish
+// there is refused until it gets one. Known gap: a slug whose row is not claimed yet (claim email
+// only) is still a row, so it keeps the interim rules (docs/one-account-app-contract.md 6f).
 //
 // Turn it on ONLY after the owner backfill is applied (with the owner's yes) and every multi-claimant
 // and unmatched site has its owner set by hand (scripts/legacy-owner-report.mjs lists them).

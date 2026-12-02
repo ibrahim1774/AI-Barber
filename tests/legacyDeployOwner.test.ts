@@ -140,7 +140,7 @@ describe('switch on (LEGACY_DEPLOY_OWNER_ROWS=1)', () => {
     expect(await authorizeDeploy(as('b-jwt'), d)).toEqual({ ok: false, status: 403, error: 'not-authorized' });
   });
 
-  it('a row not claimed yet keeps the interim rules (pinned: a buyer signed in with another email is not locked out)', async () => {
+  it('a row not claimed yet keeps the interim rules (pinned known gap: a buyer signed in with another email is not locked out, and nor is anyone else)', async () => {
     const store = memStore([unclaimed('old-shop', 'paid-with@example.com')]);
     expect((await authorizeDeploy(as('a-jwt'), deps(store, { projects: ['old-shop'] }))).ok).toBe(true);
     const stamped = deps(store, { stamps: { 'old-shop': url('old-shop') }, claims: { [url('old-shop')]: [A] } });

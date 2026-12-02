@@ -84,7 +84,7 @@ async function selectAll(table, columns, filter = (q) => q) {
 }
 
 // 1. Supabase: `sites` addresses, the owner list, app slugs, web-app slugs (reads only).
-const sites = await selectAll('sites', 'user_id, deployed_url, company_name', (q) => q.not('deployed_url', 'is', null));
+const sites = await selectAll('sites', 'user_id, deployed_url, company_name, source:site_data->>source', (q) => q.not('deployed_url', 'is', null));
 const owners = await selectAll('site_owners', 'slug, user_id, claim_email, source');
 const appSlugs = new Set((await selectAll('ios_purchases', 'site_slug', (q) => q.not('site_slug', 'is', null))).map((r) => r.site_slug));
 const webAppSlugs = new Set((await selectAll('web_app_sites', 'slug')).map((r) => r.slug));
