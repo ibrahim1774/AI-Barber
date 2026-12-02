@@ -2,11 +2,14 @@
 // plan is 'free' for a free-group account with no paid plan (entitled, tier 'bookings', no subscription), 'paid' for a paid plan, else null.
 // priceGroup is the stored group ('base' | 'g10' | 'g20' | 'free'), 'base' when none is stored or the lookup fails (informational only).
 // Read-only; the answer comes from web_app_entitlements for this deployment's Stripe mode.
+// takeOfflineKeepsContent (always present, no extra read): would the BROWSER's take offline (POST /api/web-app/take-offline) keep the published copy and photos?
+// True only with SAFE_TAKE_OFFLINE=1. The client words its confirm text from it; a client that does not know the field ignores it.
 import { isEntitledStatus, keyMode } from '../../lib/webApp/stripeCore.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
 import { needsPhone } from '../../lib/webApp/phoneGate.js';
 import { savedPhoneState } from '../../lib/webApp/contactPhoneLive.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
+import { safeTakeOfflineOn } from '../../lib/ios/removeSite.js';
 import { callerFrom, sbRest, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
 
 // Free floor: a free-group account with a hosting-only ('website') paid row still gets at least the bookings tier.
@@ -71,7 +74,7 @@ export default async function handler(req: any, res: any) {
       }
     }
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ priceGroup, phone, needsPhone: needs, phoneGate: flag, appStore, entitled: !!live || free, plan: free ? 'free' : live ? 'paid' : null, tier: free ? 'bookings' : floorTier(row?.tier, priceGroup === 'free' && !!live) ?? null, interval: free ? null : row?.billing_interval ?? null, status: free ? 'active' : row?.status ?? null, subscriptionId: free ? null : row?.stripe_subscription_id ?? null, cancelAtPeriodEnd: !!row?.cancel_at_period_end, currentPeriodEnd: row?.current_period_end ?? null, ...(v2 ?? {}), ...(viewOnly ?? {}) });
+    return res.status(200).json({ priceGroup, phone, needsPhone: needs, phoneGate: flag, appStore, entitled: !!live || free, plan: free ? 'free' : live ? 'paid' : null, tier: free ? 'bookings' : floorTier(row?.tier, priceGroup === 'free' && !!live) ?? null, interval: free ? null : row?.billing_interval ?? null, status: free ? 'active' : row?.status ?? null, subscriptionId: free ? null : row?.stripe_subscription_id ?? null, cancelAtPeriodEnd: !!row?.cancel_at_period_end, currentPeriodEnd: row?.current_period_end ?? null, takeOfflineKeepsContent: safeTakeOfflineOn(), ...(v2 ?? {}), ...(viewOnly ?? {}) });
   } catch (e: any) {
     if (authOutage(res, e)) return;
     console.error('[web-app me]', e.message);

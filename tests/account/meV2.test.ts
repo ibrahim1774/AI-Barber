@@ -51,7 +51,11 @@ describe('/api/web-app/me', () => {
       expect(Object.keys(off.body)).not.toContain('source');
       expect(db.calls.some((c) => c.startsWith('ios_purchases?') || c.startsWith('site_owners?'))).toBe(false);
       const main: any = res(); await meMain({ method: 'GET', headers: { authorization: 'Bearer t' } }, main);
-      expect(JSON.stringify(off.body)).toBe(JSON.stringify(main.body));
+      // A4 added one field on purpose since the fixture was taken: `takeOfflineKeepsContent` (always present; false with SAFE_TAKE_OFFLINE unset).
+      // Every other key and value is still main's, in main's order.
+      const { takeOfflineKeepsContent, ...old } = off.body;
+      expect(takeOfflineKeepsContent).toBe(false);
+      expect(JSON.stringify(old)).toBe(JSON.stringify(main.body));
       expect(off.code).toBe(main.code);
       // On: every old key keeps its value, in the same order, and only kind and source are added.
       vi.stubEnv('ACCOUNT_PLAN_V2', '1');
@@ -69,6 +73,26 @@ describe('/api/web-app/me', () => {
     db.ios = [{ original_transaction_id: '1', product_id: 'com.ibrahim1774.aibarber.bookings.monthly', environment: 'Production', site_slug: 'a-site', user_id: 'u1', expires_at: '2099-01-01T00:00:00Z', revoked_at: null, taken_down_at: null }];
     expect((await get()).body).toMatchObject({ kind: 'mixed', source: 'apple' });
   });
+  // A4: the client words its take-offline confirm from this field. It is the SAFE_TAKE_OFFLINE switch, on every 200, for every account.
+  for (const [name, setup] of Object.entries(MIXES)) for (const v2 of ['', '1']) {
+    it(`takeOfflineKeepsContent: ${name}, ACCOUNT_PLAN_V2=${v2 || 'off'}: a boolean, true only when SAFE_TAKE_OFFLINE is exactly 1, and nothing else moves`, async () => {
+      setup();
+      vi.stubEnv('ACCOUNT_PLAN_V2', v2);
+      const unset = await get();
+      expect(unset.code).toBe(200);
+      expect(unset.body.takeOfflineKeepsContent).toBe(false);
+      for (const safe of ['', '0', 'true', 'TRUE', ' 1']) {
+        vi.stubEnv('SAFE_TAKE_OFFLINE', safe);
+        expect(JSON.stringify((await get()).body), `safe=${JSON.stringify(safe)}`).toBe(JSON.stringify(unset.body));
+      }
+      vi.stubEnv('SAFE_TAKE_OFFLINE', '1');
+      db.calls = [];
+      const on = await get();
+      expect(on.body.takeOfflineKeepsContent).toBe(true);
+      expect(JSON.stringify({ ...on.body, takeOfflineKeepsContent: false })).toBe(JSON.stringify(unset.body)); // same keys, same order, same values otherwise
+      if (!v2) expect(db.calls.some((c) => c.startsWith('ios_purchases?') || c.startsWith('site_owners?') || c.startsWith('web_app_sites?'))).toBe(false); // no extra read for it
+    });
+  }
   it('switch on: a failed lookup leaves the old answer', async () => {
     vi.stubEnv('ACCOUNT_PLAN_V2', '1');
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -5807,6 +5807,7 @@ exports[`the browser web routes with every new switch off match live main (ffa87
   },
   "card=false site=true safe=false rel=false fail=none": {
     "body": {
+      "contentKept": false,
       "ok": true,
     },
     "code": 200,
@@ -5840,6 +5841,7 @@ exports[`the browser web routes with every new switch off match live main (ffa87
   },
   "card=false site=true safe=false rel=true fail=none": {
     "body": {
+      "contentKept": false,
       "ok": true,
     },
     "code": 200,
@@ -5927,6 +5929,7 @@ exports[`the browser web routes with every new switch off match live main (ffa87
   },
   "card=true site=true safe=false rel=false fail=none": {
     "body": {
+      "contentKept": false,
       "ok": true,
     },
     "code": 200,
@@ -5960,6 +5963,7 @@ exports[`the browser web routes with every new switch off match live main (ffa87
   },
   "card=true site=true safe=false rel=true fail=none": {
     "body": {
+      "contentKept": false,
       "ok": true,
     },
     "code": 200,
