@@ -71,16 +71,38 @@ export async function liveEmailOf(userId: string): Promise<string | null> {
 export type BindingOwner = string | 'ambiguous' | null;
 
 /**
+ * H115 (2026-12-01 review): BINDING_OWNER_NO_SITES (read as === '1' at each call, default off).
+ * liveBindingOwner fell back to public.sites rows at the purchase's slug URL. Any account may insert a
+ * `sites` row with any deployed_url (RLS checks only auth.uid() = user_id), so a stranger's row made them
+ * the 'owner' of an unlinked purchase's site (or made it 'ambiguous'), and the real buyer, signing in with
+ * the purchase, was refused on publish, Restore, the plan check, shop set-up and Move (409).
+ * Switch on, a signed-in decision rests on server-written data only: the ab_shops row tied to the purchase
+ * (ios_otid). Without one the answer is null, nobody provable, so the first signed-in account that presents
+ * the verified purchase links it, and the ONE_SITE_GUARD tie check still runs after (every caller does that
+ * for null). The signed-out compat publish (IOS_ALLOW_ACCOUNTLESS_PUBLISH, opts.signedOut) keeps reading
+ * `sites`: there a bare transaction id is no proof, and a forged row only refuses a publish that a sign-in
+ * then passes. Switch off: every answer as before.
+ */
+export const bindingOwnerNoSitesOn = (env: Record<string, string | undefined> = process.env): boolean => env.BINDING_OWNER_NO_SITES === '1';
+
+export interface BindingOwnerOptions {
+  /** The caller has no account (the signed-out compat publish): `sites` rows still count, switch or not. */
+  signedOut?: boolean;
+}
+
+/**
  * Legacy / not-yet-linked purchase (no user_id): the account that owns the ab_shops row whose
  * ios_otid is the purchase, else the one owning the sites row at the purchase's slug URL. Null when
  * nothing is attached yet (a no-account publish nobody has synced), 'ambiguous' for several owners.
+ * With BINDING_OWNER_NO_SITES=1 the sites rows are read only for a signed-out caller (above).
  */
-export async function liveBindingOwner(row: Pick<PurchaseRow, 'original_transaction_id' | 'site_slug'>): Promise<BindingOwner> {
+export async function liveBindingOwner(row: Pick<PurchaseRow, 'original_transaction_id' | 'site_slug'>, opts: BindingOwnerOptions = {}): Promise<BindingOwner> {
   const db = adminClient();
   const { data: shop, error } = await db.from('ab_shops').select('owner_id').eq('ios_otid', row.original_transaction_id).maybeSingle();
   if (error) throw new Error(`ab_shops ownership lookup failed: ${error.message}`);
   if (shop) return (shop as any).owner_id ?? null;
   if (!row.site_slug) return null;
+  if (bindingOwnerNoSitesOn() && !opts.signedOut) return null;
   // Full slug URL only. A computed truncated address for a long slug could be another customer's site, so it
   // is never ownership evidence (a long slug's row at Vercel's truncated alias simply is not found: fail-safe).
   const u = `https://${row.site_slug}.vercel.app`;
