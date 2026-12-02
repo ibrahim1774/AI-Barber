@@ -6,7 +6,8 @@ import { emailCountsForClaim, emailProofForClaimOn, emailProofMissing, emailProv
 import { canClaim, findUserByEmail, recordCheckoutOwner, setWebOwner, webOwnerDecision, type SiteOwnerRow, type SiteOwnerStore } from '../lib/siteOwners.js';
 import { authorizeDeploy, type DeployAuthDeps } from '../lib/deployAuth.js';
 import { setFreeGroup, type FreeGrantDeps } from '../lib/admin/freeGrant.js';
-import { emailLookupRefusal, WRONG_EMAIL } from '../lib/recoverSiteV2.js';
+import { EMAIL_UNPROVEN, emailLookupRefusal, WRONG_EMAIL } from '../lib/recoverSiteV2.js';
+import { readRecoverAnswer, SIGN_IN_CODES } from '../lib/recoverPage.js';
 import { planBackfill, toBackfillSession } from '../lib/siteOwnersBackfill.js';
 import { runSignup, type SignupDeps } from '../lib/ios/signup.js';
 import { runIosPublish, type PublishDeps } from '../lib/ios/publishFlow.js';
@@ -67,21 +68,24 @@ describe('the mark and the switch (lib/emailProof.ts)', () => {
     for (const v of SWITCH_OFF) expect(emailProofForClaimOn({ EMAIL_PROOF_FOR_CLAIM: v })).toBe(false);
   });
 
-  it('emailProvenOf: every unmarked account is proven (no change); a marked one only by a Google identity with exactly that email, or email_proven true', () => {
+  it('emailProvenOf: every unmarked account is proven (no change); a marked one only once email_proven is set true by hand (review round 1: a Google identity is not proof)', () => {
     expect(emailProvenOf({ email: EMAIL })).toBe(true);
     expect(emailProvenOf({ email: EMAIL, app_metadata: { provider: 'email' } })).toBe(true);
     expect(emailProvenOf({ email: EMAIL, app_metadata: { email_proven: true } })).toBe(true);
     expect(emailProvenOf(null)).toBe(true);
     expect(emailProvenOf(marked())).toBe(false);
     expect(emailProvenOf(marked({ identities: null }))).toBe(false);
-    expect(emailProvenOf(marked({ identities: [google('Barber@Example.com ')] }))).toBe(true);
-    expect(emailProvenOf(marked({ identities: [{ provider: 'email', identity_data: { email: EMAIL } }, google(EMAIL)] }))).toBe(true);
-    // Another address on the Google account, an unverified one, a non-Google identity, or no email: not proof.
+    expect(emailProvenOf(marked({ app_metadata: { provider: 'email', providers: ['email'], email_proven: true } }))).toBe(true);
+    // Review round 1: a Google identity on this account means a Google sign-in joined it, and whoever made the account
+    // keeps its password, so it is not proof (not even with exactly that email, verified).
+    expect(emailProvenOf(marked({ identities: [google('Barber@Example.com ')] }))).toBe(false);
+    expect(emailProvenOf(marked({ identities: [{ provider: 'email', identity_data: { email: EMAIL } }, google(EMAIL)] }))).toBe(false);
+    // Another address on the Google account, an unverified one, a non-Google identity, or no email: not proof either.
     expect(emailProvenOf(marked({ identities: [google('someone@gmail.com')] }))).toBe(false);
     expect(emailProvenOf(marked({ identities: [google(EMAIL, false)] }))).toBe(false);
     expect(emailProvenOf(marked({ identities: [{ provider: 'apple', identity_data: { email: EMAIL } }] }))).toBe(false);
     expect(emailProvenOf(marked({ email: null, identities: [google(EMAIL)] }))).toBe(false);
-    // app_metadata.providers listing google is not enough: the identity's own email must match.
+    // app_metadata.providers listing google is not proof either.
     expect(emailProvenOf(marked({ app_metadata: { providers: ['email', 'google'], email_proven: false } }))).toBe(false);
   });
 
@@ -106,7 +110,7 @@ describe('the mark and the switch (lib/emailProof.ts)', () => {
 });
 
 describe('where the server reads the account: emailProven next to emailConfirmed', () => {
-  it('lib/deployAuth.ts live userOf (Supabase auth.getUser) adds emailProven from the mark and the identities', async () => {
+  it('lib/deployAuth.ts live userOf (Supabase auth.getUser) adds emailProven from the mark', async () => {
     const getUser = vi.fn();
     vi.doMock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUser } }) }));
     vi.stubEnv('SUPABASE_URL', 'https://sb.example.test');
@@ -118,6 +122,8 @@ describe('where the server reads the account: emailProven next to emailConfirmed
       getUser.mockResolvedValue({ data: { user: marked({ email: 'Barber@Example.com' }) }, error: null });
       expect(await d.userOf('jwt')).toEqual({ id: A, email: EMAIL, emailConfirmed: true, emailProven: false });
       getUser.mockResolvedValue({ data: { user: marked({ identities: [google(EMAIL)] }) }, error: null });
+      expect(await d.userOf('jwt')).toEqual({ id: A, email: EMAIL, emailConfirmed: true, emailProven: false }); // review round 1
+      getUser.mockResolvedValue({ data: { user: marked({ app_metadata: { provider: 'email', email_proven: true } }) }, error: null });
       expect(await d.userOf('jwt')).toEqual({ id: A, email: EMAIL, emailConfirmed: true, emailProven: true });
       getUser.mockResolvedValue({ data: { user: { id: B, email: 'web@example.com', email_confirmed_at: '2026-01-01T00:00:00Z', app_metadata: { provider: 'email' } } }, error: null });
       expect(await d.userOf('jwt')).toEqual({ id: B, email: 'web@example.com', emailConfirmed: true, emailProven: true });
@@ -165,15 +171,53 @@ describe('claims by email (lib/siteOwners.ts): an unproven account never claims 
     expect(await webOwnerDecision('mine', unproven, own)).toBe('owner');
   });
 
-  it('first checkout deploy: an unproven signed-in buyer is not made the owner by email with the switch on (the email waits instead)', async () => {
+  it('first checkout deploy: the signed-in buyer holding the paid session owns its new site, proven or not (ownership by payment, review round 1)', async () => {
     quiet();
     const off = memStore();
     expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, off)).toMatchObject({ user_id: A, claim_email: null });
     proofOn();
     const on = memStore();
-    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, on)).toMatchObject({ user_id: null, claim_email: EMAIL, owner_email: null });
+    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, on)).toMatchObject({ user_id: A, claim_email: null, owner_email: EMAIL });
     const ok = memStore();
     expect(await recordCheckoutOwner('fresh-cuts', { user: proven, checkoutEmail: EMAIL, sessionId: SESSION }, ok)).toMatchObject({ user_id: A, claim_email: null });
+    // Another checkout email, or no sign-in: the email waits as before.
+    expect(await recordCheckoutOwner('b-shop', { user: unproven, checkoutEmail: 'other@example.com', sessionId: SESSION }, on)).toMatchObject({ user_id: null, claim_email: 'other@example.com' });
+  });
+
+  it('the webhook wrote this session\'s row first: with the switch on the unproven buyer holding that same session takes it at the checkout deploy; switch off as before (claimed later by email)', async () => {
+    quiet();
+    // Switch off: the insert loses and nothing else is read or written (the confirmed email claims it at the next sign-in, as at b2692669).
+    for (const v of SWITCH_OFF) {
+      vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', v as string);
+      const off = memStore([waiting('fresh-cuts')]);
+      expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, off, () => NOW)).toBeNull();
+      expect(off.get).not.toHaveBeenCalled();
+      expect(off.claim).not.toHaveBeenCalled();
+      expect(off.rows.get('fresh-cuts')).toMatchObject({ user_id: null, claim_email: EMAIL });
+    }
+    proofOn();
+    const on = memStore([waiting('fresh-cuts')]);
+    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: 'Barber@Example.com', sessionId: SESSION }, on, () => NOW))
+      .toMatchObject({ slug: 'fresh-cuts', user_id: A, claim_email: null, owner_email: EMAIL, checkout_session_id: SESSION, claimed_at: new Date(NOW).toISOString() });
+    expect(on.rows.get('fresh-cuts')).toMatchObject({ user_id: A, claim_email: null });
+    expect(await webOwnerDecision('fresh-cuts', unproven, on, () => NOW)).toBe('owner');
+    // Only the row this very session created: a row waiting for the same email from another checkout (a legacy
+    // purchase), another checkout email, or a proven account (claims by email anyway) takes nothing here.
+    const other = memStore([{ ...waiting('fresh-cuts'), checkout_session_id: 'cs_live_legacy0000000000' }]);
+    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, other, () => NOW)).toBeNull();
+    expect(other.claim).not.toHaveBeenCalled();
+    const noSession = memStore([{ ...waiting('fresh-cuts'), checkout_session_id: null }]);
+    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: null }, noSession, () => NOW)).toBeNull();
+    expect(noSession.claim).not.toHaveBeenCalled();
+    const otherEmail = memStore([waiting('fresh-cuts', 'other@example.com')]);
+    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: 'other@example.com', sessionId: SESSION }, otherEmail, () => NOW)).toBeNull();
+    expect(otherEmail.claim).not.toHaveBeenCalled();
+    const owned = memStore([{ ...waiting('fresh-cuts'), user_id: B, claim_email: null }]);
+    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, owned, () => NOW)).toBeNull();
+    expect(owned.rows.get('fresh-cuts')!.user_id).toBe(B);
+    const provenRow = memStore([waiting('fresh-cuts')]);
+    expect(await recordCheckoutOwner('fresh-cuts', { user: proven, checkoutEmail: EMAIL, sessionId: SESSION }, provenRow, () => NOW)).toBeNull();
+    expect(provenRow.get).not.toHaveBeenCalled();
   });
 
   it('/api/deploy-site authorisation: with the switch on the unproven account cannot claim a published legacy site by email (403), off it can', async () => {
@@ -218,7 +262,7 @@ describe('admin actions by email', () => {
     const on = adminDeps(unproven);
     const r1 = await setWebOwner('fresh-cuts', EMAIL, on);
     expect(r1).toMatchObject({ ok: true, owner: { userId: null, claimEmail: EMAIL, source: 'admin' } });
-    expect(r1.detail).toBe('that account was made without proof of its email: it owns the site once it proves the email (Google sign-in with that address)');
+    expect(r1.detail).toBe('that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)');
     expect(on.store.rows.get('fresh-cuts')).toMatchObject({ user_id: null, claim_email: EMAIL });
     // A proven account and an unconfirmed one behave as before with the switch on.
     expect(await setWebOwner('a-shop', EMAIL, adminDeps(proven))).toMatchObject({ owner: { userId: A } });
@@ -241,7 +285,7 @@ describe('admin actions by email', () => {
     expect(writes).toHaveLength(1);
     proofOn();
     expect(await setFreeGroup('grant-free', EMAIL, deps(unproven))).toEqual({
-      ok: false, error: 'unproven', detail: 'that account was made without proof of its email: it can get Free once it proves the email (Google sign-in with that address)',
+      ok: false, error: 'unproven', detail: 'that account was made without proof of its email: it can get Free once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)',
     });
     expect(writes).toHaveLength(1);
     // Revoking is not a claim: an unproven account in the Free group can still be moved back to base.
@@ -263,12 +307,25 @@ describe('admin actions by email', () => {
 });
 
 describe('/recover email lookup (RECOVER_SITE_V2): the payer\'s checkout is not handed to an unproven account', () => {
-  it('switch off: allowed as before; on: 403 email-mismatch before any Stripe call', async () => {
+  it('switch off: allowed as before; on: 403 email-unproven (its own code, review round 1) before any Stripe call', async () => {
     const userOf = async () => unproven;
     expect(await emailLookupRefusal('Bearer jwt', EMAIL, userOf)).toBeNull();
     proofOn();
-    expect(await emailLookupRefusal('Bearer jwt', EMAIL, userOf)).toBe(WRONG_EMAIL);
+    expect(await emailLookupRefusal('Bearer jwt', EMAIL, userOf)).toBe(EMAIL_UNPROVEN);
+    expect(EMAIL_UNPROVEN).toEqual({
+      status: 403,
+      body: { ok: false, code: 'email-unproven', error: 'We cannot find a site by email for this account yet, because its email has not been checked. Use your Stripe receipt ID above, or email support@davoxa.com and we will help.' },
+    });
     expect(await emailLookupRefusal('Bearer jwt', EMAIL, async () => proven)).toBeNull();
+    // Another email, or an unconfirmed one, is still the sign-in refusal.
+    expect(await emailLookupRefusal('Bearer jwt', 'other@example.com', userOf)).toBe(WRONG_EMAIL);
+    expect(await emailLookupRefusal('Bearer jwt', EMAIL, async () => ({ ...unproven, emailConfirmed: false }))).toBe(WRONG_EMAIL);
+  });
+
+  it('the /recover page shows the email-unproven text as a plain error and does not open sign-in (no loop)', () => {
+    expect(SIGN_IN_CODES).not.toContain(EMAIL_UNPROVEN.body.code);
+    expect(readRecoverAnswer(false, 403, EMAIL_UNPROVEN.body, EMAIL)).toEqual({ kind: 'error', error: EMAIL_UNPROVEN.body.error });
+    expect(readRecoverAnswer(false, 403, WRONG_EMAIL.body, EMAIL)).toEqual({ kind: 'sign-in', error: WRONG_EMAIL.body.error });
   });
 });
 

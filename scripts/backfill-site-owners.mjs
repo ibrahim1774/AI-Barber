@@ -11,7 +11,8 @@
  *   node scripts/backfill-site-owners.mjs [--env .env.local] [--yes] [--since 2025-01-01]
  *
  * Env: STRIPE_SECRET_KEY (the web checkout account), SUPABASE_URL (or VITE_SUPABASE_URL),
- * SUPABASE_SERVICE_ROLE_KEY.
+ * SUPABASE_SERVICE_ROLE_KEY. Also EMAIL_PROOF_FOR_CLAIM (H27): read from this env file, not from
+ * Vercel, so pull the file again after the switch goes on in production (the dry run prints it).
  */
 import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -97,6 +98,7 @@ for (let from = 0; ; from += 1000) {
 
 // 3. The plan.
 const plan = planBackfill(sessions, { accountByEmail, owned, appSlugs, claimantsBySlug });
+console.log(`EMAIL_PROOF_FOR_CLAIM is ${process.env.EMAIL_PROOF_FOR_CLAIM === '1' ? 'on' : 'off'} in this env (on: accounts the server made without proof of their email are not made owners).`);
 console.log(`${sessions.length} complete sessions; ${plan.ignoredSessions} not site checkouts.`);
 console.log(`${plan.insert.length} owner row(s) to write:`);
 for (const r of plan.insert) console.log(`  ${r.slug.padEnd(40)} ${r.user_id ? 'account (confirmed email)' : 'email to claim'}`);

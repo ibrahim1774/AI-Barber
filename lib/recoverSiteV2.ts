@@ -30,7 +30,7 @@ import { FUNNEL_SITE_IDS } from './checkoutGuard.js';
 import { bearerOf, type DeployUser } from './deployAuth.js';
 import { isReservedSlug } from './ios/reservedSlugs.js';
 import { normEmail } from './siteOwners.js';
-import { emailCountsForClaim } from './emailProof.js';
+import { emailProofMissing } from './emailProof.js';
 
 export const recoverSiteV2On = (env: Record<string, string | undefined> = process.env): boolean => env.RECOVER_SITE_V2 === '1';
 
@@ -47,7 +47,7 @@ export const isNotASiteId = (slug: string): boolean => FUNNEL_SITE_IDS.has(slug)
 
 export interface RecoverRefusal {
   status: 401 | 403 | 409 | 503;
-  body: { ok: false; code: 'sign-in-required' | 'email-mismatch' | 'not-published' | 'temporarily-unavailable'; error: string };
+  body: { ok: false; code: 'sign-in-required' | 'email-mismatch' | 'email-unproven' | 'not-published' | 'temporarily-unavailable'; error: string };
 }
 
 // The /recover page (components/RecoverPage.tsx, lib/recoverPage.ts SIGN_IN_CODES) opens sign-in on the first two.
@@ -65,6 +65,19 @@ export const WRONG_EMAIL: RecoverRefusal = {
     ok: false,
     code: 'email-mismatch',
     error: 'You are signed in with a different email, or your email is not confirmed yet. Sign in with the email you used at checkout, then try again.',
+  },
+};
+/**
+ * H27 review round 1 (EMAIL_PROOF_FOR_CLAIM=1): signed in with exactly that confirmed email, but the server made the
+ * account without proof of the address (lib/emailProof.ts). A sign-in cannot fix it, so its code is NOT one of the
+ * page's SIGN_IN_CODES (lib/recoverPage.ts): the page shows the text as a plain error instead of opening sign-in again.
+ */
+export const EMAIL_UNPROVEN: RecoverRefusal = {
+  status: 403,
+  body: {
+    ok: false,
+    code: 'email-unproven',
+    error: 'We cannot find a site by email for this account yet, because its email has not been checked. Use your Stripe receipt ID above, or email support@davoxa.com and we will help.',
   },
 };
 export const SIGN_IN_UNAVAILABLE: RecoverRefusal = {
@@ -101,7 +114,9 @@ export async function emailLookupRefusal(authorization: unknown, email: unknown,
   }
   if (!user) return SIGN_IN_FIRST;
   const want = normEmail(email);
-  // H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address is refused too.
-  if (!want || !emailCountsForClaim(user) || normEmail(user.email) !== want) return WRONG_EMAIL;
+  if (!want || user.emailConfirmed !== true || normEmail(user.email) !== want) return WRONG_EMAIL;
+  // H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address is refused too,
+  // with its own answer (review round 1: WRONG_EMAIL would send it back to the same sign-in, in a loop).
+  if (emailProofMissing(user)) return EMAIL_UNPROVEN;
   return null;
 }

@@ -10,39 +10,35 @@
 // server-only (a user cannot change it), and nothing reads it unless the switch below is on.
 //
 // EMAIL_PROOF_FOR_CLAIM=1 (off when unset; with it off every rule answers as at b2692669): a marked account counts as
-// NOT confirmed for a claim by email until the address is proven. Proof the server can see on the account record:
-//   - a Google identity linked to the account whose own email is the account email (Google sign-in with that
-//     address; Supabase links it to the existing account), or
-//   - app_metadata.email_proven === true (set later by the owner after checking by hand).
-// A password reset or an email code sign-in leaves nothing on the account record the server reads here, so it does
-// not count. Accounts without the mark (every account made before this, every web sign-up) are unchanged.
-// Nothing about the account itself is refused: sign-in, the Apple purchase link and publishing work as before.
+// NOT confirmed for a claim by email until the address is proven. The only proof is app_metadata.email_proven === true,
+// set by hand by the owner after checking (docs/one-account-app-contract.md section 2c). Review round 1: proof must also
+// take the account away from whoever made it, because the account is shared by everyone who can sign in to it, and
+// none of the barber's own steps does that in a way the server can see. A Google sign-in with that address either joins
+// this same account, where the maker keeps the password, or is another account and says nothing about this one; a
+// sign-in by email code or link (the reset link too) shows only in that one session's token (its amr sign-in method)
+// and leaves the maker's password working; the server never sees a reset complete.
+// Accounts without the mark (every account made before this, every web sign-up) are unchanged.
+// Nothing about the account itself is refused: sign-in, the Apple purchase link and publishing work as before, and a
+// new site the account pays for at a web checkout is still its own (lib/siteOwners.ts recordCheckoutOwner).
 
 /** The app_metadata the server writes on every account it creates without proof of the address. */
 export const UNPROVEN_EMAIL_APP_METADATA = Object.freeze({ email_proven: false as const });
 
 export const emailProofForClaimOn = (env: Record<string, string | undefined> = process.env): boolean => env.EMAIL_PROOF_FOR_CLAIM === '1';
 
-const lc = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : null);
-
-/** The parts of a Supabase auth user this reads (getUser / admin listUsers). */
+/** A Supabase auth user (getUser / admin listUsers); only app_metadata is read. */
 export interface AuthUserForProof {
   email?: string | null;
   app_metadata?: Record<string, unknown> | null;
-  identities?: Array<{ provider?: string | null; identity_data?: Record<string, unknown> | null } | null> | null;
 }
 
 /**
- * Has this account proven its email? True for every account without the mark (no change). For a marked account:
- * true only when app_metadata.email_proven was set to true later, or a linked Google identity carries exactly the
- * account email (and Google did not say it is unverified).
+ * Has this account proven its email? True for every account without the mark (no change). A marked account is
+ * proven only once app_metadata.email_proven is set to true (by hand, after checking). Linked identities such as
+ * Google are not read: they never take the account away from whoever made it (header).
  */
 export function emailProvenOf(u: AuthUserForProof | null | undefined): boolean {
-  if (!u || u.app_metadata?.email_proven !== false) return true;
-  const want = lc(u.email);
-  if (!want) return false;
-  return (u.identities ?? []).some((i) =>
-    !!i && i.provider === 'google' && lc(i.identity_data?.email) === want && i.identity_data?.email_verified !== false);
+  return !u || u.app_metadata?.email_proven !== false;
 }
 
 /**

@@ -14,7 +14,8 @@
 // registers the buyer's address first could claim the site. Turn "Confirm email" on.
 // H27/H72: accounts the server creates confirmed (/api/ios/signup, /api/client-site-onboard) are
 // marked app_metadata.email_proven=false; with EMAIL_PROOF_FOR_CLAIM=1 they never claim by email
-// until the address is proven (lib/emailProof.ts emailCountsForClaim).
+// until the address is proven (lib/emailProof.ts emailCountsForClaim). A new site such an account
+// pays for at a web checkout is still its own (recordCheckoutOwner).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { slugify } from './publishSite.js';
 import { emailCountsForClaim, emailProofMissing, emailProvenOf } from './emailProof.js';
@@ -101,17 +102,26 @@ export async function webOwnerDecision(slug: string, user: OwnerUser, store: Sit
  * Record the owner of a site at its first paid checkout. The signed-in buyer is the owner only
  * when their confirmed email is the checkout email; otherwise the checkout email is stored to be
  * claimed. Never replaces an existing row. Returns what was written (or null).
+ *
+ * H27 review round 1: the signed-in caller (api/deploy-site.ts, the first checkout deploy) holds the
+ * paid Checkout Session of this slug, which was not live before. That is ownership by payment of a
+ * new site, not a claim of someone else's site by email, so EMAIL_PROOF_FOR_CLAIM does not apply
+ * here. The Stripe webhook usually writes this session's row first (the email, to be claimed), and a
+ * marked account that has not proven its email can never claim by email. So with the switch on such
+ * a buyer takes the row now, but only the row this very session created, waiting for this email.
+ * Switch off: nothing new (the confirmed email claims it at the next call, as before).
  */
 export async function recordCheckoutOwner(
   slug: string,
   input: { user?: OwnerUser | null; checkoutEmail?: unknown; sessionId?: string | null },
   store: SiteOwnerStore,
+  now: () => number = Date.now,
 ): Promise<SiteOwnerRow | null> {
   const s = slugify(slug);
   if (!s) return null;
   const email = normEmail(input.checkoutEmail);
   const u = input.user;
-  const userMatches = !!u && emailCountsForClaim(u) && !!email && normEmail(u.email) === email;
+  const userMatches = !!u && u.emailConfirmed === true && !!email && normEmail(u.email) === email;
   const row: SiteOwnerRow = {
     slug: s,
     user_id: userMatches ? u!.id : null,
@@ -121,7 +131,18 @@ export async function recordCheckoutOwner(
     checkout_session_id: input.sessionId ?? null,
   };
   if (!row.user_id && !row.claim_email) return null; // nothing to record (no email on the session)
-  return (await store.insertIfAbsent(row)) ? row : null;
+  if (await store.insertIfAbsent(row)) return row;
+  if (userMatches && input.sessionId && emailProofMissing(u)) {
+    const existing = await store.get(s);
+    if (existing && !existing.user_id && existing.claim_email === email && existing.checkout_session_id === input.sessionId) {
+      const at = new Date(now()).toISOString();
+      if (await store.claim(s, u!.id, email!, at)) {
+        console.log(`[SiteOwners] ${s}: claimed by ${u!.id} at its own checkout deploy (email not proven)`);
+        return { ...existing, user_id: u!.id, claim_email: null, owner_email: email, claimed_at: at };
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -309,7 +330,7 @@ export async function setWebOwner(slug: unknown, email: unknown, deps: WebOwnerA
   const unproven = !user && emailProofMissing(found);
   console.log(`[SiteOwners] ${s}: owner set by ${by || 'admin'} (${user ? 'existing account' : unproven ? 'account without proof of its email: email to claim' : found ? 'unconfirmed account: email to claim' : 'email to claim'})`);
   const view = await getWebOwner(s, deps);
-  if (unproven) return { ...view, detail: 'that account was made without proof of its email: it owns the site once it proves the email (Google sign-in with that address)' };
+  if (unproven) return { ...view, detail: 'that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)' };
   return found && !user ? { ...view, detail: 'that account has not confirmed its email: it owns the site once it signs in with the email confirmed' } : view;
 }
 

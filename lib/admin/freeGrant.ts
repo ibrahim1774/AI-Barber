@@ -46,7 +46,7 @@ export async function setFreeGroup(action: 'grant-free' | 'revoke-free', email: 
   if (!user) return { ok: false, error: 'not-found', detail: 'no account with that email' };
   if (!user.emailConfirmed) return { ok: false, error: 'unconfirmed', detail: 'that account has not confirmed its email' };
   // H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address (lib/emailProof.ts) is not granted by email (revoke still works).
-  if (action === 'grant-free' && emailProofMissing(user)) return { ok: false, error: 'unproven', detail: 'that account was made without proof of its email: it can get Free once it proves the email (Google sign-in with that address)' };
+  if (action === 'grant-free' && emailProofMissing(user)) return { ok: false, error: 'unproven', detail: 'that account was made without proof of its email: it can get Free once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)' };
   const group = action === 'grant-free' ? 'free' : 'base';
   const previous = await deps.readGroup(user.id);
   if (action === 'revoke-free') {

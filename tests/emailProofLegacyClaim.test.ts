@@ -9,8 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { getUser } = vi.hoisted(() => ({ getUser: vi.fn() }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUser } }) }));
 
-import { authorizeDeploy, authorizeSiteOwner, liveDeployAuthDeps, type DeployAuthDeps } from '../lib/deployAuth.js';
+import { authorizeDeploy, authorizeSiteOwner, liveDeployAuthDeps, type CheckoutProof, type DeployAuthDeps } from '../lib/deployAuth.js';
 import { checkoutSlugAllowed } from '../lib/checkoutGuard.js';
+import { deploySite } from '../api/deploy-site.js';
 import type { SiteOwnerRow, SiteOwnerStore } from '../lib/siteOwners.js';
 
 const NOW = 1_800_000_000_000;
@@ -58,6 +59,19 @@ function deps(store: SiteOwnerStore): DeployAuthDeps {
 }
 const AS = 'Bearer squatter-jwt';
 
+// A brand-new site the account pays for at a legacy web checkout with its own email (not live before).
+const NEW_SLUG = 'jo-cuts';
+const NEW_SESSION = 'cs_live_newpurchase00000000';
+const proof = (): CheckoutProof => ({ paid: true, status: 'complete', mode: 'subscription', siteId: NEW_SLUG, app: 'aibarber', created: Math.floor(NOW / 1000) - 60, email: LEGACY_EMAIL, plan: 'monthly' });
+const res = () => { const r: any = { statusCode: 0, body: null, setHeader() {}, status(c: number) { this.statusCode = c; return this; }, json(b: unknown) { this.body = b; return this; }, end() { return this; } }; return r; };
+function handlerDeps(store: SiteOwnerStore) {
+  return {
+    auth: { ...deps(store), checkoutSession: async () => proof(), storedStamp: async () => null, projectExists: async () => false },
+    deploy: { deploy: async (i: any) => ({ deploymentUrl: `https://${i.siteId}.vercel.app`, uploadedImages: {} }), writePending: async () => {}, now: () => NOW },
+    limiter: { allow: async () => true },
+  } as any;
+}
+
 beforeEach(() => {
   vi.stubEnv('SUPABASE_URL', 'https://sb.example.test');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-test');
@@ -95,16 +109,56 @@ describe.each(['alert', '1'])('ONE_SITE_GUARD=%s', (guard) => {
       expect(store.claim).not.toHaveBeenCalled();
     });
 
-    it('EMAIL_PROOF_FOR_CLAIM=1, after a Google sign-in with that address (or email_proven set true): the claim works again', async () => {
+    it('EMAIL_PROOF_FOR_CLAIM=1: a Google sign-in with that address is NOT proof (whoever made the account keeps its password); only email_proven set true by hand is', async () => {
       vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', '1');
+      // Review round 1: a Google identity on this account means a Google sign-in joined it; the creator could still claim with the password.
       getUser.mockResolvedValue({ data: { user: { ...account, identities: [...account.identities, { provider: 'google', identity_data: { email: LEGACY_EMAIL, email_verified: true } }] } }, error: null });
       const a = memStore([waitingRow()]);
-      expect(await authorizeDeploy({ siteId: SLUG, authorization: AS }, deps(a))).toMatchObject({ ok: true, userId: SQUATTER });
-      expect(a.rows.get(SLUG)!.user_id).toBe(SQUATTER);
+      expect(await authorizeDeploy({ siteId: SLUG, authorization: AS }, deps(a))).toEqual({ ok: false, status: 403, error: 'not-authorized' });
+      expect(await checkoutSlugAllowed(SLUG, AS, deps(a))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+      expect(a.rows.get(SLUG)).toMatchObject({ user_id: null, claim_email: LEGACY_EMAIL });
+      expect(a.claim).not.toHaveBeenCalled();
       getUser.mockResolvedValue({ data: { user: { ...account, app_metadata: { ...account.app_metadata, email_proven: true } } }, error: null });
       const b = memStore([waitingRow()]);
       expect(await authorizeSiteOwner({ siteId: SLUG, authorization: AS }, deps(b))).toMatchObject({ ok: true, userId: SQUATTER });
       expect(b.rows.get(SLUG)!.user_id).toBe(SQUATTER);
+    });
+
+    // Review round 1: only the claim of OTHER sites is blocked. A brand-new site this account pays for at a legacy web
+    // checkout, signed in with the checkout email, is its own: it is recorded as the owner at the first checkout deploy
+    // and can open a new checkout for that slug later (a re-checkout after a lapse), with the switch on.
+    describe.each([
+      ['the browser deploy wins (no owner row yet)', () => [] as SiteOwnerRow[]],
+      ['the Stripe webhook wrote the email row first (the usual order)', () => [{ slug: NEW_SLUG, user_id: null, claim_email: LEGACY_EMAIL, source: 'checkout' as const, checkout_session_id: NEW_SESSION }]],
+    ])('own purchase, %s', (_order, rows) => {
+      for (const sw of ['', '1']) {
+        it(`EMAIL_PROOF_FOR_CLAIM=${sw || 'unset'}: the first checkout deploy makes the buyer the owner; a later checkout for that slug is allowed`, async () => {
+          if (sw) vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', sw);
+          const store = memStore(rows());
+          const r = res();
+          await deploySite({ method: 'POST', body: { siteId: NEW_SLUG, html: '<h1/>', checkoutSessionId: NEW_SESSION }, headers: { authorization: AS } }, r, handlerDeps(store));
+          expect(r.statusCode).toBe(200);
+          if (sw || !rows().length) {
+            expect(store.rows.get(NEW_SLUG)).toMatchObject({ user_id: SQUATTER, claim_email: null, owner_email: LEGACY_EMAIL, checkout_session_id: NEW_SESSION });
+          } else {
+            // Switch off, webhook first: as at b2692669 the row still waits here and the confirmed email claims it at the next call.
+            expect(store.rows.get(NEW_SLUG)).toMatchObject({ user_id: null, claim_email: LEGACY_EMAIL });
+          }
+          expect(await checkoutSlugAllowed(NEW_SLUG, AS, deps(store))).toEqual({ ok: true, slug: NEW_SLUG });
+          expect(store.rows.get(NEW_SLUG)!.user_id).toBe(SQUATTER);
+        });
+      }
+    });
+
+    it('EMAIL_PROOF_FOR_CLAIM=1: a checkout deploy of a new site does not reach a legacy row waiting for the same email', async () => {
+      vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', '1');
+      const store = memStore([waitingRow()]);
+      const r = res();
+      await deploySite({ method: 'POST', body: { siteId: NEW_SLUG, html: '<h1/>', checkoutSessionId: NEW_SESSION }, headers: { authorization: AS } }, r, handlerDeps(store));
+      expect(r.statusCode).toBe(200);
+      expect(store.rows.get(NEW_SLUG)).toMatchObject({ user_id: SQUATTER });
+      expect(store.rows.get(SLUG)).toMatchObject({ user_id: null, claim_email: LEGACY_EMAIL });
+      expect(await checkoutSlugAllowed(SLUG, AS, deps(store))).toEqual({ ok: false, status: 409, error: 'site-owned' });
     });
   });
 
