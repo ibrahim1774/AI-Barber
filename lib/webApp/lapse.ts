@@ -243,8 +243,8 @@ export interface IosOverlapDeps {
   /**
    * Email the customer. False = the account has no email address. Throws on a send failure. `opts.byHolder`: the sweep decided the new "cancel the app subscription"
    * wording is safe for this account (see sweepIosOverlap); false or absent: today's email. `opts.overlapV2` (OVERLAP_EMAIL_V2 only): send that letter instead.
-   * `opts.contact` (only with `overlapV2`): the address and name the sweep read before the claim; the send then reads nothing (only the mail call is left
-   * after the claim). The two letters go with an Idempotency-Key fixed per subscription and letter, so a retried send is never delivered twice.
+   * `opts.contact` (only with `overlapV2`): the address and name the sweep read before the claim; the send then reads nothing (no read after the claim
+   * can fail the letter). The two letters go with an Idempotency-Key fixed per subscription and letter, so a retried send is never delivered twice.
    */
   mailCustomer(row: OverlapRow, opts?: { byHolder: boolean; overlapV2?: OverlapV2Letter; contact?: CustomerContact }): Promise<boolean>;
   /** OVERLAP_EMAIL_V2 only, read BEFORE the claim for a letter about to go: the customer's address and first name (as mailCustomer reads them). Throws on a lookup error. Absent: mailCustomer reads it. */
@@ -285,7 +285,7 @@ export interface IosOverlapSummary { checked: number; notified: string[]; lookup
  * Neither letter goes to a card plan that is not `active` or that is set to cancel at the end of its period (cancel_at_period_end not false):
  * the customer already cancelled it, so "cancel the web plan" is redundant and "keep your web plan, cancel the App Store one" would end both.
  * For either letter the customer's address and name are also read before the claim (customerContact): a failed read sends nothing and takes no
- * claim. After the claim only the send is left; a failed send releases the claim and the next run sends it again with the same Idempotency-Key,
+ * claim. After the claim no read can fail the letter (in (b) only the owner alert's best-effort account facts read is left there); a failed send releases the claim and the next run sends it again with the same Idempotency-Key,
  * so a send whose answer was lost is not delivered twice.
  */
 export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise<IosOverlapSummary> {

@@ -736,7 +736,7 @@ describe('liveIosOverlapDeps over the wire', () => {
 
 // ---------------- review round 4: nothing but the send sits between the claim and the letter ----------------
 // A claimed row is never a candidate again. So with OVERLAP_EMAIL_V2=1 the customer's address and name are read BEFORE the claim (a failed read
-// takes no claim), and after the claim the only call before a release is the Resend send. The two letters are sent with an Idempotency-Key fixed
+// takes no claim), and after the claim no read can fail the letter (in (b) only the owner alert's best-effort account facts read is left there). The two letters are sent with an Idempotency-Key fixed
 // per subscription and letter, so a send whose answer was lost (released, then retried) is never delivered twice.
 const SAM = { email: 'sam@example.com', firstName: 'Sam' };
 describe('sweep: the customer contact is read before the claim (OVERLAP_EMAIL_V2)', () => {
