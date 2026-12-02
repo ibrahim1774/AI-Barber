@@ -68,6 +68,11 @@ export const RECONNECT_STUCK = 'reconnect-stuck';
 export const RECONNECT_ON_PROJECT = 'reconnect-on-project';
 export const RECONNECT_MARKERS: readonly string[] = [RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK, RECONNECT_ON_PROJECT];
 /**
+ * alerts_sent marker of the support alert "the site has another domain" (the reconnect found another row holding the site: a second domain
+ * sold while this one was not paid). Not one of RECONNECT_MARKERS: a new take offline does not clear it, so support is told once per row.
+ */
+export const RECONNECT_CONFLICT = 'reconnect-conflict';
+/**
  * alerts_sent marker (DOMAIN_KEEP_ON_OFFLINE=1): the subscription of a KEPT hand-set-up website domain is not paid any more: really ended
  * (cancelled), or 'unpaid' (Stripe stopped retrying; not a card still being retried). Stamped by the domain sweep's refresh pass before it
  * may retire the row (only once it has really ended); the web pass then sends the orders inbox the kept "Domain period ended" mail once

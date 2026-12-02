@@ -7,7 +7,7 @@ import { applyPayerEvent, projectFor, releaseDomainsForRemoval, statusBody, swee
 import { OWNER_REMOVED, OWNER_REPUBLISHED, supabaseDomains, type DomainRow } from '../../lib/ios/domainsRepo.js';
 import { makePayer } from '../../lib/ios/domainLive.js';
 import { sweepManualDomains, webStatusBody, type ManualEnv } from '../../lib/webApp/domainManual.js';
-import { stripePayerStatus, webDomainPanelStatus, webDomainRenewal, webRowFor, type PanelDeps } from '../../lib/webDomains.js';
+import { domainSaleRefusal, stripePayerStatus, webDomainPanelStatus, webDomainRenewal, webRowFor, type PanelDeps } from '../../lib/webDomains.js';
 import { onPlanEnded } from '../../lib/webApp/domainPlanEnd.js';
 import { runWebPublish, type WebPublishDeps } from '../../lib/webApp/publishFlow.js';
 import { fakeRegistrar } from '../ios/fakeRegistrar.js';
@@ -1580,4 +1580,169 @@ describe('H56 review round 4: an unpaid subscription paid again is not ended (no
       expect(w.onProject()).toEqual([]);
     });
   }
+});
+
+describe('H22 review round 4: a kept hand-set-up domain paid again after the site got another domain is never put back on it', () => {
+  const OTHER = 'newcuts.com';
+  const OTHER_KEY = 'stripe:sub_n2';
+  const TAKEN_SUBJECT = `Domain not reconnected, the site has another domain: ${DOMAIN}`;
+  const supportSubjects = (w: ReturnType<typeof world>) => w.notifySupport.mock.calls.map((c) => c[0]);
+  const addedNames = (w: ReturnType<typeof world>) => (w.reg.api.addProjectDomain as any).mock.calls.map((c: unknown[]) => c[1]);
+  /** The site's second domain B, bought while A was not paid (A read expired): set up and live (manual_live), or still waiting (awaiting_setup). */
+  function secondDomain(w: ReturnType<typeof world>, state: 'manual_live' | 'awaiting_setup') {
+    const at = iso(w.clock());
+    w.subs.sub_n2 = { ...mkSub({ current_period_end: (T0 + 600 * DAY) / 1000 }), id: 'sub_n2' };
+    w.repo.rows.set(OTHER_KEY, blankRow({
+      original_transaction_id: OTHER_KEY, source: 'stripe', site_slug: SLUG, domain: OTHER, state, vercel_bought_at: null,
+      linked_at: state === 'manual_live' ? at : null, dns_ready_at: state === 'manual_live' ? at : null, paid_until: iso(T0 + 600 * DAY),
+      auto_renew: true, auto_renew_synced: true, payer_checked_at: at,
+      alerts_sent: { 'manual-origin': at, order: at, 'customer-ordered': at, ...(state === 'manual_live' ? { 'customer-live': at } : {}) },
+      created_at: at, updated_at: at,
+    }));
+    if (state === 'manual_live') { void w.reg.api.addProjectDomain(projectFor(SLUG), OTHER); void w.reg.api.addProjectDomain(projectFor(SLUG), `www.${OTHER}`, OTHER); }
+  }
+  /** A kept through a take offline, its renewal past due (it reads expired, so a second domain may be sold), then paid again. */
+  async function paidAgainAfterSecond(w: ReturnType<typeof world>, state: 'manual_live' | 'awaiting_setup', via: 'past_due' | 'unpaid') {
+    await w.takeOffline();
+    w.tick(201 * DAY);
+    w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: (T0 + 565 * DAY) / 1000 });
+    await w.sweep();
+    if (via === 'unpaid') { w.subs.sub_k1 = mkSub({ status: 'unpaid', current_period_end: (T0 + 565 * DAY) / 1000 }); w.tick(13 * 3600_000); await w.sweep(); }
+    expect(statusBody(w.row(), w.clock()).state).toBe('expired');
+    expect(await domainSaleRefusal(w.flow, SLUG, OTHER)).toBeNull(); // the sale the finding starts from
+    secondDomain(w, state);
+    w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 }); // A's card retry (or the open invoice) is paid
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+    await w.repo.liftOwnerRemoved!(SLUG); // the owner publishes again
+    expect(w.row().failure_reason).toBe(OWNER_REPUBLISHED);
+    (w.reg.api.addProjectDomain as any).mockClear();
+    w.hooks.onDomainLinked.mockClear();
+  }
+
+  for (const outside of [true, false]) {
+    for (const state of ['manual_live', 'awaiting_setup'] as const) {
+      for (const via of ['past_due', 'unpaid'] as const) {
+        it(`switch on, A ${outside ? 'at another registrar' : 'on the Vercel team'}, B ${state}, A ${via} then paid: A is never added to the project or republished; support is told once; it settles`, async () => {
+          keepOn();
+          const w = world({ hand: true, outside });
+          await paidAgainAfterSecond(w, state, via);
+          for (let i = 0; i < 8; i++) await w.sweep();
+          w.tick(25 * 3600_000);
+          for (let i = 0; i < 4; i++) await w.sweep();
+          w.tick(25 * 3600_000);
+          for (let i = 0; i < 4; i++) await w.sweep();
+          expect(addedNames(w)).not.toContain(DOMAIN);
+          expect(addedNames(w)).not.toContain(`www.${DOMAIN}`);
+          expect(w.onProject()).toEqual(state === 'manual_live' ? [OTHER, `www.${OTHER}`] : []);
+          expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+          expect(supportSubjects(w).filter((s) => s === TAKEN_SUBJECT)).toHaveLength(1);
+          expect(supportSubjects(w).filter((s) => /not reconnected after 24 hours/.test(s))).toEqual([]);
+          expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+          expect(w.row().alerts_sent).toHaveProperty('reconnect-conflict');
+          expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-on-project');
+          expect(w.row(OTHER_KEY).state).toBe(state);
+          const text = w.notifySupport.mock.calls.find((c) => c[0] === TAKEN_SUBJECT)![1];
+          expect(text).toContain(OTHER);
+          expect(text).toContain('sub_k1');
+        });
+      }
+    }
+
+    it(`switch on, A ${outside ? 'at another registrar' : 'on the Vercel team'}: the stuck state an earlier sweep left (A on the project, retried) settles: A comes off, support is told once, no more republishes`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await paidAgainAfterSecond(w, 'manual_live', 'past_due');
+      // What the round-3 code left: A's names added to the live site's project, retried hourly, the 24 hour alert already sent.
+      const project = projectFor(SLUG);
+      await w.reg.api.addProjectDomain(project, DOMAIN); await w.reg.api.addProjectDomain(project, `www.${DOMAIN}`, DOMAIN);
+      const t = iso(w.clock() - 30 * 3600_000);
+      await w.repo.update(KEY, null, { alerts_sent: { ...(w.row().alerts_sent ?? {}), 'reconnect-on-project': t, 'reconnect-try': t, 'seen:reconnect': t, 'reconnect-stuck': t } });
+      (w.reg.api.addProjectDomain as any).mockClear();
+      await w.sweep();
+      expect(w.onProject()).toEqual([OTHER, `www.${OTHER}`]);
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-on-project');
+      w.tick(25 * 3600_000);
+      for (let i = 0; i < 4; i++) await w.sweep();
+      expect(addedNames(w)).toEqual([]);
+      expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+      expect(supportSubjects(w)).toEqual([TAKEN_SUBJECT]);
+    });
+
+    it(`switch on, A ${outside ? 'at another registrar' : 'on the Vercel team'}: a second domain that takes the site during A's reconnect attempt: A comes off the project at the next sweep, support is told once`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await w.takeOffline();
+      await w.repo.liftOwnerRemoved!(SLUG);
+      w.hooks.onDomainLinked.mockImplementationOnce(async () => { secondDomain(w, 'manual_live'); return 'republished'; });
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED }); // the final move met B
+      await w.sweep();
+      expect(w.onProject()).toEqual([OTHER, `www.${OTHER}`]);
+      w.tick(25 * 3600_000);
+      for (let i = 0; i < 4; i++) await w.sweep();
+      expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(1);
+      expect(supportSubjects(w)).toEqual([TAKEN_SUBJECT]);
+    });
+  }
+
+  it('switch on: taken offline and published again with both domains still paid: the newer one (B) comes back, A waits, support is not told again', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await paidAgainAfterSecond(w, 'manual_live', 'past_due');
+    await w.sweep(); await w.sweep();
+    expect(supportSubjects(w)).toEqual([TAKEN_SUBJECT]);
+    await w.takeOffline(); // both kept
+    expect(w.onProject()).toEqual([]);
+    expect(w.row(OTHER_KEY)).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    await w.repo.liftOwnerRemoved!(SLUG); // both lifted
+    w.hooks.onDomainLinked.mockClear();
+    for (let i = 0; i < 4; i++) await w.sweep();
+    w.tick(25 * 3600_000);
+    for (let i = 0; i < 4; i++) await w.sweep();
+    expect(w.row(OTHER_KEY)).toMatchObject({ state: 'manual_live' });
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+    expect(w.onProject()).toEqual([OTHER, `www.${OTHER}`]);
+    expect(w.hooks.onDomainLinked.mock.calls).toEqual([[SLUG, OTHER]]);
+    expect(supportSubjects(w)).toEqual([TAKEN_SUBJECT]);
+  });
+
+  it('switch on: once the other domain has ended and left the site, A (still paid, published) is put back', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await paidAgainAfterSecond(w, 'manual_live', 'past_due');
+    await w.sweep();
+    expect(w.row().alerts_sent).toHaveProperty('reconnect-conflict');
+    await w.repo.update(OTHER_KEY, null, { state: 'transferred', transferred_by: 'manual-ended', auto_renew: false });
+    await w.reg.api.removeProjectDomain(projectFor(SLUG), `www.${OTHER}`); await w.reg.api.removeProjectDomain(projectFor(SLUG), OTHER);
+    w.tick(2 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null });
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-conflict'); // back on its site: a later conflict is told again
+    expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+    expect(supportSubjects(w)).toEqual([TAKEN_SUBJECT]);
+  });
+
+  it('switch on: the support alert says what happened and what to do (full text)', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await paidAgainAfterSecond(w, 'manual_live', 'past_due');
+    await w.sweep();
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    expect(w.notifySupport.mock.calls[0][0]).toBe(TAKEN_SUBJECT);
+    expect(w.notifySupport.mock.calls[0][1]).toBe(
+      `The owner published the site again after taking it offline, but the site already has another custom domain, ${OTHER} (state: manual_live), so ${DOMAIN} was not put back on it. ${DOMAIN} is still paid, so the customer now pays for two domains. The domain screen shows only ${OTHER}, so the barber cannot turn off the renewal of ${DOMAIN} there. Ask the customer which one to keep, then cancel the other subscription in Stripe. The sweep does not try ${DOMAIN} again while the site has another domain; once that one is ended and off the site, ${DOMAIN} is put back by itself while it is still paid.\n\n`
+      + `Domain: ${DOMAIN}\nSite: ${SLUG}\nVercel project: ${projectFor(SLUG)}\nSubscription: sub_k1\nOther domain: ${OTHER}\nOther subscription: sub_n2`);
+    expect(w.notifySupport.mock.calls[0][1]).not.toMatch(/—/);
+  });
+
+  it('switch off: unchanged (the conflict check never runs: no reconnect, no alert)', async () => {
+    const w = world({ hand: true });
+    await w.takeOffline();
+    secondDomain(w, 'manual_live');
+    for (let i = 0; i < 3; i++) await w.sweep();
+    expect(w.notifySupport).not.toHaveBeenCalled();
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-conflict');
+  });
 });

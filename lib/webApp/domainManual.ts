@@ -19,7 +19,7 @@ import {
   PAYER_REFRESH_MS, WEB_REFUND_REASONS, type DomainFlowDeps, type DomainStatusBody,
 } from '../ios/domainFlow.js';
 import {
-  ENDED_MAIL_SENT, KEPT_ENDED, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
+  ENDED_MAIL_SENT, KEPT_ENDED, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_CONFLICT, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
   handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow,
 } from '../ios/domainsRepo.js';
@@ -752,6 +752,37 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
     }
     return 'skipped';
   }
+  // The site has another domain by now (one sold while this one was not paid; it holds the site's one domain slot): never put this one
+  // back on it. Support is told once; nothing is tried while that one holds the site (no Vercel write, no republish, no 24 hour alert),
+  // and a name an earlier attempt left on the project comes off. Once the site has no other domain, a paid, published one is put back.
+  const siteTaken = async (holder: DomainRow): Promise<'skipped' | 'waiting'> => {
+    const held = await repo.acquireLease(key, now(), ACTION_LEASE_MS);
+    if (!held) return 'waiting';
+    try {
+      const cur = (await repo.get(key)) ?? row;
+      if (cur.state !== 'detached' || cur.failure_reason !== OWNER_REPUBLISHED) return 'skipped'; // taken offline again, or moved meanwhile
+      try { await offProject(); } catch (e) { console.error(`[domains/manual] ${key}: taking the name off a site with another domain failed (retried next sweep):`, errMsg(e)); }
+      await alertOnce(cur, RECONNECT_CONFLICT, `Domain not reconnected, the site has another domain: ${cur.domain}`,
+        `The owner published the site again after taking it offline, but the site already has another custom domain, ${holder.domain} (state: ${holder.state}), so ${cur.domain} was not put back on it. ${cur.domain} is still paid, so the customer now pays for two domains. The domain screen shows only ${holder.domain}, so the barber cannot turn off the renewal of ${cur.domain} there. Ask the customer which one to keep, then cancel the other subscription in Stripe. The sweep does not try ${cur.domain} again while the site has another domain; once that one is ended and off the site, ${cur.domain} is put back by itself while it is still paid.\n\nDomain: ${cur.domain}\nSite: ${cur.site_slug}\nVercel project: ${project}\nSubscription: ${subOf(cur)}\nOther domain: ${holder.domain}\nOther subscription: ${subOf(holder)}`,
+        { repo, now, notifySupport: env.notifySupport ?? env.flow.notifySupport });
+    } catch (e) {
+      console.error(`[domains/manual] ${key}: settling a reconnect on a site with another domain failed (retried next sweep):`, errMsg(e));
+    } finally {
+      await repo.releaseLease(key, held).catch((e) => console.error(`[domains/manual] ${key}: releasing the lease failed:`, errMsg(e)));
+    }
+    return 'skipped';
+  };
+  try {
+    const holder = await repo.holdingSite(row.site_slug);
+    if (holder && holder.original_transaction_id !== key) return await siteTaken(holder);
+    // Another kept domain of the site, bought after this one, is being put back too (both still paid): the newer one goes first, as on
+    // the machine path ("newer wins"); this one then meets it above.
+    if ((await repo.forSite(row.site_slug)).some((o) => o.original_transaction_id !== key && o.failure_reason === OWNER_REPUBLISHED
+      && isKeptStripeRow(o) && rowStillPaid(o, now()) && o.created_at > row.created_at)) return 'waiting';
+  } catch (e) {
+    console.error(`[domains/manual] ${key}: reading the site's other domains failed (retried next sweep):`, errMsg(e));
+    return 'waiting';
+  }
   if (!m.siteLive) return 'skipped';
   let why = '';
   const stuck = async () => {
@@ -825,6 +856,7 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
     // Connected again and paid (checked above): an earlier end it got over (an unpaid subscription paid again) is not this one's end.
     delete marks[KEPT_ENDED];
     delete marks[ENDED_MAIL_SENT];
+    delete marks[RECONNECT_CONFLICT]; // back on its site: a later site with another domain is told again
     const at = iso(now());
     const moved = await repo.update(key, ['detached'], { state: 'manual_live', failure_reason: null, linked_at: at, dns_ready_at: at, detached_at: null, last_error: null, alerts_sent: marks });
     if (!moved) { why = 'the row moved during the reconnect'; return 'waiting'; }
