@@ -910,6 +910,25 @@ describe('liveIosOverlapDeps over the wire: Supabase unreachable around the clai
       expect(customerMails(fw.outbox)).toHaveLength(1);
       expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
     });
+
+    it(`${name}: a 409 under another name ("concurrent_idempotent_requests") is not a send: released, no owner alert, the next run sends once`, async () => {
+      wire(); env({ OVERLAP_EMAIL_V2: '1' });
+      const w = world(); const fw = fakeWorld(w, USERS); let busy = true;
+      const o = outage(fw, { sbDown: () => false, resend: (_k, body) => (body.to[0] === 'sam@example.com' && busy
+        ? new Response(JSON.stringify({ name: 'concurrent_idempotent_requests', message: 'an earlier request with this key is in progress' }), { status: 409 })
+        : undefined) });
+      const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r1.mailFailed).toEqual(['sub_1']); expect(r1.notified).toEqual([]);
+      expect(w.web_app_entitlements[0].ios_overlap_notified_at).toBeNull();
+      expect(fw.outbox).toEqual([]);
+      busy = false;
+      const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r2.notified).toEqual(['sub_1']); expect(r2.mailFailed).toEqual([]);
+      expect(customerMails(fw.outbox)).toEqual([letterMail()]);
+      expect(o.sent.filter((s) => s.to === 'sam@example.com').map((s) => s.key)).toEqual([`ios-overlap-v2-${letter}-sub_1`]);
+      expect(ownerSubjects(fw.outbox)).toHaveLength(1);
+      expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
+    });
   }
 
   it('switch OFF: today\'s order (the old letter reads the contact after the claim), a fresh random Idempotency-Key, and the Apple account never read', async () => {
@@ -938,6 +957,14 @@ describe('liveIosOverlapDeps over the wire: Supabase unreachable around the clai
     expect(fw.outbox).toEqual([{ from: m.from, to: ['other@example.com'], subject: m.subject, html: m.html, text: m.text, reply_to: m.replyTo }]);
     expect(await liveIosOverlapDeps('live').mailCustomer(row, { byHolder: false, overlapV2: 'apple-holder', contact: { email: null, firstName: null } })).toBe(false);
     expect(fw.outbox).toHaveLength(1);
+    // Without a letter the contact is ignored: today's read (the account's own sign-in email) and today's old letter, to that address.
+    expect(fw.calls.some(authCall)).toBe(false);
+    expect(await liveIosOverlapDeps('live').mailCustomer(row, { byHolder: false, contact: { email: 'other@example.com', firstName: 'Al' } })).toBe(true);
+    expect(fw.calls.some(authCall)).toBe(true);
+    expect(fw.outbox).toHaveLength(2);
+    expect(fw.outbox[1].to).toEqual(['sam@example.com']);
+    expect(fw.outbox[1].subject).toBe(iosOverlapEmail({ email: 'sam@example.com', firstName: 'Sam', siteUrl: null, tier: 'bookings' }).subject);
+    expect(fw.outbox.filter((x) => x.to[0] === 'other@example.com')).toHaveLength(1);
   });
   it('customerContact reads the account\'s contact (contactFor)', async () => {
     wire(); fakeWorld({}, USERS);
