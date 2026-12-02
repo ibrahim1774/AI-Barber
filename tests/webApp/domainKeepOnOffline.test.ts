@@ -1737,14 +1737,39 @@ describe('H22 review round 4: a kept hand-set-up domain paid again after the sit
     expect(w.notifySupport.mock.calls[0][1]).not.toMatch(/—/);
   });
 
-  it('switch off: unchanged (the conflict check never runs: no reconnect, no alert)', async () => {
+  it('switch off: unchanged (the conflict check never runs, even for a row a switch-on publish lifted: no conflict alert, no marker)', async () => {
     const w = world({ hand: true });
     await w.takeOffline();
+    await w.repo.update(KEY, null, { failure_reason: OWNER_REPUBLISHED }); // what a publish with the switch on leaves
     secondDomain(w, 'manual_live');
     for (let i = 0; i < 3; i++) await w.sweep();
-    expect(w.notifySupport).not.toHaveBeenCalled();
+    expect(supportSubjects(w)).not.toContain(TAKEN_SUBJECT);
     expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-conflict');
   });
+});
+
+describe('H22 review round 4: "newer wins" waits only for a newer domain that is being put back and still paid', () => {
+  for (const [label, other] of [
+    ['a newer kept domain whose paid period is over', { failure_reason: OWNER_REPUBLISHED, paid_until: iso(T0 - DAY) }],
+    ['a newer kept domain that is not being put back (still marked owner-removed)', { failure_reason: OWNER_REMOVED, paid_until: iso(T0 + 300 * DAY) }],
+  ] as const) {
+    it(`switch on: ${label} does not hold A back: A is put back`, async () => {
+      keepOn();
+      const w = world({ hand: true });
+      await w.takeOffline();
+      w.subs.sub_n2 = { ...mkSub(), id: 'sub_n2' };
+      w.repo.rows.set('stripe:sub_n2', blankRow({
+        original_transaction_id: 'stripe:sub_n2', source: 'stripe', site_slug: SLUG, domain: 'newcuts.com', state: 'detached', vercel_bought_at: null,
+        linked_at: iso(T0 - 5 * DAY), detached_at: iso(T0), auto_renew: false, payer_checked_at: iso(T0),
+        alerts_sent: { 'manual-origin': iso(T0 - 10 * DAY) }, created_at: iso(T0 - 10 * DAY), updated_at: iso(T0), ...other,
+      }));
+      await w.repo.update(KEY, null, { failure_reason: OWNER_REPUBLISHED }); // A only: the owner published
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null });
+      expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+      expect(w.notifySupport).not.toHaveBeenCalled();
+    });
+  }
 });
 
 describe('H56 review round 4: the reconnect itself drops an ended mark written meanwhile', () => {
