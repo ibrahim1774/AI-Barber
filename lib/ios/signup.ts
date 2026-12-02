@@ -3,6 +3,10 @@
 // already confirmed through the Supabase admin API (service role, server only), then the app signs in
 // with email + password. Nothing in the dashboard auth settings is touched: the project is shared with
 // the web app, whose own sign-up still sends its confirmation mail.
+// - H27: the account is also marked app_metadata.email_proven = false (api/ios/signup.ts, lib/emailProof.ts). With
+//   EMAIL_PROOF_FOR_CLAIM=1 it cannot claim anything by email (a legacy site waiting for that checkout email, the
+//   admin's set-web-owner and grant-free) until the address is proven. The Apple purchase link is by account id and
+//   never reads the mark.
 //
 // - name / phone go to user_metadata ({ full_name, name, phone }), the same keys the web sign-up
 //   writes, so api/sync-auth-phone.ts and the admin dashboard read them unchanged.

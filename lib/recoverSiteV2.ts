@@ -30,6 +30,7 @@ import { FUNNEL_SITE_IDS } from './checkoutGuard.js';
 import { bearerOf, type DeployUser } from './deployAuth.js';
 import { isReservedSlug } from './ios/reservedSlugs.js';
 import { normEmail } from './siteOwners.js';
+import { emailCountsForClaim } from './emailProof.js';
 
 export const recoverSiteV2On = (env: Record<string, string | undefined> = process.env): boolean => env.RECOVER_SITE_V2 === '1';
 
@@ -100,6 +101,7 @@ export async function emailLookupRefusal(authorization: unknown, email: unknown,
   }
   if (!user) return SIGN_IN_FIRST;
   const want = normEmail(email);
-  if (!want || user.emailConfirmed !== true || normEmail(user.email) !== want) return WRONG_EMAIL;
+  // H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address is refused too.
+  if (!want || !emailCountsForClaim(user) || normEmail(user.email) !== want) return WRONG_EMAIL;
   return null;
 }

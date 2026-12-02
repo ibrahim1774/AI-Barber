@@ -44,6 +44,7 @@ import { supabasePurchases, type PurchaseRow } from './ios/purchases.js';
 import { withTimeout } from './ios/timeout.js';
 import { normEmail, supabaseSiteOwners, webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
 import { isPayFirstPlan } from './payFirst.js';
+import { emailProvenOf } from './emailProof.js';
 
 export const CHECKOUT_PROOF_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -53,6 +54,8 @@ export interface DeployUser {
   email: string | null;
   /** auth.users.email_confirmed_at is set (owner-list email claims need it). */
   emailConfirmed?: boolean;
+  /** H27: false only for an account the server created without proof of the address that has not proven it since (lib/emailProof.ts). */
+  emailProven?: boolean;
 }
 
 export interface CheckoutProof {
@@ -433,7 +436,7 @@ export function liveDeployAuthDeps(): DeployAuthDeps {
         throw new Error(`auth.getUser failed: ${error.message}`);
       }
       return data?.user
-        ? { id: data.user.id, email: data.user.email?.toLowerCase() ?? null, emailConfirmed: !!data.user.email_confirmed_at }
+        ? { id: data.user.id, email: data.user.email?.toLowerCase() ?? null, emailConfirmed: !!data.user.email_confirmed_at, emailProven: emailProvenOf(data.user as any) }
         : null;
     },
     findBySlug: (slug) => (repo ??= supabasePurchases(db())).findBySlug(slug),

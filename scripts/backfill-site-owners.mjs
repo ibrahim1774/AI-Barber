@@ -32,6 +32,7 @@ const since = opt('--since') ? Math.floor(Date.parse(opt('--since')) / 1000) : n
 register();
 const { planBackfill, toBackfillSession } = await import('../lib/siteOwnersBackfill.ts');
 const { supabaseSiteOwners } = await import('../lib/siteOwners.ts');
+const { emailProvenOf } = await import('../lib/emailProof.ts');
 const { createClient } = await import('@supabase/supabase-js');
 
 const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -63,7 +64,8 @@ const accountByEmail = new Map();
 for (let page = 1; page <= 100; page++) {
   const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 });
   if (error) { console.error(`listUsers failed: ${error.message}`); process.exit(1); }
-  for (const u of data.users) if (u.email) accountByEmail.set(u.email.toLowerCase(), { id: u.id, emailConfirmed: !!u.email_confirmed_at });
+  // emailProven (H27): with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address is not made the owner.
+  for (const u of data.users) if (u.email) accountByEmail.set(u.email.toLowerCase(), { id: u.id, emailConfirmed: !!u.email_confirmed_at, emailProven: emailProvenOf(u) });
   if (data.users.length < 1000) break;
 }
 const owned = new Set();

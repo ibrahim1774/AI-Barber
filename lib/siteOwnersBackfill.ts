@@ -18,6 +18,7 @@
 //   an unconfirmed account may be someone who pre-registered the buyer's address.
 import { slugify } from './publishSite.js';
 import { normEmail, type SiteOwnerRow } from './siteOwners.js';
+import { emailCountsForClaim } from './emailProof.js';
 
 export interface BackfillSession {
   id: string;
@@ -31,7 +32,8 @@ export interface BackfillSession {
   created: number;
 }
 
-export interface BackfillAccount { id: string; emailConfirmed: boolean }
+/** emailProven (H27): false for an account the server created without proof of the address (lib/emailProof.ts emailProvenOf). */
+export interface BackfillAccount { id: string; emailConfirmed: boolean; emailProven?: boolean }
 
 export interface BackfillPlan {
   insert: SiteOwnerRow[];
@@ -79,11 +81,13 @@ export function planBackfill(
       continue;
     }
     const first = list[0];
+    // H27: with EMAIL_PROOF_FOR_CLAIM=1 an unproven server-made account is treated like an unconfirmed one.
+    const owns = !!account && emailCountsForClaim(account);
     plan.insert.push({
       slug,
-      user_id: account?.emailConfirmed ? account.id : null,
-      claim_email: account?.emailConfirmed ? null : email,
-      owner_email: account?.emailConfirmed ? email : null,
+      user_id: owns ? account!.id : null,
+      claim_email: owns ? null : email,
+      owner_email: owns ? email : null,
       source: 'backfill',
       checkout_session_id: first.id,
     });

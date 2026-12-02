@@ -4,6 +4,7 @@
 // Revoke only changes the group. It does not take a published site offline and does not touch site_owners.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findUserByEmail, normEmail } from '../siteOwners.js';
+import { emailProofMissing } from '../emailProof.js';
 import { accountKindReading, liveKindDeps } from '../account/kind.js';
 import { keyMode } from '../webApp/stripeCore.js';
 import { appStoreStateOf } from '../webApp/appStoreGuard.js';
@@ -13,7 +14,7 @@ export interface FreeGrantDeps {
   /** The Stripe mode of this deployment's key ('live' = Production), or null when missing / unknown. */
   mode(): 'live' | 'test' | null;
   /** The auth account with this email, or null. */
-  userByEmail(email: string): Promise<{ id: string; email: string; emailConfirmed: boolean } | null>;
+  userByEmail(email: string): Promise<{ id: string; email: string; emailConfirmed: boolean; emailProven?: boolean } | null>;
   /** Production kind reading: does the account hold an Apple address (same rule as assignGroup)? Throws on a lookup error. */
   holdsAppleAddress(uid: string): Promise<boolean>;
   /** Production kind reading: does the account pay a card plan (an entitled web_app_entitlements row)? */
@@ -29,7 +30,7 @@ export interface FreeGrantDeps {
 
 export interface FreeGrantView {
   ok: boolean;
-  error?: 'bad-request' | 'not-found' | 'unconfirmed' | 'apple-address' | 'apple-account' | 'has-paid-plan' | 'has-price-group' | 'not-free' | 'not-production';
+  error?: 'bad-request' | 'not-found' | 'unconfirmed' | 'unproven' | 'apple-address' | 'apple-account' | 'has-paid-plan' | 'has-price-group' | 'not-free' | 'not-production';
   detail?: string;
   userId?: string;
   email?: string;
@@ -44,6 +45,8 @@ export async function setFreeGroup(action: 'grant-free' | 'revoke-free', email: 
   const user = await deps.userByEmail(e);
   if (!user) return { ok: false, error: 'not-found', detail: 'no account with that email' };
   if (!user.emailConfirmed) return { ok: false, error: 'unconfirmed', detail: 'that account has not confirmed its email' };
+  // H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address (lib/emailProof.ts) is not granted by email (revoke still works).
+  if (action === 'grant-free' && emailProofMissing(user)) return { ok: false, error: 'unproven', detail: 'that account was made without proof of its email: it can get Free once it proves the email (Google sign-in with that address)' };
   const group = action === 'grant-free' ? 'free' : 'base';
   const previous = await deps.readGroup(user.id);
   if (action === 'revoke-free') {

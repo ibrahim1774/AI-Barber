@@ -12,8 +12,12 @@
 // row, but only with a CONFIRMED email that equals the checkout email exactly (case-insensitive).
 // RISK: with Supabase "Confirm email" off, email_confirmed_at is set at sign-up, so whoever
 // registers the buyer's address first could claim the site. Turn "Confirm email" on.
+// H27: accounts the server creates confirmed (/api/ios/signup) are marked
+// app_metadata.email_proven=false; with EMAIL_PROOF_FOR_CLAIM=1 they never claim by email until
+// the address is proven (lib/emailProof.ts emailCountsForClaim).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { slugify } from './publishSite.js';
+import { emailCountsForClaim, emailProofMissing, emailProvenOf } from './emailProof.js';
 
 export type OwnerSource = 'checkout' | 'admin' | 'backfill';
 
@@ -35,6 +39,8 @@ export interface OwnerUser {
   email: string | null;
   /** auth.users.email_confirmed_at is set. */
   emailConfirmed?: boolean;
+  /** H27: false only for an account the server created without proof of the address that has not proven it since (lib/emailProof.ts). */
+  emailProven?: boolean;
 }
 
 export interface SiteOwnerStore {
@@ -56,9 +62,9 @@ export const normEmail = (e: unknown): string | null => {
   return v && v.length <= 320 && /^[^\s@]+@[^\s@]+$/.test(v) ? v : null;
 };
 
-/** The caller may claim by email: confirmed, and exactly the stored claim email. */
+/** The caller may claim by email: confirmed (and, with EMAIL_PROOF_FOR_CLAIM=1, not an unproven server-made account), and exactly the stored claim email. */
 export const canClaim = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, user: OwnerUser): boolean =>
-  !row.user_id && !!row.claim_email && user.emailConfirmed === true && normEmail(user.email) === row.claim_email;
+  !row.user_id && !!row.claim_email && emailCountsForClaim(user) && normEmail(user.email) === row.claim_email;
 
 export type OwnerVerdict =
   /** The caller owns it (an owner row with their id, or they just claimed it by email). */
@@ -105,7 +111,7 @@ export async function recordCheckoutOwner(
   if (!s) return null;
   const email = normEmail(input.checkoutEmail);
   const u = input.user;
-  const userMatches = !!u && u.emailConfirmed === true && !!email && normEmail(u.email) === email;
+  const userMatches = !!u && emailCountsForClaim(u) && !!email && normEmail(u.email) === email;
   const row: SiteOwnerRow = {
     slug: s,
     user_id: userMatches ? u!.id : null,
@@ -246,7 +252,7 @@ export interface WebOwnerAdminDeps {
   /** Is this slug an iOS app site (ios_purchases.site_slug)? Their owner is not kept here. */
   isAppSlug(slug: string): Promise<boolean>;
   /** The Supabase account with this email, or null. */
-  userByEmail(email: string): Promise<{ id: string; email: string; emailConfirmed: boolean } | null>;
+  userByEmail(email: string): Promise<{ id: string; email: string; emailConfirmed: boolean; emailProven?: boolean } | null>;
   /** The account's email, or null. */
   emailOf(userId: string): Promise<string | null>;
   audit?(e: { action: 'set-web-owner'; slug: string; by?: string; userId: string | null; claimEmail: string | null; previous: SiteOwnerRow | null }): Promise<void>;
@@ -290,8 +296,9 @@ export async function setWebOwner(slug: unknown, email: unknown, deps: WebOwnerA
   const found = await deps.userByEmail(e);
   // Review fix round 1 (finding 4): only a CONFIRMED account owns at once. An unconfirmed one may
   // be a squatter who pre-registered the barber's address: store the email to be claimed at a
-  // confirmed sign-in instead, like the backfill.
-  const user = found?.emailConfirmed ? found : null;
+  // confirmed sign-in instead, like the backfill. H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the
+  // server created without proof of the address is treated the same until it proves it.
+  const user = found && emailCountsForClaim(found) ? found : null;
   const row: SiteOwnerRow = {
     slug: s, user_id: user?.id ?? null, claim_email: user ? null : e, owner_email: user ? e : null, source: 'admin', checkout_session_id: null,
     claimed_at: user ? new Date(deps.now()).toISOString() : null,
@@ -299,21 +306,23 @@ export async function setWebOwner(slug: unknown, email: unknown, deps: WebOwnerA
   await deps.store.upsert(row);
   await deps.audit?.({ action: 'set-web-owner', slug: s, by, userId: row.user_id, claimEmail: row.claim_email, previous })
     .catch((err: any) => console.warn('[SiteOwners] audit write failed (ignored):', err?.message || err));
-  console.log(`[SiteOwners] ${s}: owner set by ${by || 'admin'} (${user ? 'existing account' : found ? 'unconfirmed account: email to claim' : 'email to claim'})`);
+  const unproven = !user && emailProofMissing(found);
+  console.log(`[SiteOwners] ${s}: owner set by ${by || 'admin'} (${user ? 'existing account' : unproven ? 'account without proof of its email: email to claim' : found ? 'unconfirmed account: email to claim' : 'email to claim'})`);
   const view = await getWebOwner(s, deps);
+  if (unproven) return { ...view, detail: 'that account was made without proof of its email: it owns the site once it proves the email (Google sign-in with that address)' };
   return found && !user ? { ...view, detail: 'that account has not confirmed its email: it owns the site once it signs in with the email confirmed' } : view;
 }
 
 /** auth.users by email (service role), paging listUsers. */
-export async function findUserByEmail(client: SupabaseClient, email: string): Promise<{ id: string; email: string; emailConfirmed: boolean } | null> {
+export async function findUserByEmail(client: SupabaseClient, email: string): Promise<{ id: string; email: string; emailConfirmed: boolean; emailProven: boolean } | null> {
   const want = normEmail(email);
   if (!want) return null;
   for (let page = 1; page <= 100; page++) {
     const { data, error } = await client.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error(`auth listUsers failed: ${error.message}`);
-    const users = ((data as any)?.users ?? []) as { id: string; email?: string | null; email_confirmed_at?: string | null }[];
+    const users = ((data as any)?.users ?? []) as { id: string; email?: string | null; email_confirmed_at?: string | null; app_metadata?: Record<string, unknown> | null; identities?: any[] | null }[];
     const u = users.find((x) => normEmail(x.email) === want);
-    if (u) return { id: u.id, email: want, emailConfirmed: !!u.email_confirmed_at };
+    if (u) return { id: u.id, email: want, emailConfirmed: !!u.email_confirmed_at, emailProven: emailProvenOf(u) };
     if (users.length < 1000) break;
   }
   return null;

@@ -124,7 +124,8 @@ describe('liveSignupDeps (Supabase admin mapping)', () => {
     const d = liveSignupDeps();
     const u = { email: 'a@b.co', password: 'pw123456', metadata: { full_name: 'A', name: 'A', phone: '5550100' } };
     expect(await d.createUser(u)).toEqual({ exists: false });
-    expect(createUser).toHaveBeenCalledWith({ email: 'a@b.co', password: 'pw123456', email_confirm: true, user_metadata: u.metadata });
+    // H27: the account is also marked as not proven (app_metadata, server-only); nothing else changed.
+    expect(createUser).toHaveBeenCalledWith({ email: 'a@b.co', password: 'pw123456', email_confirm: true, user_metadata: u.metadata, app_metadata: { email_proven: false } });
     createUser.mockResolvedValueOnce({ data: null, error: { code: 'email_exists', status: 422, message: 'A user with this email address has already been registered' } });
     expect(await d.createUser(u)).toEqual({ exists: true });
     createUser.mockResolvedValueOnce({ data: null, error: { status: 500, message: 'db' } });
