@@ -6,7 +6,7 @@
 import { isInternalTestEmail, liveSignupNudgeDeps, resendWhy, type AdminUser } from '../webApp/signupNudges.js';
 import { sbRest } from '../webApp/webAppServer.js';
 import { sendMail, type Mail } from '../webApp/emails.js';
-import { isSuppressed } from '../webApp/suppressions.js';
+import { isBounced, isSuppressed, moneyMailBounceOnlyOn } from '../webApp/suppressions.js';
 import { isLapsed } from './lapse.js';
 import { iosBillingEmail, iosEmailOn, iosNotLiveEmail, iosWelcomeEmail, type BillingKind } from './emails.js';
 
@@ -50,6 +50,8 @@ export interface IosEmailDeps {
   /** The account has any purchase with a live (published, not removed) site. */
   hasPublishedSite(userId: string): Promise<boolean>;
   isSuppressed(email: string): Promise<boolean>;
+  /** MONEY_MAIL_BOUNCE_ONLY=1 only, for the billing letter: the address hard-bounced. Absent: isSuppressed is read, as with the switch off. */
+  isBounced?(email: string): Promise<boolean>;
   /** The address to show for a slug. */
   siteUrl(slug: string): Promise<string>;
   send(to: string, mail: Mail, idempotencyKey: string): Promise<string>;
@@ -217,7 +219,8 @@ export async function onSubscriptionNotice(deps: IosEmailDeps, n: SubscriptionNo
     const user = await deps.adminUser(p.user_id);
     const email = user?.email?.trim();
     if (!user || !email) return 'no_user';
-    if (isInternalTestEmail(email) || (await deps.isSuppressed(email))) return 'suppressed';
+    // A money letter: with MONEY_MAIL_BOUNCE_ONLY=1 only a hard bounce stops it (a reminder opt-out or complaint does not). Off: any row on the list, as before.
+    if (isInternalTestEmail(email) || (await (moneyMailBounceOnlyOn(deps.env) && deps.isBounced ? deps.isBounced(email) : deps.isSuppressed(email)))) return 'suppressed';
     if (!(await deps.claimBilling(key, p.user_id))) return 'duplicate';
     claimed = true;
     const mail = iosBillingEmail(key.kind, { firstName: firstNameOf(user.name), graceKept: n.subtype === 'GRACE_PERIOD' });
@@ -286,6 +289,7 @@ export function liveIosEmailDeps(rest0: typeof sbRest = sbRest, env: Record<stri
     async purchase(otid) { return (await rest(`ios_purchases?original_transaction_id=eq.${enc(otid)}&select=${PCOLS}&limit=1`))?.[0] ?? null; },
     async hasPublishedSite(uid) { return ((await rest(`ios_purchases?user_id=eq.${enc(uid)}&published_at=not.is.null&removed_at=is.null&select=original_transaction_id&limit=1`)) ?? []).length > 0; },
     isSuppressed: (email) => isSuppressed(email, rest),
+    isBounced: (email) => isBounced(email, rest),
     async siteUrl(slug) { return (await import('./siteUrlFor.js')).stampedSiteUrl(slug); },
     send: (to, mail, key) => (t ? deadline(sendMail(to, mail, fetchT, key), t * 2 + 1500, 'resend send') : sendMail(to, mail, fetchT, key)),
     async claimBilling(k, userId) {
