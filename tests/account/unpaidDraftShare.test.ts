@@ -24,7 +24,8 @@ const rowMatches = vi.hoisted(() => (row: any, path: string): boolean => {
 });
 vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
   ...(await orig<typeof import('../../lib/webApp/webAppServer.js')>()),
-  webAppCors: () => false, webAppCheckoutOn: () => true, webAppEntitlementsOn: () => true,
+  // webAppCheckoutOn is the real one (WEB_APP_CHECKOUT === '1'; BASE_ENV sets it), so a test can turn the draft route off.
+  webAppCors: () => false, webAppEntitlementsOn: () => true,
   callerFrom: async () => ({ id: db.uid, email: 'o@example.com' }),
   stripeCall: async () => { throw new Error('Stripe must not be called'); },
   sbRest: async (path: string, init: any = {}) => {
@@ -67,6 +68,9 @@ import { checkTie, mayTakePurchase, type MayTakeDeps } from '../../lib/account/m
 import type { GuardMode } from '../../lib/account/sites.js';
 import type { VerifiedTx } from '../../lib/ios/appleVerify.js';
 import { enrollSignups, sweepSignupNudges, HOUR, type NudgeRow, type SignupNudgeDeps } from '../../lib/webApp/signupNudges.js';
+import { draftRouteOn, unpaidDraftAllowed } from '../../lib/account/siteMode.js';
+import { reliabilityOn } from '../../lib/webApp/reliability.js';
+import { webAppCheckoutOn } from '../../lib/webApp/webAppServer.js';
 import { fakePurchasesDb } from '../ios/fakePurchasesDb.js';
 import { fakeSites } from './fakes/sites.js';
 
@@ -257,8 +261,55 @@ for (const guard of ['alert', '1']) {
       expect(writes()).toEqual([]);
       expect(unpaidReads()).toEqual([]);
     });
+
+    // The share runs on the draft route, which answers 404 not_found before anything else unless WEB_APP_CHECKOUT and WEB_APP_RELIABILITY are
+    // both '1' (api/web-app/draft.ts). With either off the plan answer must not offer a share the route cannot serve.
+    it('the draft engine off (WEB_APP_CHECKOUT or WEB_APP_RELIABILITY not 1): the plan answer leaves unpaidWebDraft out and reads nothing; the draft route is today\'s 404', async () => {
+      const off: [string, string][] = [['WEB_APP_RELIABILITY', ''], ['WEB_APP_RELIABILITY', '0'], ['WEB_APP_RELIABILITY', 'true'], ['WEB_APP_CHECKOUT', ''], ['WEB_APP_CHECKOUT', 'true']];
+      for (const [name, value] of off) {
+        const why = `${name}=${JSON.stringify(value)}`;
+        stub({ ...BASE_ENV, ONE_SITE_GUARD: guard, [name]: value });
+        Object.assign(db, { calls: [], draft: webDraft(), kindCalls: 0, planDeps: planDeps() });
+        const plan = await call(planHandler, 'GET', HDR);
+        expect([plan.code, plan.body.capabilities], why).toEqual([200, { memberProfile: true, siteMode: 'device' }]);
+        expect(db.calls, why).toEqual([]);
+        const g = await draft('GET', HDR);
+        const p = await draft('PUT', HDR, put());
+        expect([g.code, g.body, p.code, p.body], why).toEqual([404, { error: 'not_found' }, 404, { error: 'not_found' }]);
+        expect(db.calls, why).toEqual([]);
+        expect(db.kindCalls, why).toBe(0);
+        // The gate itself, reading the same env object as the switch.
+        const ok = { kind: async () => 'neither' as const, hasDraft: async () => true, hasApplePurchase: async () => false, hasSiteOwner: async () => false };
+        stub({ ...BASE_ENV, ONE_SITE_GUARD: guard });
+        expect(await unpaidDraftAllowed({ headers: HDR }, 'u1', { ...ok, env: { ...BASE_ENV, [name]: value } }), why).toBe(false);
+        expect(await unpaidDraftAllowed({ headers: HDR }, 'u1', { ...ok, env: { ...BASE_ENV } }), why).toBe(true);
+      }
+      // Control: both on, the same account is offered the share and the draft route serves it. WEB_APP_ENTITLEMENTS is not one of the draft
+      // route's switches (account mode needs it, the share does not): with it off the share is still offered and served.
+      for (const entitlements of ['1', '']) {
+        const why = `WEB_APP_ENTITLEMENTS=${JSON.stringify(entitlements)}`;
+        const env = { ...BASE_ENV, ONE_SITE_GUARD: guard, WEB_APP_ENTITLEMENTS: entitlements };
+        stub(env);
+        Object.assign(db, { calls: [], draft: webDraft(), planDeps: planDeps() });
+        expect((await call(planHandler, 'GET', HDR)).body.capabilities, why).toEqual({ memberProfile: true, siteMode: 'device', unpaidWebDraft: true });
+        expect((await draft('GET', HDR)).code, why).toBe(200);
+        expect(await unpaidDraftAllowed({ headers: HDR }, 'u1', { kind: async () => 'neither', hasDraft: async () => true, hasApplePurchase: async () => false, hasSiteOwner: async () => false, env }), why).toBe(true);
+      }
+    });
   });
 }
+
+it('the share\'s engine check is the draft route\'s own 404 test: draftRouteOn(env) === webAppCheckoutOn() && reliabilityOn() for every value', () => {
+  const values = ['1', '', '0', 'true', ' 1', 'yes', undefined];
+  for (const checkout of values) {
+    for (const reliability of values) {
+      vi.unstubAllEnvs();
+      vi.stubEnv('WEB_APP_CHECKOUT', checkout as any); vi.stubEnv('WEB_APP_RELIABILITY', reliability as any);
+      expect(draftRouteOn(), `${checkout} ${reliability}`).toBe(webAppCheckoutOn() && reliabilityOn());
+      expect(draftRouteOn({ WEB_APP_CHECKOUT: checkout, WEB_APP_RELIABILITY: reliability }), `${checkout} ${reliability}`).toBe(webAppCheckoutOn() && reliabilityOn());
+    }
+  }
+});
 
 // ---------- GET /api/shop/plan ----------
 const planOf = (kind: string, siteMode = 'device') => ({ kind, siteMode, source: null, status: null, site: null, legacy: false, holderPurchaseEnded: false, tier: null, active: false, paymentProblem: false, appleGrace: false, appleRetry: false, test: false, webSite: null, appleAlsoPaysCard: false }) as any;

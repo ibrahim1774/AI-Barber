@@ -84,7 +84,7 @@ export interface PlanDeps {
   tie?: TieCheck;
   /**
    * UNPAID_DRAFT_SHARE: wired by api/shop/plan.ts ONLY for a native caller (X-PB-Build) with the switch on (lib/account/siteMode.ts unpaidDraftAllowed,
-   * given the plan answer's kind). Asked only when ACCOUNT_PLAN_V2 gave the kind 'neither'. true adds `capabilities.unpaidWebDraft: true`. Absent: nothing read.
+   * given the plan answer's kind; false while the draft route is off). Asked only when ACCOUNT_PLAN_V2 gave the kind 'neither'. true adds `capabilities.unpaidWebDraft: true`. Absent: nothing read.
    */
   unpaidWebDraft?(userId: string): Promise<boolean>;
 }

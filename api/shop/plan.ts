@@ -9,7 +9,8 @@ import { nativeBuild, unpaidDraftAllowed, unpaidDraftShareOn } from '../../lib/a
 // POST { transactionId } -> right after a purchase or upgrade: verify with Apple (the latest
 // product), record it, link (or relink) the shop to it when Apple says it is active (409
 // purchase-in-use under setup's rules), then the GET body. Per-user write limit (429).
-// UNPAID_DRAFT_SHARE=1 and X-PB-Build: the GET may also say `capabilities.unpaidWebDraft: true` (lib/ios/planFlow.ts). Otherwise the deps are exactly livePlanDeps().
+// UNPAID_DRAFT_SHARE=1 and X-PB-Build: the GET may also say `capabilities.unpaidWebDraft: true` (lib/ios/planFlow.ts), never while the draft route is off
+// (unpaidDraftAllowed checks WEB_APP_CHECKOUT and WEB_APP_RELIABILITY first). Otherwise the deps are exactly livePlanDeps().
 const getDeps = (req: VercelRequest): PlanDeps => {
   const deps = livePlanDeps();
   if (!unpaidDraftShareOn() || !nativeBuild(req)) return deps;

@@ -69,6 +69,11 @@ export async function nativeModeGate(req: { headers?: Record<string, unknown> },
  * 'device' mode (Apple paywall and /api/ios/publish unchanged). Off: nothing below is read and every route answers exactly as before.
  */
 export const unpaidDraftShareOn = (env: Record<string, string | undefined> = process.env): boolean => env.UNPAID_DRAFT_SHARE === '1';
+/**
+ * The draft route's own on-switches, read from `env`: api/web-app/draft.ts answers 404 not_found before anything else unless webAppCheckoutOn() && reliabilityOn()
+ * (WEB_APP_CHECKOUT and WEB_APP_RELIABILITY both '1'). The share is never offered while the route that serves it is off.
+ */
+export const draftRouteOn = (env: Record<string, string | undefined> = process.env): boolean => env.WEB_APP_CHECKOUT === '1' && env.WEB_APP_RELIABILITY === '1';
 
 /** What unpaidDraftAllowed reads. Each reader throws on a lookup error (the gate then answers false). */
 export interface UnpaidDraftDeps {
@@ -105,13 +110,14 @@ const liveUnpaidDraftDeps = {
 
 /**
  * May this native caller read and write its web draft although it is not in account mode? True only when ALL hold: UNPAID_DRAFT_SHARE=1; the
- * request carries X-PB-Build; the kind is exactly 'neither'; the account has a web_app_drafts row in this Stripe mode (it started on the web: a
+ * request carries X-PB-Build; the draft route is on (draftRouteOn: WEB_APP_CHECKOUT and WEB_APP_RELIABILITY, else that route is 404 and the plan
+ * answer must not offer the share); the kind is exactly 'neither'; the account has a web_app_drafts row in this Stripe mode (it started on the web: a
  * phone-only account never gets a draft row); no ios_purchases row of any state is tied to it among the rows the DECISION kind counts (on a live
- * key Production rows only: a Sandbox row never changes a production answer); no site_owners row. The switch and the header are checked before
+ * key Production rows only: a Sandbox row never changes a production answer); no site_owners row. The switches and the header are checked before
  * anything is read. Any failed read answers false (the caller keeps today's 403).
  */
 export async function unpaidDraftAllowed(req: { headers?: Record<string, unknown> }, uid: string, deps: UnpaidDraftDeps = {}): Promise<boolean> {
-  if (!unpaidDraftShareOn(deps.env) || !nativeBuild(req)) return false;
+  if (!unpaidDraftShareOn(deps.env) || !nativeBuild(req) || !draftRouteOn(deps.env)) return false;
   try {
     if ((await (deps.kind ?? liveAccountKind)(uid)) !== 'neither') return false;
     const [draft, apple, owner] = await Promise.all([
