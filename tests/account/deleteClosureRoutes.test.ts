@@ -121,6 +121,20 @@ for (const guard of ['alert', '1']) describe(`H109 at the routes, ONE_SITE_GUARD
     }
   });
 
+  it('H136 (contract 6a, unchanged behaviour pinned): the 200 carries what the closure did on every route, and nothing when it did nothing', async () => {
+    vi.stubEnv('ACCOUNT_PLAN_V2', '1'); vi.stubEnv('WEB_APP_ENTITLEMENTS', '1');
+    for (const [name, h, header] of [['native', iosDelete, true], ['old ios', iosDelete, false], ['web', webDelete, false]] as const) {
+      reset(); Object.assign(w, { closure: { ok: true, shopPaused: true, ...DID } });
+      const r = await post(h, header);
+      expect(r.code, name).toBe(200);
+      const { outcome: _o, ...rest } = r.body;
+      expect(rest, name).toEqual({ deleted: true, ...DID });
+      reset(); Object.assign(w, { closure: { ok: true, shopPaused: true, bookingsCancelled: 0, ordersCancelled: 0, needsRefund: [], notCancelled: [] } });
+      const { outcome: _p, ...none } = (await post(h, header)).body;
+      expect(none, name).toEqual({ deleted: true });
+    }
+  });
+
   it('web route: the card plan cancel fails after the shop was closed, or the closure stopped part way: retryable AND closure', async () => {
     vi.stubEnv('WEB_APP_ENTITLEMENTS', '1');
     Object.assign(w, { card: true, webSite: true, cancelFails: true, closure: { ok: true, shopPaused: true, ...DID } });
