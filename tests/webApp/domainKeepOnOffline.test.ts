@@ -361,14 +361,15 @@ describe('H56: the app\'s take-offline outcome (domainFacts, read before the act
 
   it('switch on: true for a connected domain the machine bought (or one already kept), whatever SAFE_TAKE_OFFLINE says; false for a waiting order', async () => {
     keepOn();
-    expect(await facts([machineLive])).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
-    expect(await facts([row({ state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0) })])).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
-    expect(await facts([row({ state: 'awaiting_setup' })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false });
-    expect(await facts([row({ state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0), refunded_at: iso(T0) })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false });
+    // H57 adds domainOrderCancelled with the switch on (true only for a waiting order).
+    expect(await facts([machineLive])).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
+    expect(await facts([row({ state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0) })])).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
+    expect(await facts([row({ state: 'awaiting_setup' })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: true });
+    expect(await facts([row({ state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0), refunded_at: iso(T0) })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: false });
     vi.stubEnv('SAFE_TAKE_OFFLINE', '1');
-    expect(await facts([row({ state: 'awaiting_setup' })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false });
+    expect(await facts([row({ state: 'awaiting_setup' })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: true });
     // An App Store site: unchanged (always true when it has a domain).
-    expect(await facts([row({ state: 'live', source: 'apple', original_transaction_id: '1' })], 'apple')).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
+    expect(await facts([row({ state: 'live', source: 'apple', original_transaction_id: '1' })], 'apple')).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
   });
 });
 
@@ -523,7 +524,128 @@ describe('H22: the app\'s take-offline outcome counts a hand-set-up connected do
     keepOn();
     const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
     const r = (over: Partial<DomainRow>) => blankRow({ original_transaction_id: 'stripe:x', source: 'stripe', site_slug: SLUG, domain: DOMAIN, ...over });
-    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'manual_live', linked_at: iso(T0) })]))).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
-    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'detached', failure_reason: OWNER_REMOVED, linked_at: iso(T0) })]))).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'manual_live', linked_at: iso(T0) })]))).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'detached', failure_reason: OWNER_REMOVED, linked_at: iso(T0) })]))).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
+  });
+});
+
+describe('H57: a take offline while a domain order is still waiting to be set up', () => {
+  const SECRET = 'test-domain-secret';
+  async function orderWorld() {
+    const { DOMAIN_SESSION_APP, claimDomainSubscription, domainSig } = await import('../../lib/webDomains.js');
+    let now = T0;
+    const clock = () => now;
+    const reg = fakeRegistrar({ now: clock });
+    const repo = fakeDomainsRepo([], clock);
+    const mk = (id: string) => ({
+      id, status: 'active', livemode: true, customer: 'cus_cust0001', cancel_at_period_end: false, cancel_at: null, current_period_end: (T0 + 365 * DAY) / 1000,
+      metadata: { type: 'domain_purchase', app: DOMAIN_SESSION_APP, domain: DOMAIN, siteId: SLUG, sig: domainSig(SECRET, DOMAIN, SLUG), fulfil: 'manual' },
+      items: { data: [{ quantity: 1, price: { id: 'p', currency: 'usd', unit_amount: 3900, recurring: { interval: 'year', interval_count: 1 } } }] },
+    });
+    const subs: Record<string, any> = { sub_w1: mk('sub_w1'), sub_w2: mk('sub_w2') };
+    const getSubscription = vi.fn(async (id: string) => (subs[id] ? structuredClone(subs[id]) : null));
+    const hooks = { onDomainLinked: vi.fn(async (): Promise<unknown> => 'republished'), onDomainUnlinked: vi.fn(async () => {}) };
+    const cancelAndRefund = vi.fn(async (id: string) => { subs[id] = { ...subs[id], status: 'canceled', ended_at: Math.floor(now / 1000) }; });
+    const notifySupport = vi.fn(async () => {});
+    const flow = {
+      repo, vercel: reg.api, contact: null,
+      verifyDomain: vi.fn(async () => { throw new Error('no Apple'); }), verifySite: vi.fn(async () => { throw new Error('no Apple'); }),
+      payer: makePayer(async () => { throw new Error('no Apple'); }, getSubscription, clock),
+      sitePurchase: async () => null, hooks, now: clock, notifySupport, cancelAndRefund, probeHttps: vi.fn(async () => true),
+    } as unknown as DomainFlowDeps;
+    const fm = fakeManual({ getSubscription, isWebAppSite: vi.fn(async () => true), siteLive: vi.fn(async () => true) });
+    const env: ManualEnv = { flow, manual: fm.deps, cancelAndRefund: (id) => cancelAndRefund(id), notifySupport };
+    const claimDeps = { flow, cancelAndRefund: (id: string) => cancelAndRefund(id), notifySupport, manual: fm.deps };
+    const onOrderClosed = vi.fn(async (_r: DomainRow) => {});
+    return {
+      repo, subs, fm, flow, cancelAndRefund, onOrderClosed,
+      order: (id = 'sub_w1') => claimDomainSubscription(structuredClone(subs[id]), { domain: DOMAIN, slug: SLUG, subscriptionId: id }, false, claimDeps),
+      takeOffline: () => releaseDomainsForRemoval(SLUG, { ...flow, onOrderClosed }),
+      sweep: async () => { await sweepDomains(flow, { deadline: now + 120_000 }); await sweepManualDomains(env, now + 120_000); now += 10 * 60_000; },
+      row: (k = 'stripe:sub_w1') => w_rows(repo, k),
+    };
+  }
+  const w_rows = (repo: ReturnType<typeof fakeDomainsRepo>, k: string) => repo.rows.get(k)!;
+
+  it('the owner alert: exact words (operator mail, never the customer)', async () => {
+    const { orderClosedAlert } = await import('../../lib/ios/domainFlow.js');
+    expect(orderClosedAlert({ domain: DOMAIN, site_slug: SLUG, original_transaction_id: 'stripe:sub_w1' })).toEqual({
+      subject: `Domain order closed by take offline: ${DOMAIN}`,
+      lines: [
+        'The owner took the site offline (or deleted the account) while this paid custom domain order was still waiting to be set up.',
+        'The order is closed. The next domain sweep cancels the $39 subscription and refunds it in full, and the orders inbox gets "Domain order void". Do not buy the name.',
+        'The server sends the owner no email about this refund.',
+        `Domain: ${DOMAIN}`,
+        `Site: ${SLUG}`,
+        'Subscription: sub_w1',
+      ],
+    });
+  });
+
+  it('switch off: no alert hook call, refunded by the sweep and left detached (as before)', async () => {
+    const w = await orderWorld();
+    expect((await w.order()).status).toBe(202);
+    await w.takeOffline();
+    expect(w.onOrderClosed).not.toHaveBeenCalled();
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    expect(w.row().refunded_at).toBeTruthy();
+  });
+
+  it('switch on: the owner is alerted once when the removal closes the order (not for a connected domain, not on a repeat, a failing alert never fails it)', async () => {
+    keepOn();
+    const w = await orderWorld();
+    await w.order();
+    w.onOrderClosed.mockRejectedValueOnce(new Error('mail down'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(w.takeOffline()).resolves.toBeUndefined();
+    expect(w.onOrderClosed).toHaveBeenCalledTimes(1);
+    expect(w.onOrderClosed.mock.calls[0][0]).toMatchObject({ original_transaction_id: 'stripe:sub_w1', domain: DOMAIN, state: 'detached', failure_reason: OWNER_REMOVED });
+    await w.takeOffline();
+    expect(w.onOrderClosed).toHaveBeenCalledTimes(1);
+    const c = world({ hand: true });
+    const spy = vi.fn(async () => {});
+    await releaseDomainsForRemoval(SLUG, { ...c.flow, onOrderClosed: spy });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('switch on: a publish before the sweep never lifts the waiting order; it is refunded once, the orders inbox told, then freed: status refunded, the same name can be ordered again', async () => {
+    keepOn();
+    const w = await orderWorld();
+    await w.order();
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG); // the owner published again before the sweep ran
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    await w.sweep();
+    expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+    expect(w.fm.toOrders().filter((s) => /^Domain order void/.test(s.mail.subject))).toHaveLength(1);
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: OWNER_REMOVED, auto_renew: false });
+    expect(w.row().refunded_at).toBeTruthy();
+    expect(webStatusBody(w.row())).toMatchObject({ domain: DOMAIN, state: `failed:${OWNER_REMOVED}`, refunded: true, canRetry: false, paidUntil: null, autoRenew: false });
+    expect((await webRowFor(SLUG, { flow: { repo: w.repo } }))!.original_transaction_id).toBe('stripe:sub_w1');
+    await w.sweep(); await w.sweep();
+    expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+    // The name is free again: a new order for it is parked, not refused and refunded as taken.
+    const again = await w.order('sub_w2');
+    expect(again.status).toBe(202);
+    expect(w.row('stripe:sub_w2')).toMatchObject({ state: 'awaiting_setup', domain: DOMAIN });
+    expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+  });
+
+  it('switch on: while the orders inbox mail has not gone out the row stays detached (the branch retries), then it is freed', async () => {
+    keepOn();
+    const w = await orderWorld();
+    await w.order();
+    await w.sweep(); // order mails
+    await w.takeOffline();
+    w.fm.state.failFor.add(w.fm.deps.ordersEmail);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached' });
+    expect(w.row().refunded_at).toBeTruthy();
+    w.fm.state.failFor.clear();
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: OWNER_REMOVED });
+    expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
   });
 });

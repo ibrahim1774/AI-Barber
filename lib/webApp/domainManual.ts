@@ -918,6 +918,14 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
           const f = await factsFor(cur, env);
           if (await sendRowMailOnce(cur, 'order-void', m.ordersEmail, () => orderVoidEmail(f, null, 'owner-removed', refunded), env)) out.voids.push(cur.domain);
         }
+        // DOMAIN_KEEP_ON_OFFLINE=1 (H57): once refunded AND the orders inbox was told, free the row (failed): the name can be ordered again at
+        // once (a detached row still holds it) and the status says refunded. Before that the row stays detached, so this branch retries.
+        if (domainKeepOnOfflineOn()) {
+          const fresh = (await repo.get(cur.original_transaction_id)) ?? cur;
+          if (fresh.state === 'detached' && fresh.refunded_at && fresh.alerts_sent?.['order-void']) {
+            await repo.update(fresh.original_transaction_id, ['detached'], { state: 'failed', auto_renew: false });
+          }
+        }
       }
     } catch (e) {
       const why = e instanceof PayerFailure ? `payer ${e.code}` : errMsg(e);

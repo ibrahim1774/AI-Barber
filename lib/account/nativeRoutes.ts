@@ -74,17 +74,24 @@ export async function webSlugsOf(uid: string): Promise<string[]> {
  *    connected name bought through the server's Vercel team. Otherwise a web site's domain stays detached: there is no free way to add it again (the web only sells the name again;
  *    the app's domain claim needs App Store purchases). Facts and wording rules: docs/one-account-app-contract.md 6b.
  */
-export async function domainFacts(slugs: string[], site: 'web' | 'apple', repo: Pick<DomainsRepo, 'forSite'> = supabaseDomains()): Promise<{ domainDetached: boolean; domainReattachesOnPublish: boolean }> {
+export async function domainFacts(
+  slugs: string[], site: 'web' | 'apple', repo: Pick<DomainsRepo, 'forSite'> = supabaseDomains(),
+): Promise<{ domainDetached: boolean; domainReattachesOnPublish: boolean; domainOrderCancelled?: boolean }> {
   let has = false;
   let kept = false;
+  let waiting = false;
   for (const slug of slugs) {
     const rows = (await repo.forSite(slug)).filter((r) => r.state !== 'failed' && r.state !== 'transferred');
     if (rows.length) has = true;
     if (rows.some(keptThroughOffline)) kept = true;
+    if (rows.some((r) => r.state === 'awaiting_setup')) waiting = true;
   }
   // DOMAIN_KEEP_ON_OFFLINE=1, web site: a publish puts back exactly the domains the take offline keeps (docs 6f), whatever SAFE_TAKE_OFFLINE says.
-  const webReattaches = domainKeepOnOfflineOn() ? kept : safeTakeOfflineOn();
-  return { domainDetached: has, domainReattachesOnPublish: has && (site === 'apple' || webReattaches) };
+  const keepOn = domainKeepOnOfflineOn();
+  const webReattaches = keepOn ? kept : safeTakeOfflineOn();
+  const out = { domainDetached: has, domainReattachesOnPublish: has && (site === 'apple' || webReattaches) };
+  // H57 (switch on only; the key is absent otherwise): a paid domain order still waiting to be set up is closed by this call and refunded by the sweep.
+  return keepOn ? { ...out, domainOrderCancelled: waiting } : out;
 }
 
 /**

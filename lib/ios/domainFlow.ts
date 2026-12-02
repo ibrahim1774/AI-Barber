@@ -761,7 +761,13 @@ const REMOVAL_IN_FLIGHT: readonly DomainState[] = ['reserved', 'buying', 'ordere
  */
 export async function releaseDomainsForRemoval(
   slug: string,
-  deps: Pick<DomainFlowDeps, 'repo' | 'vercel' | 'now'>,
+  deps: Pick<DomainFlowDeps, 'repo' | 'vercel' | 'now'> & {
+    /**
+     * DOMAIN_KEEP_ON_OFFLINE=1 only: told once, right after a website domain order that was still waiting to be set up (awaiting_setup) was
+     * closed by this removal (the domain sweep then cancels and refunds it). Best effort: a failure is logged and never fails the removal.
+     */
+    onOrderClosed?(row: DomainRow): Promise<void>;
+  },
 ): Promise<void> {
   for (const listed of await deps.repo.forSite(slug)) {
     const otid = listed.original_transaction_id;
@@ -786,10 +792,29 @@ export async function releaseDomainsForRemoval(
       // No row matched: the state moved meanwhile. Throw, so the removal is retried from the fresh
       // state and detaches again; never treat it as done.
       if (!marked) throw new Error(`custom domain ${row.domain} changed state during the removal; retry the removal`);
+      // H57: a paid order still waiting to be set up is closed (and refunded by the sweep): never in silence.
+      if (domainKeepOnOfflineOn() && row.state === 'awaiting_setup' && row.source === 'stripe' && deps.onOrderClosed) {
+        await deps.onOrderClosed(marked).catch((e) => console.error(`[domains] ${row.domain}: the order-closed alert failed (the sweep's order-void mail still goes out):`, errMsg(e)));
+      }
       return true;
     });
     if (done === null) throw new Error(`custom domain ${listed.domain} is being processed (lease held); retry the removal later`);
   }
+}
+
+/** H57 (DOMAIN_KEEP_ON_OFFLINE=1): the owner alert for a waiting domain order closed by a take offline or an account delete. Pure. */
+export function orderClosedAlert(row: Pick<DomainRow, 'domain' | 'site_slug' | 'original_transaction_id'>): { subject: string; lines: string[] } {
+  return {
+    subject: `Domain order closed by take offline: ${row.domain}`,
+    lines: [
+      'The owner took the site offline (or deleted the account) while this paid custom domain order was still waiting to be set up.',
+      'The order is closed. The next domain sweep cancels the $39 subscription and refunds it in full, and the orders inbox gets "Domain order void". Do not buy the name.',
+      'The server sends the owner no email about this refund.',
+      `Domain: ${row.domain}`,
+      `Site: ${row.site_slug}`,
+      `Subscription: ${row.original_transaction_id.replace(/^stripe:/, '')}`,
+    ],
+  };
 }
 
 // ─── shared helpers ───
