@@ -38,6 +38,10 @@
 //   own-`sites`-row or existing-project rule, a paid checkout naming a live slug with no owner
 //   row is refused the same way, and a rename needs the caller to hold the old address's owner
 //   row (the new address gets the same owner before the deploy).
+//   With LEGACY_DEPLOY_REFUSE_WEB_APP=1 (H19/H73/H77, lib/legacyDeployWebApp.ts) a site made by the new
+//   web app (a web_app_sites row, or an owner row tagged 'webapp:') is refused (403 web-app-site) for
+//   everyone but the admin, and so is a rename from such an address: it publishes only through
+//   /api/web-app/publish, which checks the plan.
 //
 // Every lookup fails closed (503): an outage must not turn into an unauthenticated deploy.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -50,6 +54,7 @@ import { normEmail, supabaseSiteOwners, webOwnerDecision, type SiteOwnerStore } 
 import { isPayFirstPlan } from './payFirst.js';
 import { emailProvenOf } from './emailProof.js';
 import { legacyDeployOwnerRowsOn, OWNER_NOT_SET, ownerRowMissing, renameOwnerRow, type DeployOwnerAlert } from './legacyDeployOwner.js';
+import { isWebAppSlug, legacyDeployRefuseWebAppOn, WEB_APP_SITE } from './legacyDeployWebApp.js';
 
 export const CHECKOUT_PROOF_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -97,6 +102,11 @@ export interface DeployAuthDeps {
   projectExists(slug: string): Promise<boolean>;
   /** The web site owner list (013). Absent: the interim rule only. */
   siteOwners?: SiteOwnerStore;
+  /**
+   * Does web_app_sites have a row for this slug (any environment and state)? Read only with
+   * LEGACY_DEPLOY_REFUSE_WEB_APP=1 (lib/legacyDeployWebApp.ts). Throws on an outage. Absent: not read.
+   */
+  webAppSite?(slug: string): Promise<boolean>;
   now(): number;
   lookupTimeoutMs?: number;
 }
@@ -224,6 +234,20 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
 
   // Web slug. A paid checkout for exactly this slug (first publish, /recover replay).
   const sessionId = typeof input.checkoutSessionId === 'string' ? input.checkoutSessionId.trim() : '';
+  // H19 / H73 / H77 (LEGACY_DEPLOY_REFUSE_WEB_APP=1, lib/legacyDeployWebApp.ts): a site made by the new
+  // web app publishes only through /api/web-app/publish (plan check). Before the checkout branch, so a
+  // legacy checkout cannot let it in either. Switch off, or signed out with no session: nothing is read.
+  if ((user || sessionId) && legacyDeployRefuseWebAppOn()) {
+    try {
+      if (await isWebAppSlug(shopSlug, deps, ms)) {
+        console.warn(`[Deploy Site] ${shopSlug}: a web-app site (LEGACY_DEPLOY_REFUSE_WEB_APP); refusing ${user ? user.id : `checkout ${sessionId.slice(0, 40)}`}`);
+        return deny(403, WEB_APP_SITE);
+      }
+    } catch (e: any) {
+      console.error(`[Deploy Site] ${shopSlug}: web-app site lookup failed (refusing):`, e?.message || e);
+      return unavailable;
+    }
+  }
   if (sessionId && SESSION_ID.test(sessionId)) {
     let proof: CheckoutProof | null;
     try {
@@ -380,6 +404,11 @@ async function authorizeWebUser(
         'rename lookup',
       );
       if (oldExists && oldClaimants.length === 1 && oldClaimants[0] === user.id) {
+        // H19 (LEGACY_DEPLOY_REFUSE_WEB_APP=1): never start a new address from a web-app site's address.
+        if (legacyDeployRefuseWebAppOn() && (await isWebAppSlug(label, deps, ms))) {
+          console.warn(`[Deploy Site] ${shopSlug}: rename of ${label}, a web-app site (LEGACY_DEPLOY_REFUSE_WEB_APP); refusing ${user.id}`);
+          return deny(403, WEB_APP_SITE);
+        }
         // H76 (LEGACY_DEPLOY_OWNER_ROWS=1): the caller must also hold the old address's owner row,
         // and the new address gets the same owner before the deploy (lib/legacyDeployOwner.ts).
         if (legacyDeployOwnerRowsOn()) {
@@ -524,6 +553,12 @@ export function liveDeployAuthDeps(): DeployAuthDeps {
     storedStamp: async (slug) => (await readPendingSite(slug))?.deployedUrl || null,
     projectExists: (slug) => vercelProjectExists(slug),
     get siteOwners() { return (owners ??= supabaseSiteOwners(db())); },
+    async webAppSite(slug) {
+      // slug is web_app_sites' primary key (021): no filter on environment or state.
+      const { data, error } = await db().from('web_app_sites').select('slug').eq('slug', slug).maybeSingle();
+      if (error) throw new Error(`web_app_sites lookup failed: ${error.message}`);
+      return !!data;
+    },
     now: () => Date.now(),
   };
 }
