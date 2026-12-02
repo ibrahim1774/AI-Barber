@@ -253,7 +253,7 @@ Fail-open rule: if the kind cannot be read, the draft PUT and the domain actions
 
 ## 6f. Keeping a custom domain through a take offline (`DOMAIN_KEEP_ON_OFFLINE`)
 
-Switch `DOMAIN_KEEP_ON_OFFLINE` (read as `=== '1'`, default off). Off: every route answers exactly as in 6a and 6b, and none of the values or fields below ever appear. On: a website (card) custom domain that was connected when its owner took the site offline stays the owner's. Turn the switch on only once the web client and an App Store build that know the values below are live: a client that does not know `disconnected` shows its fallback for an unknown state (the 1.2 build's web domain screen, on the web and in the app: the support screen, "We couldn't finish setting up this name").
+Switch `DOMAIN_KEEP_ON_OFFLINE` (read as `=== '1'`, default off). Off: every route answers exactly as in 6a and 6b, and none of the values or fields below ever appear. New with the switch on: the status value `disconnected`, the fields `canReconnect`, `canTurnOffRenewal` and `renewing`, and `domainOrderCancelled` on the two take-offline answers. On: a website (card) custom domain that was connected when its owner took the site offline stays the owner's. Turn the switch on only once the web client and an App Store build that know the values below are live: a client that does not know `disconnected` shows its fallback for an unknown state (the 1.2 build's web domain screen, on the web and in the app: the support screen, "We couldn't finish setting up this name").
 
 Which domain this is about: a website domain subscription (`$39` a year, Stripe) whose name was connected to the site (set up and marked live, or bought and attached by the server's domain system) when the owner took the site offline from the browser or from the app. "Kept" below means: off the website, the subscription not refunded, its paid period not over.
 
@@ -265,7 +265,7 @@ Which domain this is about: a website domain subscription (`$39` a year, Stripe)
 - `linking` (existing value, new case): the owner published again and the domain is being put back on the website. The domain sweep (every 10 minutes) does it; then `live`.
 - `expired` (as before) once the paid period is over, or the subscription was refunded or revoked.
 - `POST /api/web-app/site` (`customDomain`) stays `null` for a disconnected domain: it has no address on the website.
-- The App Store status route (`/api/ios/domain/status`) never answers `disconnected`: it reads App Store domain subscriptions only, which are not covered here.
+- The App Store status route (`/api/ios/domain/status`) never answers `disconnected`: it reads App Store domain subscriptions only (their own change is the last part of this section).
 
 **Actions on a disconnected domain** (`POST /api/web-app/domain`):
 - `cancel-renewal`: allowed. 200 with the status body (`state: 'disconnected'`, `autoRenew: false`, `canTurnOffRenewal: false`). The domain subscription ends at the end of its paid period and is not renewed. Its other answers are as for a connected domain (409 `not-active`, 502 `renewal-unavailable`, 404 `no-domain-subscription` when there is no domain at all).
@@ -291,7 +291,12 @@ Which domain this is about: a website domain subscription (`$39` a year, Stripe)
 
 **While disconnected** a name the server's domain system bought keeps renewing at the registrar while the subscription renews, and stops once the subscription is set to end. For a name set up by hand the server writes nothing at the registrar; the operator gets the usual renewal reminder 30 days before the subscription renews. Nothing for the clients to do.
 
-Wording: "Your custom domain is disconnected. You still pay for it. Publish your site again to reconnect it, or turn off renewal." fits `disconnected` with both fields true. Do not say it is expired. Do not offer to buy a domain while the status is `disconnected` or `linking`.
+**An App Store domain paid again after it lapsed** (`GET/POST /api/ios/domain/status`, and the answer of `POST /api/ios/domain/claim`; App Store domains only, website domains are unchanged):
+- Paid again (Renew in the app, or resubscribed in iPhone Settings) while its registration has expired but is not released yet: the server turns the registrar's auto-renew back on and emails support to renew the name by hand, instead of waiting with renewal off. The status is `linking` with a new field `renewing: true` (it was `expired`), until the name is registered again; then the domain sweep (every 10 minutes) puts it back and it is `live`. A renewal by hand can take a while. Do not offer Renew or a new name while `renewing` is true. A build that does not know the field shows its "Linking" screen.
+- The registration really gone (released 45 days after its expiry, or no longer in the account): `failed:registration-expired` with `canRetry: true`, as before. This is the "lapsed, name gone" status; no new value was added for it, because the 1.2 build already reads it as "pick another name, no new payment". The paid slot is unused: offer a new name on it (`POST /api/ios/domain/claim` with the new name and the same transactions). Never offer Renew for it: renewing cannot bring that name back.
+- Not paid: `expired`, unchanged.
+
+Wording for `disconnected`: "Your custom domain is disconnected. You still pay for it. Publish your site again to reconnect it, or turn off renewal." fits it with both fields true. Do not say it is expired. Do not offer to buy a domain while the status is `disconnected` or `linking`.
 
 ## 7. Plan check and shop setup
 

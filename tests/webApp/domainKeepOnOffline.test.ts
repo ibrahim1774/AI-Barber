@@ -649,3 +649,109 @@ describe('H57: a take offline while a domain order is still waiting to be set up
     expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('H159: an App Store domain paid again after it lapsed, whose registration expired', () => {
+  const OTID = '2000000777';
+  const YEAR = 365 * DAY;
+  /** Registered at T0 for a year with auto-renew off, lapsed and detached; the clock is `daysAfterExpiry` past the registration's expiry; paid again. */
+  function appleWorld(daysAfterExpiry: number, payer: Partial<{ active: boolean; autoRenew: boolean | null }> = {}) {
+    let now = T0;
+    const clock = () => now;
+    const reg = fakeRegistrar({ now: clock });
+    reg.seed(DOMAIN, 1, false);
+    now = T0 + YEAR + daysAfterExpiry * DAY;
+    const repo = fakeDomainsRepo([blankRow({
+      original_transaction_id: OTID, source: 'apple', site_slug: SLUG, domain: DOMAIN, state: 'detached', failure_reason: null,
+      vercel_bought_at: iso(T0), linked_at: iso(T0), registration_expires_at: iso(T0 + YEAR), detached_at: iso(T0 + YEAR - DAY),
+      paid_until: iso(now + YEAR), auto_renew: false, auto_renew_synced: true, payer_checked_at: iso(now),
+    })], clock);
+    const hooks = { onDomainLinked: vi.fn(async (): Promise<unknown> => 'republished'), onDomainUnlinked: vi.fn(async () => {}) };
+    const notifySupport = vi.fn(async (_s: string, _t: string) => {});
+    const s = { active: true, autoRenew: true as boolean | null, expiresAt: now + YEAR, revoked: false, ...payer };
+    const flow = {
+      repo, vercel: reg.api, contact: null, verifyDomain: vi.fn(), verifySite: vi.fn(), payer: vi.fn(async () => s),
+      sitePurchase: async () => null, hooks, now: clock, notifySupport,
+    } as unknown as DomainFlowDeps;
+    return {
+      reg, repo, hooks, notifySupport, flow, clock,
+      tick: (ms: number) => { now += ms; },
+      sweep: async () => { await sweepDomains(flow, { deadline: now + 120_000 }); now += 10 * 60_000; },
+      row: () => repo.rows.get(OTID)!,
+    };
+  }
+
+  it('switch off: unchanged. It waits with renewal off and is reported expired; nothing is asked of Vercel or support', async () => {
+    const w = appleWorld(10);
+    await w.sweep(); await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', auto_renew: false, last_error: 'registration expired at Vercel; waiting (it may still renew)' });
+    expect(statusBody(w.row(), w.clock()).state).toBe('expired');
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalledWith(DOMAIN, true);
+    expect(w.notifySupport).not.toHaveBeenCalled();
+  });
+
+  it('switch on: Vercel auto-renew back on, support told once to renew it by hand, reported linking with renewing; back live once registered again', async () => {
+    keepOn();
+    const w = appleWorld(10);
+    w.reg.api.setAutoRenew = vi.fn(async (d: string, on: boolean) => { if (d === DOMAIN && on) return; throw new Error('unexpected'); }) as any; // Vercel takes the flag; the name stays expired for now
+    await w.sweep();
+    expect(w.reg.api.setAutoRenew).toHaveBeenCalledWith(DOMAIN, true);
+    expect(w.row()).toMatchObject({ state: 'detached', auto_renew: true });
+    expect(w.row().alerts_sent).toHaveProperty('renew-asked');
+    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'linking', renewing: true });
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    // An App Store notification between sweeps (refreshFromPayer outside the step) keeps the stored desire on, so no pass turns Vercel off.
+    const { applyPayerEvent, syncAutoRenew } = await import('../../lib/ios/domainFlow.js');
+    await applyPayerEvent(OTID, 'DID_RENEW', w.flow);
+    expect(w.row()).toMatchObject({ auto_renew: true });
+    await syncAutoRenew({ ...w.row(), auto_renew_synced: false }, w.flow);
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalledWith(DOMAIN, false);
+    const [subject, text] = w.notifySupport.mock.calls[0];
+    expect(subject).toBe(`Paid domain expired at the registrar, renew it: ${DOMAIN}`);
+    expect(text).toBe(`An App Store custom domain was paid again after it lapsed, but its registration has expired at Vercel (it is not released yet). Auto-renew was turned back on at Vercel. Vercel may not renew an expired name by itself: renew it by hand in Vercel now. Once Vercel shows it registered again, the domain sweep puts it back on the site. If it cannot be renewed, the row is failed 45 days after the expiry and the barber picks another name on the paid slot.\n\nDomain: ${DOMAIN}\nSite: ${SLUG}\nLast known expiry: ${iso(T0 + YEAR)}`);
+    // Later sweeps and the 12-hour payer refresh keep it on (never turned off again), and support is not mailed twice.
+    w.tick(13 * 3600_000);
+    await w.sweep(); await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', auto_renew: true });
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalledWith(DOMAIN, false);
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    // Support renews it by hand: the next sweep re-attaches it.
+    w.reg.registered.get(DOMAIN)!.expiresAt = w.clock() + YEAR;
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'live', failure_reason: null });
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('renew-asked');
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledWith(SLUG, DOMAIN);
+  });
+
+  it('switch on: the payer turned its own renewal off after paying: the registration is still renewed for the paid period', async () => {
+    keepOn();
+    const w = appleWorld(10, { autoRenew: false });
+    const calls: boolean[] = [];
+    w.reg.api.setAutoRenew = vi.fn(async (_d: string, on: boolean) => { calls.push(on); }) as any; // the name stays expired for now
+    await w.sweep();
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', auto_renew: true });
+    expect(calls).toEqual([true, true]); // asked again by each sweep while it waits; never turned off
+  });
+
+  it('switch on: a registration really gone (45 days past expiry) is failed registration-expired as before: canRetry, a new name on the paid slot, no Renew', async () => {
+    keepOn();
+    const w = appleWorld(50);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired', auto_renew: false });
+    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'failed:registration-expired', canRetry: true });
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalledWith(DOMAIN, true);
+    expect(w.notifySupport).not.toHaveBeenCalled();
+  });
+
+  it('switch on: a website (Stripe) row in the same spot keeps the old wait (legacy and web domains unchanged by H159)', async () => {
+    keepOn();
+    const w = appleWorld(10);
+    const r = w.row();
+    w.repo.rows.delete(OTID);
+    w.repo.rows.set('stripe:sub_legacy', { ...r, original_transaction_id: 'stripe:sub_legacy', source: 'stripe' });
+    await w.sweep();
+    expect(w.repo.rows.get('stripe:sub_legacy')).toMatchObject({ state: 'detached', auto_renew: false, last_error: 'registration expired at Vercel; waiting (it may still renew)' });
+    expect(w.notifySupport).not.toHaveBeenCalled();
+  });
+});

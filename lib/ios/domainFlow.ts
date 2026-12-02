@@ -280,6 +280,11 @@ export interface DomainStatusBody {
   canReconnect?: boolean;
   /** 'disconnected' only (DOMAIN_KEEP_ON_OFFLINE=1): true when the subscription still renews, so "turn off renewal" (cancel-renewal) applies. */
   canTurnOffRenewal?: boolean;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1, App Store domains only, on state 'linking': paid again after it lapsed, but the registration had expired; the
+   * server turned Vercel auto-renew back on and asked support to renew it by hand. It goes live once the name is registered again.
+   */
+  renewing?: boolean;
   vercel?: { verified: boolean | null; dnsOk: boolean | null; ssl: 'ready' | 'pending' | null };
 }
 
@@ -290,7 +295,16 @@ export interface DomainStatusBody {
 function keptDetachedState(row: DomainRow, now: number): string | null {
   if (!domainKeepOnOfflineOn() || row.state !== 'detached') return null;
   if (isKeptStripeRow(row) && rowStillPaid(row, now)) return row.failure_reason === OWNER_REPUBLISHED ? 'linking' : 'disconnected';
+  if (renewalAsked(row) && rowStillPaid(row, now)) return 'linking'; // H159: paid again, the expired registration is being renewed
   return null;
+}
+
+/** alerts_sent (H159, DOMAIN_KEEP_ON_OFFLINE=1): an App Store domain paid again after it lapsed whose expired registration we asked Vercel and support to renew. */
+export const RENEW_ASKED = 'renew-asked';
+export const RENEW_ASKED_NOTE = 'registration expired at Vercel; paid again: auto-renew turned back on and support asked to renew it by hand';
+/** H159: an App Store domain, detached by a lapse (not by its owner), whose expired registration is being renewed. */
+function renewalAsked(row: DomainRow): boolean {
+  return row.source === 'apple' && row.state === 'detached' && row.failure_reason !== OWNER_REMOVED && !!row.alerts_sent?.[RENEW_ASKED];
 }
 
 export function publicState(row: DomainRow, now: number = Date.now()): string {
@@ -316,6 +330,7 @@ export function statusBody(row: DomainRow | null, now: number = Date.now()): Dom
   if (row.state === 'live') b.url = `https://${row.domain}`;
   if (row.simulated) b.sandbox = true;
   if (row.state === 'failed') b.canRetry = true;
+  if (b.state === 'linking' && domainKeepOnOfflineOn() && renewalAsked(row)) b.renewing = true;
   if (b.state === 'disconnected') {
     // A publish lifts the mark (liftOwnerRemoved); the domain sweep then re-attaches a registration the machine bought, and the manual
     // sweep puts a hand-set-up name back with the Mark live checks (lib/webApp/domainManual.ts).
@@ -332,6 +347,8 @@ export function statusBody(row: DomainRow | null, now: number = Date.now()): Dom
 function keptAutoRenew(row: DomainRow, s: PayerStatus): boolean | null {
   if (!domainKeepOnOfflineOn() || row.state !== 'detached') return null;
   if (isKeptStripeRow(row)) return s.active && s.autoRenew === true;
+  // H159: paid again (whatever its own renewal says: this paid period needs the name back), so the registration must renew.
+  if (renewalAsked(row)) return s.active;
   return null;
 }
 
@@ -609,7 +626,11 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
         else owned = await registrar(deps).owned(row.domain); // throws on errors: never read as "gone"
         if (!owned) {
           // Only a CONFIRMED gone registration frees the slot (and auto-renew goes OFF first).
-          if (!sim && !(await confirmedGone(row.domain, deps))) return wait(deps, row, 'registration expired at Vercel; waiting (it may still renew)');
+          if (!sim && !(await confirmedGone(row.domain, deps))) {
+            // H159 (DOMAIN_KEEP_ON_OFFLINE=1, App Store): paid again: do not wait with renewal off until the name is lost.
+            if (domainKeepOnOfflineOn() && row.source === 'apple') return askRenewal(deps, row);
+            return wait(deps, row, 'registration expired at Vercel; waiting (it may still renew)');
+          }
           if (!sim && !(await forceRenewOff(row.domain, deps, { longExpired: true }))) return wait(deps, row, 'auto-renew OFF failed; retried');
           return move(deps, row, ['detached'], { state: 'failed', failure_reason: 'registration-expired', auto_renew: false });
         }
@@ -618,6 +639,7 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
             state: 'bought', detached_at: null, registration_expires_at: iso(owned.expiresAt),
             auto_renew: desiredAutoRenew('bought', s), auto_renew_synced: false, last_error: null,
             failure_reason: null, // an explicit claim lifts the owner-removed mark
+            ...(row.alerts_sent?.[RENEW_ASKED] ? { alerts_sent: withoutKey(row.alerts_sent, RENEW_ASKED) } : {}), // H159: renewed, done
           });
         } catch (e) {
           if (!(e instanceof DomainConflict)) throw e;
@@ -638,6 +660,33 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
     console.error(`[domains] ${row.domain} (${row.original_transaction_id}) ${row.state}: ${errMsg(e)}`);
     return wait(deps, row, errMsg(e));
   }
+}
+
+const withoutKey = (o: Record<string, string>, k: string) => { const c = { ...o }; delete c[k]; return c; };
+
+/**
+ * H159 (DOMAIN_KEEP_ON_OFFLINE=1, App Store rows): a lapsed domain paid again whose registration has expired at Vercel but is not yet confirmed
+ * gone. Turn Vercel auto-renew back on (Vercel may not renew an expired name by itself) and tell support once to renew it by hand, instead of
+ * waiting with renewal off until the name is released. The row keeps auto-renew on while paid (refreshFromPayer, keptAutoRenew) and is
+ * re-checked by every sweep: registered again = re-attached; confirmed gone = failed (registration-expired), the slot reusable for a new name.
+ */
+async function askRenewal(deps: DomainFlowDeps, row: DomainRow): Promise<{ row: DomainRow; next: Next }> {
+  let turnedOn = true;
+  try {
+    await registrar(deps).setAutoRenew(row.domain, true);
+  } catch (e) {
+    turnedOn = false;
+    console.error(`[domains] ALERT ${row.domain} (${row.original_transaction_id}): auto-renew ON for an expired, paid-again registration failed (retried by the sweep):`, errMsg(e));
+  }
+  const marks = { ...(row.alerts_sent ?? {}) };
+  if (!marks[RENEW_ASKED]) marks[RENEW_ASKED] = iso(deps.now());
+  const r = await deps.repo.update(row.original_transaction_id, ['detached'], {
+    auto_renew: true, auto_renew_synced: turnedOn, alerts_sent: marks, last_error: RENEW_ASKED_NOTE,
+  });
+  const cur = r ?? row;
+  await alertOnce(cur, `${RENEW_ASKED}:${row.registration_expires_at ?? 'unknown'}`, `Paid domain expired at the registrar, renew it: ${row.domain}`,
+    `An App Store custom domain was paid again after it lapsed, but its registration has expired at Vercel (it is not released yet). ${turnedOn ? 'Auto-renew was turned back on at Vercel.' : 'Turning auto-renew back on at Vercel failed; the sweep retries it every 10 minutes.'} Vercel may not renew an expired name by itself: renew it by hand in Vercel now. Once Vercel shows it registered again, the domain sweep puts it back on the site. If it cannot be renewed, the row is failed 45 days after the expiry and the barber picks another name on the paid slot.\n\nDomain: ${row.domain}\nSite: ${row.site_slug}\nLast known expiry: ${row.registration_expires_at ?? 'unknown'}`, deps);
+  return { row: (await deps.repo.get(row.original_transaction_id).catch(() => null)) ?? cur, next: 'wait' };
 }
 
 /**
