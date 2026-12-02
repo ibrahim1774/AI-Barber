@@ -1012,6 +1012,40 @@ describe('H10: Stripe errors are not blamed on the website; a deleted customer i
     expect(sb.calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 
+  // Review round 3: the test above never reaches the skip (its entitlement rows make cus_b `customer`). With no stored customer and no
+  // entitlement row, the only id comes from the by-email lookup, so only the switch decides between the skip and today's answer.
+  const skipLogged = (log: any) => log.mock.calls.some((c: any[]) => String(c[0]).includes('from an old paid session: Stripe says it was deleted'));
+  const subsLists = () => stripe.calls.filter((c) => c.path.startsWith('subscriptions?customer=')).map((c) => c.path.split('&')[0]);
+
+  it('switch off (today): a deleted customer found only by email (no stored customer, no entitlement row) is still 400 invalid_draft, not skipped', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.customers = []; sb.ents = [];
+    deadByEmail(['cus_x']);
+    const r = await run();
+    expect(r.code).toBe(400); expect(r.body.error).toBe('invalid_draft');
+    expect(subsLists()).toEqual(['subscriptions?customer=cus_x']);
+    expect(created()).toHaveLength(0);
+    expect(skipLogged(log)).toBe(false);
+    expect(sb.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it('switch on: the same state is skipped and opens checkout by email in one run', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.customers = []; sb.ents = [];
+    deadByEmail(['cus_x']);
+    const r = await run();
+    expect(r.code).toBe(200); expect(r.body.url).toMatch(/^https:\/\/stripe\.test\//);
+    expect(runs()).toBe(1);
+    expect(subsLists()).toEqual(['subscriptions?customer=cus_x']);
+    expect(created()).toHaveLength(1); expect(created()[0].body.customer).toBeUndefined(); expect(created()[0].body.customer_email).toBe('owner@example.com');
+    expect(skipLogged(log)).toBe(true);
+    expect(forgetLogged(log)).toBe(false);
+    expect(sb.calls.some((c) => c.path.startsWith('web_app_customers') && (c.method === 'POST' || c.method === 'DELETE'))).toBe(false);
+    vi.restoreAllMocks();
+  });
+
   it('switch on: a deleted customer whose row cannot be removed is not asked again; the rerun opens checkout by email', async () => {
     vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
