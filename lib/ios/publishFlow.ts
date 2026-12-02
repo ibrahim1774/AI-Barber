@@ -103,6 +103,14 @@ export function accountlessPublishAllowed(): boolean {
   return v === '1' || v === 'true';
 }
 
+/**
+ * REMOVED_REPUBLISH_FRESH=1 (H123, default off): a publish of a purchase whose owner took the site offline (removed_at) is a first publish
+ * of its bound slug: the stored copy kept by the take offline (SAFE_TAKE_OFFLINE, or a purge that did not finish) is not adopted. No
+ * admin-edit refusal, and neither its guide settings nor its live address are inherited. The version still counts up and the admin version
+ * is still carried, so a stale second phone stays refused. Off: today's rules.
+ */
+export const removedRepublishFreshOn = (): boolean => process.env.REMOVED_REPUBLISH_FRESH === '1';
+
 export interface PublishDeps {
   /** Overrides the IOS_ALLOW_ACCOUNTLESS_PUBLISH env var (tests). */
   allowAccountlessPublish?: boolean;
@@ -522,6 +530,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     let slug: string;
     let force: boolean;
     const wasBound = !!row.site_slug;
+    // REMOVED_REPUBLISH_FRESH (H123): the owner took this site offline, so this publish does not build on the kept copy (see removedRepublishFreshOn).
+    const fresh = wasBound && !!row.removed_at && removedRepublishFreshOn();
     // ONE_SITE_GUARD (off = nothing below runs and nothing new is read or written). Only a first bind by a signed-in caller takes the
     // account's address row; a bound slug is permanent, so a republish never touches the table (apart from stamping the first publish).
     const mode = deps.guardMode ? deps.guardMode() : guardMode();
@@ -619,7 +629,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     const io = { readPending: deps.readPending, writePending: deps.writePending, readPendingVersioned: deps.readPendingVersioned };
     type Refusal = { status: 409; body: { error: 'site-updated'; site: IosSiteBody } } | typeof badRequest;
     const cas = await casPending<Refusal | null>(slug, io, (previous) => {
-      if (wasBound) {
+      if (wasBound && !fresh) {
         // Admin edits (lib/admin/sites.ts) must never be silently overwritten by a phone that
         // missed the sync: a publish based on a copy older than the last admin edit is refused
         // with the server copy so the app can adopt it. Only after Apple verified the caller.
@@ -637,7 +647,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
           return { stop: { status: 409, body: { error: 'site-updated', site: siteBody(slug, previous, true) } } };
         }
       }
-      const stored = stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData);
+      const stored = stampSeoGuides(pendingData, guideSeo, slug, fresh ? null : previous?.siteData);
       // The slug is known now, so the stamped copy (seed = fnv1a(slug)) is dry-rendered exactly as it will be stored: with the switch on, a throw in the guide code refuses here, before the write.
       if (guideSeo) {
         try { (deps.render ?? renderPending)({ siteData: stored, imageUrlMap }); } catch (e) {
@@ -658,8 +668,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       // Carried forward so a stale phone is still refused after the owner adopted the admin edit.
       const carriedAdmin = adminVersionOf(previous);
       if (carriedAdmin) next.adminVersion = carriedAdmin;
-      // Keep the last live URL so a failed redeploy doesn't lose it for the site lookup.
-      if (previous?.deployedUrl) next.deployedUrl = previous.deployedUrl;
+      // Keep the last live URL so a failed redeploy doesn't lose it for the site lookup. Not for a site its owner took offline (REMOVED_REPUBLISH_FRESH):
+      // nothing of it is live, and the lookup answers 404 no-site until this publish succeeds.
+      if (previous?.deployedUrl && !fresh) next.deployedUrl = previous.deployedUrl;
       return { write: next, result: null };
     }, PUBLISH_CAS_ATTEMPTS);
     if (cas.result) return cas.result;
