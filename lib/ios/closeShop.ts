@@ -24,7 +24,7 @@
 //   - Payments with no automatic refund path (manual rails: Cash App, Venmo, Zelle, PayPal) are
 //     cancelled and reported in needsRefund (and recorded) too.
 //   - Logs carry ids only, never names or emails.
-import { cancelAppointment, refundOwed, safeNotify as safeNotifyBooking } from '../bookings/core.js';
+import { cancelAppointment, isUnpaidCardHold as isUnpaidBookingHold, refundOwed, safeNotify as safeNotifyBooking } from '../bookings/core.js';
 import type { FlowDeps } from '../bookings/core.js';
 import type { AppointmentRow } from '../bookings/repo.js';
 import { serviceClient } from '../bookings/repo.js';
@@ -35,7 +35,8 @@ import type { OrderRow } from '../store/types.js';
 /** Bookings or orders handled per lane per call. The rest wait for the next (retried) call. */
 export const CLOSE_CAP = 40;
 /**
- * DELETE_CLOSURE_V2=1 (batch H109): a card-paid order marked Ready for pickup is refunded, cancelled and its customer told (H111). Read per call.
+ * DELETE_CLOSURE_V2=1 (batch H109): a card-paid order marked Ready for pickup is refunded, cancelled and its customer told (H111); a booking
+ * hold whose Checkout was already paid waits for its webhook instead of being cancelled as unpaid (H112). Read per call.
  * Off: every lane behaves exactly as before.
  */
 export const deleteClosureV2On = (): boolean => process.env.DELETE_CLOSURE_V2 === '1';
@@ -241,6 +242,18 @@ export function bookingLane(flow: FlowDeps, shopId: string, q: BookingQueries, e
       const appt = await flow.repo.appointmentById(id);
       const shop = appt && appt.shop_id === shopId ? await flow.repo.shopById(shopId) : null;
       if (!appt || !shop) throw new Error('booking or shop not found');
+      // DELETE_CLOSURE_V2 (H112): a card hold may already be paid at Stripe with the webhook still on its way. Ask Stripe first, as the
+      // order lane does: 'complete' waits for the webhook (it marks the booking paid, the retry refunds it through the normal cancel); only
+      // after GIVE_UP_MS is it let go, with the money recorded BEFORE the cancel (a failed save aborts and nothing is cancelled).
+      // owed_cents is the booking's price: the Checkout may have charged a smaller deposit (Stripe finds it by client_reference_id = row_id).
+      let paidHold = false;
+      if (deleteClosureV2On() && isUnpaidBookingHold(appt) && appt.stripe_checkout_session_id && flow.payments.closeCheckoutSession) {
+        if ((await flow.payments.closeCheckoutSession(shop, appt.stripe_checkout_session_id)) === 'complete') {
+          if (!(await giveUp(env, `booking:${id}:hold`, false))) throw new Error('hold was paid; the payment is not recorded yet');
+          await record(shop, appt, appt.price_cents ?? 0, 'paid-hold-unrecorded');
+          paidHold = true;
+        }
+      }
       const r = await cancelAppointment(closing, shop, appt, 'shop');
       if (r.alreadyFinal) {
         if (r.appt.status !== 'booked') return { cancelled: false };
@@ -251,6 +264,7 @@ export function bookingLane(flow: FlowDeps, shopId: string, q: BookingQueries, e
         if (saved === 'new') await safeNotifyBooking(closing, { kind: 'booking_cancelled', appointmentId: id, by: 'shop', refundedCents: 0 });
         return { cancelled: false, notCancelled: true, needsRefund: cents > 0 };
       }
+      if (paidHold && r.appt.amount_paid_cents === 0) return { cancelled: true, needsRefund: true }; // H112: paid at Stripe, never recorded: owed
       if (cardRefundOwed(r.appt)) {
         if (!(await giveUp(env, `booking:${id}:refund`, false))) return { cancelled: true, retryLater: true };
         await record(shop, r.appt, r.appt.refund_due_cents - r.appt.amount_refunded_cents, 'refund-failed');
