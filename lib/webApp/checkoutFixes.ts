@@ -3,7 +3,8 @@
 //  H5  api/web-app/checkout.ts: the Checkout idempotency key names the customer mode, so a retry after a declined first purchase is not
 //      refused as a changed-parameter replay (409 checkout_in_progress).
 //  H10 api/web-app/checkout.ts: only the saved draft's own 400 is answered invalid_draft; any other Stripe 400 is 502 checkout_failed and
-//      logged. A stored Stripe customer deleted in Stripe is forgotten and the request runs once more by email.
+//      logged. A stored Stripe customer deleted in Stripe is forgotten and the request runs once more by email (at most two runs). An older
+//      entitlement row's customer is checked at Stripe before it is stored, so a deleted one stays forgotten on later checkouts.
 //  H97 lib/account/mayTake.ts liveTie: when an Apple purchase is tied to an account (every tie point asks liveTie first; an 'allow'
 //      answer is the tie), the account's stored open web Checkout page is expired, so it cannot be paid afterwards. Only for a purchase
 //      that is live (not revoked, not expired past the 1-hour grace) and only in the Stripe mode that matches it (Production = live,

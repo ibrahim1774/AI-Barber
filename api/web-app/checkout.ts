@@ -24,7 +24,8 @@ export default async function handler(req: any, res: any) {
 
 /**
  * Everything after sign-in. `gone` (WEB_CHECKOUT_FIXES only, H10; always empty with the switch off): Stripe customers this request found
- * deleted in Stripe. They are left out of every lookup and the session, and the request runs once more without them (at most twice in all).
+ * deleted in Stripe. They are left out of every lookup and the session, and the request runs once more without them: at most two runs in
+ * all (one rerun). A second deleted customer met in the rerun is 502 checkout_failed.
  */
 async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<ReturnType<typeof callerFrom>>>, gone: string[]): Promise<any> {
   const { tier, interval, siteSlug, draftId, revision, publish } = req.body ?? {};
@@ -260,8 +261,9 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     }
     if (webCheckoutFixesOn()) {
       // H10: a Stripe customer deleted in Stripe (dashboard clean-up) is forgotten here, and the request runs once more without it (by email).
+      // Only from the first run: the rerun never reruns again (at most two runs in all).
       const asked: unknown = e?.customerAsked;
-      if (typeof asked === 'string' && isMissingCustomer(e) && !gone.includes(asked) && gone.length < 2) {
+      if (typeof asked === 'string' && isMissingCustomer(e) && gone.length === 0) {
         console.error(`[web-app checkout] Stripe customer ${asked} no longer exists in Stripe; forgetting it and opening checkout by email`);
         await sbRest(`web_app_customers?user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}&stripe_customer_id=eq.${encodeURIComponent(asked)}`, { method: 'DELETE' })
           .catch((x: any) => console.error('[web-app checkout] forgetting the deleted customer failed:', x?.message || x));
@@ -281,6 +283,8 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
 /**
  * The user's stored Stripe customer in this mode, else one from an older entitlement row (stored for next time); undefined for a first-time user. Never creates one.
  * `gone` (WEB_CHECKOUT_FIXES only; empty otherwise): customers deleted in Stripe. Never returned, and never stored again from an older row.
+ * WEB_CHECKOUT_FIXES (H10): an older row's customer is first checked at Stripe; one Stripe says was deleted is not stored or used, so a
+ * forgotten customer stays forgotten on later checkouts too. Stripe unreachable or any other error: stored as today (the rerun is the backstop).
  */
 async function knownCustomer(mode: 'live' | 'test', uid: string, entRows: any[], gone: string[] = []): Promise<string | undefined> {
   const read = async (): Promise<string | undefined> => (await sbRest(`web_app_customers?user_id=eq.${uid}&environment=eq.${mode}&select=stripe_customer_id&limit=1`))?.[0]?.stripe_customer_id;
@@ -289,8 +293,15 @@ async function knownCustomer(mode: 'live' | 'test', uid: string, entRows: any[],
   if (gone.length) entRows = entRows.filter((r) => !gone.includes(r.stripe_customer_id));
   const legacy: string | undefined = (entRows.find((r) => isEntitledStatus(r.status)) ?? entRows[0])?.stripe_customer_id;
   if (!legacy) return undefined;
+  if (webCheckoutFixesOn() && await deletedInStripe(legacy)) return undefined;
   await sbRest('web_app_customers?on_conflict=user_id,environment', { method: 'POST', body: { user_id: decodeURIComponent(uid), environment: mode, stripe_customer_id: legacy }, prefer: 'resolution=ignore-duplicates,return=minimal' });
   return (await read()) ?? legacy; // a lost race converges on whichever row won
+}
+
+/** H10: Stripe says this customer was deleted (a deleted customer reads back as `deleted: true`; an unknown id is resource_missing). Any other error: false. */
+async function deletedInStripe(customer: string): Promise<boolean> {
+  try { return (await stripeCall(`customers/${encodeURIComponent(customer)}`, null, 'GET'))?.deleted === true; }
+  catch (e: any) { return isMissingCustomer(e); }
 }
 
 /** H10: Stripe says the customer does not exist (deleted in the dashboard). */
