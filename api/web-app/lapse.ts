@@ -12,6 +12,9 @@ import { guardMode } from '../../lib/account/sites.js';
 
 export const config = { maxDuration: 300 };
 
+/** The welcome retry step stops starting new rows after this long. */
+export const WELCOME_RETRY_STEP_MS = 30_000;
+
 export default async function handler(req: any, res: any) {
   // Flag first: with WEB_APP_ENTITLEMENTS off this answers exactly as before, secret or not.
   if (!webAppEntitlementsOn()) return res.status(200).json({ skipped: true });
@@ -41,7 +44,12 @@ export default async function handler(req: any, res: any) {
     const domainRenewal = mode ? await import('../../lib/webApp/domainPlanEnd.js').then(async (m) => m.sweepDomainRenewal(await m.livePlanEndDeps(mode))).catch((e: any) => { console.error('[web-app domain renewal backstop]', e?.message || e); return null; }) : null;
     // Once-a-day account clean-ups (address rows when ONE_SITE_GUARD is on; expired kept copies), throttled by maintenance_runs. The answer keeps today's shape while the guard is off.
     const accountMaintenance = await runAccountMaintenance().catch((e: any) => { console.error('[web-app account maintenance]', e?.message || e); return null; });
-    return res.status(200).json({ ok: true, ...summary, dunning, duplicates, iosOverlap, domainRenewal, ...(accountMaintenance && guardMode() !== 'off' ? { accountMaintenance } : {}), ...(periodReread !== undefined ? { periodReread } : {}) });
+    // WEB_WELCOME_RETRY=1 (H166): welcome emails whose send failed, inside the plan's first day (20 per run, never a Purchase). Off: not loaded, not in the answer.
+    const welcomeRetry = process.env.WEB_WELCOME_RETRY === '1'
+      ? (mode ? await import('../../lib/webApp/welcomeRetry.js').then(async (m) => m.retryWebWelcomes(await m.liveWelcomeRetryDeps(), mode, Date.now(), { deadline: Date.now() + WELCOME_RETRY_STEP_MS }))
+        .catch((e: any) => { console.error('[web-app welcome retry]', e?.message || e); return null; }) : null)
+      : undefined;
+    return res.status(200).json({ ok: true, ...summary, dunning, duplicates, iosOverlap, domainRenewal, ...(accountMaintenance && guardMode() !== 'off' ? { accountMaintenance } : {}), ...(periodReread !== undefined ? { periodReread } : {}), ...(welcomeRetry !== undefined ? { welcomeRetry } : {}) });
   } catch (err: any) {
     console.error('[Sweeper:web] threw:', err?.message || err);
     return res.status(500).json({ error: err?.message || 'web-app sweep failed' });
