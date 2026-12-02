@@ -247,7 +247,11 @@ export interface IosOverlapDeps {
    * can fail the letter). The two letters go with an Idempotency-Key fixed per subscription and letter, so a retried send is never delivered twice.
    */
   mailCustomer(row: OverlapRow, opts?: { byHolder: boolean; overlapV2?: OverlapV2Letter; contact?: CustomerContact }): Promise<boolean>;
-  /** OVERLAP_EMAIL_V2 only, read BEFORE the claim for a letter about to go: the customer's address and first name (as mailCustomer reads them). Throws on a lookup error. Absent: mailCustomer reads it. */
+  /**
+   * OVERLAP_EMAIL_V2 only, read BEFORE the claim for a letter about to go: the customer's address and first name (as mailCustomer reads them). Absent: mailCustomer reads it.
+   * The live reader (contactFor) throws only when the auth read itself fails (fetch throws). Supabase auth ANSWERING badly (a non-OK status, or a body that
+   * cannot be read) is not a failure: it falls back to the Stripe customer's email with no first name, and a failed Stripe read there counts as no address.
+   */
   customerContact?(row: OverlapRow): Promise<CustomerContact>;
   /** OVERLAP_EMAIL_V2 only (never called with the switch off): the facts the two new letters must be true for. Throws on a lookup error. Absent: no new letter. */
   overlapV2Facts?(userId: string): Promise<OverlapV2Facts>;
@@ -284,8 +288,12 @@ export interface IosOverlapSummary { checked: number; notified: string[]; lookup
  * A letter that calls one plan useless is never sent when that plan is the higher tier; the owner alert is then the only mail, as today.
  * Neither letter goes to a card plan that is not `active` or that is set to cancel at the end of its period (cancel_at_period_end not false):
  * the customer already cancelled it, so "cancel the web plan" is redundant and "keep your web plan, cancel the App Store one" would end both.
- * For either letter the customer's address and name are also read before the claim (customerContact): a failed read sends nothing and takes no
- * claim. After the claim no read can fail the letter (in (b) only the owner alert's best-effort account facts read is left there); a failed send releases the claim and the next run sends it again with the same Idempotency-Key,
+ * For either letter the customer's address and name are also read before the claim (customerContact): a read that throws (Supabase auth cannot be
+ * reached) sends nothing and takes no claim. An auth read that ANSWERS badly (non-OK, or an unreadable body) does not throw: the address falls back to the
+ * Stripe customer's email (no first name), and with none there it counts as no address and the claim stays: (a) today's owner alert (only its
+ * failure releases the claim, and the next run decides again); (b) noEmail, never retried, the owner told best effort and not when the
+ * blocked-purchase ledger already alerted.
+ * After the claim no read can fail the letter (in (b) only the owner alert's best-effort account facts read is left there); a failed send releases the claim and the next run sends it again with the same Idempotency-Key,
  * so a send whose answer was lost is not delivered twice.
  */
 export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise<IosOverlapSummary> {
@@ -316,6 +324,7 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
           catch (e: any) { console.warn('[web-app ios-overlap] letter facts failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
         }
         // The letter's address and name, also before the claim: read after it, a failed read needs a release that the same outage can fail too.
+        // (Only a thrown read lands here; a bad auth answer falls back to the Stripe email, see customerContact.)
         let contactA: CustomerContact | undefined;
         if (letterA && deps.customerContact) {
           try { contactA = await deps.customerContact(row); }

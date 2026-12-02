@@ -735,8 +735,8 @@ describe('liveIosOverlapDeps over the wire', () => {
 });
 
 // ---------------- review round 4: nothing but the send sits between the claim and the letter ----------------
-// A claimed row is never a candidate again. So with OVERLAP_EMAIL_V2=1 the customer's address and name are read BEFORE the claim (a failed read
-// takes no claim), and after the claim no read can fail the letter (in (b) only the owner alert's best-effort account facts read is left there). The two letters are sent with an Idempotency-Key fixed
+// A claimed row is never a candidate again. So with OVERLAP_EMAIL_V2=1 the customer's address and name are read BEFORE the claim (a read that
+// throws takes no claim; an auth read that answers badly falls back to the Stripe email, see the round-2 block at the end), and after the claim no read can fail the letter (in (b) only the owner alert's best-effort account facts read is left there). The two letters are sent with an Idempotency-Key fixed
 // per subscription and letter, so a send whose answer was lost (released, then retried) is never delivered twice.
 const SAM = { email: 'sam@example.com', firstName: 'Sam' };
 describe('sweep: the customer contact is read before the claim (OVERLAP_EMAIL_V2)', () => {
@@ -970,4 +970,70 @@ describe('liveIosOverlapDeps over the wire: Supabase unreachable around the clai
     wire(); fakeWorld({}, USERS);
     expect(await liveIosOverlapDeps('live').customerContact!({ stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', site_slug: null })).toEqual(SAM);
   });
+});
+
+// Review round 2 (follow-up): only a thrown fetch at the contact read takes no claim. Supabase auth answering (a non-OK status, or a 200 whose body
+// cannot be read) is not a failed read: contactFor falls back to the Stripe customer's email, as it always has (unchanged since before this item).
+// These tests pin what then happens, so the comments and the contract say exactly that.
+describe('liveIosOverlapDeps over the wire: Supabase auth ANSWERS badly at the contact read (review round 2)', () => {
+  const worlds: Array<['(a)' | '(b)', () => any, 'apple-holder' | 'web-holder', string, string]> = [
+    ['(a)', appleWorld, 'apple-holder', APPLE_SUBJECT, 'The customer was NOT emailed and nothing was cancelled. Settle it by hand.'],
+    ['(b)', webWorld, 'web-holder', 'Prime Barber web: subscriber also has an App Store plan', 'The customer has NO email address, so nobody was told. Contact them.'],
+  ];
+  const answers: Array<[string, () => Response]> = [
+    ['503', () => new Response('{"msg":"unavailable"}', { status: 503 })],
+    ['200 with a body that is not JSON', () => new Response('<html>gateway</html>', { status: 200 })],
+  ];
+  /** Over fakeWorld: the auth admin read answers `bad()` while `authBad()`; Stripe's customer read answers `stripeEmail`. */
+  const badAuth = (fw: { calls: string[] }, authBad: () => boolean, bad: () => Response, stripeEmail: string | null) => {
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init: any = {}) => {
+      const u = decodeURIComponent(String(input));
+      if (authCall(u) && authBad()) { fw.calls.push(`BAD ${u}`); return bad(); }
+      if (u.startsWith('https://api.stripe.com/v1/customers/')) { fw.calls.push(`GET ${u}`); return new Response(JSON.stringify({ email: stripeEmail }), { status: 200 }); }
+      return inner(input, init);
+    }));
+  };
+  for (const [name, world, letter, ownerSubject, noAddressLine] of worlds) {
+    for (const [answer, bad] of answers) {
+      it(`${name}: auth answers ${answer} and Stripe has no email: not a failed read, so the claim is taken and is final; the owner is told, the customer never is`, async () => {
+        wire(); env({ OVERLAP_EMAIL_V2: '1' });
+        const w = world(); const fw = fakeWorld(w, USERS); let authBad = true;
+        badAuth(fw, () => authBad, bad, null);
+        const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+        expect(r1).toEqual({ checked: 1, notified: [], lookupFailed: 0, mailFailed: [], noEmail: name === '(b)' ? ['sub_1'] : [], ownerOnly: name === '(a)' ? ['sub_1'] : [] });
+        // The contact read (auth, then the Stripe fallback) came before the claim.
+        const iClaim = fw.calls.findIndex(claimCall);
+        const iBad = fw.calls.findIndex((c) => c.startsWith('BAD ') && authCall(c));
+        const iStripe = fw.calls.findIndex((c) => c.startsWith('GET https://api.stripe.com/v1/customers/cus_1'));
+        expect(iBad).toBeGreaterThanOrEqual(0); expect(iStripe).toBeGreaterThan(iBad); expect(iClaim).toBeGreaterThan(iStripe);
+        expect(customerMails(fw.outbox)).toEqual([]);
+        expect(fw.outbox.map((m) => m.subject)).toEqual([ownerSubject]);
+        expect(fw.outbox[0].text).toContain(noAddressLine);
+        expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
+        // Auth healthy again: the row is never picked again, so the letter never goes.
+        authBad = false;
+        const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+        expect(r2.checked).toBe(0);
+        expect(fw.outbox).toHaveLength(1);
+      });
+
+      it(`${name}: auth answers ${answer} and Stripe has an email: the letter goes once to the Stripe address with no first name, with the fixed key`, async () => {
+        wire(); env({ OVERLAP_EMAIL_V2: '1' });
+        const w = world(); const fw = fakeWorld(w, USERS); let authBad = true;
+        badAuth(fw, () => authBad, bad, 'billing@example.com');
+        const o = outage(fw, { sbDown: () => false });
+        const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+        expect(r1.notified).toEqual(['sub_1']); expect(r1.lookupFailed).toBe(0); expect(r1.mailFailed).toEqual([]);
+        const m = overlapV2Email(letter, { firstName: null });
+        expect(customerMails(fw.outbox)).toEqual([{ from: m.from, to: ['billing@example.com'], subject: m.subject, html: m.html, text: m.text, reply_to: m.replyTo }]);
+        expect(o.sent.filter((s) => s.to === 'billing@example.com').map((s) => s.key)).toEqual([`ios-overlap-v2-${letter}-sub_1`]);
+        expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
+        authBad = false;
+        const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+        expect(r2.checked).toBe(0);
+        expect(customerMails(fw.outbox)).toHaveLength(1);
+      });
+    }
+  }
 });
