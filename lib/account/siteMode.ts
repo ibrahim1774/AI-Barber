@@ -76,7 +76,11 @@ export interface UnpaidDraftDeps {
   kind?(uid: string): Promise<AccountKind>;
   /** A web_app_drafts row of the account in this deployment's Stripe mode. */
   hasDraft?(uid: string): Promise<boolean>;
-  /** Any ios_purchases row tied to the account: any state, any environment (a Sandbox row too). */
+  /**
+   * Any ios_purchases row tied to the account, in any state, among the rows the DECISION kind counts (lib/account/kind.ts countedApplePurchases):
+   * a Production deployment (live key) counts Production rows only, so a Sandbox purchase never changes a production answer; a test key counts
+   * Production and Sandbox rows.
+   */
   hasApplePurchase?(uid: string): Promise<boolean>;
   /** Any site_owners row of the account (legacy aibarber.org, or a web-app publish). */
   hasSiteOwner?(uid: string): Promise<boolean>;
@@ -91,17 +95,20 @@ const draftMode = (): 'live' | 'test' => {
   if (!mode) throw new Error('web billing mode missing');
   return mode;
 };
+/** The ios_purchases environments the DECISION kind counts for this Stripe mode (the same rule as countedApplePurchases), as a PostgREST filter. */
+const countedAppleEnvironments = (mode: 'live' | 'test'): string => (mode === 'live' ? 'eq.Production' : 'in.(Production,Sandbox)');
 const liveUnpaidDraftDeps = {
   hasDraft: (uid: string) => anyRow(`web_app_drafts?user_id=eq.${encId(uid)}&environment=eq.${draftMode()}&select=user_id&limit=1`),
-  hasApplePurchase: (uid: string) => anyRow(`ios_purchases?user_id=eq.${encId(uid)}&select=original_transaction_id&limit=1`),
+  hasApplePurchase: (uid: string) => anyRow(`ios_purchases?user_id=eq.${encId(uid)}&environment=${countedAppleEnvironments(draftMode())}&select=original_transaction_id&limit=1`),
   hasSiteOwner: (uid: string) => anyRow(`site_owners?user_id=eq.${encId(uid)}&select=slug&limit=1`),
 };
 
 /**
  * May this native caller read and write its web draft although it is not in account mode? True only when ALL hold: UNPAID_DRAFT_SHARE=1; the
  * request carries X-PB-Build; the kind is exactly 'neither'; the account has a web_app_drafts row in this Stripe mode (it started on the web: a
- * phone-only account never gets a draft row); no ios_purchases row of any state or environment is tied to it; no site_owners row. The switch and the
- * header are checked before anything is read. Any failed read answers false (the caller keeps today's 403).
+ * phone-only account never gets a draft row); no ios_purchases row of any state is tied to it among the rows the DECISION kind counts (on a live
+ * key Production rows only: a Sandbox row never changes a production answer); no site_owners row. The switch and the header are checked before
+ * anything is read. Any failed read answers false (the caller keeps today's 403).
  */
 export async function unpaidDraftAllowed(req: { headers?: Record<string, unknown> }, uid: string, deps: UnpaidDraftDeps = {}): Promise<boolean> {
   if (!unpaidDraftShareOn(deps.env) || !nativeBuild(req)) return false;

@@ -8,6 +8,20 @@ const db = vi.hoisted(() => ({
   draft: null as any, vanish: false, kind: 'neither' as string, kindFails: false, kindCalls: 0,
   apple: [] as any[], owners: [] as any[], fail: '', planDeps: null as any, uid: 'u1',
 }));
+// The fake answers reads like PostgREST: a row is returned only when it passes the query's eq / in / is filters, so a dropped or added
+// filter (user_id, environment) really changes what the code sees. Any other operator fails the test loudly.
+const rowMatches = vi.hoisted(() => (row: any, path: string): boolean => {
+  for (const [k, v] of new URLSearchParams(path.split('?')[1] ?? '')) {
+    if (['select', 'limit', 'order', 'offset', 'on_conflict'].includes(k)) continue;
+    const m = /^(eq|in|is)\.(.*)$/.exec(v);
+    if (!m) throw new Error(`fake sbRest: unknown filter ${k}=${v}`);
+    const [, op, arg] = m;
+    if (op === 'eq' && String(row[k]) !== arg) return false;
+    if (op === 'in' && !arg.replace(/^\(|\)$/g, '').split(',').includes(String(row[k]))) return false;
+    if (op === 'is' && !(arg === 'null' ? row[k] == null : String(row[k]) === arg)) return false;
+  }
+  return true;
+});
 vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
   ...(await orig<typeof import('../../lib/webApp/webAppServer.js')>()),
   webAppCors: () => false, webAppCheckoutOn: () => true, webAppEntitlementsOn: () => true,
@@ -20,14 +34,14 @@ vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
     const table = path.split('?')[0];
     if (table === 'web_app_drafts') {
       if (method === 'GET') {
-        if (path.includes('select=user_id')) return db.draft || db.vanish ? [{ user_id: 'u1' }] : []; // the gate's row check
-        return db.draft ? [db.draft] : []; // readDraft
+        if (db.vanish && path.includes('select=user_id')) return [{ user_id: db.uid }]; // the gate saw the row, then it vanished
+        return db.draft && rowMatches(db.draft, path) ? [db.draft] : [];
       }
       if (method === 'PATCH') { db.draft = { ...db.draft, ...init.body }; return [db.draft]; }
       return [{ ...init.body }];
     }
-    if (table === 'ios_purchases') return db.apple;
-    if (table === 'site_owners') return db.owners;
+    if (table === 'ios_purchases' && method === 'GET') return db.apple.filter((r) => rowMatches(r, path));
+    if (table === 'site_owners' && method === 'GET') return db.owners.filter((r) => rowMatches(r, path));
     return [];
   },
 }));
@@ -75,6 +89,15 @@ const BASE_ENV: Record<string, string> = {
   ACCOUNT_PLAN_V2: '1', SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_ROLE_KEY: 'k', UNPAID_DRAFT_SHARE: '1', ONE_SITE_GUARD: '1',
 };
 const stub = (env: Record<string, string>) => { vi.unstubAllEnvs(); for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v); };
+const gateReads = (uid: string, mode: 'live' | 'test') => [
+  `web_app_drafts?user_id=eq.${uid}&environment=eq.${mode}&select=user_id&limit=1`,
+  `ios_purchases?user_id=eq.${uid}&environment=${mode === 'live' ? 'eq.Production' : 'in.(Production,Sandbox)'}&select=original_transaction_id&limit=1`,
+  `site_owners?user_id=eq.${uid}&select=slug&limit=1`,
+];
+const GATE_READS_TEST = gateReads('u1', 'test');
+// An ios_purchases row of the account (any state: `over` sets it ended, revoked, unlinked from a site...).
+const appleRow = (environment: string, over: any = {}) => ({ original_transaction_id: '2000000123', user_id: 'u1', environment, product_id: 'com.ibrahim1774.aibarber.hosting.monthly', expires_at: '2027-01-01T00:00:00.000Z', revoked_at: null, site_slug: null, published_at: null, ...over });
+const STATES: [string, any][] = [['live', {}], ['ended', { expires_at: '2026-01-01T00:00:00.000Z' }], ['revoked', { revoked_at: '2026-06-01T00:00:00.000Z' }], ['published', { site_slug: 'fresh-cuts', published_at: '2026-11-01T00:00:00.000Z' }]];
 
 beforeEach(() => {
   stub(BASE_ENV);
@@ -118,7 +141,9 @@ for (const guard of ['alert', '1']) {
       expect(g.body).toEqual({ draft: { id: 'd1', site_data: webDraft().site_data, updated_at: '2026-12-01T10:00:00.000Z', deployed_url: null, revision: 1, webBinding: null } });
       expect(g.headers['Cache-Control']).toBe('no-store');
       expect(db.kindCalls).toBe(1);
-      expect(unpaidReads().map((c) => c.path.split('?')[0])).toEqual(['web_app_drafts', 'ios_purchases', 'site_owners']);
+      // The exact reads: the draft row of THIS account in THIS Stripe mode; the App Store rows the DECISION kind counts (a test key counts
+      // Production and Sandbox rows); the account's site_owners rows.
+      expect(unpaidReads().map((c) => c.path)).toEqual(GATE_READS_TEST);
       expect(writes()).toEqual([]);
     });
 
@@ -163,18 +188,52 @@ for (const guard of ['alert', '1']) {
       expect((await draft('GET', HDR)).code).toBe(200);
       expect(unpaidReads()).toEqual([]);
     });
-    it('an Apple purchase row of any state or environment (a Sandbox one too): today\'s 403', async () => {
+    it('test key (Sandbox deployment, which counts Production and Sandbox rows): an Apple purchase row of any state is today\'s 403', async () => {
       for (const environment of ['Production', 'Sandbox']) {
-        db.apple = [{ original_transaction_id: '2000000123' }];
-        await refused(`apple row ${environment}`);
+        for (const [state, over] of STATES) {
+          db.apple = [appleRow(environment, over)];
+          await refused(`apple row ${environment} ${state}`);
+          expect(db.calls.filter((c) => c.path.startsWith('ios_purchases')).map((c) => c.path)).toEqual([GATE_READS_TEST[1], GATE_READS_TEST[1]]);
+        }
       }
     });
+    it('rows of ANOTHER account (an Apple purchase, a site_owners row, a draft) never count: allowed', async () => {
+      db.apple = [appleRow('Production', { user_id: 'u2' })];
+      db.owners = [{ user_id: 'u2', slug: 'old-cuts', checkout_session_id: null }];
+      expect((await draft('GET', HDR)).code).toBe(200);
+      db.draft = { ...webDraft(), user_id: 'u2' }; db.calls = [];
+      await refused('only another account has a draft');
+      expect(unpaidReads()[0].path).toBe(GATE_READS_TEST[0]);
+    });
     it('a site_owners row (legacy, or a web-app publish): today\'s 403', async () => {
-      for (const checkout of [null, 'webapp:sub_1']) { db.owners = [{ slug: 'old-cuts', checkout_session_id: checkout }]; await refused(`owner ${checkout}`); }
+      for (const checkout of [null, 'webapp:sub_1']) { db.owners = [{ user_id: 'u1', slug: 'old-cuts', checkout_session_id: checkout }]; await refused(`owner ${checkout}`); }
     });
     it('no draft row (an account that never started on the web): today\'s 403, and a PUT never creates one', async () => {
       db.draft = null;
       await refused('no draft');
+    });
+
+    describe('live key (Production deployment): only the App Store rows the DECISION kind counts', () => {
+      const liveDraft = () => ({ ...webDraft(), environment: 'live' });
+      beforeEach(() => { vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); db.draft = liveDraft(); });
+
+      it('a Sandbox row of any state (TestFlight, App Review) never changes the answer: GET and PUT allowed, as with no row', async () => {
+        for (const [state, over] of [['no row', null], ...STATES] as [string, any][]) {
+          Object.assign(db, { draft: liveDraft(), calls: [], apple: over ? [appleRow('Sandbox', over)] : [] });
+          const g = await draft('GET', HDR);
+          const p = await draft('PUT', HDR, put());
+          expect([g.code, g.body.draft?.id, p.code, p.body.draft?.revision], state).toEqual([200, 'd1', 200, 2]);
+          expect(writes().map((w) => w.path), state).toEqual(['web_app_drafts?user_id=eq.u1&environment=eq.live&revision=eq.1']);
+          expect(unpaidReads().map((c) => c.path).slice(0, 3), state).toEqual(gateReads('u1', 'live'));
+        }
+      });
+      it('a Production row of any state: today\'s 403', async () => {
+        for (const [state, over] of STATES) { db.apple = [appleRow('Production', over)]; await refused(`production ${state}`); }
+      });
+      it('a draft row only in the other Stripe mode (test): today\'s 403', async () => {
+        db.draft = webDraft();
+        await refused('test-mode draft on a live key');
+      });
     });
     it('a failed read of the draft row, the Apple rows or site_owners: today\'s 403', async () => {
       for (const part of ['select=user_id', 'ios_purchases', 'site_owners']) { db.fail = part; await refused(part); }
@@ -250,7 +309,7 @@ describe('GET /api/shop/plan: capabilities.unpaidWebDraft', () => {
     expect(native.body.capabilities).toEqual({ memberProfile: true, siteMode: 'device', unpaidWebDraft: true });
     expect(native.headers['Cache-Control']).toBe('no-store');
     expect(db.kindCalls).toBe(0);
-    expect(unpaidReads().map((c) => c.path.split('?')[0])).toEqual(['web_app_drafts', 'ios_purchases', 'site_owners']);
+    expect(unpaidReads().map((c) => c.path)).toEqual(GATE_READS_TEST);
     for (const [why, headers, share] of [['browser', {}, '1'], ['switch off', HDR, '']] as const) {
       vi.stubEnv('UNPAID_DRAFT_SHARE', share); db.calls = [];
       const r = await planGet(headers);
@@ -258,79 +317,91 @@ describe('GET /api/shop/plan: capabilities.unpaidWebDraft', () => {
       expect(db.calls, why).toEqual([]);
     }
   });
-  it('the route leaves the field out for an account with an Apple row, a site_owners row, no draft, or a failed read', async () => {
+  it('the route leaves the field out for an account with an Apple row (test key: Production or Sandbox), a site_owners row, no draft, or a failed read', async () => {
     db.planDeps = planDeps();
     const cases: [string, () => void][] = [
-      ['apple', () => { db.apple = [{ original_transaction_id: '1' }]; }], ['owner', () => { db.owners = [{ slug: 'x' }]; }],
-      ['no draft', () => { db.draft = null; }], ['read fails', () => { db.fail = 'site_owners'; }],
+      ['apple Production', () => { db.apple = [appleRow('Production', { expires_at: '2026-01-01T00:00:00.000Z' })]; }],
+      ['apple Sandbox', () => { db.apple = [appleRow('Sandbox')]; }],
+      ['owner', () => { db.owners = [{ user_id: 'u1', slug: 'x' }]; }],
+      ['no draft', () => { db.draft = null; }], ['only another account has a draft', () => { db.draft = { ...webDraft(), user_id: 'u2' }; }],
+      ['draft only in the other Stripe mode', () => { db.draft = { ...webDraft(), environment: 'live' }; }],
+      ['read fails', () => { db.fail = 'site_owners'; }],
     ];
     for (const [why, set] of cases) {
       Object.assign(db, { draft: webDraft(), apple: [], owners: [], fail: '' }); set();
       const r = await planGet(HDR);
       expect([r.code, r.body.capabilities], why).toEqual([200, { memberProfile: true, siteMode: 'device' }]);
     }
+    // Rows of another account never count.
+    Object.assign(db, { draft: webDraft(), apple: [appleRow('Production', { user_id: 'u2' })], owners: [{ user_id: 'u2', slug: 'x' }], fail: '' });
+    expect((await planGet(HDR)).body.capabilities).toEqual({ memberProfile: true, siteMode: 'device', unpaidWebDraft: true });
+  });
+  it('live key (Production deployment): a Sandbox row never removes the field, a Production row of any state does', async () => {
+    vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x');
+    db.planDeps = planDeps();
+    const liveDraft = { ...webDraft(), environment: 'live' };
+    for (const [state, over] of STATES) {
+      Object.assign(db, { draft: liveDraft, apple: [appleRow('Sandbox', over)], calls: [] });
+      const yes = await planGet(HDR);
+      expect(yes.body.capabilities, `Sandbox ${state}`).toEqual({ memberProfile: true, siteMode: 'device', unpaidWebDraft: true });
+      expect(unpaidReads().map((c) => c.path), `Sandbox ${state}`).toEqual(gateReads('u1', 'live'));
+      db.apple = [appleRow('Production', over)];
+      expect((await planGet(HDR)).body.capabilities, `Production ${state}`).toEqual({ memberProfile: true, siteMode: 'device' });
+    }
+    Object.assign(db, { draft: webDraft(), apple: [] }); // a test-mode draft only
+    expect((await planGet(HDR)).body.capabilities).toEqual({ memberProfile: true, siteMode: 'device' });
   });
 });
 
-// ---------- /me viewOnly.oldDraft (4a) ----------
-describe('/me viewOnly.oldDraft after an Apple payment (4a)', () => {
-  const plan = (slug: string | null = 'fresh-cuts') => ({ ...planOf('apple'), site: slug ? { slug, url: `https://${slug}.example`, holder: 'apple' } : null, tier: 'website' });
-  const deps = (updatedAt: string | null | undefined, purchases: any[] = [{ site_slug: 'fresh-cuts', environment: 'Production', published_at: '2026-12-01T12:00:00.000Z' }]) => ({
-    oldDraft: vi.fn(async () => true),
-    draftRow: vi.fn(async () => (updatedAt === undefined ? null : { updatedAt })),
-    applePurchases: vi.fn(async () => purchases),
-  });
-  const old = async (d: ReturnType<typeof deps>, p = plan()) => (await viewOnlyFromPlan(p as any, 'u1', 'Production', d))!.oldDraft;
+// ---------- /me viewOnly.oldDraft: the switch never changes it (plan point 4a is not built) ----------
+// 4a asked for oldDraft false when the draft was saved no later than the Apple publish. The server cannot tell a draft the phone shared from one it
+// never saw (a native PUT stores the same `source: 'web-app'` as a browser save, and nothing records a phone read), so that time rule would hide a
+// true "Edits you made here earlier were not published" from an account that never shared (an older build, or before the switch went on).
+// The cautious note stays: oldDraft is today's answer whatever UNPAID_DRAFT_SHARE says.
+describe('/me viewOnly.oldDraft: UNPAID_DRAFT_SHARE never changes it', () => {
+  const plan = () => ({ ...planOf('apple'), site: { slug: 'fresh-cuts', url: 'https://fresh-cuts.example', holder: 'apple' }, tier: 'website' });
+  const published = [{ site_slug: 'fresh-cuts', environment: 'Production', published_at: '2026-12-01T12:00:00.000Z' }];
 
-  it('switch off: today\'s read (a draft row exists), nothing new read', async () => {
-    vi.stubEnv('UNPAID_DRAFT_SHARE', '');
-    const d = deps('2026-12-01T11:00:00.000Z');
-    expect(await old(d)).toBe(true);
-    expect(d.oldDraft).toHaveBeenCalledWith('u1', 'live');
-    expect(d.draftRow).not.toHaveBeenCalled(); expect(d.applePurchases).not.toHaveBeenCalled();
+  it('switch off or on: today\'s read only (a draft row in this Stripe mode), with the same answer', async () => {
+    for (const value of ['', '1']) {
+      vi.stubEnv('UNPAID_DRAFT_SHARE', value);
+      for (const has of [true, false]) {
+        const d = { oldDraft: vi.fn(async () => has), applePurchases: vi.fn(async () => published) };
+        expect((await viewOnlyFromPlan(plan() as any, 'u1', 'Production', d))!.oldDraft, `${value} ${has}`).toBe(has);
+        expect(d.oldDraft).toHaveBeenCalledWith('u1', 'live');
+        expect(d.applePurchases).not.toHaveBeenCalled();
+      }
+    }
   });
-  it('switch on: a draft saved no later than the Apple publish is not an old draft; a later one is', async () => {
-    expect(await old(deps('2026-12-01T11:00:00.000Z'))).toBe(false);
-    expect(await old(deps('2026-12-01T12:00:00.000Z'))).toBe(false);
-    expect(await old(deps('2026-12-01T12:00:01.000Z'))).toBe(true);
-    const d = deps('2026-12-01T11:00:00.000Z');
-    await old(d);
-    expect(d.draftRow).toHaveBeenCalledWith('u1', 'live'); expect(d.oldDraft).not.toHaveBeenCalled();
-  });
-  it('switch on: no draft row is false (as today); anything that cannot be compared keeps today\'s true', async () => {
-    expect(await old(deps(undefined))).toBe(false);
-    expect(await old(deps(null))).toBe(true);
-    expect(await old(deps('junk'))).toBe(true);
-    expect(await old(deps('2026-12-01T11:00:00.000Z', [{ site_slug: 'fresh-cuts', environment: 'Production', published_at: null }]))).toBe(true);
-    expect(await old(deps('2026-12-01T11:00:00.000Z', [{ site_slug: 'other', environment: 'Production', published_at: '2026-12-01T12:00:00.000Z' }]))).toBe(true);
-    // On Production a Sandbox row never decides (the DECISION reading).
-    expect(await old(deps('2026-12-01T11:00:00.000Z', [{ site_slug: 'fresh-cuts', environment: 'Sandbox', published_at: '2026-12-01T12:00:00.000Z' }]))).toBe(true);
-  });
-  it('switch on: no Apple address, or deps without the new reader: today\'s read', async () => {
-    const a = deps('2026-12-01T11:00:00.000Z');
-    expect(await old(a, plan(null))).toBe(true);
-    expect(a.oldDraft).toHaveBeenCalled(); expect(a.draftRow).not.toHaveBeenCalled();
-    const only = { oldDraft: vi.fn(async () => true) };
-    expect((await viewOnlyFromPlan(plan() as any, 'u1', 'Production', only))!.oldDraft).toBe(true);
-    expect(only.oldDraft).toHaveBeenCalled();
-  });
-  it('a failed read throws (so /me leaves viewOnly out, as today)', async () => {
-    const d = deps('2026-12-01T11:00:00.000Z');
-    d.draftRow.mockRejectedValueOnce(new Error('db'));
-    await expect(viewOnlyFromPlan(plan() as any, 'u1', 'Production', d)).rejects.toThrow('db');
-  });
-  it('GET /api/web-app/me with the live readers: today\'s true with the switch off; false after the shared draft was published; a failed draft read leaves viewOnly out', async () => {
+
+  const applePublished = (published_at: string) => [{ original_transaction_id: '2000000999', product_id: 'com.ibrahim1774.aibarber.hosting.monthly', environment: 'Production', expires_at: '2027-01-01T00:00:00.000Z', revoked_at: null, taken_down_at: null, last_notification: null, site_slug: 'fresh-cuts', published_at, removed_at: null, user_id: 'u1' }];
+  const me = async () => (await call(meHandler, 'GET')).body;
+  const meReads = () => db.calls.filter((c) => c.method === 'GET').map((c) => c.path);
+
+  it('GET /api/web-app/me: a web draft the phone never saw (saved 10:00), then an Apple publish of a phone-built site (12:00): the note stays with the switch on, same reads as off', async () => {
     vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
-    const applePublished = (published_at: string) => [{ original_transaction_id: '2000000999', product_id: 'com.ibrahim1774.aibarber.hosting.monthly', environment: 'Production', expires_at: '2027-01-01T00:00:00.000Z', revoked_at: null, taken_down_at: null, last_notification: null, site_slug: 'fresh-cuts', published_at, removed_at: null, user_id: 'u1' }];
-    const me = async () => (await call(meHandler, 'GET')).body;
-    db.apple = applePublished('2026-12-01T12:00:00.000Z'); // the draft was last saved at 10:00
-    vi.stubEnv('UNPAID_DRAFT_SHARE', '');
-    expect((await me()).viewOnly).toMatchObject({ reason: 'apple', site: { slug: 'fresh-cuts' }, oldDraft: true });
-    vi.stubEnv('UNPAID_DRAFT_SHARE', '1');
-    expect((await me()).viewOnly).toMatchObject({ reason: 'apple', oldDraft: false });
-    db.apple = applePublished('2026-12-01T09:00:00.000Z'); // a web save after the Apple publish
-    expect((await me()).viewOnly.oldDraft).toBe(true);
-    db.fail = 'select=updated_at';
+    db.apple = applePublished('2026-12-01T12:00:00.000Z'); // webDraft() was last saved by the browser at 10:00; no native PUT in this test
+    const seen: any[] = [];
+    for (const value of ['', '1']) {
+      vi.stubEnv('UNPAID_DRAFT_SHARE', value); db.calls = [];
+      const body = await me();
+      expect(body.viewOnly, `UNPAID_DRAFT_SHARE=${value}`).toMatchObject({ reason: 'apple', site: { slug: 'fresh-cuts' }, oldDraft: true });
+      seen.push({ body, reads: meReads() });
+    }
+    expect(seen[1]).toEqual(seen[0]);
+  });
+
+  it('GET /api/web-app/me: a draft the phone DID save through the share before the Apple publish keeps today\'s note too (the server cannot tell the two apart)', async () => {
+    vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+    expect((await draft('PUT', HDR, put())).code).toBe(200); // kind neither, no Apple row yet: the share
+    db.apple = applePublished(new Date(Date.now() + 60_000).toISOString()); // then paid and published on the iPhone
+    expect((await me()).viewOnly).toMatchObject({ reason: 'apple', oldDraft: true });
+  });
+
+  it('switch on: a failed draft read leaves viewOnly out, as today', async () => {
+    vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+    db.apple = applePublished('2026-12-01T12:00:00.000Z');
+    db.fail = 'web_app_drafts?user_id=eq.u1&environment=eq.test&select=user_id';
     const failed = await me();
     expect('viewOnly' in failed).toBe(false);
     expect(failed.priceGroup).toBe('base');
