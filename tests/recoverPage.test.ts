@@ -103,4 +103,28 @@ describe('the /recover page', () => {
     expect(attach).toContain('await upsertSiteToSupabase(siteToAttach, authedUser.id);');
     expect(attach).toContain("window.location.assign('/');");
   });
+
+  // Round 2 review: two branches the pins above did not hold (App.tsx cannot be rendered here: no DOM in vitest).
+  const between = (text: string, from: string, to: string) => {
+    const start = text.indexOf(from);
+    const end = text.indexOf(to, start + 1);
+    expect(start, from).toBeGreaterThanOrEqual(0);
+    expect(end, to).toBeGreaterThan(start);
+    return text.slice(start, end);
+  };
+
+  it('App.tsx attach: nobody signed in returns false (the sign-up fallback runs), before any upsert or redirect', () => {
+    const attach = between(src('App.tsx'), 'const attachRecoveredToAccount', 'const [recoverSignIn');
+    const noUser = attach.indexOf('if (!authedUser) return false;');
+    expect(noUser).toBeGreaterThan(attach.indexOf('const { data } = await supabase.auth.getUser();'));
+    expect(noUser).toBeLessThan(attach.indexOf('upsertSiteToSupabase('));
+    expect(noUser).toBeLessThan(attach.indexOf("window.location.assign('/');"));
+    expect(attach.match(/return (true|false);/g)).toEqual(['return false;', 'return true;']);
+  });
+
+  it('App.tsx /recover modal: closing it clears the sign-in intent, so a later sign-up there attaches the found site', () => {
+    const route = between(src('App.tsx'), 'if (isRecoverPath())', 'if (isClientEditPath())');
+    expect(route).toContain('onClose={() => { setShowAuthModal(false); setRecoveryEmail(undefined); setRecoverSignIn(false); }}');
+    expect(route).toContain('onSuccess={recoverSignIn ? handleRecoverSignedIn : handleAuthSuccess}');
+  });
 });

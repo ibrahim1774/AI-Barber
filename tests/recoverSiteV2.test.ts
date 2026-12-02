@@ -91,6 +91,8 @@ type User = { id: string; email: string | null; emailConfirmed?: boolean } | nul
 const tokens: Record<string, User | Error> = {
   'tok-jo': { id: 'user-jo', email: EMAIL, emailConfirmed: true },
   'tok-jo-unconfirmed': { id: 'user-jo2', email: EMAIL, emailConfirmed: false },
+  // Round 2 review: emailConfirmed is optional in DeployUser. A user with no confirmation proof at all must not pass.
+  'tok-jo-no-proof': { id: 'user-jo3', email: EMAIL },
   'tok-other': { id: 'user-x', email: 'x@example.com', emailConfirmed: true },
   'tok-noemail': { id: 'user-phone', email: null, emailConfirmed: true },
   'tok-down': new Error('auth down'),
@@ -222,6 +224,8 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
     expect(await recover({ email: EMAIL }, { authorization: 'Bearer nope' })).toMatchObject({ statusCode: 401, body: REFUSAL_SIGN_IN });
     expect(await recover({ email: EMAIL }, { authorization: 'Bearer tok-other' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
     expect(await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-unconfirmed' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
+    // No emailConfirmed field at all (only `true` counts, not "not false").
+    expect(await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-no-proof' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
     expect(await recover({ email: 'x@example.com' }, { authorization: 'Bearer tok-jo' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
     expect(await recover({ email: { $ne: 1 } }, { authorization: 'Bearer tok-jo' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
     // A confirmed account with no email (a phone sign-in) and a body email that is not an address: both are
