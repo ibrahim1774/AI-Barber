@@ -4,7 +4,8 @@ type Env = Record<string, string | undefined>;
 
 /**
  * H152: a customer back from Stripe Checkout may book the same start again; their own unpaid card hold is released, only
- * once the new booking can go ahead and never in its first HOLD_RETRY_GRACE_MS (publicFlow).
+ * once the new booking can go ahead and never in its first HOLD_RETRY_GRACE_MS (publicFlow). A card retry of the same
+ * booking gets the hold's own Checkout back while Stripe has it open, and nothing is released (review round 3).
  */
 export const retryOwnHoldOn = (env: Env = process.env): boolean => env.BOOK_RETRY_OWN_HOLD === '1';
 

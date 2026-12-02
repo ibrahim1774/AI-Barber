@@ -51,6 +51,7 @@ import {
   type FlowResult,
 } from './core.js';
 import { appointmentsToIcs } from './deps.js';
+import type { CheckoutLink } from './payments.js';
 import { customerOrigin, siteField } from '../customerUrls.js';
 import {
   MANUAL_METHODS,
@@ -259,11 +260,12 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
   // H152 (BOOK_RETRY_OWN_HOLD=1): the customer's own unpaid card holds at this start. Nothing is asked of Stripe and
   // nothing is written here: they are released further down, only once this booking can go ahead.
   let holds: AppointmentRow[] = [];
+  let tooYoung: FlowResult | null = null; // round 3: answered only after the checks below that have no side effects
   if (mine.length > 0) {
     if (!retryOwnHoldOn()) return err(409, 'duplicate');
     const own = releasableHolds(mine, email, nowMs);
-    if (!Array.isArray(own)) return own;
-    holds = own;
+    if ('status' in own) return own;
+    ({ holds, tooYoung } = own);
   }
 
   // Server-side slot rules (hours, breaks, time off, buffer, min notice, lead days) via the
@@ -290,6 +292,21 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
     if (free.length === 0) return err(409, 'duplicate', { unpaid: true });
     return payProblem(free[0])!;
   }
+  // H152 (round 3): a card retry of the same booking gets its hold's own open Checkout back instead of a new one.
+  if (holds.length === 1 && pay === 'card' && deps.payments.openCheckoutUrl) {
+    const h = holds[0];
+    const m = free.find((x) => x.id === h.member_id);
+    const price = priceFor(cat, service, h.member_id);
+    const same = !!m && !payProblem(m) && h.service_id === service.id && h.duration_min === service.duration_min
+      && h.price_cents === price && h.customer_name === name && (h.note ?? null) === (noteText ?? null);
+    if (same) {
+      const back = await reopenOwnHold(deps, shop, h, m!.display_name, effectiveDeposit(shop, service, price));
+      if (back) return back;
+    }
+  }
+  // H152 (round 2/3): the hold is too young to release. Asked only now, so a retry the checks above refuse gets that
+  // answer at once; the hourly limits below are asked after it, so this refusal counts no limit.
+  if (tooYoung) return tooYoung;
 
   // H153 (BOOK_CUSTOMER_LIMITS=1): per phone and per email across shops, asked first so a refused customer never uses up
   // the shop's budget below. Counted only for a booking that can go ahead (a free barber takes this way to pay).
@@ -402,23 +419,7 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
 
     // For an awaiting card hold S2's notify() is a no-op; the webhook confirms on payment.
     await safeNotify(deps, { kind: 'booking_created', appointmentId: appt.id });
-    return ok(
-      {
-        appointment: {
-          id: appt.id,
-          start: iso(Date.parse(appt.start_at)),
-          end: iso(Date.parse(appt.end_at)),
-          serviceName: appt.service_name,
-          memberName: m.display_name,
-          priceCents: appt.price_cents,
-          depositCents: deposit,
-          // On the shop's own site when it has the pages (lib/customerUrls.ts), else deps.baseUrl.
-          manageUrl: manageUrl(customerOrigin(shop, deps.baseUrl), appt.manage_token),
-        },
-        ...(checkoutUrl ? { checkoutUrl } : {}),
-      },
-      201,
-    );
+    return booked(deps, shop, appt, m.display_name, deposit, checkoutUrl);
   }
 
   if (payRefused && !tookTurn) return payRefused;
@@ -450,13 +451,18 @@ export const HOLD_RETRY_GRACE_MS = 30_000;
 
 /**
  * H152 (BOOK_RETRY_OWN_HOLD=1), with no side effects. `rows`: this customer's (same phone) live rows at the start being
- * booked. Returns them when every one is their own unpaid card hold (same email too) with a Checkout session and at
- * least HOLD_RETRY_GRACE_MS old; else the 409 to answer: plain `duplicate` for a real booking, and `duplicate` with
- * `unpaid: true` for an unpaid card hold that cannot be released here. When the grace is the only thing in the way, that
- * 409 also carries `retryAfterSec` (whole seconds, at least 1, review round 2), so the page asks for a short wait instead
- * of pointing at the 30-minute expiry.
+ * booked. When every one is their own unpaid card hold (same email too) with a Checkout session, returns them as
+ * `holds`; else the 409 to answer: plain `duplicate` for a real booking, and `duplicate` with `unpaid: true` for an unpaid
+ * card hold that cannot be released here. `tooYoung` is set when a hold is under HOLD_RETRY_GRACE_MS old: the 409
+ * duplicate unpaid with `retryAfterSec` (whole seconds, at least 1, review round 2) that the caller answers only once its
+ * own checks without side effects have passed (review round 3), so the page asks for a short wait only when waiting can
+ * help. The hourly limits are asked after it (a limit is never counted for this answer).
  */
-function releasableHolds(rows: AppointmentRow[], email: string, nowMs: number): AppointmentRow[] | FlowResult {
+function releasableHolds(
+  rows: AppointmentRow[],
+  email: string,
+  nowMs: number,
+): { holds: AppointmentRow[]; tooYoung: FlowResult | null } | FlowResult {
   if (!rows.every((a) => a.status === 'booked' && isUnpaidCardHold(a))) return err(409, 'duplicate');
   const sameEmail = (a: AppointmentRow) => (a.customer_email ?? '').trim().toLowerCase() === email.toLowerCase();
   const fresh = (a: AppointmentRow) => nowMs - Date.parse(a.created_at ?? '') < HOLD_RETRY_GRACE_MS;
@@ -464,9 +470,53 @@ function releasableHolds(rows: AppointmentRow[], email: string, nowMs: number): 
   const young = rows.filter(fresh);
   if (young.length > 0) {
     const waitMs = Math.max(...young.map((a) => Date.parse(a.created_at!) + HOLD_RETRY_GRACE_MS - nowMs));
-    return err(409, 'duplicate', { unpaid: true, retryAfterSec: Math.max(1, Math.ceil(waitMs / 1000)) });
+    return { holds: rows, tooYoung: err(409, 'duplicate', { unpaid: true, retryAfterSec: Math.max(1, Math.ceil(waitMs / 1000)) }) };
   }
-  return rows;
+  return { holds: rows, tooYoung: null };
+}
+
+/** The 201 answer of a card or other booking (made now, or an own hold handed back by reopenOwnHold). */
+function booked(deps: FlowDeps, shop: ShopRow, appt: AppointmentRow, memberDisplayName: string, depositCents: number, checkoutUrl?: string): FlowResult {
+  return ok(
+    {
+      appointment: {
+        id: appt.id,
+        start: iso(Date.parse(appt.start_at)),
+        end: iso(Date.parse(appt.end_at)),
+        serviceName: appt.service_name,
+        memberName: memberDisplayName,
+        priceCents: appt.price_cents,
+        depositCents,
+        // On the shop's own site when it has the pages (lib/customerUrls.ts), else deps.baseUrl.
+        manageUrl: manageUrl(customerOrigin(shop, deps.baseUrl), appt.manage_token),
+      },
+      ...(checkoutUrl ? { checkoutUrl } : {}),
+    },
+    201,
+  );
+}
+
+/**
+ * H152 review round 3 (BOOK_RETRY_OWN_HOLD=1): a card retry that is the same booking as the customer's one hold (same
+ * service, length, price, name and note; its barber free for it) gets that hold's own Checkout back while Stripe still
+ * has it open (read-only, the same read as H155 'pay'). Nothing is released, no session is made, nothing is written, no
+ * notice is sent and no hourly limit is counted, so a Checkout Stripe cannot make now never costs the customer a hold they
+ * could still pay. Returns null to go on with the release (Stripe says the session expired); plain 409 `duplicate` when
+ * Stripe says it was paid (its confirmation is on the way); 409 `duplicate` with `unpaid: true` when Stripe cannot say
+ * (the hold stays).
+ */
+async function reopenOwnHold(deps: FlowDeps, shop: ShopRow, h: AppointmentRow, memberDisplayName: string, depositCents: number): Promise<FlowResult | null> {
+  let link: CheckoutLink;
+  try {
+    link = await deps.payments.openCheckoutUrl!(shop, h.stripe_checkout_session_id!);
+  } catch (e: any) {
+    console.error(`[bookings] reading checkout for ${h.id} failed:`, e?.message || e);
+    link = { state: 'unknown', url: null };
+  }
+  if (link.state === 'expired') return null;
+  if (link.state === 'complete') return err(409, 'duplicate');
+  if (link.state !== 'open' || !link.url) return err(409, 'duplicate', { unpaid: true });
+  return booked(deps, shop, h, memberDisplayName, depositCents, link.url);
 }
 
 /**

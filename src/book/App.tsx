@@ -4,7 +4,7 @@ import { DayPicker, TimePicker } from './pickers';
 import {
   bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, cardRowDetail, paymentRows, CARD_REQUIRED_NOTE, cardOnlyFor, forcedKey, cancelNote, cancelledMoneyNote, manualAmountCents, manualLink, manualMethods,
   METHOD_LABEL, nextStep, parseRoute, payOptions, prevStep, progress, serviceLabel, telUrl,
-  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage,
+  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap,
 } from './logic';
 import type { BookedAppointment, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
 import { applySite, homeHref, loadSiteSlug } from '../site/site';
@@ -400,15 +400,18 @@ function FinishPayment({ api, token, onChanged }: { api: Api; token: string; onC
   const [err, setErr] = useState<string | null>(null);
   return (
     <>
-      <button className="btn" disabled={busy} onClick={async () => {
-        setBusy(true); setErr(null);
-        try { const r = await api.pay(token); window.location.assign(r.checkoutUrl); return; }
-        catch (e) {
-          const ae = e instanceof ApiError ? e : null;
-          setErr(payErrorMessage(ae));
-          if (ae?.status === 409 && ae.code !== 'checkout-expired') onChanged();
-        }
-        setBusy(false);
+      <button className="btn" disabled={busy} onClick={() => {
+        setErr(null);
+        void finishPaymentTap({
+          pay: () => api.pay(token),
+          go: (url) => window.location.assign(url),
+          setBusy,
+          failed: (e) => {
+            const ae = e instanceof ApiError ? e : null;
+            setErr(payErrorMessage(ae));
+            if (ae?.status === 409 && ae.code !== 'checkout-expired') onChanged();
+          },
+        });
       }}>{busy ? 'Opening payment…' : 'Finish payment'}</button>
       {err && <p className="err" role="alert">{err}</p>}
     </>

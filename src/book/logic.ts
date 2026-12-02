@@ -465,6 +465,23 @@ export function payErrorMessage(e: ErrLike | null): string {
   return 'Something went wrong. Please try again.';
 }
 
+/**
+ * H155: one tap on "Finish payment". Busy is cleared in every case, also once the page is sent to Checkout (as submit()
+ * does): a browser that restores the page with its Back button keeps its state, and the button must not stay on
+ * "Opening payment…". A second tap only reads the same Checkout again (action 'pay' writes nothing).
+ */
+export async function finishPaymentTap(io: {
+  pay: () => Promise<{ checkoutUrl: string }>;
+  go: (url: string) => void;
+  setBusy: (busy: boolean) => void;
+  failed: (e: unknown) => void;
+}): Promise<void> {
+  io.setBusy(true);
+  try { io.go((await io.pay()).checkoutUrl); }
+  catch (e) { io.failed(e); }
+  finally { io.setBusy(false); }
+}
+
 /** Plain-words message for a failed "I've sent it". */
 export function sentErrorMessage(e: ErrLike | null): string {
   if (e && e.status === 409 && e.code === 'not-awaiting-payment') return "This booking doesn't need a payment sent.";

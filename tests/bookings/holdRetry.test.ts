@@ -325,3 +325,171 @@ describe('BOOK_RETRY_OWN_HOLD=1, round 2: a hold too young to release says when 
     expect(await book(w, { pay: 'shop' })).toEqual({ status: 409, body: { error: 'duplicate' } });
   });
 });
+
+// Review round 3. (1) A card retry of the same booking gets the hold's own open Checkout back: nothing is released and no
+// new session is made, so a Checkout Stripe cannot make now never costs the customer a hold they could still pay.
+// (2) The "too young" answer (retryAfterSec) comes only after the checks that have no side effects, so a retry that would
+// be refused anyway gets that answer at once instead of a wait that does not help.
+describe('BOOK_RETRY_OWN_HOLD=1, round 3: a card retry reopens its own Checkout; the wait is asked last', () => {
+  const on = () => vi.stubEnv('BOOK_RETRY_OWN_HOLD', '1');
+  type Link = { state: 'open' | 'complete' | 'expired' | 'unknown'; url: string | null };
+  const OPEN: Link = { state: 'open', url: 'https://checkout.stripe.test/still-open' };
+  function mkLink(link: Link = OPEN, state: 'expired' | 'complete' | 'unknown' = 'expired') {
+    const w = mk(state);
+    const openCheckoutUrl = vi.fn(async (_s: unknown, _id: string): Promise<Link> => link);
+    Object.assign(w.payments, { openCheckoutUrl });
+    return { ...w, openCheckoutUrl };
+  }
+  const keptPayable = (w: ReturnType<typeof mk>, holdId: string) => {
+    expect(w.closeCheckoutSession).not.toHaveBeenCalled();
+    expect(w.payments.expireCheckoutSession).not.toHaveBeenCalled();
+    expect(w.state.appointments).toHaveLength(1);
+    expect(w.state.appointments[0]).toMatchObject({ id: holdId, status: 'booked', payment_status: 'awaiting', stripe_checkout_session_id: `cs_${holdId}` });
+  };
+
+  it('card again, same booking: 201 with the hold and its own open Checkout; nothing released, no new session, no notice, no limit counted', async () => {
+    on();
+    vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
+    const w = mkLink();
+    const hold = await abandoned(w);
+    const hits: string[] = [];
+    w.deps.limits = { shopBooking: async () => { hits.push('shop'); return true; }, customerBooking: async () => { hits.push('customer'); return true; } };
+    const before = structuredClone(w.state.appointments);
+    const r = await book(w);
+    expect(r.status).toBe(201);
+    expect((r.body as any).checkoutUrl).toBe(OPEN.url);
+    expect((r.body as any).appointment).toMatchObject({ id: hold.id, start: T10, memberName: 'Mike', priceCents: hold.price_cents });
+    expect((r.body as any).appointment.manageUrl).toContain(hold.manage_token);
+    expect(w.openCheckoutUrl).toHaveBeenCalledWith(expect.objectContaining({ id: w.ids.shopId }), `cs_${hold.id}`);
+    expect(w.payments.createCardCheckout).toHaveBeenCalledTimes(1); // the first booking only
+    expect(w.state.appointments).toEqual(before);
+    expect(w.notified).toEqual([]);
+    expect(hits).toEqual([]);
+    keptPayable(w, hold.id);
+  });
+
+  it('the review case: Stripe cannot make a new Checkout now, yet the retry gets the old one and the hold stays payable', async () => {
+    on();
+    const w = mkLink();
+    const hold = await abandoned(w);
+    w.payments.createCardCheckout.mockRejectedValueOnce(Object.assign(new Error('stripe down'), { status: 500 }));
+    const r = await book(w);
+    expect(r.status).toBe(201);
+    expect((r.body as any).checkoutUrl).toBe(OPEN.url);
+    expect(w.payments.createCardCheckout).toHaveBeenCalledTimes(1);
+    keptPayable(w, hold.id);
+  });
+
+  it("'any' barber: the hold's own barber is reused when free", async () => {
+    on();
+    const w = mkLink();
+    const hold = await abandoned(w);
+    const r = await book(w, { memberId: 'any' });
+    expect(r.status).toBe(201);
+    expect((r.body as any).appointment).toMatchObject({ id: hold.id, memberName: 'Mike' });
+    keptPayable(w, hold.id);
+  });
+
+  it('a second tap inside the grace gets the same open Checkout at once (no wait)', async () => {
+    on();
+    const w = mkLink();
+    expect((await book(w)).status).toBe(201);
+    const hold = w.state.appointments[0];
+    w.setNow('2026-11-02T12:00:05Z');
+    const r = await book(w);
+    expect(r.status).toBe(201);
+    expect((r.body as any).checkoutUrl).toBe(OPEN.url);
+    keptPayable(w, hold.id);
+  });
+
+  it('Stripe says the old session expired: released and a new Checkout made, as before', async () => {
+    on();
+    const w = mkLink({ state: 'expired', url: null });
+    const hold = await abandoned(w);
+    const r = await book(w);
+    expect(r.status).toBe(201);
+    const fresh = w.state.appointments.find((a) => a.id !== hold.id)!;
+    expect((r.body as any).checkoutUrl).toBe(`https://checkout.stripe.test/${fresh.id}`);
+    expect(w.state.appointments.find((a) => a.id === hold.id)!.status).toBe('cancelled');
+    expect(w.closeCheckoutSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('Stripe says it was paid: plain 409 duplicate, the hold stays', async () => {
+    on();
+    const w = mkLink({ state: 'complete', url: null });
+    const hold = await abandoned(w);
+    expect(await book(w)).toEqual({ status: 409, body: { error: 'duplicate' } });
+    keptPayable(w, hold.id);
+  });
+
+  it('Stripe cannot say: 409 duplicate unpaid, the hold stays and no new Checkout is tried', async () => {
+    on();
+    const w = mkLink({ state: 'unknown', url: null });
+    const hold = await abandoned(w);
+    expect(await book(w)).toEqual({ status: 409, body: { error: 'duplicate', unpaid: true } });
+    expect(w.payments.createCardCheckout).toHaveBeenCalledTimes(1);
+    keptPayable(w, hold.id);
+  });
+
+  it('not the same booking (another name, or pay in shop): Stripe is not read and the hold is released as before', async () => {
+    on();
+    const w = mkLink();
+    const hold = await abandoned(w);
+    const r = await book(w, { customer: { ...customer, name: 'Samuel Lee' } });
+    expect(r.status).toBe(201);
+    expect(w.openCheckoutUrl).not.toHaveBeenCalled();
+    expect(w.state.appointments.find((a) => a.id === hold.id)!.status).toBe('cancelled');
+    const w2 = mkLink();
+    const hold2 = await abandoned(w2);
+    expect((await book(w2, { pay: 'shop' })).status).toBe(201);
+    expect(w2.openCheckoutUrl).not.toHaveBeenCalled();
+    expect(w2.state.appointments.find((a) => a.id === hold2.id)!.status).toBe('cancelled');
+  });
+
+  it('switch off: still the plain 409 duplicate and Stripe is not read', async () => {
+    vi.unstubAllEnvs();
+    const w = mkLink();
+    await abandoned(w);
+    expect(await book(w)).toEqual({ status: 409, body: { error: 'duplicate' } });
+    expect(w.openCheckoutUrl).not.toHaveBeenCalled();
+  });
+
+  it('review case: a young hold whose time is now inside the min notice gets the answer it would get after the wait', async () => {
+    on();
+    const w = mk();
+    w.state.shops[0].min_notice_min = 60;
+    w.setNow('2026-11-03T13:59:50Z'); // the hold, just inside the notice for 10:00 EST (15:00Z)
+    expect((await book(w)).status).toBe(201);
+    const hold = w.state.appointments[0];
+    w.setNow('2026-11-03T14:00:10Z');
+    expect(await book(w, { pay: 'shop' })).toEqual({ status: 409, body: { error: 'duplicate', unpaid: true } });
+    w.setNow('2026-11-03T14:00:20Z');
+    expect(await book(w, { pay: 'shop' })).toEqual({ status: 409, body: { error: 'duplicate', unpaid: true } });
+    expect(w.closeCheckoutSession).not.toHaveBeenCalled();
+    expect(w.state.appointments).toEqual([expect.objectContaining({ id: hold.id, status: 'booked', payment_status: 'awaiting' })]);
+  });
+
+  it('review case: a young hold at a shop that requires card, retried with pay in shop, gets card-required at once', async () => {
+    on();
+    const w = mk();
+    w.state.shops[0].require_card = true;
+    expect((await book(w)).status).toBe(201);
+    const hold = w.state.appointments[0];
+    w.setNow('2026-11-02T12:00:10Z');
+    expect(await book(w, { pay: 'shop' })).toEqual({ status: 400, body: { error: 'card-required', field: 'pay' } });
+    expect(w.closeCheckoutSession).not.toHaveBeenCalled();
+    expect(w.state.appointments).toEqual([expect.objectContaining({ id: hold.id, status: 'booked' })]);
+  });
+
+  it('pinned order: the hourly limits are asked only after the wait, so a young-hold refusal counts no limit', async () => {
+    on();
+    vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
+    const w = mk();
+    expect((await book(w)).status).toBe(201);
+    w.setNow('2026-11-02T12:00:10Z');
+    const hits: string[] = [];
+    w.deps.limits = { shopBooking: async () => { hits.push('shop'); return false; }, customerBooking: async () => { hits.push('customer'); return true; } };
+    expect(await book(w, { pay: 'shop' })).toEqual({ status: 409, body: { error: 'duplicate', unpaid: true, retryAfterSec: 20 } });
+    expect(hits).toEqual([]);
+  });
+});
