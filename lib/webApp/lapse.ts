@@ -273,7 +273,8 @@ export interface IosOverlapSummary { checked: number; notified: string[]; lookup
  *  (a) an Apple account that also pays a card plan (owner alert only today) also gets "cancel the card plan" (appleHolderLetterFits);
  *  (b) a web account whose shop is tied to an App Store purchase, with GATE_ANY_SOURCE=1, gets "cancel the App Store subscription"
  *      (webHolderLetterFits) and NEVER the old "cancel your web plan" letter (it would take the web site offline): no letter when (b) does not fit.
- *      A failed read of the shop's link sends nothing and releases the claim (the next run decides again). When (b) does not fit, the owner alert
+ *      The shop's link and the letter's facts are read before the claim, as in (a): a failed read sends nothing and takes no claim (the next run
+ *      decides again; nothing has to be released, so an outage that also fails a release cannot leave the row claimed). When (b) does not fit, the owner alert
  *      is the only mail, so its failure releases the claim too and it is sent again.
  * A letter that calls one plan useless is never sent when that plan is the higher tier; the owner alert is then the only mail, as today.
  * Neither letter goes to a card plan that is not `active` or that is set to cancel at the end of its period (cancel_at_period_end not false):
@@ -344,6 +345,26 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
     try { state = await deps.appStoreState(row.user_id); }
     catch (e: any) { console.warn('[web-app ios-overlap] lookup failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
     if (!state) continue;
+    // OVERLAP_EMAIL_V2 (b): no Apple address (the check above ran), the shop's link was READ and is set, and GATE_ANY_SOURCE=1 (so the shop falls back
+    // to the web plan when that purchase ends). The old "cancel your web plan" letter would take the web site offline, so it is never sent here: the
+    // customer gets letter (b) when every word of it is true (webHolderLetterFits) and the card plan is `active` and not set to cancel at period end
+    // (a customer who already cancelled it must not be told to cancel the App Store plan too), otherwise no letter (the owner is told).
+    // Both reads come BEFORE the claim, as in (a): a failed read takes no claim, so the next run really decides again. (Read after the claim, a
+    // failed read needs a release, and the same Supabase outage can fail that release too: the row would stay claimed and never be picked again.)
+    let linked: boolean | null | undefined; // the shop's ios_otid link as read here (undefined: not read; null: the read failed)
+    let letterB: 'send' | 'none' | null = null;
+    if (state === 'active' && process.env.OVERLAP_EMAIL_V2 === '1' && process.env.GATE_ANY_SOURCE === '1' && process.env.STRIPE_REFUND_ALERTS === '1' && holderKnownFalse && deps.shopHasIosLink) {
+      try { linked = !!(await deps.shopHasIosLink(row.user_id)); }
+      catch (e: any) { console.warn('[web-app ios-overlap] shop link read failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
+      if (linked) {
+        let fits = false;
+        if (row.status === 'active' && row.cancel_at_period_end === false && deps.overlapV2Facts) {
+          try { fits = webHolderLetterFits(await deps.overlapV2Facts(row.user_id), row.tier); }
+          catch (e: any) { console.warn('[web-app ios-overlap] letter facts failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
+        }
+        letterB = fits ? 'send' : 'none';
+      }
+    }
     if (!(await deps.claim(row.stripe_subscription_id).catch(() => false))) continue;
     // The owner alert for the double payer (STRIPE_REFUND_ALERTS): once per account (the claim above), with the account email, both subscription ids and whether a
     // site address exists. Works for a card plan with no site and a live Apple purchase with no slug too. The customer email below is the separate, existing path.
@@ -359,38 +380,9 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
     // the shop's ios_otid link was READ and is absent (no GATE_ANY_SOURCE shortcut: a shop that runs on its Apple link must never be told to cancel it), and the web plan
     // is `active` (not past_due or trialing). Otherwise the old email, unchanged.
     let byHolder = false;
-    let linked: boolean | null | undefined; // the shop's ios_otid link as read here (undefined: not read; null: the read failed)
     if (state === 'active' && process.env.OVERLAP_EMAIL_BY_HOLDER === '1' && process.env.STRIPE_REFUND_ALERTS === '1' && holderKnownFalse && row.status === 'active') {
-      try { if (deps.shopHasIosLink) linked = !!(await deps.shopHasIosLink(row.user_id)); byHolder = deps.shopHasIosLink ? !linked : false; } catch { linked = null; byHolder = false; }
-    }
-    // OVERLAP_EMAIL_V2 (b): no Apple address (the check above ran), the shop's link was READ and is set, and GATE_ANY_SOURCE=1 (so the shop falls back
-    // to the web plan when that purchase ends). The old "cancel your web plan" letter would take the web site offline, so it is never sent here: the
-    // customer gets letter (b) when every word of it is true (webHolderLetterFits) and the card plan is `active` and not set to cancel at period end
-    // (a customer who already cancelled it must not be told to cancel the App Store plan too), otherwise no letter (the owner is told).
-    // A failed link read sends nothing (the shop may be tied, so the old letter could be the wrong one): release so the next run decides again.
-    let letterB: 'send' | 'none' | null = null;
-    if (state === 'active' && process.env.OVERLAP_EMAIL_V2 === '1' && process.env.GATE_ANY_SOURCE === '1' && process.env.STRIPE_REFUND_ALERTS === '1' && holderKnownFalse && deps.shopHasIosLink) {
-      if (linked === undefined) { try { linked = !!(await deps.shopHasIosLink(row.user_id)); } catch { linked = null; } }
-      if (linked === null) {
-        console.warn('[web-app ios-overlap] shop link read failed; releasing the claim');
-        await deps.release(row.stripe_subscription_id).catch(() => {});
-        out.lookupFailed++;
-        continue;
-      }
-      if (linked === true) {
-        let fits = false;
-        if (row.status === 'active' && row.cancel_at_period_end === false && deps.overlapV2Facts) {
-          try { fits = webHolderLetterFits(await deps.overlapV2Facts(row.user_id), row.tier); }
-          catch (e: any) {
-            // Nothing was sent: release so the next run decides again.
-            console.warn('[web-app ios-overlap] letter facts failed; releasing the claim:', e?.message || e);
-            await deps.release(row.stripe_subscription_id).catch(() => {});
-            out.lookupFailed++;
-            continue;
-          }
-        }
-        letterB = fits ? 'send' : 'none';
-      }
+      if (linked !== undefined) byHolder = !linked; // already read above for letter (b): read once
+      else { try { if (deps.shopHasIosLink) linked = !!(await deps.shopHasIosLink(row.user_id)); byHolder = deps.shopHasIosLink ? !linked : false; } catch { linked = null; byHolder = false; } }
     }
     let note: string;
     if (letterB === 'none') {

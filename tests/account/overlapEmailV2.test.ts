@@ -126,6 +126,8 @@ type Opts = {
   facts?: OverlapV2Facts | 'throw' | 'absent'; ledger?: boolean; mail?: 'ok' | 'none' | 'throw'; alertErr?: boolean; row?: Partial<OverlapRow>;
   /** mailOwner (the subscriber alert of the second path) rejects. */
   ownerErr?: boolean;
+  /** release rejects and leaves the row claimed (the same Supabase outage as a failed read). */
+  releaseErr?: boolean;
 };
 function deps(o: Opts = {}) {
   const claimed = new Set<string>();
@@ -136,7 +138,7 @@ function deps(o: Opts = {}) {
     stampChecked: vi.fn(async () => {}),
     appStoreState: vi.fn(async () => (o.state === undefined ? 'active' : o.state)),
     claim: vi.fn(async (id: string) => { if (claimed.has(id)) return false; claimed.add(id); return true; }),
-    release: vi.fn(async (id: string) => { claimed.delete(id); }),
+    release: vi.fn(async (id: string) => { if (o.releaseErr) throw new Error('supabase 503'); claimed.delete(id); }),
     mailCustomer: vi.fn(async () => { if (o.mail === 'throw') throw new Error('resend 500'); return o.mail !== 'none'; }),
     mailOwner: vi.fn(async () => { if (o.ownerErr) throw new Error('resend 500'); }),
     holdsAppleAddress: vi.fn(async () => !!o.holder),
@@ -316,11 +318,11 @@ describe('sweep (b): a web account whose shop is tied to an App Store purchase',
     on(); const d = deps({ link: true, ledger: true }); await sweepIosOverlap(d);
     expect(d.mailCustomer).toHaveBeenCalledTimes(1); expect(d.mailOwner).not.toHaveBeenCalled();
   });
-  it('the facts read fails: the claim is released, nothing is sent, retried next run', async () => {
+  it('the facts read fails: nothing is claimed, nothing is sent, retried next run', async () => {
     on(); const d = deps({ link: true, facts: 'throw' });
     const r = await sweepIosOverlap(d);
     expect(r.lookupFailed).toBe(1);
-    expect(d.release).toHaveBeenCalledWith('sub_1');
+    expect(d.claim).not.toHaveBeenCalled(); expect(d.release).not.toHaveBeenCalled();
     expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.mailOwner).not.toHaveBeenCalled();
     d.overlapV2Facts = vi.fn(async () => factsB());
     await sweepIosOverlap(d);
@@ -336,11 +338,11 @@ describe('sweep (b): a web account whose shop is tied to an App Store purchase',
     expect(opts(d)).toEqual({ byHolder: true });
     expect(d.overlapV2Facts).not.toHaveBeenCalled();
   });
-  it('the link read fails: nothing is sent (never the old letter), the claim is released, the next run decides again', async () => {
+  it('the link read fails: nothing is sent (never the old letter), nothing is claimed, the next run decides again', async () => {
     on(); const a = deps({ link: 'throw' });
     const r = await sweepIosOverlap(a);
     expect(a.mailCustomer).not.toHaveBeenCalled(); expect(a.mailOwner).not.toHaveBeenCalled(); expect(a.overlapV2Facts).not.toHaveBeenCalled();
-    expect(a.release).toHaveBeenCalledWith('sub_1');
+    expect(a.claim).not.toHaveBeenCalled(); expect(a.release).not.toHaveBeenCalled();
     expect(r).toEqual({ checked: 1, notified: [], lookupFailed: 1, mailFailed: [], noEmail: [], ownerOnly: [] });
     a.shopHasIosLink.mockImplementation(async () => true);
     const r2 = await sweepIosOverlap(a);
@@ -348,12 +350,12 @@ describe('sweep (b): a web account whose shop is tied to an App Store purchase',
     expect(opts(a)).toEqual({ byHolder: false, overlapV2: 'web-holder' });
     expect(r2.notified).toEqual(['sub_1']); expect(a.mailOwner).toHaveBeenCalledTimes(1);
   });
-  it('the link read fails with OVERLAP_EMAIL_BY_HOLDER off (read only for letter b): the same, nothing sent, released', async () => {
+  it('the link read fails with OVERLAP_EMAIL_BY_HOLDER off (read only for letter b): the same, nothing sent, nothing claimed', async () => {
     on({ OVERLAP_EMAIL_BY_HOLDER: '' }); const a = deps({ link: 'throw' });
     const r = await sweepIosOverlap(a);
     expect(a.shopHasIosLink).toHaveBeenCalledTimes(1);
     expect(a.mailCustomer).not.toHaveBeenCalled(); expect(a.mailOwner).not.toHaveBeenCalled();
-    expect(a.release).toHaveBeenCalledWith('sub_1'); expect(r.lookupFailed).toBe(1);
+    expect(a.claim).not.toHaveBeenCalled(); expect(a.release).not.toHaveBeenCalled(); expect(r.lookupFailed).toBe(1);
   });
   it('the link reader is not wired: today\'s old letter', async () => {
     on(); const b = deps({ link: 'absent' }); await sweepIosOverlap(b);
@@ -402,6 +404,45 @@ describe('sweep (b): a web account whose shop is tied to an App Store purchase',
     expect(opts(d)).toEqual({ byHolder: false });
     expect(d.overlapV2Facts).not.toHaveBeenCalled();
     expect(d.shopHasIosLink).toHaveBeenCalledTimes(1);
+  });
+
+  // Review round 3: the two reads for letter (b) come before the claim, as in (a). A failed read takes no claim, so a release that fails in the
+  // same Supabase outage can never leave the row claimed (a claimed row is never picked again: no letter, no owner alert, ever).
+  const outage: Array<[string, Opts]> = [['the link read', { link: 'throw' }], ['the letter facts read', { link: true, facts: 'throw' }]];
+  for (const [name, o] of outage) {
+    it(`${name} fails and the release would fail too: nothing is claimed, the next run picks the row again and sends letter (b)`, async () => {
+      on(); const d = deps({ ...o, releaseErr: true });
+      const r = await sweepIosOverlap(d);
+      expect(r).toEqual({ checked: 1, notified: [], lookupFailed: 1, mailFailed: [], noEmail: [], ownerOnly: [] });
+      expect(d.claim).not.toHaveBeenCalled(); expect(d.release).not.toHaveBeenCalled();
+      expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.mailOwner).not.toHaveBeenCalled();
+      // Supabase is back.
+      d.shopHasIosLink.mockImplementation(async () => true);
+      d.overlapV2Facts.mockImplementation(async () => factsB());
+      const r2 = await sweepIosOverlap(d);
+      expect(r2.checked).toBe(1); expect(r2.notified).toEqual(['sub_1']);
+      expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'web-holder' });
+      expect(d.mailCustomer).toHaveBeenCalledTimes(1); expect(d.mailOwner).toHaveBeenCalledTimes(1);
+      const r3 = await sweepIosOverlap(d);
+      expect(r3.checked).toBe(0); expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+    });
+  }
+  it('the row is claimed elsewhere: switch off (and GATE_ANY_SOURCE off) reads nothing after the lost claim, as today; switch on reads (b)\'s facts first and sends nothing', async () => {
+    for (const set of [() => env(), () => on({ GATE_ANY_SOURCE: '' })]) {
+      vi.unstubAllEnvs(); set();
+      const d = deps({ link: true }); d.claim.mockImplementation(async () => false);
+      const r = await sweepIosOverlap(d);
+      expect(d.shopHasIosLink).not.toHaveBeenCalled(); expect(d.overlapV2Facts).not.toHaveBeenCalled(); expect(d.accountFacts).not.toHaveBeenCalled();
+      expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.mailOwner).not.toHaveBeenCalled();
+      expect(r).toEqual({ checked: 1, notified: [], lookupFailed: 0, mailFailed: [], noEmail: [], ownerOnly: [] });
+    }
+    vi.unstubAllEnvs(); on();
+    const d = deps({ link: true }); d.claim.mockImplementation(async () => false);
+    const r = await sweepIosOverlap(d);
+    expect(d.shopHasIosLink).toHaveBeenCalledTimes(1); expect(d.overlapV2Facts).toHaveBeenCalledTimes(1);
+    expect(d.accountFacts).not.toHaveBeenCalled(); expect(d.release).not.toHaveBeenCalled();
+    expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.mailOwner).not.toHaveBeenCalled();
+    expect(r).toEqual({ checked: 1, notified: [], lookupFailed: 0, mailFailed: [], noEmail: [], ownerOnly: [] });
   });
 });
 
@@ -662,5 +703,30 @@ describe('liveIosOverlapDeps over the wire', () => {
     await sweepIosOverlap(liveIosOverlapDeps('live'));
     const lb = overlapV2Email('web-holder', { firstName: 'Sam' });
     expect(customerMails(b.outbox)).toEqual([{ from: lb.from, to: ['sam@example.com'], subject: lb.subject, html: lb.html, text: lb.text, reply_to: lb.replyTo }]);
+  });
+
+  // Review round 3: one Supabase outage fails the letter facts read AND the release PATCH (the claim PATCH still works). The row must not stay
+  // claimed: a claimed row is never a candidate again, so the customer would never get letter (b) and the owner would never be told.
+  it('switch ON, Supabase answers 503 to the letter facts read and to the release: no claim is left, the next run sends letter (b)', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    const w = webWorld(); const world = fakeWorld(w, USERS);
+    const inner = globalThis.fetch; let down = true;
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init: any = {}) => {
+      const u = decodeURIComponent(String(input));
+      const factsRead = u.includes('/rest/v1/ab_shops?owner_id=eq.u1&select=ios_otid&limit=20');
+      const release = init.method === 'PATCH' && u.includes('/rest/v1/web_app_entitlements?') && JSON.parse(init.body ?? '{}').ios_overlap_notified_at === null;
+      if (down && (factsRead || release)) return new Response('{"message":"unavailable"}', { status: 503 });
+      return inner(input, init);
+    }));
+    const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(r1).toEqual({ checked: 1, notified: [], lookupFailed: 1, mailFailed: [], noEmail: [], ownerOnly: [] });
+    expect(world.outbox).toEqual([]);
+    expect(w.web_app_entitlements[0].ios_overlap_notified_at).toBeNull();
+    down = false;
+    const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(r2.notified).toEqual(['sub_1']);
+    const lb = overlapV2Email('web-holder', { firstName: 'Sam' });
+    expect(customerMails(world.outbox)).toEqual([{ from: lb.from, to: ['sam@example.com'], subject: lb.subject, html: lb.html, text: lb.text, reply_to: lb.replyTo }]);
+    expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
   });
 });
