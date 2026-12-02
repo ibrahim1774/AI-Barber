@@ -1903,7 +1903,8 @@ describe('H56 review round 5: an unpaid kept domain is never told "do not renew 
     expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
     expect(statusBody(w.row(), w.clock()).state).toBe('expired');
     expect(ordersEnded(w)).toEqual([]);
-    expect(w.notifySupport).not.toHaveBeenCalled();
+    // Round 6: support (not the orders inbox) is told once that it is held, 45 days after its paid period (see the round 6 tests).
+    expect(w.notifySupport.mock.calls.map((c) => c[0])).toEqual([`Domain unpaid, name still held: ${DOMAIN}`]);
   });
 
   it('switch on, hand-set-up name on the Vercel team: unpaid, then paid inside the grace window: not let go later (it reads disconnected)', async () => {
@@ -2010,5 +2011,190 @@ describe('H22 review round 5: "newer wins" never holds an older kept domain back
     const before = tries();
     for (let i = 0; i < 288; i++) await w.sweep(); // 48 more hours
     expect(tries() - before).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('H56 review round 6: the kept "do not renew it" mail has its own key per end; the ended-mark clear needs the switch', () => {
+  const KEPT_SUBJECT = `Domain period ended: ${DOMAIN} - do not renew it`;
+  const CONNECTED_SUBJECT = `Domain period ended: ${DOMAIN} - detach it`;
+  const ordersEnded = (w: ReturnType<typeof world>) => w.fm.toOrders().filter((x) => /^Domain period ended/.test(x.mail.subject));
+
+  for (const outside of [true, false]) {
+    it(`switch on, hand-set-up name ${outside ? 'at another registrar' : 'on the Vercel team'}: a payer failure read as ended sends the kept mail; paid again, put back, then cancelled: the connected "detach it" mail goes out too (not taken for a repeat)`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await w.takeOffline();
+      // Stripe answers "no such subscription" (a permanent failure, read as ended). At another registrar a Vercel outage on that same sweep
+      // keeps the row (an error is never read as gone); on the team the registration is still there, so it is kept anyway.
+      delete w.subs.sub_k1;
+      const lookup = w.reg.api.lookup as any;
+      const realLookup = lookup.getMockImplementation();
+      if (outside) lookup.mockRejectedValue(new Error('vercel 500'));
+      w.tick(13 * 3600_000);
+      await w.sweep();
+      lookup.mockImplementation(realLookup);
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+      expect(w.row().alerts_sent).toHaveProperty('kept-ended');
+      expect(ordersEnded(w).map((x) => x.mail.subject)).toEqual([KEPT_SUBJECT]);
+      // Stripe has it again and it is paid: the ended marks go, it reads disconnected, and a publish puts it back.
+      w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+      w.tick(13 * 3600_000);
+      await w.sweep();
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('ended');
+      expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+      await w.repo.liftOwnerRemoved!(SLUG);
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null });
+      expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+      // Now it really ends while connected: the operator must be told to detach the name.
+      w.subs.sub_k1 = mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000), current_period_end: (T0 + 565 * DAY) / 1000 });
+      for (let i = 0; i < 4; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+      const mails = ordersEnded(w);
+      expect(mails.map((x) => x.mail.subject)).toEqual([KEPT_SUBJECT, CONNECTED_SUBJECT]);
+      expect(mails[0].key).toMatch(new RegExp(`^domain-ended:${KEY}:kept:\\d{4}-`));
+      expect(mails[1].key).toBe(`domain-ended:${KEY}`);
+    });
+  }
+
+  for (const outside of [true, false]) {
+    it(`switch off, hand-set-up name ${outside ? 'at another registrar' : 'on the Vercel team'}: a connected domain that went unpaid (ended mail sent), taken offline, then paid: its marks are not touched (as before)`, async () => {
+      const w = world({ hand: true, outside });
+      w.subs.sub_k1 = mkSub({ status: 'unpaid' });
+      for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+      expect(w.row().state).toBe('manual_live');
+      expect(w.row().alerts_sent).toHaveProperty('ended');
+      await w.takeOffline();
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+      const before = structuredClone(w.row().alerts_sent);
+      w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+      expect(await applyPayerEvent(KEY, 'customer.subscription.updated', w.flow)).toEqual({ ok: true });
+      expect(w.row().alerts_sent).toEqual(before);
+      await w.sweep();
+      expect(w.row().alerts_sent).toHaveProperty('ended');
+    });
+  }
+
+  it('switch off: a kept row that carries both ended marks (written while the switch was on), paid again: both marks stay, by event and by sweep', async () => {
+    const w = world({ hand: true });
+    await w.takeOffline();
+    const t = iso(w.clock());
+    await w.repo.update(KEY, null, { alerts_sent: { ...(w.row().alerts_sent ?? {}), 'kept-ended': t, ended: t } });
+    const before = structuredClone(w.row().alerts_sent);
+    w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+    expect(await applyPayerEvent(KEY, 'customer.subscription.updated', w.flow)).toEqual({ ok: true });
+    expect(w.row().alerts_sent).toEqual(before);
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row().alerts_sent).toHaveProperty('kept-ended', t);
+    expect(w.row().alerts_sent).toHaveProperty('ended', t);
+  });
+});
+
+describe('H56 review round 6: an unpaid kept domain the Vercel team does not hold is never let go by itself; support is told once', () => {
+  const NEW_SUB = 'sub_n3';
+  const HELD_SUBJECT = `Domain unpaid, name still held: ${DOMAIN}`;
+  const KEPT_SUBJECT = `Domain period ended: ${DOMAIN} - do not renew it`;
+  const ordersEnded = (w: ReturnType<typeof world>) => w.fm.toOrders().filter((x) => /^Domain period ended/.test(x.mail.subject)).map((x) => x.mail.subject);
+  const held = (w: ReturnType<typeof world>) => w.notifySupport.mock.calls.filter((c) => c[0] === HELD_SUBJECT);
+  /** Kept through a take offline; the renewal fails (past due, then unpaid at about T0 + 201.5 days; paid to T0 + 200 days). */
+  async function goesUnpaid(w: ReturnType<typeof world>) {
+    await w.takeOffline();
+    w.tick(201 * DAY);
+    w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: (T0 + 565 * DAY) / 1000 });
+    await w.sweep();
+    w.subs.sub_k1 = mkSub({ status: 'unpaid', current_period_end: (T0 + 565 * DAY) / 1000 });
+    w.tick(13 * 3600_000);
+    await w.sweep();
+  }
+  const sweepUntil = async (w: ReturnType<typeof world>, until: number, step = DAY) => { while (w.clock() < until) { w.tick(step); await w.sweep(); } };
+  function orderAgain(w: ReturnType<typeof world>, sub: string) {
+    w.subs[sub] = { ...mkSub({ current_period_end: (w.clock() + 365 * DAY) / 1000 }), id: sub };
+    return manualClaim(w.subs[sub], { domain: DOMAIN, slug: SLUG, subscriptionId: sub }, false,
+      { flow: w.flow, cancelAndRefund: w.cancelAndRefund, notifySupport: w.notifySupport, manual: w.fm.deps });
+  }
+
+  it('switch on, name at another registrar: unpaid and never paid: nothing while it may still be paid; 45 days after the paid period support is told once, the row is kept; cancelled in Stripe it closes and the name can be ordered again', async () => {
+    keepOn();
+    const w = world({ hand: true, outside: true });
+    await goesUnpaid(w);
+    await sweepUntil(w, T0 + 244 * DAY);
+    expect(held(w)).toHaveLength(0);
+    await sweepUntil(w, T0 + 420 * DAY);
+    expect(held(w)).toHaveLength(1);
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, paid_until: iso(T0 + 200 * DAY) });
+    expect(w.row().alerts_sent).toHaveProperty(`kept-unpaid:${iso(T0 + 200 * DAY)}`);
+    expect(statusBody(w.row(), w.clock()).state).toBe('expired');
+    expect(ordersEnded(w)).toEqual([]);
+    // As the alert says: while it is held, a new order for the name (free again at its registrar) is charged and then refunded.
+    (w.reg.api.availability as any).mockImplementation(async (ds: string[]) => new Map(ds.map((d) => [d, true])));
+    expect(await orderAgain(w, NEW_SUB)).toMatchObject({ kind: 'refunded', domain: DOMAIN });
+    expect(w.cancelAndRefund.mock.calls.map((c) => c[0])).toEqual([NEW_SUB]);
+    // What the alert says to do: cancel the subscription in Stripe. The sweep then closes the order and tells the orders inbox.
+    w.subs.sub_k1 = mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000), current_period_end: (T0 + 565 * DAY) / 1000 });
+    for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+    expect(ordersEnded(w)).toEqual([KEPT_SUBJECT]);
+    expect(held(w)).toHaveLength(1);
+    const r = await orderAgain(w, 'sub_n4');
+    expect(r).toMatchObject({ kind: 'row', created: true, row: { state: 'awaiting_setup', domain: DOMAIN, original_transaction_id: 'stripe:sub_n4' } });
+    expect(w.cancelAndRefund.mock.calls.map((c) => c[0])).toEqual([NEW_SUB]);
+  });
+
+  it('switch on: the support alert says what happened and what to do (full text, no em dash)', async () => {
+    keepOn();
+    const w = world({ hand: true, outside: true });
+    await goesUnpaid(w);
+    await sweepUntil(w, T0 + 250 * DAY);
+    expect(held(w)).toHaveLength(1);
+    expect(held(w)[0][1]).toBe(
+      `The subscription for ${DOMAIN} is unpaid: its renewal was not paid and Stripe stopped retrying. Its paid period ended over 45 days ago, and its owner had taken the site offline, so the name is not on the site. The server's Vercel team does not hold this name (it is registered elsewhere, or no longer on the team), so the server cannot see when the registration runs out, and it keeps the order open for as long as the open invoice can be paid. Nobody pays for the registration now. While the order is open, ${DOMAIN} cannot be ordered again: a new order for it is refused, or charged and then refunded.\n\n`
+      + `Ask the customer if they want to keep ${DOMAIN}. If they pay the open invoice, the domain is kept and a publish puts it back on the site. If not, cancel the subscription in Stripe: the sweep then closes the order and the orders inbox is told not to renew the name.\n\n`
+      + `Domain: ${DOMAIN}\nSite: ${SLUG}\nSubscription: sub_k1\nPaid until: ${iso(T0 + 200 * DAY)}`);
+    expect(held(w)[0][1]).not.toMatch(/—/);
+  });
+
+  it('switch on, name at another registrar: paid after the alert, it reads disconnected (no alert while paid); unpaid again a year later, support is told again for that period, once', async () => {
+    keepOn();
+    const w = world({ hand: true, outside: true });
+    await goesUnpaid(w);
+    await sweepUntil(w, T0 + 250 * DAY);
+    expect(held(w)).toHaveLength(1);
+    w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+    await sweepUntil(w, T0 + 560 * DAY, 10 * DAY);
+    expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+    expect(held(w)).toHaveLength(1);
+    w.subs.sub_k1 = mkSub({ status: 'unpaid', current_period_end: (T0 + 930 * DAY) / 1000 });
+    await sweepUntil(w, T0 + 605 * DAY);
+    expect(held(w)).toHaveLength(1);
+    await sweepUntil(w, T0 + 700 * DAY);
+    expect(held(w)).toHaveLength(2);
+    expect(held(w)[1][1]).toContain(`Paid until: ${iso(T0 + 565 * DAY)}`);
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+  });
+
+  it('switch on: never for a name on the Vercel team (it is let go once released), nor while the Vercel lookup fails (an outage is not "not on the team")', async () => {
+    keepOn();
+    const team = world({ hand: true });
+    await goesUnpaid(team);
+    await sweepUntil(team, T0 + 420 * DAY, 10 * DAY);
+    expect(team.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+    expect(team.notifySupport).not.toHaveBeenCalled();
+    const outage = world({ hand: true, outside: true });
+    (outage.reg.api.lookup as any).mockRejectedValue(new Error('vercel 500'));
+    await goesUnpaid(outage);
+    await sweepUntil(outage, T0 + 420 * DAY, 10 * DAY);
+    expect(outage.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    expect(outage.notifySupport).not.toHaveBeenCalled();
+  });
+
+  it('switch off: unchanged. The same unpaid name at another registrar is let go at once, as before; support is not told', async () => {
+    const w = world({ hand: true, outside: true });
+    await goesUnpaid(w);
+    await sweepUntil(w, T0 + 420 * DAY, 10 * DAY);
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+    expect(w.notifySupport).not.toHaveBeenCalled();
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty(`kept-unpaid:${iso(T0 + 200 * DAY)}`);
   });
 });

@@ -40,7 +40,7 @@ import { GRACE_MS } from './lapse.js';
 import { withTimeout } from './timeout.js';
 import { candidateDomains, eligiblePrice, isComDomain, normalizeLabel } from './domainNames.js';
 import {
-  ATTACHED_STATES, DomainConflict, ENDED_MAIL_SENT, KEPT_ENDED, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, ENDED_MAIL_SENT, KEPT_ENDED, KEPT_UNPAID_ALERT, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
   domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow, type DomainSource, type DomainState, type DomainsRepo,
 } from './domainsRepo.js';
@@ -1280,6 +1280,21 @@ export async function sweepDomains(
   }
 
   /**
+   * DOMAIN_KEEP_ON_OFFLINE=1: a KEPT hand-set-up domain read 'unpaid' whose name the Vercel team does not hold is kept for good (it may
+   * still be paid, and the server cannot see that registration). Once its paid period ended GONE_AFTER_EXPIRY_MS ago, support is told once
+   * per paid period, naming the subscription, so a human settles it with the owner (cancelled in Stripe, the row is retired as for any ended
+   * one and the orders inbox told). Never retires the row; never throws.
+   */
+  async function alertKeptUnpaid(row: DomainRow): Promise<void> {
+    const end = ms(row.paid_until);
+    if (!isKeptStripeRow(row) || !Number.isFinite(end) || deps.now() - end < GONE_AFTER_EXPIRY_MS) return;
+    await alertOnce(row, `${KEPT_UNPAID_ALERT}:${row.paid_until}`, `Domain unpaid, name still held: ${row.domain}`,
+      `The subscription for ${row.domain} is unpaid: its renewal was not paid and Stripe stopped retrying. Its paid period ended over 45 days ago, and its owner had taken the site offline, so the name is not on the site. The server's Vercel team does not hold this name (it is registered elsewhere, or no longer on the team), so the server cannot see when the registration runs out, and it keeps the order open for as long as the open invoice can be paid. Nobody pays for the registration now. While the order is open, ${row.domain} cannot be ordered again: a new order for it is refused, or charged and then refunded.\n\n`
+      + `Ask the customer if they want to keep ${row.domain}. If they pay the open invoice, the domain is kept and a publish puts it back on the site. If not, cancel the subscription in Stripe: the sweep then closes the order and the orders inbox is told not to renew the name.\n\n`
+      + `Domain: ${row.domain}\nSite: ${row.site_slug}\nSubscription: ${row.original_transaction_id.replace(/^stripe:/, '')}\nPaid until: ${row.paid_until}`, deps);
+  }
+
+  /**
    * Vercel CONFIRMS the registration is gone (a read, not an error):
    * - still attached and paid (N1): unlink it and fail the row, so the app offers "pick another
    *   name" on the same slot instead of a dead domain;
@@ -1297,14 +1312,19 @@ export async function sweepDomains(
         // 'unpaid': kept (it reads expired; paid again it is disconnected and comes back on publish), and nobody is told to stop renewing
         // the name, since it may still be paid. Retired below only once Vercel shows the name's own registration on the team expired past
         // the grace window (released: paying again cannot bring it back), so a released name is not held for good. A name Vercel does not
-        // hold (registered at another registrar) is kept: the server cannot see its registration.
+        // hold (registered at another registrar) is kept: the server cannot see its registration, so support is told once (below).
         if (row.state !== 'detached') return row;
+        let reg: Awaited<ReturnType<VercelDomains['lookup']>>;
         try {
-          const reg = await registrar(deps).lookup(row.domain);
-          if (!reg || reg.expiresAt >= deps.now() - GONE_AFTER_EXPIRY_MS) return row;
+          reg = await registrar(deps).lookup(row.domain);
         } catch {
+          return row; // an outage is never read as released, nor as "not on the team"
+        }
+        if (!reg) {
+          await alertKeptUnpaid(row);
           return row;
         }
+        if (reg.expiresAt >= deps.now() - GONE_AFTER_EXPIRY_MS) return row;
       } else if (isKeptStripeRow(row) && !row.alerts_sent?.[KEPT_ENDED]) {
         // A KEPT one that has really ended: marked first, so the web pass tells the orders inbox to stop renewing the name (even when the
         // row is retired below).

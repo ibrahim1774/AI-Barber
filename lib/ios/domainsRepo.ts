@@ -82,6 +82,12 @@ export const RECONNECT_CONFLICT = 'reconnect-conflict';
 export const KEPT_ENDED = 'kept-ended';
 /** alerts_sent marker of the orders inbox's "Domain period ended" mail (lib/webApp/domainManual.ts, event 'ended'). */
 export const ENDED_MAIL_SENT = 'ended';
+/**
+ * alerts_sent marker prefix (DOMAIN_KEEP_ON_OFFLINE=1): support was told that a KEPT hand-set-up domain is still 'unpaid' 45 days after its
+ * paid period ended while the Vercel team does not hold the name, so the server keeps it for good (lib/ios/domainFlow.ts, settleGone). The
+ * key is `kept-unpaid:<paid_until>`: once per paid period, so a later period that goes unpaid is told again.
+ */
+export const KEPT_UNPAID_ALERT = 'kept-unpaid';
 /** The row's own record says the period is paid: not refunded, not revoked, paid_until in the future (display and cheap filters only). */
 export function rowStillPaid(r: Pick<DomainRow, 'refunded_at' | 'revoked_at' | 'paid_until'>, now: number): boolean {
   return !r.refunded_at && !r.revoked_at && Date.parse(r.paid_until || '') > now;
