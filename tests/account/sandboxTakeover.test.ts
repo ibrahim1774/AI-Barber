@@ -13,7 +13,7 @@ import { refreshPlan, type PlanDeps } from '../../lib/ios/planFlow.js';
 import { setupShop } from '../../lib/bookings/ownerFlow.js';
 import { world as bookingsWorld } from '../bookings/fakeRepo.js';
 import { ALL_OF_USER_LIMIT, type PurchaseRow } from '../../lib/ios/purchases.js';
-import { endedSandbox, sandboxTakeoverOf, sandboxTakeoverOn } from '../../lib/account/sandboxTakeover.js';
+import { endedSandbox, sandboxTakeoverCheck, sandboxTakeoverOf, sandboxTakeoverOn } from '../../lib/account/sandboxTakeover.js';
 import { liveSitesDeps, tryReleaseForTakeover, type AddressRow, type GuardMode, type SitesDeps } from '../../lib/account/sites.js';
 import type { VerifiedTx } from '../../lib/ios/appleVerify.js';
 import type { ApplePurchaseFact } from '../../lib/account/kind.js';
@@ -917,5 +917,117 @@ describe('the live readers (wire)', () => {
     expect((await repo.allOfUser!(USER)).map((r: PurchaseRow) => r.original_transaction_id).sort()).toEqual(['A', 'B', 'C']);
     const many = Array.from({ length: ALL_OF_USER_LIMIT + 5 }, (_, i) => purchase({ original_transaction_id: `M${i}`, site_slug: i % 2 ? `m${i}` : null }));
     expect(await supabasePurchases(fakePurchasesDb(many).client).allOfUser!(USER)).toHaveLength(ALL_OF_USER_LIMIT);
+  });
+});
+
+describe('review round 4: the owner alert states the current takeover rule and, with the switch on, the rule that refused it', () => {
+  const PROD_LIVE = '1000000777';
+  const X_SLUG = 'ios-test-old-x';
+  const prodLive = (over: Record<string, unknown> = {}) => purchase({ original_transaction_id: PROD_LIVE, environment: 'Production', site_slug: null, expires_at: FUTURE, ...over });
+  const RULE = 'Sandbox purchase (for example the App Store review demo account). The takeover rule (SANDBOX_TAKEOVER=1): a new Sandbox purchase with no address of its own takes the account over only when every other purchase of the account is a Sandbox one, every one of them with a site has ended (revoked, or expired over an hour ago; taken offline alone does not count), no shop of the account is tied to a purchase that is not a Sandbox one, and the account has fewer than 50 purchases.';
+
+  /** One refused publish: the answer, the alert's lines, and how often the account's purchases and shop links were read. */
+  async function refused(rows: any[], mode: GuardMode, takeover: boolean, opts: { shops?: () => ShopLink[]; over?: Partial<PublishDeps>; allOfUser?: (uid: string) => Promise<PurchaseRow[]> } = {}) {
+    resetDifferentAppleIdAlerts();
+    const t = world(rows.map((r) => ({ ...r })), { mode, sites: sitesFor(mode).deps, takeover, shops: opts.shops, over: opts.over });
+    const read = t.deps.repo.allOfUser!.bind(t.deps.repo);
+    const allOfUser = vi.fn(opts.allOfUser ?? read);
+    t.deps.repo.allOfUser = allOfUser;
+    const r = await t.run();
+    expect(t.alert).toHaveBeenCalledTimes(1);
+    const lines: string[] = t.alert.mock.calls[0][1];
+    return { r, lines, sandboxLines: lines.filter((l) => l.includes('SANDBOX_TAKEOVER') || l.startsWith('takeover:')), purchaseReads: allOfUser.mock.calls.length, shopReads: t.shopPurchases.mock.calls.length };
+  }
+  const BODY = { status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } };
+
+  it('switch off: the current rule and "off"; nothing new is read; the answer is today\'s', async () => {
+    for (const mode of MODES) {
+      const o = await refused([oldSandbox()], mode, false);
+      expect(o.r).toEqual(BODY);
+      expect(o.sandboxLines).toEqual([RULE, 'takeover: not tried, SANDBOX_TAKEOVER is off.']);
+      expect(o.purchaseReads).toBe(0);
+      expect(o.shopReads).toBe(0);
+    }
+  });
+  it('switch on, a Production purchase on the account (linked, no site): names it', async () => {
+    for (const mode of MODES) {
+      const o = await refused([oldSandbox(), prodLive()], mode, true);
+      expect(o.r).toEqual(BODY);
+      expect(o.sandboxLines).toEqual([RULE, `takeover: refused, the account also has purchase ${PROD_LIVE} (Production), which is not a Sandbox one.`]);
+    }
+  });
+  it('switch on, a purchase of unknown environment on the account: names it', async () => {
+    const o = await refused([oldSandbox(), purchase({ original_transaction_id: 'U1', environment: null })], 'enforce', true);
+    expect(o.r).toEqual(BODY);
+    expect(o.sandboxLines[1]).toBe('takeover: refused, the account also has purchase U1 (unknown environment), which is not a Sandbox one.');
+  });
+  it('switch on, a shop tied to an unlinked Production purchase: names the shop tie', async () => {
+    for (const mode of MODES) {
+      const o = await refused([oldSandbox(), prodLive({ user_id: null })], mode, true, { shops: () => [{ original_transaction_id: PROD_LIVE, environment: 'Production' }] });
+      expect(o.r).toEqual(BODY);
+      expect(o.sandboxLines).toEqual([RULE, `takeover: refused, a shop of the account is tied to purchase ${PROD_LIVE} (Production), which is not a Sandbox one.`]);
+    }
+    const unknown = await refused([oldSandbox()], 'alert', true, { shops: () => [{ original_transaction_id: 'GONE', environment: null }] });
+    expect(unknown.sandboxLines[1]).toBe('takeover: refused, a shop of the account is tied to purchase GONE (unknown environment), which is not a Sandbox one.');
+  });
+  it('switch on, the purchase already has its own slug: names it, and nothing new is read', async () => {
+    for (const mode of ['alert', 'enforce'] as const) {
+      const own = purchase({ original_transaction_id: NEW, user_id: null, site_slug: X_SLUG, published_at: '2026-09-01T00:00:00Z', expires_at: FUTURE });
+      const o = await refused([oldSandbox(), own], mode, true, { over: { bindingOwner: async () => null } });
+      expect(o.r).toEqual(BODY);
+      expect(o.sandboxLines).toEqual([RULE, `takeover: refused, this purchase already has its own address (${X_SLUG}).`]);
+      expect(o.purchaseReads).toBe(0);
+      expect(o.shopReads).toBe(0);
+    }
+  });
+  it('switch on, a full page of purchases: names it', async () => {
+    const many = [oldSandbox(), ...Array.from({ length: ALL_OF_USER_LIMIT - 1 }, (_, i) => oldSandbox({ original_transaction_id: `O${i}`, site_slug: `s${i}` }))];
+    for (const mode of MODES) {
+      const o = await refused(many, mode, true);
+      expect(o.r).toEqual(BODY);
+      expect(o.sandboxLines).toEqual([RULE, `takeover: refused, the account has ${ALL_OF_USER_LIMIT} or more purchases (there may be more than were read).`]);
+    }
+  });
+  it('switch on, the old Sandbox purchase has not ended: names it', async () => {
+    for (const mode of MODES) {
+      const o = await refused([oldSandbox({ expires_at: FUTURE })], mode, true);
+      expect(o.r).toEqual(BODY);
+      expect(o.sandboxLines).toEqual([RULE, `takeover: refused, the account's Sandbox purchase ${OLD} has a site and has not ended (not revoked, not expired over an hour ago).`]);
+    }
+  });
+  it('switch on, a failed read or no reader: says so', async () => {
+    const down = await refused([oldSandbox()], 'enforce', true, { allOfUser: async () => { throw new Error('boom'); } });
+    expect(down.r).toEqual(BODY);
+    expect(down.sandboxLines[1]).toBe('takeover: refused, the account\'s purchases or shop links could not be read.');
+    const shopDown = await refused([oldSandbox()], 'enforce', true, { shops: () => { throw new Error('ab_shops read failed'); } });
+    expect(shopDown.sandboxLines[1]).toBe('takeover: refused, the account\'s purchases or shop links could not be read.');
+    const noReader = await refused([oldSandbox()], 'enforce', true, { over: { shopPurchases: undefined } });
+    expect(noReader.r).toEqual(BODY);
+    expect(noReader.sandboxLines[1]).toBe('takeover: refused, this server cannot read the account\'s purchases or shop links.');
+  });
+  it('the rule\'s reasons (sandboxTakeoverCheck): the same answers as sandboxTakeoverOf, and which part said no', () => {
+    const old = oldSandbox();
+    const prod = { ...old, original_transaction_id: PROD_OLD, environment: 'Production', site_slug: null };
+    const live = { ...old, original_transaction_id: 'X', expires_at: FUTURE };
+    const cases: [string | null, any[], unknown][] = [
+      ['Sandbox', [old], { bound: [old] }],
+      ['Production', [old], { refused: 'not-sandbox' }],
+      ['Sandbox', [old, prod], { refused: 'other-not-sandbox', row: prod }],
+      ['Sandbox', [{ ...old, site_slug: null }], { refused: 'none-bound' }],
+      ['Sandbox', [old, live], { refused: 'bound-live', row: live }],
+    ];
+    for (const [env, rows, want] of cases) {
+      expect(sandboxTakeoverCheck(NEW, env, rows, NOW)).toEqual(want);
+      expect(sandboxTakeoverOf(NEW, env, rows, NOW)).toEqual((want as any).bound ?? null);
+    }
+  });
+  it('a Production purchase: no rule line and no takeover line (the switch on or off)', async () => {
+    const prodOld = purchase({ original_transaction_id: OLD, environment: 'Production', site_slug: 'fresh-cuts', published_at: '2026-10-01T00:00:00Z' });
+    for (const takeover of [false, true]) {
+      resetDifferentAppleIdAlerts();
+      const t = world([prodOld], { mode: 'off', sites: throwingSites(), env: 'Production', takeover });
+      expect(await t.run()).toEqual({ status: 409, body: { error: 'account-has-site', slug: 'fresh-cuts' } });
+      expect(t.alert.mock.calls[0][1].some((l: string) => l.includes('SANDBOX_TAKEOVER') || l.startsWith('takeover:'))).toBe(false);
+    }
   });
 });

@@ -29,7 +29,7 @@ import { liveShopPurchases, liveTie, type TieCheck } from '../account/mayTake.js
 import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
 import { reportBlocked } from '../account/blocked.js';
-import { sandboxTakeoverOf, sandboxTakeoverOn } from '../account/sandboxTakeover.js';
+import { sandboxTakeoverCheck, sandboxTakeoverOn, type TakeoverRuleRefusal } from '../account/sandboxTakeover.js';
 import { alertOwner } from '../webApp/emails.js';
 import { webPublishInProgress } from '../account/webInflight.js';
 import { supabaseDomains } from './domainsRepo.js';
@@ -179,13 +179,38 @@ export const resetDifferentAppleIdAlerts = () => lastDifferentAppleIdAlert.clear
 
 type AlertDeps = Pick<PublishDeps, 'alert' | 'alertClaim' | 'emailOf' | 'now'>;
 
+/** The alert's statement of the SANDBOX_TAKEOVER rule (lib/account/sandboxTakeover.ts, plus publish's own-slug, shop-link and full-page checks). */
+const SANDBOX_TAKEOVER_RULE = 'Sandbox purchase (for example the App Store review demo account). The takeover rule (SANDBOX_TAKEOVER=1): a new Sandbox purchase with no '
+  + 'address of its own takes the account over only when every other purchase of the account is a Sandbox one, every one of them with a site has ended '
+  + '(revoked, or expired over an hour ago; taken offline alone does not count), no shop of the account is tied to a purchase that is not a Sandbox one, '
+  + `and the account has fewer than ${ALL_OF_USER_LIMIT} purchases.`;
+const envName = (e: string | null | undefined) => (e ? e : 'unknown environment');
+/** The alert's "takeover:" line for each answer of publish's takeover check that is not a takeover (owner alert only, never in a response). */
+type TakeoverNo =
+  | { refused: 'off' } | { refused: 'own-slug'; slug: string } | { refused: 'no-reader' } | { refused: 'full-page' }
+  | { refused: 'shop-tie'; row: { original_transaction_id: string; environment: string | null } } | { refused: 'read-failed' }
+  | TakeoverRuleRefusal;
+const TAKEOVER_NO: { [K in TakeoverNo['refused']]: (r: Extract<TakeoverNo, { refused: K }>) => string } = {
+  'off': () => 'not tried, SANDBOX_TAKEOVER is off.',
+  'not-sandbox': () => 'not tried, this purchase is not a Sandbox one.',
+  'own-slug': (r) => `refused, this purchase already has its own address (${r.slug}).`,
+  'no-reader': () => 'refused, this server cannot read the account\'s purchases or shop links.',
+  'full-page': () => `refused, the account has ${ALL_OF_USER_LIMIT} or more purchases (there may be more than were read).`,
+  'other-not-sandbox': (r) => `refused, the account also has purchase ${r.row.original_transaction_id} (${envName(r.row.environment)}), which is not a Sandbox one.`,
+  'none-bound': () => 'refused, no other purchase of the account has a site.',
+  'bound-live': (r) => `refused, the account's Sandbox purchase ${r.row.original_transaction_id} has a site and has not ended (not revoked, not expired over an hour ago).`,
+  'shop-tie': (r) => `refused, a shop of the account is tied to purchase ${r.row.original_transaction_id} (${envName(r.row.environment)}), which is not a Sandbox one.`,
+  'read-failed': () => 'refused, the account\'s purchases or shop links could not be read.',
+};
+const takeoverNoText = (r: TakeoverNo): string => (TAKEOVER_NO[r.refused] as (x: TakeoverNo) => string)(r);
+
 /** Best effort, never throws, never takes longer than DIFFERENT_APPLE_ID_ALERT_BUDGET_MS: the answer it precedes never changes. */
-async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow): Promise<void> {
+async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string): Promise<void> {
   if (!deps.alert) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<void>((resolve) => { timer = setTimeout(() => { console.error(`[ios/publish] different-Apple-ID alert: no answer within ${DIFFERENT_APPLE_ID_ALERT_BUDGET_MS} ms, the 409 goes out (the claim stays)`); resolve(); }, DIFFERENT_APPLE_ID_ALERT_BUDGET_MS); });
   try {
-    await Promise.race([sendDifferentAppleIdAlert(deps, uid, otid, environment, held), budget]);
+    await Promise.race([sendDifferentAppleIdAlert(deps, uid, otid, environment, held, takeover), budget]);
   } catch (e: any) {
     console.error('[ios/publish] different-Apple-ID alert failed:', e?.message || e);
   } finally {
@@ -193,7 +218,7 @@ async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string,
   }
 }
 
-async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow): Promise<void> {
+async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string): Promise<void> {
   const now = deps.now();
   const last = lastDifferentAppleIdAlert.get(uid);
   if (last !== undefined && now - last < DIFFERENT_APPLE_ID_ALERT_MS) return;
@@ -219,7 +244,7 @@ async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: str
       'where: ios/publish', `account: ${uid}`, `account email: ${email}`, `new purchase: ${otid} (${environment})`,
       `account's site: ${held.site_slug} on purchase ${held.original_transaction_id} (${held.environment})`,
       'answer: 409 account-has-site. Nothing was linked or published, and the barber is not emailed.',
-      ...(environment === 'Sandbox' ? ['Sandbox purchase (for example the App Store review demo account): with SANDBOX_TAKEOVER=1 a new Sandbox Apple ID takes the account over once every other purchase with a site is a Sandbox one that has ended.'] : []),
+      ...(environment === 'Sandbox' ? [SANDBOX_TAKEOVER_RULE, `takeover: ${takeover}`] : []),
       'At most one of these alerts per account per hour.',
     ]);
   } catch (e: any) {
@@ -371,19 +396,26 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   // with a slug or not), and only where a different-Apple-ID refusal is about to be answered. The same rules as mayTake's takeover: a full page
   // (ALL_OF_USER_LIMIT = APPLE_PURCHASES_PAGE) or a shop of the account tied to another purchase that is not Sandbox (one not linked to the
   // account included; read last, only when everything else allows) means no takeover. Switch off, a Production purchase, no reader or a failed
-  // read: null, so the refusal stands as today. Only a purchase with no slug of its own gets here (a true first bind).
-  let takeoverRead: Promise<PurchaseRow[] | null> | null = null;
-  const takeoverOf = (uid: string): Promise<PurchaseRow[] | null> => (takeoverRead ??= (async () => {
-    if (!(deps.sandboxTakeover ?? sandboxTakeoverOn()) || tx.environment !== 'Sandbox' || !deps.repo.allOfUser || !deps.shopPurchases) return null;
+  // read: no takeover, so the refusal stands as today. Only a purchase with no slug of its own gets here (a true first bind).
+  // The answer is the bound rows, or which rule said no (`refused`, named in the owner alert only; the same reads and the same order as before).
+  type Takeover = { bound: PurchaseRow[]; refused?: undefined } | (TakeoverNo & { bound?: undefined });
+  const takeoverSwitch = deps.sandboxTakeover ?? sandboxTakeoverOn();
+  let takeoverRead: Promise<Takeover> | null = null;
+  const takeoverOf = (uid: string): Promise<Takeover> => (takeoverRead ??= (async (): Promise<Takeover> => {
+    if (!takeoverSwitch) return { refused: 'off' };
+    if (tx.environment !== 'Sandbox') return { refused: 'not-sandbox' };
+    if (!deps.repo.allOfUser || !deps.shopPurchases) return { refused: 'no-reader' };
     try {
       const rows = await deps.repo.allOfUser(uid);
-      const bound = rows.length >= ALL_OF_USER_LIMIT ? null : sandboxTakeoverOf(otid, tx.environment, rows, deps.now());
-      if (!bound) return null;
-      if ((await deps.shopPurchases(uid)).some((p) => p.original_transaction_id !== otid && p.environment !== 'Sandbox')) return null;
-      return bound;
+      if (rows.length >= ALL_OF_USER_LIMIT) return { refused: 'full-page' };
+      const rule = sandboxTakeoverCheck(otid, tx.environment, rows, deps.now());
+      if (!rule.bound) return rule;
+      const tie = (await deps.shopPurchases(uid)).find((p) => p.original_transaction_id !== otid && p.environment !== 'Sandbox');
+      if (tie) return { refused: 'shop-tie', row: tie };
+      return { bound: rule.bound };
     } catch (e: any) {
       console.error(`[ios/publish] ${otid}: sandbox takeover: the account's purchases or shop links could not be read, refused as before:`, e?.message || e);
-      return null;
+      return { refused: 'read-failed' };
     }
   })());
   try {
@@ -451,11 +483,13 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       if (deps.repo.liveSitesOfUser) {
         const mine = (await deps.repo.liveSitesOfUser(caller)).find((r) => r.original_transaction_id !== otid && r.site_slug);
         // Only a purchase with no slug yet takes over: a bound one keeps its own slug, so the account's address row would stay on the old one.
-        if (mine && !row.site_slug && (await takeoverOf(caller))) {
+        // A purchase with a slug of its own is never asked (no read), as before; with the switch off the check reads nothing.
+        const takeover: Takeover | null = !mine ? null : row.site_slug ? (takeoverSwitch ? { refused: 'own-slug', slug: row.site_slug } : { refused: 'off' }) : await takeoverOf(caller);
+        if (mine && takeover?.bound) {
           console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: every other purchase of the account with a site is an ended Sandbox one; this Sandbox purchase takes over`);
         } else if (mine) {
           console.warn(`[ios/publish] ${otid}: account already owns a different site; refused`);
-          await alertDifferentAppleId(deps, caller, otid, tx.environment, mine);
+          await alertDifferentAppleId(deps, caller, otid, tx.environment, mine, takeoverNoText(takeover as TakeoverNo));
           return { status: 409, body: { error: 'account-has-site', slug: mine.site_slug as string } };
         }
       }
@@ -543,7 +577,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
           // purchase (deleted, then taken again for the new slug), in alert and 1 alike. Off, or anything else: the refusal below as today.
           if (took.kind === 'refused' && took.existing?.holder === 'apple' && took.existing.environment === 'Sandbox') {
             const ex = took.existing;
-            if ((await takeoverOf(caller))?.some((p) => p.site_slug === ex.slug) && (await tryReleaseForTakeover(caller, ex.slug, mode, deps.sites))) {
+            if ((await takeoverOf(caller)).bound?.some((p) => p.site_slug === ex.slug) && (await tryReleaseForTakeover(caller, ex.slug, mode, deps.sites))) {
               console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: the account's Sandbox address ${ex.slug} (an ended Sandbox purchase) moves to this purchase`);
               took = await tryTake(caller, tx.environment, candidate, 'apple', mode, deps.sites);
             }

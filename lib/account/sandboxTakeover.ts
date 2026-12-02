@@ -43,9 +43,26 @@ export function endedSandbox(row: TakeoverRow, now: number): boolean {
  * bound one has ended. null otherwise. `rows`: ALL the account's purchases (a caller that read a full page passes none: maybe more).
  */
 export function sandboxTakeoverOf<T extends TakeoverRow>(otid: string, env: string | null | undefined, rows: T[], now: number): T[] | null {
-  if (env !== 'Sandbox') return null;
+  const c = sandboxTakeoverCheck(otid, env, rows, now);
+  return c.bound ?? null;
+}
+
+/** Which part of the rule refused a takeover (publish's owner alert names it; never in a response). `row`: the purchase that refused it. */
+export type TakeoverRuleRefusal =
+  | { refused: 'not-sandbox' }
+  | { refused: 'other-not-sandbox'; row: TakeoverRow }
+  | { refused: 'none-bound' }
+  | { refused: 'bound-live'; row: TakeoverRow };
+
+/** sandboxTakeoverOf with the reason when it says no: the same rule, checked in the same order. */
+export function sandboxTakeoverCheck<T extends TakeoverRow>(otid: string, env: string | null | undefined, rows: T[], now: number): { bound: T[]; refused?: undefined } | (TakeoverRuleRefusal & { bound?: undefined }) {
+  if (env !== 'Sandbox') return { refused: 'not-sandbox' };
   const others = rows.filter((r) => r.original_transaction_id !== otid);
-  if (others.some((r) => r.environment !== 'Sandbox')) return null;
+  const foreign = others.find((r) => r.environment !== 'Sandbox');
+  if (foreign) return { refused: 'other-not-sandbox', row: foreign };
   const bound = others.filter((r) => !!r.site_slug);
-  return bound.length > 0 && bound.every((r) => endedSandbox(r, now)) ? bound : null;
+  if (bound.length === 0) return { refused: 'none-bound' };
+  const live = bound.find((r) => !endedSandbox(r, now));
+  if (live) return { refused: 'bound-live', row: live };
+  return { bound };
 }
