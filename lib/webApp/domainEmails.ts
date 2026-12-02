@@ -123,6 +123,23 @@ export function endedEmail(f: OrderFacts, endLink: string | null): Mail {
   ]);
 }
 
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1: the subscription of a hand-set-up domain kept through a take offline has really ended (cancelled; never sent
+ * while it is only 'unpaid', which may still be paid). The take offline already took the name
+ * off the project and the domain sweep closes the row by itself, so there is no project step and no Mark ended link (that action is for a
+ * connected, manual_live domain only). The one thing left: do not renew the registration.
+ */
+export function keptEndedEmail(f: OrderFacts): Mail {
+  return textMail(`Domain period ended: ${f.domain} - do not renew it`, [
+    `The subscription for ${f.domain} is no longer active, so the paid period is over.`,
+    `${f.domain} is already off Vercel project ${f.project} (its owner took the site offline), and the order closes by itself.`,
+    '',
+    'What to do:',
+    'Do not renew the registration at your registrar.',
+    '', ...factLines(f),
+  ]);
+}
+
 export function renewalDueEmail(f: OrderFacts, renewsOn: string): Mail {
   return textMail(`Domain renewal due: ${f.domain} renews ${renewsOn.slice(0, 10)}`, [
     `The customer's $39 subscription for ${f.domain} renews on ${utc(renewsOn)}. Make sure the registration at your registrar renews too, or the name will lapse while the customer is paying.`,

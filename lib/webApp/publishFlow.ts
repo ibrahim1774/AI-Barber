@@ -28,7 +28,7 @@ import { isEntitledStatus, keyMode, type EntitlementRow, type Interval, type Tie
 import { callerFrom, sbRest, stripeCall } from './webAppServer.js';
 import { entitlementOrFree, isFreeSubscriptionId } from './priceGroup.js';
 import { savedPhoneState } from './contactPhoneLive.js';
-import { supabaseDomains } from '../ios/domainsRepo.js';
+import { domainKeepOnOfflineOn, supabaseDomains } from '../ios/domainsRepo.js';
 import { appStoreStateOf, type AppStoreState } from './appStoreGuard.js';
 import { guardMode, tryMarkPublishedOnce, tryRelease, tryTake, tryTouch, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { accountKind, kindEnvOf, liveKindDeps, withoutFree, type AccountKind } from '../account/kind.js';
@@ -82,6 +82,11 @@ export interface WebPublishDeps {
   };
   /** SAFE_TAKE_OFFLINE: lift the custom domain's owner-removed mark so it reconnects (same as lib/ios/publishFlow.ts). */
   clearDomainRemoval?(slug: string): Promise<void>;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1 (whatever SAFE_TAKE_OFFLINE says, and INSTEAD of clearDomainRemoval): mark the site's kept, connected website
+   * domain to be put back (DomainsRepo.liftOwnerRemoved). A domain order that was still waiting when the site went offline is never lifted.
+   */
+  liftDomainRemoval?(slug: string): Promise<void>;
   owners: Pick<SiteOwnerStore, 'get' | 'insertIfAbsent'>;
   isTaken(slug: string): Promise<boolean>;
   writePending(slug: string, p: PendingSite, opts?: { ifGeneration?: number | null }): Promise<void>;
@@ -412,7 +417,17 @@ export async function runWebPublish(
       console.error(`[web-app/publish] ${slug}: live but markPublished failed:`, e?.message || e);
     });
     // Only once the removed mark is cleared (as on iOS); a failure is retried by the next publish.
-    if (process.env.SAFE_TAKE_OFFLINE === '1' && stamped && deps.clearDomainRemoval) {
+    if (domainKeepOnOfflineOn()) {
+      // DOMAIN_KEEP_ON_OFFLINE=1: the kept domain comes back on every owner publish, whatever SAFE_TAKE_OFFLINE says. The unfiltered
+      // clearDomainRemoval never runs then (it would also lift a waiting order before its refund).
+      if (stamped && deps.liftDomainRemoval) {
+        const now = await deps.sites.get(slug).catch(() => null);
+        if (now && !now.removed_at && now.user_id === caller.id) {
+          await deps.liftDomainRemoval(slug).catch((e) =>
+            console.error(`[web-app/publish] ${slug}: live but liftDomainRemoval failed (the next publish retries):`, e?.message || e));
+        }
+      }
+    } else if (process.env.SAFE_TAKE_OFFLINE === '1' && stamped && deps.clearDomainRemoval) {
       // As on iOS: only while the site is still not removed and still the caller's (a take-offline or a move may have won meanwhile).
       const now = await deps.sites.get(slug).catch(() => null);
       if (now && !now.removed_at && now.user_id === caller.id) {
@@ -494,6 +509,7 @@ export function liveWebPublishDeps(): WebPublishDeps {
     readPending: readPendingSite,
     readPendingVersioned,
     clearDomainRemoval: (slug) => supabaseDomains().clearOwnerRemoved(slug),
+    liftDomainRemoval: async (slug) => { await supabaseDomains().liftOwnerRemoved?.(slug); },
     rememberSlug: async (subId, slug) => { if (isFreeSubscriptionId(subId)) return; await stripeCall(`subscriptions/${enc(subId)}`, { 'metadata[site_slug]': slug }); },
     now: () => Date.now(),
   };

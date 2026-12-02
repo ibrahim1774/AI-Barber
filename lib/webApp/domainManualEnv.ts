@@ -67,6 +67,15 @@ export async function liveIsWebAppSite(slug: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** DOMAIN_KEEP_ON_OFFLINE reconnect: the web site is live again (published, not removed, not taken down). Throws on an outage. */
+export async function liveWebSiteLive(slug: string): Promise<boolean> {
+  const rows: Array<{ published_at: string | null; removed_at: string | null; taken_down_at: string | null }> | null =
+    await sbRest(`web_app_sites?slug=eq.${encodeURIComponent(slug)}&select=published_at,removed_at,taken_down_at&limit=1`, { timeoutMs: 5_000 });
+  if (!Array.isArray(rows)) throw new Error('web_app_sites lookup returned no result');
+  const r = rows[0];
+  return !!r && !!r.published_at && !r.removed_at && !r.taken_down_at;
+}
+
 export function liveManualDeps(opts: { getSubscription?: (id: string) => Promise<any | null> } = {}): ManualDeps {
   return {
     async sendMail(to, mail, key) { await sendMail(to, mail, fetch, key); },
@@ -80,6 +89,7 @@ export function liveManualDeps(opts: { getSubscription?: (id: string) => Promise
     verifyStub: verifyStubOn(),
     getSubscription: opts.getSubscription,
     isWebAppSite: liveIsWebAppSite,
+    siteLive: liveWebSiteLive,
     stripeMode: keyMode(process.env.STRIPE_SECRET_KEY),
     resolveBase: (slug) => resolvePublicBase(projectFor(slug), liveSiteBaseDeps),
     async fetchCanonical(domain) {
