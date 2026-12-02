@@ -150,7 +150,7 @@ What happens, in this order, and what a failure leaves behind:
 
 ## 6b. The web routes for the same two actions
 
-`POST /api/web-app/take-offline` and `POST /api/web-app/delete-account` still accept a native caller with a web account (a `device` caller gets 403 `not-account-mode`), but the app no longer uses them: use the single routes in 6a. The table below still matters to the app: its last column says what `POST /api/ios/take-offline` (6a) does to a web site, and 6a's custom domain bullet points here. The web's own take offline and delete are unchanged, apart from the two fields below (both only added; a client that does not know them ignores them).
+`POST /api/web-app/take-offline` and `POST /api/web-app/delete-account` still accept a native caller with a web account (a `device` caller gets 403 `not-account-mode`), but the app no longer uses them: use the single routes in 6a. The table below still matters to the app: its last column says what `POST /api/ios/take-offline` (6a) does to a web site, and 6a's custom domain bullet points here. The web's own take offline and delete are unchanged, apart from the fields below: two about take offline, and `outcome` on the delete answer (see the end of this section). All are only added; a client that does not know them ignores them.
 
 **Does a take offline keep the content? Two fields, no switch of their own:**
 
@@ -182,6 +182,17 @@ Custom domain wording, from the two domain rows (pinned on the real code in `tes
 - Never tell the owner the domain can be added again for free, or that it can be connected again in Settings. Never promise a refund. Never promise that publishing again brings the domain back. When the server said it keeps content (`takeOfflineKeepsContent` true in the browser, `outcome.domainReattachesOnPublish` true in the app) the domain comes back only if it was connected AND its name was bought through the server's Vercel team; both fields are just as true for an order that was still waiting and for a name bought at another registrar, which do not come back. So "It reconnects after you publish again" and "connect it again in Settings" are both wrong for a web site. If the text says anything about a later publish, it must not be certain (it may reconnect) and must not send the owner to a place where nothing can be done. When the server did not say it keeps content, say nothing about the domain coming back.
 
 The order inside the call: every site is taken offline first, then the domain is detached, then (switch off) the content is deleted. A failure after the first step answers 500 `remove-failed` with the site already offline; calling again finishes the job (every step can be repeated).
+
+**What a web delete did: `outcome` on the 200, no switch of its own**
+
+`POST /api/web-app/delete-account` (bearer; no body is read) answers 200 `{ deleted: true, ..., outcome: { cardPlanCanceled: boolean, appleSubscriptionActive?: boolean } }`. It is the `outcome` of `POST /api/ios/delete-account` (6a), with one difference: here `appleSubscriptionActive` can be missing.
+
+- `cardPlanCanceled` is on every 200. It is true when this call cancelled at least one Stripe subscription, the site plan or the domain subscription (it does not say which). It is built from the same list as in 6a, so a subscription the call set out to cancel and Stripe reported as already ended counts too. It is false for Free, for an account with no plan, and for a plan the server already knew had ended. Say "your plan is canceled" only when it is true.
+- `appleSubscriptionActive` means what it means in 6a: the account has a linked Apple purchase, in any environment, that may still bill, or a purchase the one-site guard refused to tie to it. (This route reads no `transactionId`.) It only drives the reminder to cancel in iPhone Settings, then Subscriptions; deleting the account does not cancel an Apple subscription. The reminder text should say "if you still have a subscription", as in 6a.
+- When `appleSubscriptionActive` is missing, the server could not tell: the read failed or took longer than 3 seconds. The account is deleted all the same. Missing is not the same as false.
+- The server reads the Apple state once the shop is closed and the card plan cancelled, before any site goes down. A delete that is refused before that reads nothing new.
+- `outcome` missing on a 200 means an older server. The client must then not claim a cancel it cannot know about.
+- No other answer carries `outcome`, and none of them changed: 401 `unauthorized`, 403 `not-account-mode` (a native `device` caller), 404 `not_found`, 405 `method-not-allowed`, 409 `move-in-progress`, 500 `delete-failed` (with `retryable: true` when it failed at the shop-closing stage, which on this route includes asking Stripe what to cancel and the cancel itself) and 503 `temporarily-unavailable`. Unlike 6a, a failed web delete never carries `cardPlanCanceled` or `cardCancelFailed`, and a publish in progress is 500 `delete-failed` with `retryable: true` here, not 409.
 
 ## 6c. Get paid (Stripe onboarding) return page
 
