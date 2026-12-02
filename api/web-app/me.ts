@@ -8,6 +8,7 @@
 import { isEntitledStatus, keyMode } from '../../lib/webApp/stripeCore.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
 import { planMatchesGateOn } from '../../lib/webApp/entitlementGate.js';
+import { ownerOfflineNotEndedOn } from '../../lib/account/ownerOffline.js';
 import { needsPhone } from '../../lib/webApp/phoneGate.js';
 import { savedPhoneState } from '../../lib/webApp/contactPhoneLive.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
@@ -44,11 +45,17 @@ export default async function handler(req: any, res: any) {
     // PLAN_MATCHES_GATE with GATE_ANY_SOURCE (H1, default off): checkout then refuses by the account kind, not by a stray shop tie, so a
     // 'linked' answer follows the kind exactly as checkout decides it (an Apple or two-site account: 'active' when a counted Apple purchase is
     // live, else 'linked'; any other account: null, checkout sells to it). Only 'linked' is re-read. A failed read keeps 'linked' (logged).
-    if (appStore === 'linked' && process.env.GATE_ANY_SOURCE === '1' && planMatchesGateOn()) {
+    // OWNER_OFFLINE_NOT_ENDED with GATE_ANY_SOURCE (H2, default off): an Apple or two-site account whose site its owner took offline while
+    // Apple still bills it gets 'active', as checkout answers ios_subscription_active for it.
+    const matchGate = planMatchesGateOn();
+    const offlineNotEnded = ownerOfflineNotEndedOn();
+    if (appStore === 'linked' && process.env.GATE_ANY_SOURCE === '1' && (matchGate || offlineNotEnded)) {
       try {
         const { accountKindReading } = await import('../../lib/account/kind.js');
         const k = await accountKindReading(caller.id, mode === 'live' ? 'Production' : 'Sandbox');
-        appStore = k.kind === 'apple' || k.kind === 'mixed' ? (k.liveApplePurchase ? 'active' : 'linked') : null;
+        const appleKind = k.kind === 'apple' || k.kind === 'mixed';
+        if (appleKind && k.appleOfflineByOwner === true) appStore = 'active';
+        else if (matchGate) appStore = appleKind ? (k.liveApplePurchase ? 'active' : 'linked') : null;
       } catch (e: any) { console.error('[web-app me] account kind lookup failed (appStore kept):', e?.message || e); }
     }
     // Price-test group. Fails soft to 'base' (a missing table or a Supabase problem never breaks /me).
