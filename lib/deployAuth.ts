@@ -45,6 +45,8 @@
 //   With DEPLOY_DENY_OWN_PROJECTS=1 (H74, lib/ownProjectDeny.ts) the product's own Vercel project names
 //   are refused (403 not-authorized) on a web slug for everyone, the admin included, here and in
 //   authorizeSiteOwner (and lib/checkoutGuard.ts opens no checkout for them).
+//   With DOMAIN_OWNER_ROWS=1 (H114, lib/domainOwnerRows.ts) authorizeSiteOwner (paid add-ons) no longer
+//   falls back to the `sites`-claim rule: a web slug needs an owner row the caller holds.
 //
 // Every lookup fails closed (503): an outage must not turn into an unauthenticated deploy.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -59,6 +61,7 @@ import { emailProvenOf } from './emailProof.js';
 import { legacyDeployOwnerRowsOn, OWNER_NOT_SET, ownerRowMissing, renameOwnerRow, type DeployOwnerAlert } from './legacyDeployOwner.js';
 import { isWebAppSlug, legacyDeployRefuseWebAppOn, WEB_APP_SITE } from './legacyDeployWebApp.js';
 import { isDeniedOwnProject } from './ownProjectDeny.js';
+import { domainOwnerRowsOn } from './domainOwnerRows.js';
 
 export const CHECKOUT_PROOF_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -453,7 +456,8 @@ async function authorizeWebUser(
  * - an app (iOS) slug: the user is ios_purchases.user_id;
  * - a web slug: site_owners (013) decides when the slug has an owner; otherwise the user has a `sites` row claiming the slug's clean URL or the server-stamped
  *   URL, and no other account claims either (the interim rule deploy-site uses; see the NOTE at
- *   the top: a server-only owner table replaces it).
+ *   the top: a server-only owner table replaces it). With DOMAIN_OWNER_ROWS=1 (H114,
+ *   lib/domainOwnerRows.ts) that interim rule is gone: no owner row the caller holds is 403.
  * Every lookup fails closed (503). The result's `target` is the authorised slug: callers derive
  * the Vercel project from it, never from the body.
  */
@@ -496,6 +500,12 @@ export async function authorizeSiteOwner(
         console.warn(`[SiteOwner] ${slug}: owned by another account (site_owners); refusing ${user.id}`);
         return deny(403, 'not-authorized');
       }
+    }
+    // H114 (DOMAIN_OWNER_ROWS=1, lib/domainOwnerRows.ts): no owner row the caller holds is a refusal; a `sites`
+    // row anyone can insert is never read as proof. Switch off: the claim rule below, exactly as before.
+    if (domainOwnerRowsOn()) {
+      console.warn(`[SiteOwner] ${slug}: no site_owners row this account holds (DOMAIN_OWNER_ROWS); refusing ${user.id}`);
+      return deny(403, 'not-authorized');
     }
     const stamp = originOf(await withTimeout(deps.storedStamp(slug), ms, 'stored copy read'));
     // Full slug URL + stamp only; never a computed truncated address (see authorizeWebUser).
