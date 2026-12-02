@@ -268,5 +268,5 @@ function printOwner(io: CliIo, r: WebOwnerView) {
     io.err(`${r.error}${r.detail ? `: ${r.detail}` : ''}`);
     return;
   }
-  io.out(webOwnerText(r, { since: true })); // H27 review round 2: an ok answer's detail is shown too
+  io.out(webOwnerText(r, { since: true })); // H27 review round 2: shared with the admin page (round 3: only an email-unproven answer shows its detail)
 }

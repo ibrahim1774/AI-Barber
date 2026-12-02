@@ -366,9 +366,11 @@ describe('admin actions by email', () => {
     const unprovenOut: string[] = [];
     expect(await runCli(['set-web-owner', 'fresh-cuts', EMAIL], () => ({ webOwners: adminDeps(unproven) }) as any, io(unprovenOut))).toBe(0);
     expect(unprovenOut).toEqual([`fresh-cuts: waiting for ${EMAIL} (admin); that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c).`]);
+    // Review round 3: an unconfirmed account prints the sign-in line exactly as at b2692669, switch on or off (its
+    // detail was in the answer at b2692669 too, and both places ignored it then). Round 2 showed it here: changed.
     const unconfirmedOut: string[] = [];
     expect(await runCli(['set-web-owner', 'fresh-cuts', EMAIL], () => ({ webOwners: adminDeps({ ...unproven, emailConfirmed: false }) }) as any, io(unconfirmedOut))).toBe(0);
-    expect(unconfirmedOut).toEqual([`fresh-cuts: waiting for ${EMAIL} (admin); that account has not confirmed its email: it owns the site once it signs in with the email confirmed.`]);
+    expect(unconfirmedOut).toEqual([`fresh-cuts: waiting for ${EMAIL} to sign in with a confirmed email (admin).`]);
     // No detail (an email with no account; a web-owner lookup): exactly the old lines.
     const waitingView = { slug: 'comped', owner: { userId: null, email: null, claimEmail: 'new@example.com', source: 'admin' as const, since: null } };
     expect(webOwnerText(waitingView)).toBe('comped: waiting for new@example.com to sign in with a confirmed email (admin).');
@@ -381,6 +383,47 @@ describe('admin actions by email', () => {
     const page = fs.readFileSync(path.join(__dirname, '../components/AdminAppSites.tsx'), 'utf8');
     expect(page).toContain("const describe = (r: any): Msg => ({ kind: r.owner?.userId ? 'ok' : 'info', text: webOwnerText(r) });");
     expect(page).not.toContain('to sign in with a confirmed email');
+  });
+
+  it('review round 3: switch off, set-web-owner prints every line as at b2692669 (CLI and admin page), the unconfirmed account too; only the unproven answer is marked', async () => {
+    quiet();
+    const { runCli } = await import('../lib/admin/cli.js');
+    const { webOwnerText } = await import('../lib/admin/webOwnerText.js');
+    const io = (out: string[]) => ({ out: (l: string) => out.push(l), err: (l: string) => out.push(`ERR ${l}`), readFile: () => '', newRunId: () => 'r' });
+    const unconfirmed = { ...unproven, emailConfirmed: false };
+    const SIGN_IN_LINE = `fresh-cuts: waiting for ${EMAIL} to sign in with a confirmed email (admin).`;
+    const NOT_CONFIRMED = 'that account has not confirmed its email: it owns the site once it signs in with the email confirmed';
+    for (const v of SWITCH_OFF) {
+      vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', v as string);
+      // The JSON answer is as at b2692669: the unconfirmed detail is there (tests/siteOwners.test.ts), with no marker.
+      const view = await setWebOwner('fresh-cuts', EMAIL, adminDeps(unconfirmed));
+      expect(view.detail, `switch ${v}`).toBe(NOT_CONFIRMED);
+      expect('code' in view, `switch ${v}`).toBe(false);
+      // CLI (lib/admin/cli.ts printOwner) and the admin page (components/AdminAppSites.tsx describe, which reads the JSON body).
+      const out: string[] = [];
+      expect(await runCli(['set-web-owner', 'fresh-cuts', EMAIL], () => ({ webOwners: adminDeps(unconfirmed) }) as any, io(out))).toBe(0);
+      expect(out, `switch ${v}`).toEqual([SIGN_IN_LINE]);
+      expect(webOwnerText(JSON.parse(JSON.stringify(view))), `switch ${v}`).toBe(SIGN_IN_LINE);
+      // The unproven account owns at once with the switch off (as before): no marker, the owned line.
+      const own = await setWebOwner('fresh-cuts', EMAIL, adminDeps(unproven));
+      expect('code' in own, `switch ${v}`).toBe(false);
+      expect(webOwnerText(JSON.parse(JSON.stringify(own))), `switch ${v}`).toBe(`fresh-cuts: owned by ${EMAIL} (admin).`);
+      vi.unstubAllEnvs();
+    }
+    // Switch on: only the unproven answer carries the marker, and only it shows its detail (admin page reading the JSON body).
+    proofOn();
+    const on = await setWebOwner('fresh-cuts', EMAIL, adminDeps(unproven));
+    expect(on.code).toBe('email-unproven');
+    expect(webOwnerText(JSON.parse(JSON.stringify(on)))).toBe(`fresh-cuts: waiting for ${EMAIL} (admin); ${on.detail}.`);
+    const onUnconfirmed = await setWebOwner('fresh-cuts', EMAIL, adminDeps(unconfirmed));
+    expect(onUnconfirmed.detail).toBe(NOT_CONFIRMED);
+    expect('code' in onUnconfirmed).toBe(false);
+    expect(webOwnerText(JSON.parse(JSON.stringify(onUnconfirmed)))).toBe(SIGN_IN_LINE);
+    // A detail without the marker never changes a line (as at b2692669, where every ok line ignored it).
+    const owner = { userId: null, email: null, claimEmail: EMAIL, source: 'admin' as const, since: null };
+    expect(webOwnerText({ slug: 'fresh-cuts', owner, detail: 'anything' })).toBe(SIGN_IN_LINE);
+    expect(webOwnerText({ slug: 'nobody', owner: null, detail: 'anything' })).toBe('nobody: no owner yet (the interim rule applies).');
+    expect(webOwnerText({ slug: 'mine', owner: { ...owner, userId: A, email: EMAIL, claimEmail: null }, detail: 'anything' })).toBe(`mine: owned by ${EMAIL} (admin).`);
   });
 
   it('review round 2: the backfill script\'s auth user -> account mapping (backfillAccountOf) carries the mark, and the script uses it', () => {

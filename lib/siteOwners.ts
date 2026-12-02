@@ -292,6 +292,12 @@ export interface WebOwnerView {
   ok: boolean;
   error?: 'bad-request' | 'app-site';
   detail?: string;
+  /**
+   * H27 review round 3: set only on set-web-owner's ok answer when the email is stored to be claimed because the
+   * account has not proven its email (EMAIL_PROOF_FOR_CLAIM=1, so never with the switch off). Only then do the CLI and
+   * the admin page show `detail` (lib/admin/webOwnerText.ts); every other answer prints as at b2692669.
+   */
+  code?: 'email-unproven';
   slug?: string;
   owner?: { userId: string | null; email: string | null; claimEmail: string | null; source: OwnerSource; since: string | null } | null;
 }
@@ -338,7 +344,7 @@ export async function setWebOwner(slug: unknown, email: unknown, deps: WebOwnerA
   const unproven = !user && emailProofMissing(found);
   console.log(`[SiteOwners] ${s}: owner set by ${by || 'admin'} (${user ? 'existing account' : unproven ? 'account without proof of its email: email to claim' : found ? 'unconfirmed account: email to claim' : 'email to claim'})`);
   const view = await getWebOwner(s, deps);
-  if (unproven) return { ...view, detail: 'that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)' };
+  if (unproven) return { ...view, code: 'email-unproven', detail: 'that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)' };
   return found && !user ? { ...view, detail: 'that account has not confirmed its email: it owns the site once it signs in with the email confirmed' } : view;
 }
 

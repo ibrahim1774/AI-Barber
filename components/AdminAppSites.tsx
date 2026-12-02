@@ -100,7 +100,7 @@ const WebOwnerPanel: React.FC = () => {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
-  // H27 review round 2: the text (and an ok answer's detail) comes from lib/admin/webOwnerText.ts, shared with the CLI.
+  // H27 review round 2: the text comes from lib/admin/webOwnerText.ts, shared with the CLI (round 3: it shows the detail only of an answer marked email-unproven).
   const describe = (r: any): Msg => ({ kind: r.owner?.userId ? 'ok' : 'info', text: webOwnerText(r) });
   const run = async (action: 'web-owner' | 'set-web-owner') => {
     if (!slug.trim()) return;
