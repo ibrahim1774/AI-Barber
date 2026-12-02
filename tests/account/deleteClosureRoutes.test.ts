@@ -111,6 +111,16 @@ for (const guard of ['alert', '1']) describe(`H109 at the routes, ONE_SITE_GUARD
     }
   });
 
+  it('H135: the 40-per-call cap was reached: every route says moreRemaining inside closure', async () => {
+    const capped = { ok: false, reason: 'more-remaining', shopPaused: true, ...DID };
+    const want = { error: 'delete-failed', retryable: true, closure: { shopPaused: true, ...DID, moreRemaining: true } };
+    vi.stubEnv('ACCOUNT_PLAN_V2', '1'); vi.stubEnv('WEB_APP_ENTITLEMENTS', '1');
+    for (const [name, h, header] of [['native', iosDelete, true], ['old ios', iosDelete, false], ['web', webDelete, false]] as const) {
+      reset(); Object.assign(w, { closure: capped });
+      expect(await post(h, header), name).toEqual({ code: 500, body: want });
+    }
+  });
+
   it('web route: the card plan cancel fails after the shop was closed, or the closure stopped part way: retryable AND closure', async () => {
     vi.stubEnv('WEB_APP_ENTITLEMENTS', '1');
     Object.assign(w, { card: true, webSite: true, cancelFails: true, closure: { ok: true, shopPaused: true, ...DID } });

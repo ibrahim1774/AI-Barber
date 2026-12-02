@@ -38,6 +38,8 @@ export interface ClosureDone {
   ordersCancelled: number;
   needsRefund: string[];
   notCancelled: string[];
+  /** H135: the only reason this call stopped is that more is left than one call handles (CLOSE_CAP per lane): call again at once. */
+  moreRemaining?: true;
 }
 
 /**
@@ -52,7 +54,8 @@ function closureDone(c: Partial<ClosureResult> | null | undefined): { closure?: 
   const bookingsCancelled = c.bookingsCancelled ?? 0;
   const ordersCancelled = c.ordersCancelled ?? 0;
   if (!(c.shopPaused === true || bookingsCancelled || ordersCancelled || needsRefund.length || notCancelled.length)) return {};
-  return { closure: { shopPaused: c.shopPaused === true, bookingsCancelled, ordersCancelled, needsRefund, notCancelled } };
+  const more = c.ok === false && (c as { reason?: string }).reason === 'more-remaining';
+  return { closure: { shopPaused: c.shopPaused === true, bookingsCancelled, ordersCancelled, needsRefund, notCancelled, ...(more ? { moreRemaining: true as const } : {}) } };
 }
 
 export async function deleteAccount(

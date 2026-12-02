@@ -111,6 +111,51 @@ describe('H109: closeShopForDeletion says whether it switched the shop off', () 
     const l: Lane = { label: 'booking', open: async (n) => [...open].slice(0, n), process: async (id) => { open.delete(id); return { cancelled: true }; } };
     const closeShop = (uid: string) => closeShopForDeletion(uid, { shopIdFor: async () => 'shop1', lanes: () => [l], now: () => NOW, pauseShop: async () => {} }, { cap: 3 });
     const r = await deleteAccount('Bearer jwt', mkDeps({} as any, { closeShop }));
-    expect(r).toEqual({ status: 500, body: { error: 'delete-failed', retryable: true, closure: { shopPaused: true, bookingsCancelled: 3, ordersCancelled: 0, needsRefund: [], notCancelled: [] } } });
+    expect(r).toEqual({ status: 500, body: { error: 'delete-failed', retryable: true, closure: { shopPaused: true, bookingsCancelled: 3, ordersCancelled: 0, needsRefund: [], notCancelled: [], moreRemaining: true } } });
+  });
+});
+
+describe('H135: more than one call can handle says so (closure.moreRemaining), so the app can call again at once', () => {
+  const world = (n: number) => {
+    const open = new Set(Array.from({ length: n }, (_, i) => `b${i}`));
+    const emailed: string[] = [];
+    const l: Lane = { label: 'booking', open: async (k) => [...open].slice(0, k), process: async (id) => { open.delete(id); emailed.push(id); return { cancelled: true }; } };
+    const closeShop = (uid: string) => closeShopForDeletion(uid, { shopIdFor: async () => 'shop1', lanes: () => [l], now: () => NOW, pauseShop: async () => {} }, { cap: 3 });
+    return { open, emailed, deps: () => mkDeps({} as any, { closeShop }) };
+  };
+
+  it('7 bookings, 3 per call: two answers with moreRemaining (3 each), then the delete goes through; every customer emailed once', async () => {
+    const x = world(7);
+    const a = await deleteAccount('Bearer jwt', x.deps());
+    expect(a.body).toEqual({ error: 'delete-failed', retryable: true, closure: { shopPaused: true, bookingsCancelled: 3, ordersCancelled: 0, needsRefund: [], notCancelled: [], moreRemaining: true } });
+    const b = await deleteAccount('Bearer jwt', x.deps());
+    expect((b.body as any).closure).toMatchObject({ bookingsCancelled: 3, moreRemaining: true });
+    const c = await deleteAccount('Bearer jwt', x.deps());
+    expect(c).toEqual({ status: 200, body: { deleted: true, bookingsCancelled: 1, ordersCancelled: 0, needsRefund: [], notCancelled: [] } });
+    expect(x.emailed.sort()).toEqual(['b0', 'b1', 'b2', 'b3', 'b4', 'b5', 'b6']);
+  });
+
+  it('any other closure failure (a cancel that failed, a refund still pending) never says moreRemaining, even past the cap', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const reason of ['cancel-failed', 'refund-pending', 'lookup-failed', 'pause-failed'] as const) {
+      const r = await deleteAccount('Bearer jwt', mkDeps({ ok: false, reason, shopPaused: true, ...did }));
+      expect((r.body as any).closure, reason).toEqual({ shopPaused: true, ...did });
+    }
+    const failing = new Set(['b0']);
+    const open = new Set(Array.from({ length: 7 }, (_, i) => `b${i}`));
+    const l: Lane = { label: 'booking', open: async (k) => [...open].slice(0, k), process: async (id) => { if (failing.has(id)) throw new Error('db down'); open.delete(id); return { cancelled: true }; } };
+    const closeShop = (uid: string) => closeShopForDeletion(uid, { shopIdFor: async () => 'shop1', lanes: () => [l], now: () => NOW, pauseShop: async () => {} }, { cap: 3 });
+    const r = await deleteAccount('Bearer jwt', mkDeps({} as any, { closeShop }));
+    err.mockRestore();
+    expect((r.body as any).closure).toEqual({ shopPaused: true, bookingsCancelled: 2, ordersCancelled: 0, needsRefund: [], notCancelled: [] });
+  });
+
+  it('a later failure after a finished closure, or a thrown card plan cancel, never says moreRemaining', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let r = await deleteAccount('Bearer jwt', mkDeps({ ok: true, shopPaused: true, ...did }, { takeDown: vi.fn(async () => { throw new Error('vercel down'); }) }));
+    expect((r.body as any).closure).toEqual({ shopPaused: true, ...did });
+    r = await deleteAccount('Bearer jwt', mkDeps(async () => { throw Object.assign(new Error('stripe 500'), { closure: { ok: true, shopPaused: true, ...did } }); }));
+    err.mockRestore();
+    expect((r.body as any).closure).toEqual({ shopPaused: true, ...did });
   });
 });
