@@ -1,14 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Loader2, ArrowRight, Check, AlertCircle, Sparkles } from 'lucide-react';
 import { SiteInstance } from '../types';
 import { authHeaders } from '../services/checkoutClient';
+import { readRecoverAnswer, RECOVER_INTRO } from '../lib/recoverPage';
 
 interface RecoverPageProps {
   // Called with the recovered SiteInstance + the customer's email.
   // App.tsx sets activeSite + opens the AuthModal in signup mode
   // with the email pre-filled — handleAuthSuccess then upserts the
   // recovered SiteInstance into Supabase under the new user.id.
-  onRecovered: (siteInstance: SiteInstance, customerEmail: string | null) => void;
+  // toAccount (RECOVER_SITE_V2 email answers only): the signed-in account asked, so App.tsx adds the site to it.
+  onRecovered: (siteInstance: SiteInstance, customerEmail: string | null, toAccount: boolean) => void;
+  // RECOVER_SITE_V2: the server wants a signed-in account first (lib/recoverPage.ts). App.tsx opens sign-in.
+  onSignInNeeded?: (email: string | null) => void;
+  // Bumped by App.tsx after that sign-in: look the site up again, now with the session.
+  retrySignal?: number;
 }
 
 const SANS = '"Manrope", "Inter", system-ui, sans-serif';
@@ -16,7 +22,7 @@ const SERIF = '"Instrument Serif", "Times New Roman", Georgia, serif';
 const GOLD = '#f4a100';
 const BG = '#0a0a0a';
 
-export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
+export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered, onSignInNeeded, retrySignal = 0 }) => {
   const [email, setEmail] = useState('');
   const [sessionId, setSessionId] = useState('');
   const [mode, setMode] = useState<'email' | 'session'>('email');
@@ -28,12 +34,14 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
   // path. Keeps the button busy through the redirect so nobody
   // double-submits into two deploys.
   const [finishing, setFinishing] = useState(false);
+  // The found site goes straight into the signed-in account (no sign-up form).
+  const [foundToAccount, setFoundToAccount] = useState(false);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const lookUp = async () => {
     setError(null);
     setFoundShop(null);
     setFoundUrl(null);
+    setFoundToAccount(false);
 
     const payload: Record<string, string> =
       mode === 'email'
@@ -55,8 +63,11 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
         body: JSON.stringify(payload),
       });
       const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        setError(data.error || `Recovery failed (HTTP ${resp.status})`);
+      const answer = readRecoverAnswer(resp.ok, resp.status, data, payload.email || null);
+      if (answer.kind === 'sign-in' || answer.kind === 'error') {
+        setError(answer.error);
+        // RECOVER_SITE_V2: sign in with the checkout email, then App.tsx bumps retrySignal and we look again.
+        if (answer.kind === 'sign-in') onSignInNeeded?.(payload.email || null);
         return;
       }
       // Paid, but the site was never built — the buyer's browser never
@@ -64,13 +75,11 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
       // path: drop the pending payload where it expects to find it and
       // load the return URL. App.tsx then verifies the session, builds
       // the site and publishes it, same as a normal checkout.
-      if (data.needsDeploy && data.pendingSite && data.sessionId) {
-        // A /custom-15 buyer who hasn't given their details yet: the stored
-        // name is the sample's placeholder, so don't echo it back.
-        setFoundShop(data.pendingSite?.siteData?.awaitingDetails ? 'Your site' : (data.shopName || 'Your site'));
+      if (answer.kind === 'replay') {
+        setFoundShop(answer.shop);
         setFinishing(true);
         try {
-          localStorage.setItem('pendingSite', JSON.stringify(data.pendingSite));
+          localStorage.setItem('pendingSite', JSON.stringify(answer.pendingSite));
         } catch {
           setError(
             'Your browser is blocking local storage, so we cannot finish publishing here. ' +
@@ -79,19 +88,21 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
           setFinishing(false);
           return;
         }
-        const planParam = data.plan ? `&plan=${encodeURIComponent(data.plan)}` : '';
-        window.location.href = `/?stripe_session=${encodeURIComponent(data.sessionId)}${planParam}`;
+        const planParam = answer.plan ? `&plan=${encodeURIComponent(answer.plan)}` : '';
+        window.location.href = `/?stripe_session=${encodeURIComponent(answer.sessionId)}${planParam}`;
         return;
       }
 
       // Show the found-site confirmation briefly, then hand off to
-      // the parent (which opens the signup modal).
-      setFoundShop(data.shopName || 'Your site');
-      setFoundUrl(data.deployedUrl || null);
+      // the parent (which opens the signup modal, or adds the site to
+      // the signed-in account when toAccount).
+      setFoundShop(answer.shop);
+      setFoundUrl(answer.url);
+      setFoundToAccount(answer.toAccount);
       // 800ms of dwell so the visitor sees "we found it!" before the
       // modal pops — feels like a confirmation, not a jarring jump.
       setTimeout(() => {
-        onRecovered(data.siteInstance as SiteInstance, data.customerEmail || payload.email || null);
+        onRecovered(answer.siteInstance as SiteInstance, answer.customerEmail, answer.toAccount);
       }, 800);
     } catch (err: any) {
       setError(err?.message || 'Network error. Try again.');
@@ -99,6 +110,17 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
       setBusy(false);
     }
   };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void lookUp();
+  };
+
+  // After the sign-in that a RECOVER_SITE_V2 refusal opened: the same lookup again, with the session.
+  useEffect(() => {
+    if (retrySignal > 0) void lookUp();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retrySignal]);
 
   return (
     <div
@@ -126,9 +148,7 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
             </span>
           </h1>
           <p className="text-[13px] md:text-[14px]" style={{ color: 'rgba(255,255,255,0.6)' }}>
-            If your card was charged but you saw "Publishing Failed,"
-            your site is still live. Enter your email below and we'll
-            link it to a new account so you can edit it from your dashboard.
+            {RECOVER_INTRO}
           </p>
         </div>
 
@@ -242,7 +262,7 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
               <div>
                 <div className="font-bold">Found it — {foundShop}</div>
                 <div className="opacity-80 mt-0.5 break-all">{foundUrl}</div>
-                <div className="mt-1.5 text-white/70">Opening sign-up to finish linking…</div>
+                <div className="mt-1.5 text-white/70">{foundToAccount ? 'Adding it to your account…' : 'Opening sign-up to finish linking…'}</div>
               </div>
             </div>
           )}

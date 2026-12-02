@@ -1,6 +1,8 @@
 import { Storage } from '@google-cloud/storage';
 import { liveDeployAuthDeps } from '../lib/deployAuth.js';
-import { emailLookupRefusal, isCheckoutSessionId, isNotASiteId, isSiteCheckoutApp, recoverSiteV2On, type RecoverUserOf } from '../lib/recoverSiteV2.js';
+import { randomUUID } from 'node:crypto';
+import { isUuid } from '../lib/ensureUuid.js';
+import { emailLookupRefusal, isCheckoutSessionId, isNotASiteId, isSiteCheckoutApp, NOT_PUBLISHED, recoverSiteV2On, type RecoverUserOf } from '../lib/recoverSiteV2.js';
 
 // /recover endpoint — finds a customer's already-deployed site when
 // the post-payment flow failed to surface it.
@@ -40,6 +42,9 @@ import { emailLookupRefusal, isCheckoutSessionId, isNotASiteId, isSiteCheckoutAp
 // H71 (2026-12-01 review), RECOVER_SITE_V2=1 (off when unset): an email lookup needs the signed-in account
 // whose confirmed email is that email (Authorization: Bearer), refused before any Stripe or storage call;
 // and only paid site checkouts are used (metadata.app 'aibarber', subscription mode, naming a real site).
+// A confirmed email is not proof of the mailbox while sign-ups are confirmed at once (H78), so an email
+// lookup's answer never carries the paid session id, the unpublished copy, the site id, the plan or the
+// payment date and amount: a never-published site gets NOT_PUBLISHED, a live one its public instance.
 // See lib/recoverSiteV2.ts. With the switch off the header is never read and nothing below changes.
 
 interface RecoverBody {
@@ -139,8 +144,10 @@ export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
   }
 
   const v2 = recoverSiteV2On();
-  if (v2 && !sessionId) {
-    // An email alone proves nothing: only its signed-in, confirmed owner may look it up.
+  // RECOVER_SITE_V2: a lookup by email alone. Only a signed-in account with that confirmed email may make it,
+  // and (that being weak proof today, H78) its answer carries nothing a stranger could use: see the returns below.
+  const v2Email = v2 && !sessionId;
+  if (v2Email) {
     const refusal = await emailLookupRefusal(req.headers?.authorization, email, deps.userOf);
     if (refusal) return res.status(refusal.status).json(refusal.body);
   }
@@ -250,12 +257,15 @@ export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
     if (!exists) {
       // Include what Stripe knows so manual/backfill recovery can still
       // locate the deployed Vercel project even without the backup.
+      // RECOVER_SITE_V2 email lookup: the text only (no site id, date or amount).
       return res.status(404).json({
         ok: false,
         error: 'Pending-site backup not found on the server — site may need manual recovery',
-        siteId,
-        sessionCreated: session.created || null,
-        amountTotal: typeof session.amount_total === 'number' ? session.amount_total / 100 : null,
+        ...(v2Email ? {} : {
+          siteId,
+          sessionCreated: session.created || null,
+          amountTotal: typeof session.amount_total === 'number' ? session.amount_total / 100 : null,
+        }),
       });
     }
     const [buf] = await file.download();
@@ -296,6 +306,8 @@ export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
     // would report a customer who RENAMED their shop as unpublished.
     const isLive = page !== null && page.includes(OURS_MARKER);
     const deployedUrl = isLive ? candidateUrl : null;
+    // The replay (paid session id + unpublished copy) is for a receipt id lookup only.
+    if (v2Email && !isLive) return res.status(NOT_PUBLISHED.status).json(NOT_PUBLISHED.body);
 
     // 4. Build the SiteInstance payload the client expects. Mirror the
     //    same shape handleStripeReturn produces on success (lines
@@ -337,18 +349,30 @@ export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
       domainOrderId: null,
     };
 
+    const customerEmail = session.customer_details?.email || session.customer_email || null;
+    if (v2Email) {
+      // A live site's public instance, and no checkout field. Its id is never the site id: every caller
+      // (RecoverPage via App.tsx, the post-sign-up attach, the dashboard self-heal) runs ensureUuid() on it,
+      // which keeps a UUID and replaces anything else, so doing the same here changes nothing for them.
+      // signedIn: the account that asked may have it added straight away (the /recover page does that).
+      const id = isUuid(pending.existingSiteId) ? (pending.existingSiteId as string) : randomUUID();
+      return res.status(200).json({
+        ok: true, deployedUrl, customerEmail, shopName: siteData.shopName || null,
+        siteInstance: { ...siteInstance, id }, needsDeploy: false, signedIn: true,
+      });
+    }
     return res.status(200).json({
       ok: true,
       siteId,
       deployedUrl,
-      customerEmail: session.customer_details?.email || session.customer_email || null,
+      customerEmail,
       shopName: siteData.shopName || null,
       siteInstance,
       // Paid, but the site was never built. The client can finish the
       // job by replaying the post-Stripe deploy path with these two.
       needsDeploy: !isLive,
       // Only for the replay. A paid session id is proof of a first publish for its slug
-      // (/api/deploy-site), and this endpoint answers anyone who knows the email.
+      // (/api/deploy-site). With RECOVER_SITE_V2 off this endpoint answers anyone who knows the email.
       sessionId: isLive ? null : (session.id || null),
       plan: session.metadata?.plan || null,
       pendingSite: isLive ? null : pending,

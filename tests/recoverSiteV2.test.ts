@@ -7,8 +7,11 @@
 //      paid session id (needsDeploy replay).
 //   4. POST /api/verify-stripe-session { sessionId }: the buyer's name, phone and billing address.
 // The same works through a funnel checkout (siteId 'custom-design-request') for a legacy payer.
-// RECOVER_SITE_V2=1 closes every step; with it off the routes answer as at b2692669 (pinned below and in
-// tests/recoverSite.test.ts, tests/verifyStripeSession.test.ts, tests/savePendingSite.test.ts).
+// RECOVER_SITE_V2=1: an email lookup never carries the session id, the unpublished copy or the site id, signed in
+// or not (round 1 review: a password sign-up is confirmed at once, H78, so a token for the payer's email is no
+// proof); a planted id is refused; verify answers only site checkouts. With it off the routes answer as at
+// b2692669 (pinned below and in tests/recoverSite.test.ts, tests/verifyStripeSession.test.ts,
+// tests/savePendingSite.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = new Map<string, string>();
@@ -89,6 +92,7 @@ const tokens: Record<string, User | Error> = {
   'tok-jo': { id: 'user-jo', email: EMAIL, emailConfirmed: true },
   'tok-jo-unconfirmed': { id: 'user-jo2', email: EMAIL, emailConfirmed: false },
   'tok-other': { id: 'user-x', email: 'x@example.com', emailConfirmed: true },
+  'tok-noemail': { id: 'user-phone', email: null, emailConfirmed: true },
   'tok-down': new Error('auth down'),
 };
 const userOf = vi.fn(async (t: string): Promise<User> => {
@@ -109,13 +113,19 @@ const verify = async (sessionId: unknown) => { const r = res(); await verifyHand
 
 const REFUSAL_SIGN_IN = {
   ok: false, code: 'sign-in-required',
-  error: 'To find your site by email, sign in or create an account with the email you used at checkout, then come back to this page.',
+  error: 'To find your site by email, sign in first with the email you used at checkout, or use your Stripe receipt ID.',
 };
 const REFUSAL_EMAIL = {
   ok: false, code: 'email-mismatch',
   error: 'You are signed in with a different email, or your email is not confirmed yet. Sign in with the email you used at checkout, then try again.',
 };
 const REFUSAL_DOWN = { ok: false, code: 'temporarily-unavailable', error: 'We could not check your sign-in just now. Please try again in a minute.' };
+const NOT_PUBLISHED = {
+  ok: false, code: 'not-published',
+  error: 'Your site was paid for but never published. Use your Stripe receipt ID above to publish it now, or email support@davoxa.com and we will finish it for you.',
+};
+/** The checkout fields an email lookup must never carry with RECOVER_SITE_V2=1. */
+const CHECKOUT_FIELDS = ['sessionId', 'pendingSite', 'siteId', 'plan', 'sessionCreated', 'amountTotal'];
 
 beforeEach(() => {
   store.clear();
@@ -161,7 +171,7 @@ describe('H71 chain with RECOVER_SITE_V2 off (as at b2692669: the leak, pinned s
   });
 });
 
-describe('H71 chain with RECOVER_SITE_V2=1: every step is closed', () => {
+describe('H71 chain with RECOVER_SITE_V2=1: no step hands out the session id', () => {
   beforeEach(() => { process.env.RECOVER_SITE_V2 = '1'; });
 
   it('web-app payer: the email lookup is refused before any Stripe or storage call, the plant is refused, verify refuses the web-app session', async () => {
@@ -185,8 +195,20 @@ describe('H71 chain with RECOVER_SITE_V2=1: every step is closed', () => {
     putBackup('custom-design-request', pendingCopy('custom-design-request')); // planted before the switch went on
     putBackup('fresh-cuts', pendingCopy('fresh-cuts'));
     const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
-    expect(r).toMatchObject({ statusCode: 200, body: { siteId: 'fresh-cuts', sessionId: 'cs_test_legacy1', needsDeploy: true } });
+    // Round 1 review: the never-built answer to an email lookup is the fixed not-published one (was: the session id).
+    expect(r).toEqual(expect.objectContaining({ statusCode: 409, body: NOT_PUBLISHED }));
+    expect(gcsCalls).toEqual(['exists pending-sites/fresh-cuts.json', 'download pending-sites/fresh-cuts.json']);
     expect(gcsCalls.some((c) => c.includes('custom-design-request'))).toBe(false);
+  });
+
+  it('a stranger who signs up with the payer\'s email (a password sign-up is confirmed at once, H78): no session id, so verify has nothing to read', async () => {
+    list = [legacy()];
+    byId = { cs_test_legacy1: legacy() };
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts')); // paid, never built: the replay case
+    const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+    expect(r).toEqual(expect.objectContaining({ statusCode: 409, body: NOT_PUBLISHED }));
+    const text = JSON.stringify(r.body);
+    for (const leak of ['cs_test_legacy1', 'fresh-cuts', 'Fresh Cuts', '555-0100', 'monthly']) expect(text).not.toContain(leak);
   });
 });
 
@@ -202,6 +224,9 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
     expect(await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-unconfirmed' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
     expect(await recover({ email: 'x@example.com' }, { authorization: 'Bearer tok-jo' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
     expect(await recover({ email: { $ne: 1 } }, { authorization: 'Bearer tok-jo' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
+    // A confirmed account with no email (a phone sign-in) and a body email that is not an address: both are
+    // null after normEmail, which must not count as a match.
+    expect(await recover({ email: 'x' }, { authorization: 'Bearer tok-noemail' })).toMatchObject({ statusCode: 403, body: REFUSAL_EMAIL });
     expect(await recover({ email: EMAIL }, { authorization: 'Bearer tok-down' })).toMatchObject({ statusCode: 503, body: REFUSAL_DOWN });
     expect(stripeCalls).toEqual([]);
     expect(gcsCalls).toEqual([]);
@@ -216,7 +241,7 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
     expect(none.statusCode).toBe(some.statusCode);
   });
 
-  it('the signed-in owner (confirmed, same email in any case) gets the full answer, as with the switch off', async () => {
+  it('the signed-in account (confirmed, same email in any case), live site: the switch-off answer without the checkout fields, marked signedIn', async () => {
     list = [legacy()];
     live = new Set(['https://fresh-cuts.vercel.app']);
     putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app' }));
@@ -225,8 +250,40 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
     const off = await recover({ email: ' Jo@Example.com ' });
     expect(on.statusCode).toBe(200);
     on.body.siteInstance.lastSaved = off.body.siteInstance.lastSaved = 0;
-    expect(on.body).toEqual(off.body);
+    // Round 1 review (was: equal to the switch-off body): no siteId, sessionId, plan or pendingSite; signedIn tells
+    // the /recover page to add the site to the account that asked instead of opening sign-up.
+    // The instance id is never the site id: a fresh UUID here (no existingSiteId), as every caller's ensureUuid() makes it.
+    expect(off.body.siteInstance.id).toBe('fresh-cuts');
+    expect(on.body.siteInstance.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    const { siteId: _s, sessionId: _i, plan: _p, pendingSite: _c, ...rest } = off.body;
+    expect(on.body).toEqual({ ...rest, siteInstance: { ...rest.siteInstance, id: on.body.siteInstance.id }, signedIn: true });
+    expect(Object.keys(on.body).filter((k) => CHECKOUT_FIELDS.includes(k))).toEqual([]);
+    expect(JSON.stringify(on.body)).not.toContain('"fresh-cuts"');
     expect(userOf).toHaveBeenCalledTimes(1);
+    // A pending copy that names the owner's own site row (existingSiteId, a UUID) keeps that id.
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app', existingSiteId: U }));
+    process.env.RECOVER_SITE_V2 = '1';
+    expect((await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' })).body.siteInstance.id).toBe(U);
+  });
+
+  it('the signed-in account, paid but never built: the fixed not-published answer, not the replay', async () => {
+    list = [legacy()];
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts'));
+    const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+    expect(r).toEqual(expect.objectContaining({ statusCode: 409, body: NOT_PUBLISHED }));
+    // The same lookup by session id still gets the replay (the id is the proof).
+    byId = { cs_test_legacy1: legacy() };
+    expect(await recover({ sessionId: 'cs_test_legacy1' })).toMatchObject({ statusCode: 200, body: { needsDeploy: true, sessionId: 'cs_test_legacy1' } });
+  });
+
+  it('the signed-in account, backup missing: the usual 404 text, with no site id, date or amount', async () => {
+    list = [legacy()];
+    const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+    expect(r).toEqual(expect.objectContaining({
+      statusCode: 404, body: { ok: false, error: 'Pending-site backup not found on the server — site may need manual recovery' },
+    }));
+    delete process.env.RECOVER_SITE_V2;
+    expect(await recover({ email: EMAIL })).toMatchObject({ statusCode: 404, body: { siteId: 'fresh-cuts', sessionCreated: 200, amountTotal: 9 } });
   });
 
   it('the owner\'s lookup uses only paid site checkouts: app "aibarber", subscription mode, naming a real site', async () => {
@@ -243,7 +300,10 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
     ];
     for (const id of ['fresh-cuts', 'old-shop', 'pay-shop', U, 'pending-sites', 'custom-design-request']) putBackup(id, pendingCopy(id));
     const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
-    expect(r).toMatchObject({ statusCode: 200, body: { siteId: 'fresh-cuts', sessionId: 'cs_test_legacy1' } });
+    // Round 1 review (was: siteId 'fresh-cuts' and its session id in a 200): the chosen checkout shows in the
+    // one backup read; never built, so the answer is the fixed not-published one.
+    expect(gcsCalls).toEqual(['exists pending-sites/fresh-cuts.json', 'download pending-sites/fresh-cuts.json']);
+    expect(r).toEqual(expect.objectContaining({ statusCode: 409, body: NOT_PUBLISHED }));
   });
 
   it('the owner with only non-site checkouts: the usual 404, no id echoed', async () => {
@@ -257,6 +317,27 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
     const r = await recoverLive({ email: EMAIL });
     expect(r).toMatchObject({ statusCode: 401, body: REFUSAL_SIGN_IN });
     expect(stripeCalls).toEqual([]);
+  });
+});
+
+describe('the switch is on only for RECOVER_SITE_V2 === \'1\'', () => {
+  it('recoverSiteV2On: "1" only; "0", "true", "", "yes", " 1" and unset are off', async () => {
+    const { recoverSiteV2On } = await import('../lib/recoverSiteV2.js');
+    expect(recoverSiteV2On({ RECOVER_SITE_V2: '1' })).toBe(true);
+    for (const v of ['0', 'true', '', 'yes', ' 1', 'on']) expect(recoverSiteV2On({ RECOVER_SITE_V2: v }), v).toBe(false);
+    expect(recoverSiteV2On({})).toBe(false);
+  });
+
+  it('RECOVER_SITE_V2=0 answers as the switch-off pin (no token read, the leak as at b2692669)', async () => {
+    process.env.RECOVER_SITE_V2 = '0';
+    list = [legacy()];
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts'));
+    const r = await recover({ email: EMAIL });
+    expect(r).toMatchObject({ statusCode: 200, body: { needsDeploy: true, sessionId: 'cs_test_legacy1', siteId: 'fresh-cuts' } });
+    expect(userOf).not.toHaveBeenCalled();
+    expect((await savePending('custom-design-request')).statusCode).toBe(200);
+    byId = { cs_test_webapp1: webApp() };
+    expect(await verify('cs_test_webapp1')).toMatchObject({ statusCode: 200, body: { verified: true, plan: null } });
   });
 });
 
@@ -292,6 +373,32 @@ describe('api/recover-site with RECOVER_SITE_V2=1: session id lookups', () => {
     }
     expect(stripeCalls).toEqual([]);
     expect(gcsCalls).toEqual([]);
+  });
+});
+
+describe('what the /recover page does with each real answer (lib/recoverPage.ts readRecoverAnswer)', () => {
+  const page = async (r: any, typed: string | null = EMAIL) => (await import('../lib/recoverPage.js')).readRecoverAnswer(r.statusCode >= 200 && r.statusCode < 300, r.statusCode, r.body, typed);
+
+  it('RECOVER_SITE_V2=1: signed out or another account opens sign-in; live site goes to the account; never built shows the support text', async () => {
+    process.env.RECOVER_SITE_V2 = '1';
+    list = [legacy()];
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts'));
+    expect(await page(await recover({ email: EMAIL }))).toEqual({ kind: 'sign-in', error: REFUSAL_SIGN_IN.error });
+    expect(await page(await recover({ email: EMAIL }, { authorization: 'Bearer tok-other' }))).toEqual({ kind: 'sign-in', error: REFUSAL_EMAIL.error });
+    expect(await page(await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' }))).toEqual({ kind: 'error', error: NOT_PUBLISHED.error });
+    live = new Set(['https://fresh-cuts.vercel.app']);
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app' }));
+    expect(await page(await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' })))
+      .toMatchObject({ kind: 'found', shop: 'Fresh Cuts', url: 'https://fresh-cuts.vercel.app', toAccount: true });
+  });
+
+  it('switch off: never built replays, live goes to the sign-up path (as at b2692669)', async () => {
+    list = [legacy()];
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts'));
+    expect(await page(await recover({ email: EMAIL }))).toMatchObject({ kind: 'replay', sessionId: 'cs_test_legacy1', plan: 'monthly' });
+    live = new Set(['https://fresh-cuts.vercel.app']);
+    putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app' }));
+    expect(await page(await recover({ email: EMAIL }))).toMatchObject({ kind: 'found', toAccount: false });
   });
 });
 

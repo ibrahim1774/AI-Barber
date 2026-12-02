@@ -3,21 +3,29 @@
 // checkout names the ACCOUNT id (client_reference_id) and the "backup not found" 404 echoed it; then
 // /api/save-pending-site planted a copy under that id (or under a funnel id such as 'custom-design-request'), the
 // next recover answered with the paid session id (the needsDeploy replay), and /api/verify-stripe-session turned
-// that id into the buyer's name, phone and billing address.
+// that id into the buyer's name, phone and billing address. A paid session id is also /api/deploy-site's proof
+// of a first publish for its slug.
 //
 // RECOVER_SITE_V2=1 (off when unset; with it off every route answers as at b2692669):
-//   - recover-site: an email lookup needs the signed-in account whose CONFIRMED email is that email (Bearer
-//     token), checked before any Stripe or storage call, with one fixed refusal per case so the answer never
-//     says whether the email has paid. Only site checkouts are ever used: metadata.app 'aibarber', subscription
-//     mode, naming a real site (not a funnel id, an account id or a bucket folder). A session id lookup needs no
-//     sign-in (the id is the proof) but is held to the same checkout rules.
+//   - recover-site, email lookup: needs a Bearer token whose user has that email CONFIRMED, checked before any
+//     Stripe or storage call (401 / 403 / 503 below). That is NOT proof of the mailbox today: password sign-ups
+//     are confirmed at once (H78: Supabase "Confirm email" is off; see the RISK note in lib/siteOwners.ts, and
+//     H27/H72 for accounts the server creates confirmed). So whoever signs up with the payer's email passes, and
+//     an email lookup must be safe for that stranger: it never carries the paid session id, the unpublished
+//     copy, the site id, the plan, or the payment date and amount. A paid site that was never published gets
+//     NOT_PUBLISHED (the receipt id route or support finish it); a live site gets its public instance (its id a
+//     UUID, never the site id), marked signedIn so the /recover page adds it to the account that asked.
+//     STILL OPEN until H78 is fixed: that stranger can add a payer's LIVE site to their own account (the same
+//     sites row anyone can write, H76/H114). Do not count the email gate as owner proof anywhere else.
+//   - recover-site, any lookup: only site checkouts are used (metadata.app 'aibarber', subscription mode,
+//     naming a real site: not a funnel id, an account id or a bucket folder). A session id lookup needs no
+//     sign-in (the id is the proof) and keeps the full answer, replay included.
+//     Before turning the switch on: checkouts created before the 'aibarber' tag (c1093acf, 2026-06-20) carry no
+//     metadata.app, so their payers can no longer recover by email or by receipt id (owner ruling pending).
 //   - save-pending-site: refuses an id that is not a site (isNotASiteId), for POST and DELETE.
 //   - verify-stripe-session: answers only for metadata.app 'aibarber' sessions, with only the fields the legacy
 //     return page reads.
 // Always (no switch): verify-stripe-session reads only an id that looks like a Checkout Session id.
-//
-// The email gate is as strong as "confirmed email" is: see the RISK note in lib/siteOwners.ts (Supabase
-// "Confirm email" must be on) and H27/H72 (accounts the server creates already confirmed).
 import { FUNNEL_SITE_IDS } from './checkoutGuard.js';
 import { bearerOf, type DeployUser } from './deployAuth.js';
 import { isReservedSlug } from './ios/reservedSlugs.js';
@@ -37,16 +45,17 @@ export const isSiteCheckoutApp = (session: any): boolean => session?.metadata?.a
 export const isNotASiteId = (slug: string): boolean => FUNNEL_SITE_IDS.has(slug) || isReservedSlug(slug);
 
 export interface RecoverRefusal {
-  status: 401 | 403 | 503;
-  body: { ok: false; code: 'sign-in-required' | 'email-mismatch' | 'temporarily-unavailable'; error: string };
+  status: 401 | 403 | 409 | 503;
+  body: { ok: false; code: 'sign-in-required' | 'email-mismatch' | 'not-published' | 'temporarily-unavailable'; error: string };
 }
 
+// The /recover page (components/RecoverPage.tsx, lib/recoverPage.ts SIGN_IN_CODES) opens sign-in on the first two.
 export const SIGN_IN_FIRST: RecoverRefusal = {
   status: 401,
   body: {
     ok: false,
     code: 'sign-in-required',
-    error: 'To find your site by email, sign in or create an account with the email you used at checkout, then come back to this page.',
+    error: 'To find your site by email, sign in first with the email you used at checkout, or use your Stripe receipt ID.',
   },
 };
 export const WRONG_EMAIL: RecoverRefusal = {
@@ -61,6 +70,15 @@ export const SIGN_IN_UNAVAILABLE: RecoverRefusal = {
   status: 503,
   body: { ok: false, code: 'temporarily-unavailable', error: 'We could not check your sign-in just now. Please try again in a minute.' },
 };
+/** Email lookup, paid but never published: the replay data (paid session id, unpublished copy) is for a receipt id lookup only. */
+export const NOT_PUBLISHED: RecoverRefusal = {
+  status: 409,
+  body: {
+    ok: false,
+    code: 'not-published',
+    error: 'Your site was paid for but never published. Use your Stripe receipt ID above to publish it now, or email support@davoxa.com and we will finish it for you.',
+  },
+};
 
 /** Token -> user, or null for an invalid token. Throws on an outage (lib/deployAuth.ts liveDeployAuthDeps().userOf). */
 export type RecoverUserOf = (token: string) => Promise<DeployUser | null>;
@@ -68,6 +86,7 @@ export type RecoverUserOf = (token: string) => Promise<DeployUser | null>;
 /**
  * May this caller look up `email`? Null when the Bearer token's user has a confirmed email equal to it
  * (trimmed, case-insensitive); otherwise the refusal to send. Never touches Stripe or storage.
+ * Not proof of the mailbox while sign-ups are confirmed at once (H78): see the header.
  */
 export async function emailLookupRefusal(authorization: unknown, email: unknown, userOf: RecoverUserOf): Promise<RecoverRefusal | null> {
   const token = bearerOf(authorization);

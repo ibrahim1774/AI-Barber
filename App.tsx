@@ -1207,13 +1207,66 @@ const App: React.FC = () => {
   // When true, the AuthModal email field is read-only (post-payment
   // signup — locked to the Stripe customer email).
   const [lockSignupEmail, setLockSignupEmail] = useState(false);
-  const handleRecoveredSite = (site: SiteInstance, customerEmail: string | null) => {
+  const handleRecoveredSite = async (site: SiteInstance, customerEmail: string | null, toAccount = false) => {
+    // RECOVER_SITE_V2 answered an email lookup for the signed-in account that asked (signedIn): add the
+    // site to that account now, with the same upsert handleAuthSuccess runs, instead of a sign-up form for
+    // an account that already exists. The site is passed in: activeSite state would still be stale here.
+    if (toAccount && (await attachRecoveredToAccount(site))) return;
     setActiveSite(site);
     setDeployResult({ url: site.deployedUrl || undefined });
     setRecoveryEmail(customerEmail || undefined);
     setAuthModalMode('signup');
     setAuthSignInOnly(false);
     setShowAuthModal(true);
+  };
+
+  // False when nobody is signed in any more (then the sign-up path above runs as before).
+  const attachRecoveredToAccount = async (site: SiteInstance): Promise<boolean> => {
+    let authedUser: any = user;
+    if (!authedUser) {
+      try {
+        const { supabase } = await import('./lib/supabase');
+        const { data } = await supabase.auth.getUser();
+        authedUser = data?.user ?? null;
+      } catch (err) {
+        console.warn('[Recover] getUser lookup failed:', err);
+      }
+    }
+    if (!authedUser) return false;
+    const siteToAttach = { ...site, id: ensureUuid(site.id) };
+    let attached = false;
+    for (let i = 0; i < 3 && !attached; i++) {
+      try {
+        await upsertSiteToSupabase(siteToAttach, authedUser.id);
+        attached = true;
+      } catch (err) {
+        console.error(`[Recover] Attach attempt ${i + 1} failed:`, err);
+        if (i < 2) await new Promise(r => setTimeout(r, 600));
+      }
+    }
+    if (!attached) console.error('[Recover] All attach attempts failed: the dashboard self-heal will retry by email.');
+    setActiveSite(siteToAttach);
+    persistView('dashboard');
+    // /recover renders only RecoverPage; the home page opens the dashboard for a signed-in account.
+    window.location.assign('/');
+    return true;
+  };
+
+  // /recover with RECOVER_SITE_V2 on: an email lookup needs a signed-in account first (401/403 with a code).
+  // Open sign-in with the email filled; once signed in, RecoverPage looks the site up again (recoverRetry).
+  const [recoverSignIn, setRecoverSignIn] = useState(false);
+  const [recoverRetry, setRecoverRetry] = useState(0);
+  const handleRecoverSignInNeeded = (email: string | null) => {
+    setRecoveryEmail(email || undefined);
+    setAuthModalMode('signin');
+    setAuthSignInOnly(false);
+    setRecoverSignIn(true);
+    setShowAuthModal(true);
+  };
+  const handleRecoverSignedIn = () => {
+    setShowAuthModal(false);
+    setRecoverSignIn(false);
+    setRecoverRetry(n => n + 1);
   };
 
   // /primebarber is a standalone marketing page — no generator state,
@@ -1246,14 +1299,14 @@ const App: React.FC = () => {
   if (isRecoverPath()) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-[#0a0a0a]" />}>
-        <RecoverPage onRecovered={handleRecoveredSite} />
+        <RecoverPage onRecovered={handleRecoveredSite} onSignInNeeded={handleRecoverSignInNeeded} retrySignal={recoverRetry} />
         <Suspense fallback={null}>
           <AuthModal
             isOpen={showAuthModal}
-            onClose={() => { setShowAuthModal(false); setRecoveryEmail(undefined); }}
+            onClose={() => { setShowAuthModal(false); setRecoveryEmail(undefined); setRecoverSignIn(false); }}
             initialMode={authModalMode}
             initialEmail={recoveryEmail}
-            onSuccess={handleAuthSuccess}
+            onSuccess={recoverSignIn ? handleRecoverSignedIn : handleAuthSuccess}
           />
         </Suspense>
       </Suspense>
