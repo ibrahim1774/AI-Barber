@@ -8,6 +8,8 @@ import { expireStaleCardHolds, retryPendingRefunds } from '../../lib/bookings/co
 import { liveDeps } from '../../lib/bookings/live.js';
 import { expireStaleOrderHolds, retryPendingOrderRefunds } from '../../lib/store/core.js';
 import { liveStoreDeps } from '../../lib/store/live.js';
+import { confirmationRetryOn, liveConfirmSender, livePendingStore, retryPendingConfirmations } from '../../lib/bookings/confirmRetry.js';
+import { serviceDb } from '../../lib/bookings/payments.js';
 
 // Housekeeping runs FIRST, in small batches, each sweep in its own try block: they are small,
 // so they never starve behind the reminders' time budget, and a failing runReminders can't skip
@@ -40,9 +42,16 @@ export default async function handler(req: any, res: any) {
   // Store orders (Phase 3): orphaned card holds (50 per run) and owed owner refunds (25 per run).
   const orderHolds = await sweep('order-hold sweep', () => expireStaleOrderHolds(liveStoreDeps(), SWEEP_LIMIT, budget));
   const orderRefunds = await sweep('order refund retry', () => retryPendingOrderRefunds(liveStoreDeps(), undefined, budget));
+  // CONFIRMATION_RETRY=1 (H165): card-paid booking and order confirmations whose send failed (customer email only, 25 per run, same
+  // shared budget). Off: not run and absent from the answer.
+  let confirmations: unknown;
+  if (confirmationRetryOn()) {
+    const db = serviceDb();
+    confirmations = await sweep('confirmation retry', () => retryPendingConfirmations(livePendingStore(db), liveConfirmSender(db), Date.now(), { budget }));
+  }
   try {
     const summary = await runReminders(liveReminderDeps(), { budgetMs: Math.max(0, REMINDER_BUDGET_MS - (Date.now() - started)) });
-    return res.status(200).json({ ok: true, ...summary, holds, refunds, orderHolds, orderRefunds });
+    return res.status(200).json({ ok: true, ...summary, holds, refunds, orderHolds, orderRefunds, ...(confirmations !== undefined ? { confirmations } : {}) });
   } catch (e: any) {
     console.error('[book/reminders] failed:', e?.message || e);
     return res.status(500).json({ error: 'reminders-failed' });
