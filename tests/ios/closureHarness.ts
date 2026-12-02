@@ -14,6 +14,7 @@ export function closureEnv(start: number) {
       if (!seen.has(key)) seen.set(key, clock.now);
       return seen.get(key)!;
     },
+    hasSeen: async (key: string) => seen.has(key),
     recordOwed: async (rec: any): Promise<'new' | 'existing'> => {
       if (flags.failRecord) throw new Error('events insert failed');
       const k = `${rec.row_kind}:${rec.row_id}`;
@@ -23,7 +24,9 @@ export function closureEnv(start: number) {
     },
     resolveOwed: async (rec: any) => { owed.delete(`${rec.row_kind}:${rec.row_id}`); },
   };
-  return { clock, seen, owed, flags, env };
+  /** What the live ClosureDeps.owedRecorded reads: every saved record of this shop, as `kind:id`. */
+  const owedKeys = async (shopId: string) => [...owed.values()].filter((r) => r.shop_id === shopId).map((r) => `${r.row_kind}:${r.row_id}`);
+  return { clock, seen, owed, flags, env, owedKeys };
 }
 
 /** The four documented fields of a persisted record, nothing personal. */

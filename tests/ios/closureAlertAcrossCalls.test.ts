@@ -1,0 +1,124 @@
+// H110 review round 1: the operator alert covers every customer recorded as owed for the shop during the whole delete, not only
+// the ones the last (successful) call flagged. A delete that takes several calls (the 40 cap, a refund still pending) flags some
+// customers in a call that fails, and a failed call never alerts.
+// closeShopForDeletion and the order lane are the REAL code (the store's in-memory repo); the booking lane is a fake with more
+// bookings than the cap. Switch DELETE_CLOSURE_V2 off: the records are never read and nobody is told, exactly as before.
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { createOrder } from '../../lib/store/publicFlow.js';
+import { closeShopForDeletion, orderLane, type Lane, type OrderQueries } from '../../lib/ios/closeShop.js';
+import { storeWorld, OWNER_USER, type StoreWorld } from '../store/fakeRepo.js';
+import { closureEnv } from './closureHarness.js';
+
+process.env.STRIPE_CONNECT_SECRET_KEY ||= 'sk_test_fake_for_closure_tests';
+
+const START = Date.parse('2026-11-02T12:00:00Z');
+const queries = (w: StoreWorld): OrderQueries => ({
+  openIds: async (shopId, limit) => w.state.orders.filter((o) => o.shop_id === shopId && ['new', 'paid'].includes(o.status)).slice(0, limit).map((o) => o.id),
+  readyIds: async (shopId) => w.state.orders.filter((o) => o.shop_id === shopId && o.status === 'ready').map((o) => o.id),
+});
+/** An order the customer paid by Cash App (a manual rail): cancelling it moves no money, so it is owed and flagged. */
+async function manualPaid(w: StoreWorld) {
+  const r = await createOrder({
+    slug: 'fresh-cuts', clientKey: randomUUID(), items: [{ productId: w.ids.oil, quantity: 2 }],
+    customer: { name: 'Sam Lee', phone: '5551234567', email: 'sam@example.com' }, fulfilment: 'pickup', pay: 'manual', expectedTotalCents: 3000,
+  }, w.deps);
+  expect(r.status).toBe(201);
+  const o = w.state.orders.at(-1)!;
+  Object.assign(o, { status: 'paid', payment_status: 'paid', amount_paid_cents: o.total_cents });
+  w.notified.length = 0;
+  return o;
+}
+/** More upcoming bookings than one call handles. */
+const bookings = (n: number): Lane => {
+  const open = new Set(Array.from({ length: n }, (_, i) => `b${i}`));
+  return { label: 'booking', open: async (k) => [...open].slice(0, k), process: async (id) => { open.delete(id); return { cancelled: true }; } };
+};
+
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+describe('H110: a customer flagged by an earlier, failed call of the same delete is in the one alert', () => {
+  it('cap reached in call 1 (which flags the Cash App order), call 2 flags nothing new: one alert naming the order', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const o = await manualPaid(w);
+    const b = bookings(4);
+    const report = vi.fn(async () => {});
+    const run = () => closeShopForDeletion(OWNER_USER, {
+      now: e.env.now, env: e.env, shopIdFor: async () => w.ids.shopId, reportOwed: report, owedRecorded: e.owedKeys,
+      lanes: (s, u) => [b, orderLane(w.deps, u, s, queries(w), e.env)],
+    }, { cap: 3 });
+    const c1 = await run();
+    expect(c1).toMatchObject({ ok: false, reason: 'more-remaining', needsRefund: [`order:${o.id}`] });
+    expect(report).not.toHaveBeenCalled();
+    const c2 = await run();
+    expect(c2).toMatchObject({ ok: true, bookingsCancelled: 1, needsRefund: [], notCancelled: [] }); // this call's own work, as before
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(w.ids.shopId, expect.objectContaining({ ok: true, needsRefund: [`order:${o.id}`], notCancelled: [] }));
+    expect(e.owed.size).toBe(1);
+  });
+
+  it('a flag from this call and from earlier calls are combined once each, this call\'s first', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const report = vi.fn(async () => {});
+    const lane: Lane = { label: 'order', open: async () => ['o1'], process: async () => ({ cancelled: true, needsRefund: true }) };
+    const r = await closeShopForDeletion('u1', {
+      shopIdFor: async () => 'shop1', now: () => START, lanes: () => [lane], reportOwed: report,
+      owedRecorded: async () => ['booking:h1', 'order:o1'],
+    });
+    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1'] });
+    expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['order:o1', 'booking:h1'] }));
+  });
+
+  it('nothing owed now or earlier, nothing left: still no alert', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const report = vi.fn(async () => {});
+    await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', now: () => START, lanes: () => [bookings(2)], reportOwed: report, owedRecorded: async () => [] });
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('the records cannot be read (error or no answer within the limit): logged, this call\'s lists alone decide, the delete is not held', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const report = vi.fn(async () => {});
+    const owedLane: Lane = { label: 'order', open: async () => ['o1'], process: async () => ({ cancelled: true, needsRefund: true }) };
+    const base = { shopIdFor: async () => 'shop1', now: () => START, reportOwed: report };
+    let r = await closeShopForDeletion('u1', { ...base, lanes: () => [owedLane], owedRecorded: async () => { throw new Error('db down'); } });
+    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1'] });
+    expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['order:o1'] }));
+    report.mockClear();
+    r = await closeShopForDeletion('u1', { ...base, lanes: () => [bookings(1)], owedRecorded: async () => { throw new Error('db down'); } });
+    expect(r.ok).toBe(true);
+    expect(report).not.toHaveBeenCalled();
+    vi.useFakeTimers();
+    try {
+      const pending = closeShopForDeletion('u1', { ...base, lanes: () => [owedLane], owedRecorded: () => new Promise(() => {}) });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await pending).toMatchObject({ ok: true, needsRefund: ['order:o1'] });
+    } finally { vi.useRealTimers(); }
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(err).toHaveBeenCalled();
+  });
+
+  it('switch off: the records are never read and nobody is told, exactly as before', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '');
+    const report = vi.fn(async () => {});
+    const owedRecorded = vi.fn(async () => ['order:o9']);
+    const lane: Lane = { label: 'order', open: async () => ['o1'], process: async () => ({ cancelled: true, needsRefund: true }) };
+    const r = await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', now: () => START, lanes: () => [lane], reportOwed: report, owedRecorded });
+    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1'] });
+    expect(owedRecorded).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('a failed closure reads nothing and alerts nobody (the call that ends ok does)', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const report = vi.fn(async () => {});
+    const owedRecorded = vi.fn(async () => ['order:o9']);
+    const r = await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', now: () => START, lanes: () => [bookings(5)], reportOwed: report, owedRecorded }, { cap: 2 });
+    expect(r).toMatchObject({ ok: false, reason: 'more-remaining' });
+    expect(owedRecorded).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+  });
+});

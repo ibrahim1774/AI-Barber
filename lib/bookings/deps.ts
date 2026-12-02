@@ -1,7 +1,7 @@
 // Single injection point for what the booking API needs from payments, notifications and
 // calendar text. Flows take payments/notify through their deps object, so tests inject fakes.
 import { createCardCheckout, expireCheckoutSession, refreshChargesEnabled, refundAppointment, refundKey, stripeRefundedTotal } from './payments.js';
-import { closeCheckoutSession } from '../store/checkout.js';
+import { closeCheckoutSession, paidCheckout } from '../store/checkout.js';
 import { notify, type NotifyEvent } from './notify.js';
 import { appointmentsToIcs, type FeedAppointment } from './ics.js';
 import type { AppointmentRow, ShopRow } from './repo.js';
@@ -25,6 +25,11 @@ export interface Payments {
    * Never throws. The card-hold sweep asks this before cancelling (e2e I7). Optional for older fakes.
    */
   closeCheckoutSession?(shop: ShopRow, sessionId: string): Promise<'expired' | 'complete' | 'unknown'>;
+  /**
+   * What a complete Checkout charged and its payment intent (lib/store/checkout.ts); null when Stripe cannot say. Never throws.
+   * Read only by the account-delete closure (DELETE_CLOSURE_V2, H112) for a paid hold whose webhook never came. Optional for older fakes.
+   */
+  paidCheckout?(shop: ShopRow, sessionId: string): Promise<{ amountCents: number; paymentIntentId: string | null } | null>;
   /** Cents Stripe already refunded on this payment intent (refunds list). Asked before a retry under a new key suffix. Optional for older fakes. */
   refundedOnStripe?(shop: ShopRow, paymentIntentId: string): Promise<number>;
 }
@@ -32,7 +37,7 @@ export interface Payments {
 export type Notify = (event: NotifyEvent) => Promise<void>;
 
 export const livePayments: Payments = {
-  createCardCheckout, refundAppointment, expireCheckoutSession, closeCheckoutSession, refreshChargesEnabled,
+  createCardCheckout, refundAppointment, expireCheckoutSession, closeCheckoutSession, paidCheckout, refreshChargesEnabled,
   refundedOnStripe: (shop, pi) => stripeRefundedTotal(shop, pi),
 };
 export const liveNotify: Notify = (event) => notify(event);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { liveClosureEnv } from '../../lib/ios/closeShop.js';
+import { liveClosureEnv, owedRecordedLive } from '../../lib/ios/closeShop.js';
 
 const H = 3600_000;
 const T0 = Date.parse('2026-10-20T12:00:00Z');
@@ -14,7 +14,8 @@ function fakeEvents() {
       const filters: Array<[string, unknown]> = [];
       let op: 'select' | 'upsert' | 'update' | 'delete' = 'select';
       let row: any; let opts: any; let patch: any;
-      const match = () => [...rows.values()].filter((r) => filters.every(([c, v]) => r[c] === v));
+      const col = (r: any, c: string) => { const [a, f] = c.split('->>'); return f === undefined ? r[a] : r[a]?.[f]; };
+      const match = () => [...rows.values()].filter((r) => filters.every(([c, v]) => (col(r, c) ?? null) === v));
       const run = () => {
         if (op === 'upsert') {
           if (rows.has(row.dedupe_key)) return { data: opts?.ignoreDuplicates ? [] : [{ id: 0 }], error: null };
@@ -27,6 +28,7 @@ function fakeEvents() {
       };
       const b: any = {
         select: () => b, eq: (c: string, v: unknown) => { filters.push([c, v]); return b; },
+        is: (c: string, v: unknown) => { filters.push([c, v]); return b; }, order: () => b, limit: () => b,
         upsert: (r: any, o: any) => { op = 'upsert'; row = r; opts = o; return b; },
         update: (p: any) => { op = 'update'; patch = p; return b; },
         delete: () => { op = 'delete'; return b; },
@@ -67,6 +69,36 @@ describe('closure_seen markers expire (round 2, finding 2)', () => {
     await env.firstSeen('k');
     await env.resolveOwed(rec);
     expect([...f.rows.keys()]).toEqual(['closure_seen:shop1:k']);
+  });
+});
+
+describe('review round 1: hasSeen and owedRecordedLive', () => {
+  it('hasSeen: true for a marker this shop wrote (any age), false otherwise; it never writes', async () => {
+    const f = fakeEvents(); const clock = { t: T0 };
+    const env = liveClosureEnv(f.db, 'shop1', () => clock.t);
+    expect(await env.hasSeen!('order:o1:refund')).toBe(false);
+    expect(f.rows.size).toBe(0);
+    await env.firstSeen('order:o1:refund');
+    clock.t = T0 + 5 * 24 * H;
+    expect(await env.hasSeen!('order:o1:refund')).toBe(true);
+    expect(await liveClosureEnv(f.db, 'shop2', () => clock.t).hasSeen!('order:o1:refund')).toBe(false);
+    expect(f.rows.get('closure_seen:shop1:order:o1:refund').payload.at).toBe(T0); // not rewritten
+  });
+
+  it('owedRecordedLive: kind:id of the owed records saved for this shop only (shop_id NULL rows, payload shop_id)', async () => {
+    const f = fakeEvents();
+    const a = liveClosureEnv(f.db, 'shop1', () => T0);
+    const b = liveClosureEnv(f.db, 'shop2', () => T0);
+    const rec = (kind: 'order' | 'booking', id: string, shop: string) => ({ row_kind: kind, row_id: id, shop_id: shop, stripe_account_id: 'acct', payment_intent_id: null, owed_cents: 5, reason: 'manual-rail' });
+    await a.recordOwed(rec('order', 'o1', 'shop1'));
+    await a.recordOwed(rec('booking', 'h1', 'shop1'));
+    await b.recordOwed(rec('order', 'o2', 'shop2'));
+    await a.firstSeen('k');
+    // A booking it could not cancel and that owes nothing is not "paid" (it is in notCancelled); a paid hold Stripe could not price still is.
+    await a.recordOwed({ ...rec('booking', 'h-stuck', 'shop1'), owed_cents: 0, reason: 'not-cancelled' });
+    await a.recordOwed({ ...rec('booking', 'h-hold', 'shop1'), owed_cents: 0, reason: 'paid-hold-unrecorded' });
+    expect((await owedRecordedLive(f.db, 'shop1')).sort()).toEqual(['booking:h-hold', 'booking:h1', 'order:o1']);
+    expect(await owedRecordedLive(f.db, 'shop3')).toEqual([]);
   });
 });
 

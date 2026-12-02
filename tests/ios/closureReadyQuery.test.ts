@@ -13,6 +13,7 @@ vi.mock('../../lib/bookings/repo.js', () => ({
         eq: (c: string, v: unknown) => { seen.push(`eq ${c}=${v}`); tests.push((r) => r[c] === v); return b; },
         gt: (c: string, v: number) => { seen.push(`gt ${c}>${v}`); tests.push((r) => r[c] > v); return b; },
         neq: (c: string, v: unknown) => { seen.push(`neq ${c}!=${v}`); tests.push((r) => r[c] !== v); return b; },
+        gte: (c: string, v: string) => { seen.push(`gte ${c}>=${v}`); tests.push((r) => Date.parse(r[c]) >= Date.parse(v)); return b; },
         in: (c: string, v: unknown[]) => { seen.push(`in ${c}`); tests.push((r) => v.includes(r[c])); return b; },
         order: (c: string) => { seen.push(`order ${c}`); return b; },
         limit: (n: number) => { seen.push(`limit ${n}`); limit = n; return b; },
@@ -40,5 +41,26 @@ describe('readyCardIds (H111)', () => {
     expect(await liveOrderQueries().readyCardIds!('s1', 2)).toEqual(['paid', 'part']);
     expect(seen).toContain('from ab_orders');
     expect(seen).toEqual(expect.arrayContaining(['eq status=ready', 'eq payment_method=card', 'gt amount_paid_cents>0', 'neq payment_status!=refunded', 'order created_at']));
+  });
+});
+
+describe('readyRefundedCardIds (H111 review round 1)', () => {
+  it('returns only this shop\'s Ready card orders refunded in full and touched since the closure started, at most `limit`', async () => {
+    rows.length = 0; seen.length = 0;
+    const since = '2026-11-02T12:00:00.000Z';
+    const at = (iso: string) => ({ updated_at: iso });
+    rows.push(
+      row('swept', { payment_status: 'refunded', ...at('2026-11-02T12:05:00.000Z') }),
+      row('swept2', { payment_status: 'refunded', ...at('2026-11-02T12:00:00.000Z') }),
+      row('old-refund', { payment_status: 'refunded', ...at('2026-11-01T09:00:00.000Z') }),
+      row('not-refunded', at('2026-11-02T12:05:00.000Z')),
+      row('manual', { payment_method: 'venmo', payment_status: 'refunded', ...at('2026-11-02T12:05:00.000Z') }),
+      row('not-ready', { status: 'cancelled', payment_status: 'refunded', ...at('2026-11-02T12:05:00.000Z') }),
+      row('other-shop', { shop_id: 's2', payment_status: 'refunded', ...at('2026-11-02T12:05:00.000Z') }),
+      row('nothing-paid', { amount_paid_cents: 0, payment_status: 'refunded', ...at('2026-11-02T12:05:00.000Z') }),
+    );
+    expect(await liveOrderQueries().readyRefundedCardIds!('s1', since, 10)).toEqual(['swept', 'swept2']);
+    expect(await liveOrderQueries().readyRefundedCardIds!('s1', since, 1)).toEqual(['swept']);
+    expect(seen).toEqual(expect.arrayContaining(['from ab_orders', 'eq status=ready', 'eq payment_method=card', 'gt amount_paid_cents>0', 'eq payment_status=refunded', `gte updated_at>=${since}`]));
   });
 });

@@ -150,6 +150,33 @@ describe('H135: more than one call can handle says so (closure.moreRemaining), s
     expect((r.body as any).closure).toEqual({ shopPaused: true, bookingsCancelled: 2, ordersCancelled: 0, needsRefund: [], notCancelled: [] });
   });
 
+  it('review round 1: the cap in one lane and a refund still pending in another is refund-pending, never moreRemaining, in either lane order', async () => {
+    const pending: Lane = { label: 'order', open: async () => ['o1'], process: async () => ({ cancelled: false, retryLater: true }) };
+    const pendingCarried: Lane = { label: 'order', open: async () => [], process: async () => ({ cancelled: false }), carried: async () => ['o2'], processCarried: async () => ({ needsRefund: false, retryLater: true }) };
+    for (const [name, order] of [
+      ['bookings capped, then an order refund pending', (b: Lane) => [b, pending]],
+      ['an order refund pending, then bookings capped', (b: Lane) => [pending, b]],
+      ['bookings capped, then an earlier refund still pending', (b: Lane) => [b, pendingCarried]],
+    ] as const) {
+      const open = new Set(Array.from({ length: 7 }, (_, i) => `b${i}`));
+      const b: Lane = { label: 'booking', open: async (k) => [...open].slice(0, k), process: async (id) => { open.delete(id); return { cancelled: true }; } };
+      const closeShop = (uid: string) => closeShopForDeletion(uid, { shopIdFor: async () => 'shop1', lanes: () => order(b), now: () => NOW, pauseShop: async () => {} }, { cap: 3 });
+      expect(await closeShop('u1'), name).toMatchObject({ ok: false, reason: 'refund-pending' });
+      const r = await deleteAccount('Bearer jwt', mkDeps({} as any, { closeShop }));
+      expect(r.body, name).toEqual({ error: 'delete-failed', retryable: true, closure: { shopPaused: true, bookingsCancelled: 3, ordersCancelled: 0, needsRefund: [], notCancelled: [] } });
+    }
+  });
+
+  it('review round 1: the cap in one lane and a failed cancel in another is cancel-failed, never moreRemaining', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken: Lane = { label: 'order', open: async () => ['o1'], process: async () => { throw new Error('db down'); } };
+    const open = new Set(Array.from({ length: 7 }, (_, i) => `b${i}`));
+    const b: Lane = { label: 'booking', open: async (k) => [...open].slice(0, k), process: async (id) => { open.delete(id); return { cancelled: true }; } };
+    const r = await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', lanes: () => [b, broken], now: () => NOW }, { cap: 3 });
+    err.mockRestore();
+    expect(r).toMatchObject({ ok: false, reason: 'cancel-failed' });
+  });
+
   it('a later failure after a finished closure, or a thrown card plan cancel, never says moreRemaining', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     let r = await deleteAccount('Bearer jwt', mkDeps({ ok: true, shopPaused: true, ...did }, { takeDown: vi.fn(async () => { throw new Error('vercel down'); }) }));

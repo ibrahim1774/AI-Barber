@@ -5,6 +5,7 @@
 // bookingLane, closeShopForDeletion and cancelAppointment are the REAL code over an in-memory booking repo.
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { closeShopForDeletion, bookingLane } from '../../lib/ios/closeShop.js';
+import { cancellationEmail, notify, type NotifyContext } from '../../lib/bookings/notify.js';
 import { closureEnv, owedFields, SIX_H } from './closureHarness.js';
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
@@ -22,7 +23,8 @@ function hold(id: string, over: Record<string, any> = {}) {
   } as any;
 }
 
-function world(rows: any[], session: 'expired' | 'complete' | 'unknown' = 'expired') {
+/** `paid`: what Stripe says the paid Checkout charged (the paidCheckout port); left out = a fake without that port. */
+function world(rows: any[], session: 'expired' | 'complete' | 'unknown' = 'expired', paid?: { amountCents: number; paymentIntentId: string | null } | null) {
   const db = new Map<string, any>(rows.map((r) => [r.id, r]));
   const notified: any[] = [];
   const shop = { id: 'shop1', name: 'Fade Lab', cancel_cutoff_min: 0, stripe_account_id: 'acct', stripe_charges_enabled: true };
@@ -48,6 +50,7 @@ function world(rows: any[], session: 'expired' | 'complete' | 'unknown' = 'expir
     expireCheckoutSession: vi.fn(async () => true),
     closeCheckoutSession: vi.fn(async () => session),
     refundAppointment: vi.fn(async (_s: any, _a: any, cents: number) => ({ refundedCents: cents })),
+    ...(paid !== undefined ? { paidCheckout: vi.fn(async () => paid) } : {}),
   };
   const flow: any = { repo, payments, notify: async (e: any) => { notified.push(e); }, now: () => NOW, baseUrl: 'https://x.test' };
   const queries = {
@@ -159,5 +162,81 @@ describe('H112: DELETE_CLOSURE_V2=1, a card hold whose Checkout state decides', 
     const r = await run(x);
     expect(r).toMatchObject({ ok: true, bookingsCancelled: 3 });
     expect(x.payments.closeCheckoutSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('H112 review round 1: the give-up after 6 hours tells the customer to contact the shop, and records what the Checkout charged', () => {
+  const on = () => vi.stubEnv('DELETE_CLOSURE_V2', '1');
+  /** Held, then 6 hours later let go. */
+  async function giveUp(x: ReturnType<typeof world>) {
+    const e = closureEnv(NOW);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await run(x, e)).ok).toBe(false);
+    e.clock.now += SIX_H + 1000;
+    const r = await run(x, e);
+    err.mockRestore();
+    return { r, e };
+  }
+
+  it('the closed-account cancel event says the refund is owed (refundOwed), so the email tells the customer to contact the shop', async () => {
+    on();
+    const x = world([hold('h1')], 'complete');
+    const { r } = await giveUp(x);
+    expect(r).toMatchObject({ ok: true, needsRefund: ['booking:h1'] });
+    expect(x.notified).toEqual([{ kind: 'booking_cancelled', appointmentId: 'h1', by: 'shop', refundedCents: 0, closed: true, refundOwed: true }]);
+  });
+
+  it('owed_cents and the payment intent come from the paid Checkout (a deposit smaller than the price, a booking with no price)', async () => {
+    on();
+    let x = world([hold('h1')], 'complete', { amountCents: 1500, paymentIntentId: 'pi_dep' });
+    let { e } = await giveUp(x);
+    expect(x.payments.paidCheckout).toHaveBeenCalledWith(expect.objectContaining({ id: 'shop1' }), 'cs_h1');
+    expect([...e.owed.values()].map(owedFields)).toEqual([{ stripe_account_id: 'acct', payment_intent_id: 'pi_dep', owed_cents: 1500, row_id: 'h1' }]);
+    x = world([hold('h2', { price_cents: null })], 'complete', { amountCents: 1000, paymentIntentId: 'pi_np' });
+    ({ e } = await giveUp(x));
+    expect([...e.owed.values()].map(owedFields)).toEqual([{ stripe_account_id: 'acct', payment_intent_id: 'pi_np', owed_cents: 1000, row_id: 'h2' }]);
+  });
+
+  it('Stripe cannot say what was charged: the booking\'s price, as before', async () => {
+    on();
+    const x = world([hold('h1')], 'complete', null);
+    const { e } = await giveUp(x);
+    expect([...e.owed.values()].map(owedFields)).toEqual([{ stripe_account_id: 'acct', payment_intent_id: null, owed_cents: 3000, row_id: 'h1' }]);
+  });
+
+  it('the Checkout is asked only when letting go: never while the delete is still waiting for the webhook', async () => {
+    on();
+    const x = world([hold('h1')], 'complete', { amountCents: 1500, paymentIntentId: 'pi_dep' });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await run(x)).ok).toBe(false);
+    err.mockRestore();
+    expect(x.payments.paidCheckout).not.toHaveBeenCalled();
+  });
+
+  const ctx = (over: Record<string, unknown> = {}): NotifyContext => ({
+    appt: { ...hold('h1'), status: 'cancelled', cancelled_by: 'shop', ...over },
+    shop: { id: 'shop1', name: 'Fade Lab', slug: 'fade-lab', timezone: 'America/New_York', owner_id: 'o' } as any,
+    memberName: 'Mike', memberUserId: null, ownerEmail: 'owner@example.test',
+  } as any);
+
+  it('golden: the closed-account email with the refund owed and nothing recorded as paid uses the existing contact sentence', () => {
+    const m = cancellationEmail(ctx(), 'shop', 0, NOW, true, true);
+    expect(m.text).toBe('Fade Lab has closed its account, so your appointment is cancelled. Sorry about that.\nContact Fade Lab to confirm your refund.\nFade, Thursday, December 3 at 7:00 AM.');
+    expect(m.html).toContain('Contact Fade Lab to confirm your refund.');
+    expect(m.text).not.toContain('\u2014');
+    // Without the flag the email is exactly as before.
+    expect(cancellationEmail(ctx(), 'shop', 0, NOW, true).text).toBe('Fade Lab has closed its account, so your appointment is cancelled. Sorry about that.\nFade, Thursday, December 3 at 7:00 AM.');
+    // A refund that was sent still says so (the flag never adds a second money line).
+    expect(cancellationEmail(ctx({ amount_paid_cents: 3000 }), 'shop', 3000, NOW, true, true).text).not.toContain('Contact Fade Lab');
+  });
+
+  it('notify routes the flag to the customer email; without it the email is as before', async () => {
+    const send = async (event: any) => {
+      const sendEmail = vi.fn(async () => 'sent' as const);
+      await notify(event, { loadContext: async () => ctx(), sendEmail, push: vi.fn(async () => ({})), now: () => NOW } as any);
+      return (sendEmail.mock.calls[0] as any[])[0].text as string;
+    };
+    expect(await send({ kind: 'booking_cancelled', appointmentId: 'h1', by: 'shop', refundedCents: 0, closed: true, refundOwed: true })).toContain('Contact Fade Lab to confirm your refund.');
+    expect(await send({ kind: 'booking_cancelled', appointmentId: 'h1', by: 'shop', refundedCents: 0, closed: true })).not.toContain('Contact Fade Lab');
   });
 });

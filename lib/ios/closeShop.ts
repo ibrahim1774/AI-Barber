@@ -71,10 +71,12 @@ export interface LaneEnv {
   recordOwed(rec: OwedRecord): Promise<'new' | 'existing'>;
   /** Take back a record written for a row that turned out not to be owed after all (the cancel lost its compare-and-set). */
   resolveOwed(rec: OwedRecord): Promise<void>;
+  /** DELETE_CLOSURE_V2 (H111): whether firstSeen was ever called for this key (any age). Never writes. Optional: missing = false. */
+  hasSeen?(key: string): Promise<boolean>;
 }
 
 /** No persistence: nothing ever times out. Used only where a lane is built without an env. */
-const NO_ENV: LaneEnv = { now: Date.now, firstSeen: async () => Date.now(), recordOwed: async () => 'new', resolveOwed: async () => {} };
+const NO_ENV: LaneEnv = { now: Date.now, firstSeen: async () => Date.now(), recordOwed: async () => 'new', resolveOwed: async () => {}, hasSeen: async () => false };
 
 /** Hold the deletion until the sweep marked the row stuck or GIVE_UP_MS have passed since first seen. */
 async function giveUp(env: LaneEnv, key: string, stuck: boolean): Promise<boolean> {
@@ -96,16 +98,16 @@ export interface LaneOutcome {
 
 export interface Lane {
   label: 'booking' | 'order';
-  /** Ids still to cancel (at most `limit`). */
-  open(limit: number): Promise<string[]>;
+  /** Ids still to cancel (at most `limit`). `sinceIso`: when this closure first started. */
+  open(limit: number, sinceIso?: string): Promise<string[]>;
   /** Cancel one through the existing path. Throws when it cannot be cancelled. */
   process(id: string): Promise<LaneOutcome>;
   /** Ids cancelled by an earlier attempt that may still be owed money. */
   carried?(sinceIso: string, limit: number): Promise<string[]>;
   /** Retry the refund of a carried id; needsRefund when it is still owed and let go, retryLater while it may yet succeed. */
   processCarried?(id: string): Promise<{ needsRefund: boolean; retryLater?: boolean }>;
-  /** Ids this lane cannot cancel through the existing path (left as they are, reported). */
-  notCancelled?(): Promise<string[]>;
+  /** Ids this lane cannot cancel through the existing path (left as they are, reported). `sinceIso`: when this closure first started. */
+  notCancelled?(sinceIso?: string): Promise<string[]>;
 }
 
 export interface ClosureOk {
@@ -133,6 +135,33 @@ export interface ClosureDeps {
   env?: Pick<LaneEnv, 'firstSeen'>;
   /** DELETE_CLOSURE_V2 only (H110): told once a closure ends ok with needsRefund or notCancelled non-empty. A failure is logged and ignored. */
   reportOwed?(shopId: string, result: ClosureOk): Promise<unknown>;
+  /**
+   * DELETE_CLOSURE_V2 only (H110): `booking:<id>` / `order:<id>` of every closure_refund_owed record saved for this shop, by this call or an
+   * earlier one of the same delete (a call that fails never alerts). Read only when a closure ends ok; a failure or no answer within
+   * OWED_READ_TIMEOUT_MS is logged and the alert goes with this call's list alone.
+   */
+  owedRecorded?(shopId: string): Promise<string[]>;
+}
+
+/** H110: how long an ok closure waits for the owed records before it alerts with this call's list alone. */
+const OWED_READ_TIMEOUT_MS = 2000;
+
+/** This call's needsRefund plus every owed record saved for the shop, each once (this call's first). Never throws. */
+async function owedSoFar(deps: ClosureDeps, shopId: string, mine: string[]): Promise<string[]> {
+  if (!deps.owedRecorded) return mine;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const earlier = await Promise.race([
+      deps.owedRecorded(shopId),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), OWED_READ_TIMEOUT_MS); }),
+    ]);
+    return [...new Set([...mine, ...earlier])];
+  } catch (e: any) {
+    console.error("[ios/delete-account] reading the owed records failed (the alert uses this call's list only):", e?.message || e);
+    return mine;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function closeShopForDeletion(userId: string, deps: ClosureDeps, opts: { cap?: number } = {}): Promise<ClosureResult> {
@@ -161,6 +190,8 @@ export async function closeShopForDeletion(userId: string, deps: ClosureDeps, op
   }
 
   let failure: ClosureFail['reason'] | null = null;
+  // H135: the per-call cap is kept apart from real failures, so 'more-remaining' (moreRemaining) is reported only when nothing else went wrong.
+  let capped = false;
   let startMs: number;
   try {
     startMs = deps.env ? await deps.env.firstSeen(`closure:${shopId}`) : deps.now() - CARRIED_WINDOW_MS;
@@ -200,12 +231,12 @@ export async function closeShopForDeletion(userId: string, deps: ClosureDeps, op
       }
       // 3. Cancel what is still open, then read once more for anything that slipped in meanwhile.
       for (const pass of [1, 2]) {
-        const ids = (await lane.open(cap + 1)).filter((id) => !handled.has(id));
+        const ids = (await lane.open(cap + 1, sinceIso)).filter((id) => !handled.has(id));
         for (const id of ids.slice(0, cap)) await handle(id);
-        if (ids.length > cap) { failure ??= 'more-remaining'; break; } // the cap is reached: the next call continues
+        if (ids.length > cap) { capped = true; break; } // the cap is reached: the next call continues
         if (pass === 2 && ids.length) console.warn(`[ios/delete-account] ${lane.label}: ${ids.length} arrived while closing`);
       }
-      if (lane.notCancelled) for (const id of await lane.notCancelled()) { const k = `${lane.label}:${id}`; if (!out.notCancelled.includes(k)) out.notCancelled.push(k); }
+      if (lane.notCancelled) for (const id of await lane.notCancelled(sinceIso)) { const k = `${lane.label}:${id}`; if (!out.notCancelled.includes(k)) out.notCancelled.push(k); }
     } catch (e: any) {
       console.error(`[ios/delete-account] closing ${lane.label} lane failed:`, e?.message || e);
       failure = 'cancel-failed';
@@ -213,10 +244,14 @@ export async function closeShopForDeletion(userId: string, deps: ClosureDeps, op
   }
   if (out.needsRefund.length) console.warn(`[ios/delete-account] needs refund: ${out.needsRefund.join(',')}`);
   if (out.notCancelled.length) console.warn(`[ios/delete-account] not cancelled: ${out.notCancelled.join(',')}`);
-  if (failure) return { ok: false, reason: failure, ...out };
+  if (failure || capped) return { ok: false, reason: failure ?? 'more-remaining', ...out };
   const done: ClosureOk = { ok: true, ...out };
-  if (deleteClosureV2On() && deps.reportOwed && (out.needsRefund.length || out.notCancelled.length)) {
-    try { await deps.reportOwed(shopId, done); } catch (e: any) { console.error('[ios/delete-account] owed alert failed (ignored):', e?.message || e); }
+  if (deleteClosureV2On() && deps.reportOwed) {
+    // H110: everyone recorded as owed for this shop during the whole delete, not only this call's flags (a call that failed never alerted).
+    const owed = await owedSoFar(deps, shopId, out.needsRefund);
+    if (owed.length || out.notCancelled.length) {
+      try { await deps.reportOwed(shopId, { ...done, needsRefund: owed }); } catch (e: any) { console.error('[ios/delete-account] owed alert failed (ignored):', e?.message || e); }
+    }
   }
   return done;
 }
@@ -238,10 +273,10 @@ const cardRefundOwed = (a: AppointmentRow) => a.payment_method === 'card' && a.r
 export function bookingLane(flow: FlowDeps, shopId: string, q: BookingQueries, env: LaneEnv = NO_ENV): Lane {
   // The same notifications the shop's cancel sends, worded for a closed business.
   const closing: FlowDeps = { ...flow, notify: (e) => flow.notify(e.kind === 'booking_cancelled' ? { ...e, closed: true } : e) };
-  const record = (shop: { stripe_account_id: string | null }, a: AppointmentRow, cents: number, reason: string) =>
+  const record = (shop: { stripe_account_id: string | null }, a: AppointmentRow, cents: number, reason: string, paymentIntentId = a.stripe_payment_intent_id) =>
     env.recordOwed({
       row_kind: 'booking', row_id: a.id, shop_id: shopId, stripe_account_id: shop.stripe_account_id ?? null,
-      payment_intent_id: a.stripe_payment_intent_id ?? null, owed_cents: cents, reason,
+      payment_intent_id: paymentIntentId ?? null, owed_cents: cents, reason,
     });
   return {
     label: 'booking',
@@ -253,16 +288,22 @@ export function bookingLane(flow: FlowDeps, shopId: string, q: BookingQueries, e
       // DELETE_CLOSURE_V2 (H112): a card hold may already be paid at Stripe with the webhook still on its way. Ask Stripe first, as the
       // order lane does: 'complete' waits for the webhook (it marks the booking paid, the retry refunds it through the normal cancel); only
       // after GIVE_UP_MS is it let go, with the money recorded BEFORE the cancel (a failed save aborts and nothing is cancelled).
-      // owed_cents is the booking's price: the Checkout may have charged a smaller deposit (Stripe finds it by client_reference_id = row_id).
+      // owed_cents is what the Checkout charged (a deposit can be less than the price, a booking may have no price), with its payment intent;
+      // the booking's price when Stripe cannot say. The customer's closed-account email then says to contact the shop (refundOwed).
       let paidHold = false;
       if (deleteClosureV2On() && isUnpaidBookingHold(appt) && appt.stripe_checkout_session_id && flow.payments.closeCheckoutSession) {
-        if ((await flow.payments.closeCheckoutSession(shop, appt.stripe_checkout_session_id)) === 'complete') {
+        const sessionId = appt.stripe_checkout_session_id;
+        if ((await flow.payments.closeCheckoutSession(shop, sessionId)) === 'complete') {
           if (!(await giveUp(env, `booking:${id}:hold`, false))) throw new Error('hold was paid; the payment is not recorded yet');
-          await record(shop, appt, appt.price_cents ?? 0, 'paid-hold-unrecorded');
+          const paid = flow.payments.paidCheckout ? await flow.payments.paidCheckout(shop, sessionId).catch(() => null) : null;
+          await record(shop, appt, paid?.amountCents ?? appt.price_cents ?? 0, 'paid-hold-unrecorded', paid?.paymentIntentId ?? appt.stripe_payment_intent_id);
           paidHold = true;
         }
       }
-      const r = await cancelAppointment(closing, shop, appt, 'shop');
+      const via: FlowDeps = paidHold
+        ? { ...closing, notify: (e) => closing.notify(e.kind === 'booking_cancelled' && e.appointmentId === id ? { ...e, refundOwed: true } : e) }
+        : closing;
+      const r = await cancelAppointment(via, shop, appt, 'shop');
       if (r.alreadyFinal) {
         if (r.appt.status !== 'booked') return { cancelled: false };
         // Still booked after the claim failed: retry until it has been failing for GIVE_UP_MS, then flag, record, tell the customer and go on.
@@ -360,7 +401,15 @@ export interface OrderQueries {
   readyIds(shopId: string): Promise<string[]>;
   /** DELETE_CLOSURE_V2 only (H111): orders packed for pickup that were paid by card and are not refunded in full. */
   readyCardIds?(shopId: string, limit: number): Promise<string[]>;
+  /**
+   * DELETE_CLOSURE_V2 only (H111, review round 1): orders packed for pickup, paid by card, refunded in full and updated at/after sinceIso
+   * (the refund sweep finished a refund between two calls). The lane keeps only those whose refund this closure took on (hasSeen).
+   */
+  readyRefundedCardIds?(shopId: string, sinceIso: string, limit: number): Promise<string[]>;
 }
+
+/** Most Ready orders read for one shop (as readyIds), and most refunded-in-full Ready card orders checked for this closure's marker. */
+const READY_SCAN = 200;
 
 /** What a card order still owes its customer: the recorded refund target if there is one, else everything unrefunded. */
 const orderOwedCents = (o: OrderRow) =>
@@ -410,13 +459,18 @@ export function orderLane(deps: StoreOwnerDeps, userId: string, shopId: string, 
    * business closed, with the refund. A refund that cannot be sent holds the deletion exactly as a paid order's does (until the sweep marks it
    * stuck or GIVE_UP_MS), then abandon: the money is recorded as owed, the order cancelled and the customer told to contact the shop.
    * Anything else Ready (not card, nothing owed) is left as it is and reported in notCancelled, as before.
+   * Review round 1: the closure marks the order (firstSeen `order:<id>:refund`) before it refunds, so when the refund retry sweep finishes
+   * a refund this closure took on between two calls (the sweep cancels only new/paid orders, so the order stays Ready), the next call still
+   * cancels it and emails the customer. A Ready card order refunded in full by the owner alone is left and reported, as before.
    */
   async function closeReadyCard(o: OrderRow, shop: Parameters<typeof refundOrderOwed>[1]): Promise<LaneOutcome> {
-    const owing = orderOwedCents(o);
-    if (o.payment_method !== 'card' || owing <= 0) return { cancelled: false };
+    if (o.payment_method !== 'card') return { cancelled: false, notCancelled: true };
     const key = `order:${o.id}:refund`;
+    const owing = orderOwedCents(o);
+    if (owing <= 0) return o.amount_refunded_cents > 0 && (await tookOnRefund(o.id)) ? cancelReady(o) : { cancelled: false, notCancelled: true };
     if (!o.stripe_payment_intent_id) return (await giveUp(env, key, false)) ? abandon(o, shop, owing, 'no-payment-intent') : { cancelled: false, retryLater: true };
     if (o.refund_stuck_at != null) return abandon(o, shop, owing, 'refund-stuck');
+    await env.firstSeen(key); // this closure takes on the refund (also the start of its GIVE_UP_MS window)
     if (o.refund_due_cents > o.amount_refunded_cents) {
       await refundOrderOwed(closing, shop, o, o.refund_due_cents - o.amount_refunded_cents, false); // a refund an earlier call (or the owner) left owed
     } else {
@@ -429,20 +483,48 @@ export function orderLane(deps: StoreOwnerDeps, userId: string, shopId: string, 
       if (await giveUp(env, key, after.refund_stuck_at != null)) return abandon(after, shop, orderOwedCents(after), 'refund-failed');
       return { cancelled: false, retryLater: true };
     }
+    return cancelReady(after);
+  }
+
+  /** Refunded in full: cancel it (compare-and-set on 'ready') and send the closed-account email with the refund. */
+  async function cancelReady(o: OrderRow): Promise<LaneOutcome> {
     const upd = await deps.repo.updateOrder(o.id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: new Date(deps.now()).toISOString() }, { status: 'ready' });
     if (!upd.ok) return { cancelled: false, retryLater: true }; // changed under us: look again next call
     await safeNotifyOrder(closing, { kind: 'order_cancelled', orderId: o.id, refundedCents: upd.row.amount_refunded_cents });
     return { cancelled: true };
   }
 
+  const tookOnRefund = async (orderId: string) => (env.hasSeen ? env.hasSeen(`order:${orderId}:refund`) : false);
+
+  /**
+   * DELETE_CLOSURE_V2 (H111): the Ready card orders this lane still settles, at most `limit`: those not refunded in full, then those the
+   * refund sweep refunded in full after this closure took on the refund. Owner-refunded ones are never returned, so they never fill the cap.
+   */
+  async function readyCardOwned(sinceIso: string | undefined, limit: number): Promise<string[]> {
+    if (!q.readyCardIds || limit <= 0) return [];
+    const ids = await q.readyCardIds(shopId, limit);
+    if (ids.length >= limit || !q.readyRefundedCardIds || !sinceIso) return ids;
+    for (const id of await q.readyRefundedCardIds(shopId, sinceIso, READY_SCAN)) {
+      if (ids.length >= limit) break;
+      if (!ids.includes(id) && (await tookOnRefund(id))) ids.push(id);
+    }
+    return ids;
+  }
+
   return {
     label: 'order',
-    async open(limit) {
+    async open(limit, sinceIso) {
       const ids = await q.openIds(shopId, limit);
-      if (!deleteClosureV2On() || !q.readyCardIds || ids.length >= limit) return ids;
-      return [...ids, ...(await q.readyCardIds(shopId, limit - ids.length))];
+      if (!deleteClosureV2On() || ids.length >= limit) return ids;
+      return [...ids, ...(await readyCardOwned(sinceIso, limit - ids.length))];
     },
-    notCancelled: () => q.readyIds(shopId),
+    async notCancelled(sinceIso) {
+      const ready = await q.readyIds(shopId);
+      if (!deleteClosureV2On() || !ready.length) return ready;
+      // Review round 1: a Ready card order this lane still settles (a refund pending, or past this call's cap) is not "left as it was".
+      const owned = new Set(await readyCardOwned(sinceIso, READY_SCAN));
+      return ready.filter((id) => !owned.has(id));
+    },
     async process(id) {
       const o = await deps.repo.orderById(id);
       const shop = o && o.shop_id === shopId ? await deps.repo.shopById(shopId) : null;
@@ -519,6 +601,8 @@ export function liveOrderQueries(): OrderQueries {
     readyIds: (shopId) => ids(db.from('ab_orders').select('id').eq('shop_id', shopId).eq('status', 'ready').limit(200)),
     readyCardIds: (shopId, limit) => ids(db.from('ab_orders').select('id').eq('shop_id', shopId).eq('status', 'ready').eq('payment_method', 'card')
       .gt('amount_paid_cents', 0).neq('payment_status', 'refunded').order('created_at').limit(limit)),
+    readyRefundedCardIds: (shopId, sinceIso, limit) => ids(db.from('ab_orders').select('id').eq('shop_id', shopId).eq('status', 'ready').eq('payment_method', 'card')
+      .gt('amount_paid_cents', 0).eq('payment_status', 'refunded').gte('updated_at', sinceIso).order('updated_at').limit(limit)),
   };
 }
 
@@ -574,7 +658,33 @@ export function liveClosureEnv(db: Db, shopId: string, now: () => number = Date.
         .eq('dedupe_key', `closure_owed:${rec.row_kind}:${rec.row_id}`).eq('kind', 'closure_refund_owed');
       if (error) throw new Error(`removing the refund-owed record failed: ${error.message ?? 'unknown'}`);
     },
+    async hasSeen(key) {
+      return (await read(`closure_seen:${shopId}:${key}`)) != null;
+    },
   };
+}
+
+/** Most owed records the H110 alert reads for one shop. */
+const OWED_READ_MAX = 500;
+
+/**
+ * H110 (DELETE_CLOSURE_V2): `booking:<id>` / `order:<id>` of the closure_refund_owed records saved for this shop (shop_id NULL, the shop in
+ * the payload) that carry money, as needsRefund does: owed_cents > 0, or a paid hold the webhook never recorded (always flagged). A booking
+ * the closure could not cancel is also recorded, with what it owes (maybe 0); with nothing owed it is not "paid", and every call that sees
+ * it still booked lists it in notCancelled. Oldest first. Throws when they cannot be read (closeShopForDeletion then alerts with its own list).
+ */
+export async function owedRecordedLive(db: Db, shopId: string): Promise<string[]> {
+  const { data, error } = await db.from('ab_events').select('payload')
+    .is('shop_id', null).eq('kind', 'closure_refund_owed').eq('payload->>shop_id', shopId)
+    .order('created_at').limit(OWED_READ_MAX);
+  if (error) throw new Error(`reading the refund-owed records failed: ${error.message ?? 'unknown'}`);
+  const out: string[] = [];
+  for (const r of (data as Array<{ payload?: Partial<OwedRecord> | null }>) ?? []) {
+    const p = r.payload;
+    if (!(p?.row_kind === 'booking' || p?.row_kind === 'order') || typeof p.row_id !== 'string') continue;
+    if (Number(p.owed_cents) > 0 || p.reason === 'paid-hold-unrecorded') out.push(`${p.row_kind}:${p.row_id}`);
+  }
+  return out;
 }
 
 /** Bookings and the store off (closed business). */
@@ -601,6 +711,7 @@ export function liveCloseShop(): (userId: string) => Promise<ClosureResult> {
       pauseShop: (id) => pauseShopLive(db, id),
       lanes: (id, uid) => [bookingLane(flow, id, bq, env), orderLane(store, uid, id, oq, env)],
       reportOwed: async (id, r) => (await import('./closureAlert.js')).alertClosureOwed(userId, id, r),
+      owedRecorded: (id) => owedRecordedLive(db, id),
     });
   };
 }

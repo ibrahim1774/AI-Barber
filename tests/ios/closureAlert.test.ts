@@ -19,7 +19,8 @@ vi.mock('../../lib/bookings/repo.js', async (orig) => ({
       const q: any = { table, op: 'select', tests: [] as Array<(r: any) => boolean>, key: null as string | null, payload: null, single: false };
       const b: any = {
         select: () => b, order: () => b, limit: () => b, range: () => b, or: () => b,
-        eq: (c: string, v: unknown) => { if (c === 'dedupe_key') q.key = v; q.tests.push((r: any) => r[c] === v); return b; },
+        eq: (c: string, v: unknown) => { if (c === 'dedupe_key') q.key = v; q.tests.push((r: any) => col(r, c) === v); return b; },
+        is: (c: string, v: unknown) => { q.tests.push((r: any) => (r[c] ?? null) === v); return b; },
         gt: (c: string, v: number) => { q.tests.push((r: any) => r[c] > v); return b; },
         gte: (c: string, v: string) => { q.tests.push((r: any) => r[c] >= v); return b; },
         neq: (c: string, v: unknown) => { q.tests.push((r: any) => r[c] !== v); return b; },
@@ -34,9 +35,11 @@ vi.mock('../../lib/bookings/repo.js', async (orig) => ({
     },
   }),
 }));
+/** A column, or a JSON field as PostgREST names it ('payload->>shop_id'). */
+const col = (r: any, c: string) => { const [a, f] = c.split('->>'); return f === undefined ? r[a] : r[a]?.[f]; };
 function answer(q: any) {
   if (q.table === 'ab_events') {
-    if (q.op === 'select') return { data: q.single ? h.events.get(q.key) ?? null : [], error: null };
+    if (q.op === 'select') return { data: q.single ? h.events.get(q.key) ?? null : [...h.events.values()].filter((r) => q.tests.every((t: any) => t(r))), error: null };
     if (q.op === 'upsert') { const fresh = !h.events.has(q.payload.dedupe_key); if (fresh) h.events.set(q.payload.dedupe_key, q.payload); return { data: fresh ? [{ id: 1 }] : [], error: null }; }
     if (q.op === 'update') { const cur = h.events.get(q.key); if (cur) Object.assign(cur, q.payload); return { error: null }; }
     return { error: null };
@@ -163,6 +166,30 @@ describe('H110: the live closure (liveCloseShop) alerts through alertOwner', () 
     vi.stubEnv('DELETE_CLOSURE_V2', '1');
     const r = await liveCloseShop()('u1');
     expect(r).toMatchObject({ ok: true, needsRefund: [], notCancelled: [] });
+    expect(h.alerts).toEqual([]);
+  });
+
+  // Review round 1: an earlier, failed call of the same delete flagged a customer; this call flags nothing new.
+  const owedRow = (shopId: string, kind: string, id: string) => ({
+    shop_id: null, kind: 'closure_refund_owed', dedupe_key: `closure_owed:${kind}:${id}`,
+    payload: { row_kind: kind, row_id: id, shop_id: shopId, stripe_account_id: 'acct_1', payment_intent_id: null, owed_cents: 3000, reason: 'manual-rail' },
+  });
+
+  it('switch on: the owed records an earlier call saved for this shop (and only this shop) are in the alert, though this call flagged nothing', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    for (const row of [owedRow('shop1', 'order', 'o-cash'), owedRow('shop1', 'booking', 'h-paid'), owedRow('shop2', 'order', 'o-other')]) h.events.set(row.dedupe_key, row);
+    h.events.set('closure_seen:shop1:x', { shop_id: 'shop1', kind: 'closure_seen', dedupe_key: 'closure_seen:shop1:x', payload: { at: 1, key: 'x', shop_id: 'shop1' } });
+    const r = await liveCloseShop()('u1');
+    expect(r).toMatchObject({ ok: true, needsRefund: [], notCancelled: [] });
+    expect(h.alerts).toHaveLength(1);
+    expect(h.alerts[0].lines).toContain('paid and NOT refunded automatically (the business must refund them): order:o-cash, booking:h-paid');
+  });
+
+  it('switch off: the same records, no alert', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '');
+    const row = owedRow('shop1', 'order', 'o-cash');
+    h.events.set(row.dedupe_key, row);
+    expect(await liveCloseShop()('u1')).toMatchObject({ ok: true, needsRefund: [] });
     expect(h.alerts).toEqual([]);
   });
 });
