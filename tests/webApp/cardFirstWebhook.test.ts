@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const st = vi.hoisted(() => ({
   event: '' as string, sub: {} as any, sb: [] as string[], stripe: [] as string[],
-  shop: [] as any[], shopPurchase: [] as any[], own: [] as any[], appleErr: false,
+  shop: [] as any[], shopPurchase: [] as any[], own: [] as any[], appleErr: false, appleHang: false,
   alert: vi.fn(async (..._a: any[]) => {}), send: vi.fn(async () => 'id'),
 }));
 vi.mock('../../lib/webApp/emails.js', () => ({ sendMail: st.send, welcomeEmail: vi.fn(() => ({ subject: 's', html: '', text: '' })), alertOwner: st.alert }));
@@ -16,7 +16,7 @@ vi.mock('../../lib/webApp/webAppServer.js', () => ({
   stripeCall: async (path: string, _b: unknown, method = 'POST') => { st.stripe.push(`${method} ${path}`); return path.startsWith('subscriptions/sub_1') && method === 'GET' ? st.sub : {}; },
   sbRest: async (path: string, init: any = {}) => {
     st.sb.push(`${init.method ?? 'GET'} ${path}`);
-    if (path.startsWith('ab_shops?') || path.startsWith('ios_purchases?')) { if (st.appleErr) throw new Error('db down'); }
+    if (path.startsWith('ab_shops?') || path.startsWith('ios_purchases?')) { if (st.appleErr) throw new Error('db down'); if (st.appleHang) return new Promise(() => {}); }
     if (path.startsWith('ab_shops?owner_id=')) return st.shop;
     if (path.startsWith('ios_purchases?original_transaction_id=')) return st.shopPurchase;
     if (path.startsWith('ios_purchases?user_id=')) return st.own;
@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_x'); vi.stubEnv('STRIPE_WEBAPP_WEBHOOK_SECRET', 'whsec'); vi.stubEnv('STRIPE_WEBAPP_PRICE_BOOKINGS_MONTH', 'price_x');
   st.event = checkoutCompleted();
   st.sub = { id: 'sub_1', status: 'active', customer: 'cus_1', livemode: false, metadata: { app: 'aibarber-app', user_id: UID, tier: 'bookings' }, items: { data: [{ price: { id: 'price_x' } }] } };
-  st.sb.length = 0; st.stripe.length = 0; st.shop = []; st.shopPurchase = []; st.own = [live()]; st.appleErr = false;
+  st.sb.length = 0; st.stripe.length = 0; st.shop = []; st.shopPurchase = []; st.own = [live()]; st.appleErr = false; st.appleHang = false;
   st.alert.mockReset(); st.alert.mockImplementation(async () => {}); st.send.mockClear();
   vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -85,6 +85,28 @@ describe('webhook, GUARD_CARD_FIRST on', () => {
     expect(cardAlerts()).toHaveLength(0);
     st.appleErr = false; st.alert.mockImplementation(async () => { throw new Error('resend down'); });
     expect((await post()).body).toEqual({ ok: true });
+  });
+  it('a step that never finishes (the App Store read, or the owner alert, hangs) holds the answer at most 5 seconds, then 200 { ok: true }', async () => {
+    // Only the timers are fake; promises and setImmediate are real, so the handler runs up to the hung step on its own.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (const hang of ['App Store read', 'owner alert'] as const) {
+        st.sb.length = 0; st.alert.mockReset();
+        st.appleHang = hang === 'App Store read';
+        st.alert.mockImplementation(hang === 'owner alert' ? () => new Promise<void>(() => {}) : async () => {});
+        let r: any = null;
+        const p = post().then((x) => { r = x; });
+        // Let the handler reach the hung step (the 5-second timer is set before the step's first read).
+        const reached = () => (hang === 'App Store read' ? st.sb.some((q) => q.startsWith('GET ab_shops?') || q.startsWith('GET ios_purchases?')) : cardAlerts().length > 0);
+        for (let i = 0; i < 1000 && !reached(); i++) await new Promise((ok) => setImmediate(ok));
+        expect(reached()).toBe(true);
+        await vi.advanceTimersByTimeAsync(4_900);
+        expect(r).toBeNull(); // the webhook waits for the step, up to the cap
+        await vi.advanceTimersByTimeAsync(200);
+        expect(r?.code).toBe(200); expect(r?.body).toEqual({ ok: true });
+        await p;
+      }
+    } finally { vi.useRealTimers(); }
   });
 });
 

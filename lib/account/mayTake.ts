@@ -21,6 +21,7 @@
 //      allows, only in the Stripe mode of the purchase's environment, and only for an account with a web row (a Checkout session, a Stripe
 //      customer or a price group). An account with no web row (Apple only) never causes a Stripe call; a failed read of the web rows counts
 //      as none. A Stripe failure for an account with a web row throws (checkTie: 503 at '1', allow at 'alert').
+//      The plan GET words such a refusal with refusedPlanLive: the same question, so it never says the plan "ended" right after (b).
 //
 // Two layers:
 //   mayTakePurchase(uid, otid)    pure-ish decision over injected readers. Throws on a read error.
@@ -29,7 +30,7 @@
 //                                 (as today), '1' = 'unavailable' (the caller answers 503 / skips the tie BEFORE writing anything).
 // Flows receive it as an optional dep (`tie`); absent = today's behaviour. liveTie() is the live wiring.
 import { sbRest } from '../webApp/webAppServer.js';
-import { isFreeOrUnknown } from './planLive.js';
+import { isFreeOrUnknown, webPlanLive } from './planLive.js';
 import { withoutFree, loadKindFacts, liveKindDeps, readKind, countedApplePurchases, stripeModeOf, type AccountKind, type EntitlementFact, type KindDeps, type KindEnv, type StripeMode } from './kind.js';
 import { defaultKindEnv } from './plan.js';
 import { guardMode, tableMissing, type AddressRow, type GuardMode } from './sites.js';
@@ -171,6 +172,45 @@ async function linkedCardRefusal(uid: string, otid: string, environment: 'Produc
 export async function linkedStillRefused(uid: string, otid: string, environment: 'Production' | 'Sandbox', deps: MayTakeDeps = liveMayTakeDeps()): Promise<boolean> {
   const facts = await loadKindFacts(uid, environment, withoutFree(deps.kindDeps));
   return (await linkedCardRefusal(uid, otid, environment, facts, deps)) !== null;
+}
+
+/** GUARD_CARD_FIRST (b) on the plan GET: tighter than a tie's cap (the GET only words a message, and past the cap it says live). */
+export const PLAN_GET_CARD_CHECK_TIMEOUT_MS = 4_000;
+
+export interface RefusedPlanLiveDeps {
+  /** The server's rows (lib/account/planLive.ts webPlanLive: a recorded card plan or Free; an unreadable row counts as live). */
+  recorded(uid: string, env: KindEnv): Promise<boolean>;
+  stripeMode(): StripeMode | null;
+  webSignal(uid: string, mode: StripeMode): Promise<boolean>;
+  paidCardPlan(uid: string, mode: StripeMode): Promise<boolean>;
+}
+export const liveRefusedPlanLiveDeps = (): RefusedPlanLiveDeps => ({
+  recorded: (uid, env) => webPlanLive(uid, env),
+  stripeMode: liveStripeMode,
+  webSignal: (uid, mode) => liveWebSignal(uid, mode),
+  paidCardPlan: (uid, mode) => livePaidCardPlan(uid, mode),
+});
+
+/**
+ * The plan GET's `planLive` for a refused purchase (lib/ios/planFlow.ts). The server's rows decide, as before. GUARD_CARD_FIRST=1 adds (b):
+ * when the rows show no live plan, a card plan live at Stripe but not recorded yet (the webhook has not landed) counts as live, so the GET
+ * never says "ended" after (b) refused with "already has a plan". Asked only in the deployment key's own Stripe mode and only for an account
+ * with a web row: an account without one (an Apple-only one included) never causes a Stripe call. Unlike a tie, anything that cannot be read
+ * here (the web rows, Stripe, or Stripe slower than the cap) counts as live: the planLive rule, never "ended" on a guess. Never throws.
+ * Switch off: exactly webPlanLive.
+ */
+export async function refusedPlanLive(uid: string, env: KindEnv, deps: RefusedPlanLiveDeps = liveRefusedPlanLiveDeps(), cardFirst: boolean = cardFirstOn()): Promise<boolean> {
+  if (await deps.recorded(uid, env)) return true;
+  if (!cardFirst) return false;
+  const mode = stripeModeOf(env);
+  if (deps.stripeMode() !== mode) return false; // this key cannot see that mode: the rows' answer stands
+  try {
+    if (!(await deps.webSignal(uid, mode))) return false;
+    return await within(deps.paidCardPlan(uid, mode), PLAN_GET_CARD_CHECK_TIMEOUT_MS, 'card-first Stripe check (plan GET)');
+  } catch (e: any) {
+    console.error('[one-site] card-first: plan GET could not tell whether a card plan is paid, counted as live:', e?.status ?? e?.message ?? e);
+    return true;
+  }
 }
 
 export type TieDecision =

@@ -3,7 +3,7 @@
 //  (b) a card plan paid but not recorded yet (the web webhook has not landed): Stripe is asked, only for an account with a web row.
 // Switch off: the decision and every read are exactly today's. The flows (plan check, shop setup) run the REAL checkTie + mayTakePurchase over fakes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CARD_CHECK_TIMEOUT_MS, checkTie, mayTakePurchase, type MayTakeDeps, type MayTakeOptions, type TieCheck } from '../../lib/account/mayTake.js';
+import { CARD_CHECK_TIMEOUT_MS, PLAN_GET_CARD_CHECK_TIMEOUT_MS, checkTie, mayTakePurchase, refusedPlanLive, type MayTakeDeps, type MayTakeOptions, type RefusedPlanLiveDeps, type TieCheck } from '../../lib/account/mayTake.js';
 import { guardMode, type AddressRow, type GuardMode } from '../../lib/account/sites.js';
 import { cardFirstOn } from '../../lib/account/cardFirst.js';
 import type { ApplePurchaseFact, EntitlementFact, StripeMode, WebSiteFact } from '../../lib/account/kind.js';
@@ -210,6 +210,79 @@ describe('(b) a card plan paid but not recorded yet', () => {
       expect(await mayTakePurchase(UID, 'NEW', w.deps, opts)).toEqual({ may: true });
       noNewReads(w.spies);
     }
+  });
+});
+
+// The plan GET's planLive for a refused purchase: after (b) refused with "already has a plan" (planLive true), the GET must not say "ended"
+// while the card plan is paid but not recorded. The server's rows first; with the switch on, the same (b) question; unreadable = live.
+describe('(b) the plan GET\'s planLive (refusedPlanLive)', () => {
+  const gets = (o: { recorded?: boolean; keyMode?: StripeMode | null; signal?: boolean | Error; paid?: boolean | Error | 'hang' } = {}) => {
+    const calls: string[] = [];
+    const deps: RefusedPlanLiveDeps = {
+      recorded: vi.fn(async (_u: string, env: string) => { calls.push(`recorded:${env}`); return o.recorded ?? false; }),
+      stripeMode: vi.fn(() => (o.keyMode === undefined ? 'live' : o.keyMode)),
+      webSignal: vi.fn(async (_u: string, mode: StripeMode) => { calls.push(`signal:${mode}`); if (o.signal instanceof Error) throw o.signal; return o.signal ?? false; }),
+      paidCardPlan: vi.fn(async (_u: string, mode: StripeMode) => { calls.push(`stripe:${mode}`); if (o.paid === 'hang') return new Promise<boolean>(() => {}); if (o.paid instanceof Error) throw o.paid; return o.paid ?? false; }),
+    };
+    return { deps, calls };
+  };
+  it('the rows say live (a recorded card plan or Free): true, nothing else asked, switch on or off', async () => {
+    for (const on of [true, false]) {
+      const g = gets({ recorded: true, signal: true, paid: true });
+      expect(await refusedPlanLive(UID, 'Production', g.deps, on)).toBe(true);
+      expect(g.calls).toEqual(['recorded:Production']); expect(g.deps.stripeMode).not.toHaveBeenCalled();
+    }
+  });
+  it('switch off: the rows\' answer (false), no web row read, no Stripe (today)', async () => {
+    const g = gets({ signal: true, paid: true });
+    expect(await refusedPlanLive(UID, 'Production', g.deps, false)).toBe(false);
+    expect(g.calls).toEqual(['recorded:Production']); expect(g.deps.stripeMode).not.toHaveBeenCalled();
+  });
+  it('switch on: paid at Stripe, not recorded, with a web row: true (as the refusal said)', async () => {
+    const g = gets({ signal: true, paid: true });
+    expect(await refusedPlanLive(UID, 'Production', g.deps, true)).toBe(true);
+    expect(g.calls).toEqual(['recorded:Production', 'signal:live', 'stripe:live']);
+  });
+  it('switch on: a web row and nothing live at Stripe: false (the plan really ended)', async () => {
+    const g = gets({ signal: true, paid: false });
+    expect(await refusedPlanLive(UID, 'Production', g.deps, true)).toBe(false);
+  });
+  it('switch on: no web row (an Apple-only account included): Stripe never asked, false', async () => {
+    const g = gets({ signal: false, paid: new Error('stripe must not be asked') });
+    expect(await refusedPlanLive(UID, 'Production', g.deps, true)).toBe(false);
+    expect(g.deps.paidCardPlan).not.toHaveBeenCalled();
+  });
+  it('switch on: a key of another mode, or no key: nothing asked, the rows\' answer stands', async () => {
+    for (const keyMode of ['test', null] as const) {
+      const g = gets({ keyMode, signal: true, paid: true });
+      expect(await refusedPlanLive(UID, 'Production', g.deps, true)).toBe(false);
+      expect(g.calls).toEqual(['recorded:Production']);
+    }
+    const sbx = gets({ keyMode: 'test', signal: true, paid: true });
+    expect(await refusedPlanLive(UID, 'Sandbox', sbx.deps, true)).toBe(true);
+    expect(sbx.calls).toEqual(['recorded:Sandbox', 'signal:test', 'stripe:test']);
+  });
+  it('switch on: the web rows unreadable, or Stripe down: true (never "ended" on a guess), never throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const rows = gets({ signal: new Error('supabase 500'), paid: true });
+      expect(await refusedPlanLive(UID, 'Production', rows.deps, true)).toBe(true);
+      expect(rows.deps.paidCardPlan).not.toHaveBeenCalled();
+      expect(await refusedPlanLive(UID, 'Production', gets({ signal: true, paid: new Error('stripe down') }).deps, true)).toBe(true);
+    } finally { vi.restoreAllMocks(); }
+  });
+  it('switch on: Stripe slower than the cap: true once the cap passes, not before', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(PLAN_GET_CARD_CHECK_TIMEOUT_MS).toBeLessThan(CARD_CHECK_TIMEOUT_MS);
+      let got: boolean | null = null;
+      void refusedPlanLive(UID, 'Production', gets({ signal: true, paid: 'hang' }).deps, true).then((v) => { got = v; });
+      await vi.advanceTimersByTimeAsync(PLAN_GET_CARD_CHECK_TIMEOUT_MS - 10);
+      expect(got).toBeNull();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(got).toBe(true);
+    } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
   });
 });
 

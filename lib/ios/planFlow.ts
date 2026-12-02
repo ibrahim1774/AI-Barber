@@ -16,7 +16,7 @@ import { tierOf, type Tier } from './tiers.js';
 import { webAppEntitlementsOn } from '../webApp/entitlementGate.js';
 import type { AccountPlan } from '../account/plan.js';
 import type { PlanSiteMode } from '../account/siteMode.js';
-import { linkedStillRefused, liveTie, type TieCheck } from '../account/mayTake.js';
+import { linkedStillRefused, liveTie, refusedPlanLive, type TieCheck } from '../account/mayTake.js';
 import { cardFirstOn } from '../account/cardFirst.js';
 
 export interface PlanView {
@@ -75,7 +75,10 @@ export interface PlanDeps {
    * tied to this account also counts (reason web-account) while no shop points at it and the account is still a web account with a live card plan.
    */
   blockedPurchase?(userId: string, nowMs: number): Promise<{ reason: string; originalTransactionId: string } | null>;
-  /** ONE_SITE_GUARD=1 only, GET: does the account still have a live plan (a card plan or Free; lib/account/planLive.ts, the mayTake rule)? Independent of ACCOUNT_PLAN_V2. */
+  /**
+   * ONE_SITE_GUARD=1 only, GET: does the account still have a live plan (a card plan or Free; lib/account/planLive.ts, the mayTake rule)? Independent of ACCOUNT_PLAN_V2.
+   * With GUARD_CARD_FIRST=1 a card plan live at Stripe but not recorded yet counts too (lib/account/mayTake.ts refusedPlanLive), as in the refusal itself.
+   */
   planLive?(userId: string): Promise<boolean>;
   /** ONE_SITE_GUARD: "may this account take this purchase?" (lib/account/mayTake.ts), asked before the shop link or the account link is written. Absent or off: today's behaviour. */
   tie?: TieCheck;
@@ -386,7 +389,7 @@ export function livePlanDeps(): PlanDeps {
     limiter: userLimiter,
     accountPlan: async (uid) => (await import('../account/plan.js')).accountPlan(uid),
     tie: liveTie,
-    planLive: async (uid) => (await import('../account/planLive.js')).webPlanLive(uid, 'Production'),
+    planLive: (uid) => refusedPlanLive(uid, 'Production'),
     async blockedPurchase(uid, nowMs) {
       const { sbRest } = await import('../webApp/webAppServer.js');
       let rows: any[];

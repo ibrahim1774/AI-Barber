@@ -5,11 +5,11 @@
 //      tied) alerts the owner. Nothing is refunded or cancelled, and the customer is not emailed here (the overlap sweep does that).
 // Known limit (1a, contract section 7): an App Store purchase made while signed out carries no account, so nothing here can see it.
 import { sbRest, stripeCall } from '../webApp/webAppServer.js';
-import { WEB_APP_TAG, isEntitledStatus, keyMode } from '../webApp/stripeCore.js';
+import { WEB_APP_TAG, keyMode, rowFromSubscription } from '../webApp/stripeCore.js';
 import { liveSignupNudgeDeps, type AdminUser } from '../webApp/signupNudges.js';
 import { appStoreDetailOf, type AppStoreState } from '../webApp/appStoreGuard.js';
 import { alertOwner } from '../webApp/emails.js';
-import { accountKind, kindEnvOf, type StripeMode } from './kind.js';
+import { accountKind, isCardPlan, kindEnvOf, type StripeMode } from './kind.js';
 
 export const cardFirstOn = (env: Record<string, string | undefined> = process.env): boolean => env.GUARD_CARD_FIRST === '1';
 
@@ -47,7 +47,9 @@ const livePaidCardDeps = (mode: StripeMode): PaidCardDeps => ({ rest: sbRest, st
 /**
  * (b) Does Stripe show a LIVE card plan of ours for this account (active, trialing or past_due), whatever this server has recorded? The same
  * lookups as the signup nudges' stripePaid: the account's completed Checkout sessions (by its email) and its known Stripe customers, then the
- * subscriptions' own status. A completed Checkout alone is not enough: a former card payer who cancelled has one too.
+ * subscriptions themselves. A completed Checkout alone is not enough: a former card payer who cancelled has one too. A subscription counts
+ * only when the web webhook would record it as a card plan (rowFromSubscription: our tag and a price this server knows, then a live status):
+ * one on an unknown price is stored as 'invalid_price', which is not a plan the server honours, so it never refuses an Apple purchase.
  * Throws when the account email or Stripe cannot be read (mayTake then fails closed at ONE_SITE_GUARD=1).
  */
 export async function livePaidCardPlan(uid: string, mode: StripeMode, deps: PaidCardDeps = livePaidCardDeps(mode)): Promise<boolean> {
@@ -55,6 +57,7 @@ export async function livePaidCardPlan(uid: string, mode: StripeMode, deps: Paid
   const user = await deps.adminUser(uid);
   if (!user) return false; // the account is gone
   const email = user.email?.trim() || null;
+  const recordedAsCardPlan = (sub: any): boolean => { const row = rowFromSubscription(sub, mode === 'live', process.env); return !!row && isCardPlan(row); };
   const customers = new Set<string>();
   const subIds = new Set<string>();
   const known: any[] = (await deps.rest(`web_app_customers?user_id=eq.${enc(uid)}&environment=eq.${mode}&select=stripe_customer_id&limit=5`)) ?? [];
@@ -70,12 +73,11 @@ export async function livePaidCardPlan(uid: string, mode: StripeMode, deps: Paid
     }
   }
   for (const s of subIds) {
-    const sub = await deps.stripe(`subscriptions/${enc(s)}`, null, 'GET');
-    if (isEntitledStatus(String(sub?.status))) return true; // the session above is ours (app tag and user), so its subscription is
+    if (recordedAsCardPlan(await deps.stripe(`subscriptions/${enc(s)}`, null, 'GET'))) return true;
   }
   for (const c of customers) {
     const subs = await deps.stripe(`subscriptions?customer=${enc(c)}&status=all&limit=20`, null, 'GET');
-    if ((subs?.data ?? []).some((x: any) => x?.metadata?.app === WEB_APP_TAG && isEntitledStatus(String(x.status)))) return true;
+    if ((subs?.data ?? []).some(recordedAsCardPlan)) return true; // rowFromSubscription also skips a subscription without our app tag
   }
   return false;
 }
