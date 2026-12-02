@@ -19,6 +19,13 @@ const fake = vi.hoisted(() => {
     tokens: {} as Record<string, { id: string; email: string }>,
     rows: [] as Record<string, any>[],
     stored: [] as string[],
+    // Error for the caller's owner read (client_sites .eq('owner', ...)), or null.
+    ownerReadError: null as null | { message: string },
+    // Domains attached to each Client Sites project, by project name.
+    domains: {} as Record<string, { name: string; verified: boolean }[]>,
+    // Test-only: make the per-site owner check (mayOnboardSite) say yes, to prove the second
+    // check still refuses a non-admin new onboard. Off: the real check runs.
+    forceSiteCheckOpen: false,
     calls: {
       getUser: [] as string[],
       listUsers: 0,
@@ -61,6 +68,7 @@ vi.mock('@supabase/supabase-js', () => ({
           eq: (col: string, val: string) => ({
             limit: async (n: number) => {
               if (col === 'owner') fake.calls.ownerReads.push(val);
+              if (col === 'owner' && fake.ownerReadError) return { data: null, error: fake.ownerReadError };
               return { data: fake.rows.filter((r) => r[col] === val).slice(0, n), error: null };
             },
           }),
@@ -87,6 +95,15 @@ vi.mock('@supabase/supabase-js', () => ({
   }),
 }));
 
+vi.mock('../lib/clientSiteOnboardAuth.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/clientSiteOnboardAuth.js')>();
+  return {
+    ...actual,
+    mayOnboardSite: (...args: Parameters<typeof actual.mayOnboardSite>) =>
+      fake.forceSiteCheckOpen || actual.mayOnboardSite(...args),
+  };
+});
+
 import handler from '../api/client-site-onboard.js';
 
 const json = (body: unknown, status = 200, type = 'application/json') =>
@@ -94,18 +111,25 @@ const json = (body: unknown, status = 200, type = 'application/json') =>
 
 // The Client Sites team: two hand-built projects. cutz-by-ant has no client_sites row yet;
 // fade-city is onboarded and owned by OWNER_ID.
+const PROJECTS = ['cutz-by-ant', 'fade-city'];
 function vercelFetch() {
   return vi.fn(async (url: string) => {
     fake.calls.vercel.push(url);
     const u = new URL(url);
     if (u.hostname !== 'api.vercel.com') throw new Error(`unexpected fetch ${url}`);
     const p = u.pathname;
+    // Project search (custom domain input): by name, like Vercel's search.
+    if (p === '/v9/projects') {
+      const q = u.searchParams.get('search') || '';
+      return json({ projects: PROJECTS.filter((n) => n.includes(q)).map((name) => ({ id: `prj_${name}`, name })) });
+    }
     const project = p.match(/^\/v9\/projects\/([^/]+)$/);
     if (project) {
       const name = decodeURIComponent(project[1]);
-      return ['cutz-by-ant', 'fade-city'].includes(name) ? json({ id: `prj_${name}`, name }) : json({ error: 'not found' }, 404);
+      return PROJECTS.includes(name) ? json({ id: `prj_${name}`, name }) : json({ error: 'not found' }, 404);
     }
-    if (/^\/v9\/projects\/[^/]+\/domains$/.test(p)) return json({ domains: [] });
+    const domains = p.match(/^\/v9\/projects\/prj_([^/]+)\/domains$/);
+    if (domains) return json({ domains: fake.domains[domains[1]] ?? [] });
     if (p === '/v6/deployments') return json({ deployments: [{ uid: 'dep_1' }] });
     if (p === '/v6/deployments/dep_1/files') {
       return json([{ name: 'src', type: 'directory', children: [
@@ -167,6 +191,9 @@ beforeEach(() => {
   };
   fake.rows = [{ slug: 'fade-city', owner: OWNER_ID, vercel_project_id: 'prj_fade-city', vercel_project_name: 'fade-city' }];
   fake.stored = ['fade-city/index.html', 'fade-city/old-page.html'];
+  fake.ownerReadError = null;
+  fake.domains = {};
+  fake.forceSiteCheckOpen = false;
   fake.calls = { getUser: [], listUsers: 0, createUser: [], upserts: [], uploads: [], removes: [], ownerReads: [], vercel: [] };
 });
 afterEach(() => {
@@ -270,6 +297,8 @@ describe('CLIENT_ONBOARD_ADMIN=1', () => {
     const r = await post(NEW_SITE, 'owner-jwt');
     expect(r.statusCode).toBe(403);
     expect(r.body.code).toBe('not-authorized');
+    // The site is not one of theirs: refused before any Vercel lookup (no probing the team).
+    expect(fake.calls.vercel).toEqual([]);
     expect(fake.calls.listUsers).toBe(0);
     expect(fake.calls.createUser).toEqual([]);
     expect(fake.calls.uploads).toEqual([]);
@@ -280,6 +309,7 @@ describe('CLIENT_ONBOARD_ADMIN=1', () => {
     fake.rows.push({ slug: 'cutz-by-ant', owner: null, vercel_project_id: 'prj_cutz-by-ant', vercel_project_name: 'cutz-by-ant' });
     const r = await post(NEW_SITE, 'owner-jwt');
     expect(r.statusCode).toBe(403);
+    expect(fake.calls.vercel).toEqual([]);
     expect(fake.calls.createUser).toEqual([]);
     expect(fake.calls.uploads).toEqual([]);
   });
@@ -288,6 +318,7 @@ describe('CLIENT_ONBOARD_ADMIN=1', () => {
     fake.rows.push({ slug: 'cutz-by-ant', owner: OTHER_ID, vercel_project_id: 'prj_cutz-by-ant', vercel_project_name: 'cutz-by-ant' });
     const r = await post(RESYNC, 'other-jwt');
     expect(r.statusCode).toBe(403);
+    expect(fake.calls.vercel).toEqual([]);
     expect(fake.calls.listUsers).toBe(0);
     expect(fake.calls.uploads).toEqual([]);
     expect(fake.calls.removes).toEqual([]);
@@ -332,5 +363,91 @@ describe('CLIENT_ONBOARD_ADMIN=1', () => {
     expect(r.statusCode).toBe(200);
     expect(r.body).toMatchObject({ ok: true, resync: true });
     expect(fake.calls.createUser).toEqual([]);
+  });
+
+  // ── Round 1 review: no probing the Client Sites team, and the error path ──
+
+  it('a client-site owner gets the same 403 for a project that does not exist, with no Vercel call', async () => {
+    for (const site of ['nope-nope', 'nope-nope.vercel.app', 'https://nope-nope.com/about']) {
+      const r = await post({ ...NEW_SITE, site }, 'owner-jwt');
+      expect(r.statusCode).toBe(403);
+      expect(r.body).toEqual({ ok: false, error: 'Not authorized', code: 'not-authorized' });
+    }
+    expect(fake.calls.vercel).toEqual([]);
+    expect(fake.calls.listUsers).toBe(0);
+  });
+
+  it('the owner read fails: 500, nothing looked up or written', async () => {
+    fake.ownerReadError = { message: 'connection reset' };
+    const r = await post(RESYNC, 'owner-jwt');
+    expect(r.statusCode).toBe(500);
+    expect(r.body).toEqual({ ok: false, error: 'client_sites owner lookup failed: connection reset' });
+    expect(fake.calls.ownerReads).toEqual([OWNER_ID]);
+    nothingDone();
+    expect(fake.calls.removes).toEqual([]);
+  });
+
+  it('owner re-sync by any form of their site address works (custom domain, www, vercel.app URL)', async () => {
+    fake.rows[0].live_url = 'https://fade-city.com';
+    fake.domains['fade-city'] = [{ name: 'fade-city.com', verified: true }];
+    for (const site of ['https://www.fade-city.com/about', 'fade-city.com', 'https://fade-city.vercel.app/', 'FADE-CITY']) {
+      const r = await post({ ...RESYNC, site }, 'owner-jwt');
+      expect(r.statusCode).toBe(200);
+      expect(r.body).toMatchObject({ ok: true, slug: 'fade-city', liveUrl: 'https://fade-city.com', resync: true });
+    }
+    expect(fake.calls.createUser).toEqual([]);
+  });
+
+  it('an owner of two sites can re-sync the second one', async () => {
+    fake.rows = [
+      { slug: 'old-shop', owner: OWNER_ID, vercel_project_id: 'prj_old-shop', vercel_project_name: 'old-shop', live_url: 'https://old-shop.vercel.app' },
+      ...fake.rows,
+    ];
+    const r = await post(RESYNC, 'owner-jwt');
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, slug: 'fade-city', resync: true });
+  });
+
+  // A row whose live_url still names a domain that now sits on another project: the input passes
+  // the pre-Vercel check, so the owner check on the resolved project is what refuses it.
+  it('input names their own row but resolves to a project with no owner: 403 after the lookup, no account lookup or login', async () => {
+    fake.rows.push({ slug: 'old-cutz', owner: OTHER_ID, vercel_project_id: 'prj_old-cutz', vercel_project_name: 'old-cutz', live_url: 'https://cutz-by-ant.com' });
+    fake.domains['cutz-by-ant'] = [{ name: 'cutz-by-ant.com', verified: true }];
+    const r = await post({ ...NEW_SITE, site: 'cutz-by-ant.com', email: 'brand-new@example.com' }, 'other-jwt');
+    expect(r.statusCode).toBe(403);
+    expect(r.body.code).toBe('not-authorized');
+    expect(fake.calls.vercel).toEqual([
+      'https://api.vercel.com/v9/projects?search=cutz-by-ant&limit=20',
+      'https://api.vercel.com/v9/projects/prj_cutz-by-ant/domains',
+      'https://api.vercel.com/v9/projects/prj_cutz-by-ant/domains',
+    ]);
+    expect(fake.calls.listUsers).toBe(0);
+    expect(fake.calls.createUser).toEqual([]);
+    expect(fake.calls.uploads).toEqual([]);
+    expect(fake.calls.upserts).toEqual([]);
+  });
+
+  it("input names their own row but resolves to another owner's site: 403, that owner's files are not wiped", async () => {
+    fake.rows.push({ slug: 'old-fade', owner: OTHER_ID, vercel_project_id: 'prj_old-fade', vercel_project_name: 'old-fade', live_url: 'https://fade-city.com' });
+    fake.domains['fade-city'] = [{ name: 'fade-city.com', verified: true }];
+    const r = await post({ ...RESYNC, site: 'fade-city.com' }, 'other-jwt');
+    expect(r.statusCode).toBe(403);
+    expect(fake.calls.listUsers).toBe(0);
+    expect(fake.calls.uploads).toEqual([]);
+    expect(fake.calls.removes).toEqual([]);
+    expect(fake.calls.upserts).toEqual([]);
+  });
+
+  it('second check: even if the per-site check let a non-admin through, a new onboard is refused with no login', async () => {
+    fake.forceSiteCheckOpen = true;
+    fake.rows.push({ slug: 'old-cutz', owner: OTHER_ID, vercel_project_id: 'prj_old-cutz', vercel_project_name: 'old-cutz', live_url: 'https://cutz-by-ant.com' });
+    fake.domains['cutz-by-ant'] = [{ name: 'cutz-by-ant.com', verified: true }];
+    const r = await post({ ...NEW_SITE, site: 'cutz-by-ant.com', email: 'brand-new@example.com' }, 'other-jwt');
+    expect(r.statusCode).toBe(403);
+    expect(r.body.code).toBe('not-authorized');
+    expect(fake.calls.listUsers).toBe(0);
+    expect(fake.calls.createUser).toEqual([]);
+    expect(fake.calls.uploads).toEqual([]);
+    expect(fake.calls.upserts).toEqual([]);
   });
 });

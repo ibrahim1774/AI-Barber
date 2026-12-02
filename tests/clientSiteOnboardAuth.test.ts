@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { clientOnboardAdminOn, mayOnboardSite, onboardCaller } from '../lib/clientSiteOnboardAuth.js';
+import { clientOnboardAdminOn, mayOnboardSite, mayStartNewOnboard, namesOwnSite, onboardCaller } from '../lib/clientSiteOnboardAuth.js';
 import { ADMIN_EMAIL } from '../lib/admin/auth.js';
 
 const users: Record<string, { id: string; email: string | null }> = {
@@ -61,5 +61,48 @@ describe('mayOnboardSite', () => {
     expect(mayOnboardSite(owner, null)).toBe(false);
     expect(mayOnboardSite(owner, undefined)).toBe(false);
     expect(mayOnboardSite({ userId: '', admin: false }, '')).toBe(false);
+  });
+});
+
+describe('namesOwnSite (non-admin, before any Vercel call)', () => {
+  const rows = [
+    { slug: 'fade-city', vercel_project_name: 'fade-city', live_url: 'https://www.fadecity.com' },
+    { slug: 'old-shop', vercel_project_name: 'old-shop-renamed', live_url: null },
+  ];
+  it('the project name (bare word or *.vercel.app) against slug or vercel_project_name', () => {
+    expect(namesOwnSite('fade-city', 'fade-city', rows)).toBe(true);
+    expect(namesOwnSite('fade-city.vercel.app', 'fade-city', rows)).toBe(true);
+    expect(namesOwnSite('old-shop-renamed', 'old-shop-renamed', rows)).toBe(true);
+    expect(namesOwnSite('old-shop', 'old-shop', rows)).toBe(true);
+  });
+  it('a custom domain against the live_url host, with or without www', () => {
+    expect(namesOwnSite('fadecity.com', null, rows)).toBe(true);
+    expect(namesOwnSite('www.fadecity.com', null, rows)).toBe(true);
+  });
+  it('anything else is not theirs', () => {
+    expect(namesOwnSite('cutz-by-ant', 'cutz-by-ant', rows)).toBe(false);
+    expect(namesOwnSite('cutz-by-ant.vercel.app', 'cutz-by-ant', rows)).toBe(false);
+    expect(namesOwnSite('fadecity.co', null, rows)).toBe(false);
+    expect(namesOwnSite('evil-fadecity.com', null, rows)).toBe(false);
+    expect(namesOwnSite('fade-city.com', null, rows)).toBe(false);
+  });
+  it('an empty key never matches', () => {
+    const blank = [{ slug: '', vercel_project_name: '', live_url: '' }, { slug: null, vercel_project_name: null, live_url: 'https://' }];
+    expect(namesOwnSite('', '', blank)).toBe(false);
+    expect(namesOwnSite('', null, blank)).toBe(false);
+    expect(namesOwnSite('www.', null, blank)).toBe(false);
+    expect(namesOwnSite('fade-city', 'fade-city', [])).toBe(false);
+  });
+});
+
+describe('mayStartNewOnboard (second check before a new onboard and its login)', () => {
+  it('switch on: the admin only', () => {
+    expect(mayStartNewOnboard(true, { userId: 'admin-id', admin: true })).toBe(true);
+    expect(mayStartNewOnboard(true, { userId: 'owner-id', admin: false })).toBe(false);
+    expect(mayStartNewOnboard(true, null)).toBe(false);
+  });
+  it('switch off: open, as before', () => {
+    expect(mayStartNewOnboard(false, null)).toBe(true);
+    expect(mayStartNewOnboard(false, { userId: 'owner-id', admin: false })).toBe(true);
   });
 });
