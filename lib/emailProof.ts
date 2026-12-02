@@ -18,13 +18,23 @@
 // sign-in by email code or link (the reset link too) shows only in that one session's token (its amr sign-in method)
 // and leaves the maker's password working; the server never sees a reset complete.
 // Accounts without the mark (every account made before this, every web sign-up) are unchanged.
-// Nothing about the account itself is refused: sign-in, the Apple purchase link and publishing work as before, and a
-// new site the account pays for at a web checkout is still its own (lib/siteOwners.ts recordCheckoutOwner).
+// Nothing about the account itself is refused: sign-in, the Apple purchase link and publishing work as before, and,
+// with RECOVER_SITE_V2=1 also on, a new site the account pays for at a web checkout is still its own (lib/siteOwners.ts
+// recordCheckoutOwner, checkoutSessionProvesPayer below).
 
 /** The app_metadata the server writes on every account it creates without proof of the address. */
 export const UNPROVEN_EMAIL_APP_METADATA = Object.freeze({ email_proven: false as const });
 
 export const emailProofForClaimOn = (env: Record<string, string | undefined> = process.env): boolean => env.EMAIL_PROOF_FOR_CLAIM === '1';
+
+/**
+ * H27 review round 2: does holding a paid Checkout Session id show that the holder paid it? Only with RECOVER_SITE_V2=1.
+ * With it off, POST /api/recover-site { email } answers anyone who knows the checkout email with the session id of a
+ * paid site that is not live yet (the needsDeploy replay), so an unproven account that registered that address could
+ * present it. Exactly lib/recoverSiteV2.ts recoverSiteV2On (a test pins the two together); read here so that
+ * lib/siteOwners.ts does not import lib/recoverSiteV2.ts, which imports lib/siteOwners.ts.
+ */
+export const checkoutSessionProvesPayer = (env: Record<string, string | undefined> = process.env): boolean => env.RECOVER_SITE_V2 === '1';
 
 /** A Supabase auth user (getUser / admin listUsers); only app_metadata is read. */
 export interface AuthUserForProof {

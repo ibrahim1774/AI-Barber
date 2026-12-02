@@ -18,7 +18,7 @@
 //   an unconfirmed account may be someone who pre-registered the buyer's address.
 import { slugify } from './publishSite.js';
 import { normEmail, type SiteOwnerRow } from './siteOwners.js';
-import { emailCountsForClaim } from './emailProof.js';
+import { emailCountsForClaim, emailProvenOf, type AuthUserForProof } from './emailProof.js';
 
 export interface BackfillSession {
   id: string;
@@ -34,6 +34,14 @@ export interface BackfillSession {
 
 /** emailProven (H27): false for an account the server created without proof of the address (lib/emailProof.ts emailProvenOf). */
 export interface BackfillAccount { id: string; emailConfirmed: boolean; emailProven?: boolean }
+
+/**
+ * A Supabase auth user (admin listUsers) -> the planner's account. H27 review round 2: the script's own mapping lives
+ * here so that it is tested; dropping emailProven would let an unproven server-made account be written as the owner.
+ */
+export function backfillAccountOf(u: AuthUserForProof & { id: string; email_confirmed_at?: string | null }): BackfillAccount {
+  return { id: u.id, emailConfirmed: !!u.email_confirmed_at, emailProven: emailProvenOf(u) };
+}
 
 export interface BackfillPlan {
   insert: SiteOwnerRow[];

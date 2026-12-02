@@ -62,11 +62,11 @@ const AS = 'Bearer squatter-jwt';
 // A brand-new site the account pays for at a legacy web checkout with its own email (not live before).
 const NEW_SLUG = 'jo-cuts';
 const NEW_SESSION = 'cs_live_newpurchase00000000';
-const proof = (): CheckoutProof => ({ paid: true, status: 'complete', mode: 'subscription', siteId: NEW_SLUG, app: 'aibarber', created: Math.floor(NOW / 1000) - 60, email: LEGACY_EMAIL, plan: 'monthly' });
+const proof = (over: Partial<CheckoutProof> = {}): CheckoutProof => ({ paid: true, status: 'complete', mode: 'subscription', siteId: NEW_SLUG, app: 'aibarber', created: Math.floor(NOW / 1000) - 60, email: LEGACY_EMAIL, plan: 'monthly', ...over });
 const res = () => { const r: any = { statusCode: 0, body: null, setHeader() {}, status(c: number) { this.statusCode = c; return this; }, json(b: unknown) { this.body = b; return this; }, end() { return this; } }; return r; };
-function handlerDeps(store: SiteOwnerStore) {
+function handlerDeps(store: SiteOwnerStore, paid: CheckoutProof = proof()) {
   return {
-    auth: { ...deps(store), checkoutSession: async () => proof(), storedStamp: async () => null, projectExists: async () => false },
+    auth: { ...deps(store), checkoutSession: async () => paid, storedStamp: async () => null, projectExists: async () => false },
     deploy: { deploy: async (i: any) => ({ deploymentUrl: `https://${i.siteId}.vercel.app`, uploadedImages: {} }), writePending: async () => {}, now: () => NOW },
     limiter: { allow: async () => true },
   } as any;
@@ -127,13 +127,15 @@ describe.each(['alert', '1'])('ONE_SITE_GUARD=%s', (guard) => {
     // Review round 1: only the claim of OTHER sites is blocked. A brand-new site this account pays for at a legacy web
     // checkout, signed in with the checkout email, is its own: it is recorded as the owner at the first checkout deploy
     // and can open a new checkout for that slug later (a re-checkout after a lapse), with the switch on.
+    // Review round 2: with the switch on that holds only with RECOVER_SITE_V2=1 (see the squatter tests below).
     describe.each([
       ['the browser deploy wins (no owner row yet)', () => [] as SiteOwnerRow[]],
       ['the Stripe webhook wrote the email row first (the usual order)', () => [{ slug: NEW_SLUG, user_id: null, claim_email: LEGACY_EMAIL, source: 'checkout' as const, checkout_session_id: NEW_SESSION }]],
     ])('own purchase, %s', (_order, rows) => {
-      for (const sw of ['', '1']) {
-        it(`EMAIL_PROOF_FOR_CLAIM=${sw || 'unset'}: the first checkout deploy makes the buyer the owner; a later checkout for that slug is allowed`, async () => {
+      for (const [sw, v2] of [['', ''], ['', '1'], ['1', '1']]) {
+        it(`EMAIL_PROOF_FOR_CLAIM=${sw || 'unset'}, RECOVER_SITE_V2=${v2 || 'unset'}: the first checkout deploy makes the buyer the owner; a later checkout for that slug is allowed`, async () => {
           if (sw) vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', sw);
+          if (v2) vi.stubEnv('RECOVER_SITE_V2', v2);
           const store = memStore(rows());
           const r = res();
           await deploySite({ method: 'POST', body: { siteId: NEW_SLUG, html: '<h1/>', checkoutSessionId: NEW_SESSION }, headers: { authorization: AS } }, r, handlerDeps(store));
@@ -148,10 +150,66 @@ describe.each(['alert', '1'])('ONE_SITE_GUARD=%s', (guard) => {
           expect(store.rows.get(NEW_SLUG)!.user_id).toBe(SQUATTER);
         });
       }
+
+      // Review round 2: with RECOVER_SITE_V2 off, holding the session id proves nothing (anyone who knows the checkout
+      // email gets it from /recover while the site is not live), so the round-1 rule stands: the email waits for proof.
+      it('EMAIL_PROOF_FOR_CLAIM=1, RECOVER_SITE_V2 unset: the row waits for the checkout email; a later checkout for that slug is 409 site-owned', async () => {
+        vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', '1');
+        const store = memStore(rows());
+        const r = res();
+        await deploySite({ method: 'POST', body: { siteId: NEW_SLUG, html: '<h1/>', checkoutSessionId: NEW_SESSION }, headers: { authorization: AS } }, r, handlerDeps(store));
+        expect(r.statusCode).toBe(200);
+        expect(store.rows.get(NEW_SLUG)).toMatchObject({ user_id: null, claim_email: LEGACY_EMAIL, checkout_session_id: NEW_SESSION });
+        expect(store.claim).not.toHaveBeenCalled();
+        expect(await checkoutSlugAllowed(NEW_SLUG, AS, deps(store))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+        expect(store.rows.get(NEW_SLUG)!.user_id).toBeNull();
+      });
+    });
+
+    // Review round 2 (must): with RECOVER_SITE_V2 off, POST /api/recover-site { email } answers anyone who knows the
+    // checkout email with the paid session id of a site that is not live yet (the needsDeploy replay: the 90 s publish
+    // grace, a failed publish, a pay-first site waiting for its details). A squatter who registered the victim's
+    // address through a server route (marked, unproven) must not become the owner by deploying with that id.
+    describe('a squatter holding the victim\'s leaked session id (EMAIL_PROOF_FOR_CLAIM=1, RECOVER_SITE_V2 unset)', () => {
+      const VICTIM_SESSION = 'cs_live_victimsession000000';
+      const PLACEHOLDER = 'pf-placeholder-123';
+      const victimRow = (slug: string): SiteOwnerRow => ({ slug, user_id: null, claim_email: LEGACY_EMAIL, source: 'checkout', checkout_session_id: VICTIM_SESSION });
+
+      it('normal checkout, the webhook wrote the row first: the row keeps waiting for the victim and the squatter\'s checkout is 409 site-owned', async () => {
+        vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', '1');
+        const store = memStore([victimRow('vic-cuts')]);
+        await deploySite({ method: 'POST', body: { siteId: 'vic-cuts', html: '<h1/>', checkoutSessionId: VICTIM_SESSION }, headers: { authorization: AS } }, res(), handlerDeps(store, proof({ siteId: 'vic-cuts' })));
+        expect(store.rows.get('vic-cuts')).toMatchObject({ user_id: null, claim_email: LEGACY_EMAIL, checkout_session_id: VICTIM_SESSION });
+        expect(store.claim).not.toHaveBeenCalled();
+        expect(await checkoutSlugAllowed('vic-cuts', AS, deps(store))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+        expect(await authorizeSiteOwner({ siteId: 'vic-cuts', authorization: AS }, deps(store))).toMatchObject({ ok: false });
+        expect(store.rows.get('vic-cuts')!.user_id).toBeNull();
+      });
+
+      it('pay-first: the slug the squatter names with the victim\'s session is recorded waiting for the victim\'s email, not owned by the squatter', async () => {
+        vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', '1');
+        const store = memStore([victimRow(PLACEHOLDER)]);
+        await deploySite({ method: 'POST', body: { siteId: 'squat-pick', html: '<h1/>', checkoutSessionId: VICTIM_SESSION }, headers: { authorization: AS } }, res(), handlerDeps(store, proof({ siteId: PLACEHOLDER, plan: 'monthly-custom15' })));
+        expect(store.rows.get('squat-pick')).toMatchObject({ user_id: null, claim_email: LEGACY_EMAIL, checkout_session_id: VICTIM_SESSION });
+        expect(await checkoutSlugAllowed('squat-pick', AS, deps(store))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+        expect(store.rows.get('squat-pick')!.user_id).toBeNull();
+      });
+
+      it('with RECOVER_SITE_V2=1 (the email lookup no longer hands the id out) the same deploys are the holder\'s own purchase', async () => {
+        vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', '1');
+        vi.stubEnv('RECOVER_SITE_V2', '1');
+        const a = memStore([victimRow('vic-cuts')]);
+        await deploySite({ method: 'POST', body: { siteId: 'vic-cuts', html: '<h1/>', checkoutSessionId: VICTIM_SESSION }, headers: { authorization: AS } }, res(), handlerDeps(a, proof({ siteId: 'vic-cuts' })));
+        expect(a.rows.get('vic-cuts')).toMatchObject({ user_id: SQUATTER, claim_email: null });
+        const b = memStore([victimRow(PLACEHOLDER)]);
+        await deploySite({ method: 'POST', body: { siteId: 'squat-pick', html: '<h1/>', checkoutSessionId: VICTIM_SESSION }, headers: { authorization: AS } }, res(), handlerDeps(b, proof({ siteId: PLACEHOLDER, plan: 'monthly-custom15' })));
+        expect(b.rows.get('squat-pick')).toMatchObject({ user_id: SQUATTER, claim_email: null });
+      });
     });
 
     it('EMAIL_PROOF_FOR_CLAIM=1: a checkout deploy of a new site does not reach a legacy row waiting for the same email', async () => {
       vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', '1');
+      vi.stubEnv('RECOVER_SITE_V2', '1'); // review round 2: the new site is its own only with V2 on
       const store = memStore([waitingRow()]);
       const r = res();
       await deploySite({ method: 'POST', body: { siteId: NEW_SLUG, html: '<h1/>', checkoutSessionId: NEW_SESSION }, headers: { authorization: AS } }, r, handlerDeps(store));

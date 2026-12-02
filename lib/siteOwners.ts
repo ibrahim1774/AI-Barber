@@ -14,11 +14,11 @@
 // registers the buyer's address first could claim the site. Turn "Confirm email" on.
 // H27/H72: accounts the server creates confirmed (/api/ios/signup, /api/client-site-onboard) are
 // marked app_metadata.email_proven=false; with EMAIL_PROOF_FOR_CLAIM=1 they never claim by email
-// until the address is proven (lib/emailProof.ts emailCountsForClaim). A new site such an account
-// pays for at a web checkout is still its own (recordCheckoutOwner).
+// until the address is proven (lib/emailProof.ts emailCountsForClaim). With RECOVER_SITE_V2=1 also
+// on, a new site such an account pays for at a web checkout is still its own (recordCheckoutOwner).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { slugify } from './publishSite.js';
-import { emailCountsForClaim, emailProofMissing, emailProvenOf } from './emailProof.js';
+import { checkoutSessionProvesPayer, emailCountsForClaim, emailProofMissing, emailProvenOf } from './emailProof.js';
 
 export type OwnerSource = 'checkout' | 'admin' | 'backfill';
 
@@ -110,6 +110,12 @@ export async function webOwnerDecision(slug: string, user: OwnerUser, store: Sit
  * marked account that has not proven its email can never claim by email. So with the switch on such
  * a buyer takes the row now, but only the row this very session created, waiting for this email.
  * Switch off: nothing new (the confirmed email claims it at the next call, as before).
+ *
+ * H27 review round 2: holding the session is proof of payment only with RECOVER_SITE_V2=1
+ * (lib/emailProof.ts checkoutSessionProvesPayer). With it off, /api/recover-site hands the session id
+ * of a paid site that is not live yet to anyone who knows the checkout email, so an unproven account
+ * that registered the victim's address could present it. Then the round-1 rule stands: an unproven
+ * buyer is not the owner and its email waits for proof, like any claim by email.
  */
 export async function recordCheckoutOwner(
   slug: string,
@@ -121,7 +127,9 @@ export async function recordCheckoutOwner(
   if (!s) return null;
   const email = normEmail(input.checkoutEmail);
   const u = input.user;
-  const userMatches = !!u && u.emailConfirmed === true && !!email && normEmail(u.email) === email;
+  // Switch off: emailCountsForClaim(u) is exactly emailConfirmed === true, so V2 changes nothing.
+  const byPayment = checkoutSessionProvesPayer();
+  const userMatches = !!u && (byPayment ? u.emailConfirmed === true : emailCountsForClaim(u)) && !!email && normEmail(u.email) === email;
   const row: SiteOwnerRow = {
     slug: s,
     user_id: userMatches ? u!.id : null,
@@ -132,7 +140,7 @@ export async function recordCheckoutOwner(
   };
   if (!row.user_id && !row.claim_email) return null; // nothing to record (no email on the session)
   if (await store.insertIfAbsent(row)) return row;
-  if (userMatches && input.sessionId && emailProofMissing(u)) {
+  if (byPayment && userMatches && input.sessionId && emailProofMissing(u)) {
     const existing = await store.get(s);
     if (existing && !existing.user_id && existing.claim_email === email && existing.checkout_session_id === input.sessionId) {
       const at = new Date(now()).toISOString();

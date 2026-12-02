@@ -2,13 +2,15 @@
 // /api/ios/signup) are marked app_metadata.email_proven=false, and with EMAIL_PROOF_FOR_CLAIM=1 no rule that takes a
 // confirmed email as proof of ownership accepts them until the address is proven. Off: every rule as at b2692669.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { emailCountsForClaim, emailProofForClaimOn, emailProofMissing, emailProvenOf, UNPROVEN_EMAIL_APP_METADATA } from '../lib/emailProof.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkoutSessionProvesPayer, emailCountsForClaim, emailProofForClaimOn, emailProofMissing, emailProvenOf, UNPROVEN_EMAIL_APP_METADATA } from '../lib/emailProof.js';
 import { canClaim, findUserByEmail, recordCheckoutOwner, setWebOwner, webOwnerDecision, type SiteOwnerRow, type SiteOwnerStore } from '../lib/siteOwners.js';
 import { authorizeDeploy, type DeployAuthDeps } from '../lib/deployAuth.js';
 import { setFreeGroup, type FreeGrantDeps } from '../lib/admin/freeGrant.js';
-import { EMAIL_UNPROVEN, emailLookupRefusal, WRONG_EMAIL } from '../lib/recoverSiteV2.js';
+import { EMAIL_UNPROVEN, emailLookupRefusal, recoverSiteV2On, WRONG_EMAIL } from '../lib/recoverSiteV2.js';
 import { readRecoverAnswer, SIGN_IN_CODES } from '../lib/recoverPage.js';
-import { planBackfill, toBackfillSession } from '../lib/siteOwnersBackfill.js';
+import { backfillAccountOf, planBackfill, toBackfillSession } from '../lib/siteOwnersBackfill.js';
 import { runSignup, type SignupDeps } from '../lib/ios/signup.js';
 import { runIosPublish, type PublishDeps } from '../lib/ios/publishFlow.js';
 import { supabasePurchases } from '../lib/ios/purchases.js';
@@ -66,6 +68,15 @@ describe('the mark and the switch (lib/emailProof.ts)', () => {
     expect(UNPROVEN_EMAIL_APP_METADATA).toEqual({ email_proven: false });
     expect(emailProofForClaimOn({ EMAIL_PROOF_FOR_CLAIM: '1' })).toBe(true);
     for (const v of SWITCH_OFF) expect(emailProofForClaimOn({ EMAIL_PROOF_FOR_CLAIM: v })).toBe(false);
+  });
+
+  it('review round 2: checkoutSessionProvesPayer is exactly RECOVER_SITE_V2 (lib/recoverSiteV2.ts recoverSiteV2On)', () => {
+    for (const v of [...SWITCH_OFF, '1']) {
+      expect(checkoutSessionProvesPayer({ RECOVER_SITE_V2: v })).toBe(recoverSiteV2On({ RECOVER_SITE_V2: v }));
+    }
+    expect(checkoutSessionProvesPayer({ RECOVER_SITE_V2: '1' })).toBe(true);
+    expect(checkoutSessionProvesPayer({ RECOVER_SITE_V2: '1', EMAIL_PROOF_FOR_CLAIM: '1' })).toBe(true);
+    expect(checkoutSessionProvesPayer({})).toBe(false);
   });
 
   it('emailProvenOf: every unmarked account is proven (no change); a marked one only once email_proven is set true by hand (review round 1: a Google identity is not proof)', () => {
@@ -171,11 +182,16 @@ describe('claims by email (lib/siteOwners.ts): an unproven account never claims 
     expect(await webOwnerDecision('mine', unproven, own)).toBe('owner');
   });
 
-  it('first checkout deploy: the signed-in buyer holding the paid session owns its new site, proven or not (ownership by payment, review round 1)', async () => {
+  it('first checkout deploy: the signed-in buyer holding the paid session owns its new site, proven or not (ownership by payment, review round 1), with RECOVER_SITE_V2=1 (review round 2)', async () => {
     quiet();
     const off = memStore();
     expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, off)).toMatchObject({ user_id: A, claim_email: null });
     proofOn();
+    // Review round 2: RECOVER_SITE_V2 off, the session id is handed out by email (/api/recover-site), so holding it is
+    // not proof of payment: the unproven buyer's email waits, as before review round 1.
+    const v2Off = memStore();
+    expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, v2Off)).toMatchObject({ user_id: null, claim_email: EMAIL, owner_email: null });
+    vi.stubEnv('RECOVER_SITE_V2', '1');
     const on = memStore();
     expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, on)).toMatchObject({ user_id: A, claim_email: null, owner_email: EMAIL });
     const ok = memStore();
@@ -184,7 +200,7 @@ describe('claims by email (lib/siteOwners.ts): an unproven account never claims 
     expect(await recordCheckoutOwner('b-shop', { user: unproven, checkoutEmail: 'other@example.com', sessionId: SESSION }, on)).toMatchObject({ user_id: null, claim_email: 'other@example.com' });
   });
 
-  it('the webhook wrote this session\'s row first: with the switch on the unproven buyer holding that same session takes it at the checkout deploy; switch off as before (claimed later by email)', async () => {
+  it('the webhook wrote this session\'s row first: with the switch on and RECOVER_SITE_V2=1 the unproven buyer holding that same session takes it at the checkout deploy; switch off as before (claimed later by email); V2 off nothing (review round 2)', async () => {
     quiet();
     // Switch off: the insert loses and nothing else is read or written (the confirmed email claims it at the next sign-in, as at b2692669).
     for (const v of SWITCH_OFF) {
@@ -196,6 +212,17 @@ describe('claims by email (lib/siteOwners.ts): an unproven account never claims 
       expect(off.rows.get('fresh-cuts')).toMatchObject({ user_id: null, claim_email: EMAIL });
     }
     proofOn();
+    // Review round 2: with RECOVER_SITE_V2 off the same call takes nothing (no read, no claim): anyone who knows the
+    // checkout email can get this session id from /api/recover-site while the site is not live.
+    for (const v of SWITCH_OFF) {
+      vi.stubEnv('RECOVER_SITE_V2', v as string);
+      const v2Off = memStore([waiting('fresh-cuts')]);
+      expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: EMAIL, sessionId: SESSION }, v2Off, () => NOW)).toBeNull();
+      expect(v2Off.get).not.toHaveBeenCalled();
+      expect(v2Off.claim).not.toHaveBeenCalled();
+      expect(v2Off.rows.get('fresh-cuts')).toMatchObject({ user_id: null, claim_email: EMAIL });
+    }
+    vi.stubEnv('RECOVER_SITE_V2', '1');
     const on = memStore([waiting('fresh-cuts')]);
     expect(await recordCheckoutOwner('fresh-cuts', { user: unproven, checkoutEmail: 'Barber@Example.com', sessionId: SESSION }, on, () => NOW))
       .toMatchObject({ slug: 'fresh-cuts', user_id: A, claim_email: null, owner_email: EMAIL, checkout_session_id: SESSION, claimed_at: new Date(NOW).toISOString() });
@@ -218,6 +245,31 @@ describe('claims by email (lib/siteOwners.ts): an unproven account never claims 
     const provenRow = memStore([waiting('fresh-cuts')]);
     expect(await recordCheckoutOwner('fresh-cuts', { user: proven, checkoutEmail: EMAIL, sessionId: SESSION }, provenRow, () => NOW)).toBeNull();
     expect(provenRow.get).not.toHaveBeenCalled();
+  });
+
+  it('review round 2: with EMAIL_PROOF_FOR_CLAIM off, RECOVER_SITE_V2 on or off changes nothing in recordCheckoutOwner (as at b2692669)', async () => {
+    quiet();
+    const users = [unproven, proven, legacy, { ...unproven, emailConfirmed: false }, null];
+    const outcome = async () => {
+      const seen: unknown[] = [];
+      for (const user of users) {
+        const fresh = memStore();
+        seen.push(await recordCheckoutOwner('fresh-cuts', { user, checkoutEmail: EMAIL, sessionId: SESSION }, fresh, () => NOW), fresh.rows.get('fresh-cuts'));
+        const first = memStore([waiting('fresh-cuts')]);
+        seen.push(await recordCheckoutOwner('fresh-cuts', { user, checkoutEmail: EMAIL, sessionId: SESSION }, first, () => NOW), first.rows.get('fresh-cuts'), vi.mocked(first.get).mock.calls.length, vi.mocked(first.claim).mock.calls.length);
+      }
+      return seen;
+    };
+    const baseline = await outcome();
+    // unproven owns its fresh slug (the switch is off), the webhook-first row is left for the next call (no read, no claim)
+    expect(baseline.slice(0, 6)).toEqual([expect.objectContaining({ user_id: A }), expect.objectContaining({ user_id: A }), null, expect.objectContaining({ user_id: null, claim_email: EMAIL }), 0, 0]);
+    for (const sw of SWITCH_OFF) {
+      for (const v2 of [undefined, '', '0', '1']) {
+        vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', sw as string);
+        vi.stubEnv('RECOVER_SITE_V2', v2 as string);
+        expect(await outcome()).toEqual(baseline);
+      }
+    }
   });
 
   it('/api/deploy-site authorisation: with the switch on the unproven account cannot claim a published legacy site by email (403), off it can', async () => {
@@ -303,6 +355,59 @@ describe('admin actions by email', () => {
     expect(planBackfill(sessions, ctx).insert).toEqual([{ slug: 'fresh-cuts', user_id: null, claim_email: EMAIL, owner_email: null, source: 'backfill', checkout_session_id: 'cs_1' }]);
     const provenCtx = { ...ctx, accountByEmail: new Map([[EMAIL, { id: A, emailConfirmed: true, emailProven: true }]]) };
     expect(planBackfill(sessions, provenCtx).insert[0]).toMatchObject({ user_id: A });
+  });
+
+  it('review round 2: set-web-owner\'s detail on an ok answer is shown (CLI and admin page share lib/admin/webOwnerText.ts); without a detail every line is as before', async () => {
+    quiet();
+    const { runCli } = await import('../lib/admin/cli.js');
+    const { webOwnerText } = await import('../lib/admin/webOwnerText.js');
+    const io = (out: string[]) => ({ out: (l: string) => out.push(l), err: (l: string) => out.push(`ERR ${l}`), readFile: () => '', newRunId: () => 'r' });
+    proofOn();
+    const unprovenOut: string[] = [];
+    expect(await runCli(['set-web-owner', 'fresh-cuts', EMAIL], () => ({ webOwners: adminDeps(unproven) }) as any, io(unprovenOut))).toBe(0);
+    expect(unprovenOut).toEqual([`fresh-cuts: waiting for ${EMAIL} (admin); that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c).`]);
+    const unconfirmedOut: string[] = [];
+    expect(await runCli(['set-web-owner', 'fresh-cuts', EMAIL], () => ({ webOwners: adminDeps({ ...unproven, emailConfirmed: false }) }) as any, io(unconfirmedOut))).toBe(0);
+    expect(unconfirmedOut).toEqual([`fresh-cuts: waiting for ${EMAIL} (admin); that account has not confirmed its email: it owns the site once it signs in with the email confirmed.`]);
+    // No detail (an email with no account; a web-owner lookup): exactly the old lines.
+    const waitingView = { slug: 'comped', owner: { userId: null, email: null, claimEmail: 'new@example.com', source: 'admin' as const, since: null } };
+    expect(webOwnerText(waitingView)).toBe('comped: waiting for new@example.com to sign in with a confirmed email (admin).');
+    expect(webOwnerText({ slug: 'nobody', owner: null })).toBe('nobody: no owner yet (the interim rule applies).');
+    const ownedView = { slug: 'mine', owner: { userId: A, email: EMAIL, claimEmail: null, source: 'checkout' as const, since: '2026-12-01T00:00:00Z' } };
+    expect(webOwnerText(ownedView, { since: true })).toBe(`mine: owned by ${EMAIL} (checkout, since 2026-12-01T00:00:00Z).`); // CLI
+    expect(webOwnerText(ownedView)).toBe(`mine: owned by ${EMAIL} (checkout).`); // admin page
+    // The admin page (components/AdminAppSites.tsx) cannot be rendered under vitest's node environment: pin that its
+    // describe() takes the shared text and no longer writes its own "sign in" line.
+    const page = fs.readFileSync(path.join(__dirname, '../components/AdminAppSites.tsx'), 'utf8');
+    expect(page).toContain("const describe = (r: any): Msg => ({ kind: r.owner?.userId ? 'ok' : 'info', text: webOwnerText(r) });");
+    expect(page).not.toContain('to sign in with a confirmed email');
+  });
+
+  it('review round 2: the backfill script\'s auth user -> account mapping (backfillAccountOf) carries the mark, and the script uses it', () => {
+    expect(backfillAccountOf(marked())).toEqual({ id: A, emailConfirmed: true, emailProven: false });
+    expect(backfillAccountOf(marked({ app_metadata: { provider: 'email', providers: ['email'] } }))).toEqual({ id: A, emailConfirmed: true, emailProven: true });
+    expect(backfillAccountOf(marked({ app_metadata: { provider: 'email', email_proven: true } }))).toEqual({ id: A, emailConfirmed: true, emailProven: true });
+    expect(backfillAccountOf(marked({ email_confirmed_at: null }))).toEqual({ id: A, emailConfirmed: false, emailProven: false });
+    // Through the planner with the switch on: the marked account's email waits.
+    proofOn();
+    const sessions = [toBackfillSession({ id: 'cs_1', mode: 'subscription', status: 'complete', payment_status: 'paid', metadata: { app: 'aibarber', siteId: 'fresh-cuts' }, customer_details: { email: EMAIL }, created: 1 })];
+    expect(planBackfill(sessions, { accountByEmail: new Map([[EMAIL, backfillAccountOf(marked())]]), owned: new Set<string>(), appSlugs: new Set<string>() }).insert)
+      .toEqual([{ slug: 'fresh-cuts', user_id: null, claim_email: EMAIL, owner_email: null, source: 'backfill', checkout_session_id: 'cs_1' }]);
+    // The script cannot run here (it loads env files and calls Stripe and Supabase): pin that it maps every user through backfillAccountOf.
+    const script = fs.readFileSync(path.join(__dirname, '../scripts/backfill-site-owners.mjs'), 'utf8');
+    expect(script).toContain("const { backfillAccountOf, planBackfill, toBackfillSession } = await import('../lib/siteOwnersBackfill.ts');");
+    expect(script).toContain('for (const u of data.users) if (u.email) accountByEmail.set(u.email.toLowerCase(), backfillAccountOf(u));');
+    expect(script.match(/accountByEmail\.set\(/g)).toHaveLength(1);
+  });
+
+  it('review round 2: scripts/onboard-client-site.mjs marks every login it creates confirmed (app_metadata.email_proven = false)', () => {
+    const script = fs.readFileSync(path.join(__dirname, '../scripts/onboard-client-site.mjs'), 'utf8');
+    const calls = [...script.matchAll(/\.auth\.admin\.createUser\(\{([\s\S]*?)\}\);/g)].map((m) => m[1]);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const body of calls) {
+      expect(body).toMatch(/email_confirm:\s*true/);
+      expect(body).toMatch(/app_metadata:\s*\{\s*email_proven:\s*false\s*\}/);
+    }
   });
 });
 

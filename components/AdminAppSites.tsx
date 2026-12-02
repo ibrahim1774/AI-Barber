@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { PatchError, TEMPLATES, quickFieldsOf, quickFieldsPatch, type QuickFields } from '../lib/admin/patch';
+import { webOwnerText } from '../lib/admin/webOwnerText';
 
 /*
  * /admin → "App sites": change, replace, republish or roll back any iOS app customer's
@@ -99,12 +100,8 @@ const WebOwnerPanel: React.FC = () => {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
-  const describe = (r: any): Msg => {
-    const o = r.owner;
-    if (!o) return { kind: 'info', text: `${r.slug}: no owner yet (the interim rule applies).` };
-    if (o.userId) return { kind: 'ok', text: `${r.slug}: owned by ${o.email || o.userId} (${o.source}).` };
-    return { kind: 'info', text: `${r.slug}: waiting for ${o.claimEmail} to sign in with a confirmed email (${o.source}).` };
-  };
+  // H27 review round 2: the text (and an ok answer's detail) comes from lib/admin/webOwnerText.ts, shared with the CLI.
+  const describe = (r: any): Msg => ({ kind: r.owner?.userId ? 'ok' : 'info', text: webOwnerText(r) });
   const run = async (action: 'web-owner' | 'set-web-owner') => {
     if (!slug.trim()) return;
     setBusy(true);
