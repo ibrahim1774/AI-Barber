@@ -1,7 +1,7 @@
 // Golden snapshots: any accidental change to the exact output of a customer email fails here.
 // Update with `vitest -u` only when a wording or layout change is intended.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { alertMail, duplicateRefundEmail, failedPaymentEmail, iosOverlapEmail, replyToAddress, signupNudgeEmail, welcomeEmail } from '../../lib/webApp/emails';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { alertMail, duplicateRefundEmail, failedPaymentEmail, iosOverlapEmail, overlapV2Email, replyToAddress, signupNudgeEmail, welcomeEmail } from '../../lib/webApp/emails';
 import { ownerEmailFor } from '../../lib/webApp/ownerNotify';
 
 const O = 'https://www.aibarber.org';
@@ -22,6 +22,14 @@ describe('golden email output (env unset)', () => {
     expect(duplicateRefundEmail(base, O)).toMatchSnapshot('refund');
     expect(iosOverlapEmail(base, O)).toMatchSnapshot('ios overlap with site');
     expect(iosOverlapEmail({ ...base, siteUrl: null }, O)).toMatchSnapshot('ios overlap no site');
+  });
+  it('double payment, OVERLAP_EMAIL_V2 letters (a) and (b)', () => {
+    vi.stubEnv('WEB_APP_NUDGE_FROM', ''); vi.stubEnv('WEB_APP_EMAIL_FROM', ''); // the default sender, whatever this machine has set
+    try {
+      expect(overlapV2Email('apple-holder', { firstName: 'Jake Lee' })).toMatchSnapshot('overlap v2 apple holder');
+      expect(overlapV2Email('web-holder', { firstName: 'Jake Lee' })).toMatchSnapshot('overlap v2 web holder');
+      expect(overlapV2Email('web-holder', { firstName: null })).toMatchSnapshot('overlap v2 web holder no name');
+    } finally { vi.unstubAllEnvs(); }
   });
   it('alert mail', () => {
     expect(alertMail('Subject <x>', ['line 1', 'a & b'])).toMatchSnapshot();

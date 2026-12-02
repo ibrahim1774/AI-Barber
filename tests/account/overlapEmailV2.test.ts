@@ -1,0 +1,515 @@
+// A2 (plan 2026-12-01): OVERLAP_EMAIL_V2. Someone who pays twice (a card plan and an App Store subscription) gets the right advice.
+//  (a) An Apple account (the App Store purchase holds the website's address) that also pays a card plan: today the owner is alerted only;
+//      with the switch on the customer is also told to cancel the card plan, but only when every word of that letter is true for them.
+//  (b) A web account whose shop is tied to an App Store purchase: today it gets the old "cancel your web plan" letter, which takes the web
+//      site offline; with the switch on (and GATE_ANY_SOURCE=1) it gets "cancel the App Store subscription", or no letter when that is not true.
+// The extra rule: a letter that calls one plan useless is never sent when that plan is a HIGHER tier than the one it says to keep (owner alert only).
+// Switch off: every call, argument and mail is exactly as before (the last block proves it over the wire).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { iosOverlapEmail, nudgeFrom, overlapV2Email, replyToAddress } from '../../lib/webApp/emails.js';
+import {
+  appleHolderLetterFits, liveIosOverlapDeps, sweepIosOverlap, webHolderLetterFits,
+  type OverlapRow, type OverlapV2Facts,
+} from '../../lib/webApp/lapse.js';
+
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+// The plan's two texts, word for word ({firstName} filled in).
+const PLAN_A = 'Hi Sam, your website runs on your App Store subscription, and you also have a plan on the web. The web plan adds nothing now. To stop paying twice, cancel the web plan: sign in at primebarber.org, open Settings, then Manage card plan. Your website stays live. Ibrahim from Prime Barber';
+const PLAN_B = 'Hi Sam, you have a Prime Barber plan on the web and one through the App Store. Your website runs on your web plan, so the App Store subscription adds nothing. To stop paying twice, cancel it on your iPhone: Settings, then your name, then Subscriptions. Keep your web plan, or your website goes offline. Ibrahim from Prime Barber';
+const oneLine = (t: string) => t.split(/\n+/).map((x) => x.trim()).filter(Boolean).join(' ');
+const htmlText = (h: string) => oneLine(h.replace(/<\/p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"'));
+
+describe('overlapV2Email: the two approved letters', () => {
+  it('(a) word for word, subject "You are paying for Prime Barber twice"', () => {
+    const m = overlapV2Email('apple-holder', { firstName: 'Sam Lee' });
+    expect(m.subject).toBe('You are paying for Prime Barber twice');
+    expect(oneLine(m.text)).toBe(PLAN_A);
+    expect(htmlText(m.html)).toBe(PLAN_A);
+  });
+  it('(b) word for word; the subject is the existing "cancel the App Store subscription" letter\'s', () => {
+    const m = overlapV2Email('web-holder', { firstName: 'Sam' });
+    expect(m.subject).toBe('You now pay for Prime Barber twice');
+    expect(oneLine(m.text)).toBe(PLAN_B);
+    expect(htmlText(m.html)).toBe(PLAN_B);
+    expect(m.text).not.toMatch(/goes offline when/); // no "the web site goes offline when the web plan ends" line (that was the old letter's)
+  });
+  it('no first name: "Hi there,", the rest unchanged', () => {
+    expect(oneLine(overlapV2Email('apple-holder', { firstName: null }).text)).toBe(PLAN_A.replace('Hi Sam,', 'Hi there,'));
+    expect(oneLine(overlapV2Email('web-holder', {}).text)).toBe(PLAN_B.replace('Hi Sam,', 'Hi there,'));
+    expect(oneLine(overlapV2Email('web-holder', { firstName: '   ' }).text)).toBe(PLAN_B.replace('Hi Sam,', 'Hi there,'));
+  });
+  it('plain letter: no link, button, table, image, footer or unsubscribe header; From "Ibrahim from Prime Barber"; no price, no em dash', () => {
+    vi.stubEnv('WEB_APP_NUDGE_FROM', ''); vi.stubEnv('WEB_APP_EMAIL_FROM', ''); vi.stubEnv('WEB_APP_REPLY_TO', '');
+    for (const k of ['apple-holder', 'web-holder'] as const) {
+      const m = overlapV2Email(k, { firstName: 'Sam' });
+      expect(m.html).not.toMatch(/href=|<a |<img|<table|<td|<button|<div|background|style=/i);
+      expect(m.text).not.toMatch(/https?:\/\//);
+      expect(m.headers).toBeUndefined();
+      expect(`${m.subject}\n${m.html}\n${m.text}`).not.toMatch(/[–—$]|unsubscribe|reset it|password/i);
+      expect(m.from).toBe(nudgeFrom());
+      expect(m.from).toBe('Ibrahim from Prime Barber <support@davoxa.com>');
+      expect(m.replyTo).toBe(replyToAddress());
+      expect(m.text.trimEnd().endsWith('Ibrahim from Prime Barber')).toBe(true);
+    }
+  });
+  it('escapes a hostile first name in the HTML part', () => {
+    const m = overlapV2Email('web-holder', { firstName: '<b>x</b>' });
+    expect(m.html).not.toContain('<b>');
+    expect(m.html).toContain('Hi &lt;b&gt;x&lt;/b&gt;,');
+  });
+});
+
+// ---------------- the pure "is every word of this letter true?" checks ----------------
+const factsA = (o: Partial<OverlapV2Facts> = {}): OverlapV2Facts => ({
+  kind: 'apple', appleAlsoPaysCard: true, holdsWebAddress: false, liveWebSite: false,
+  liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: true }], shops: [{ iosOtid: 'A1' }], ...o,
+});
+const factsB = (o: Partial<OverlapV2Facts> = {}): OverlapV2Facts => ({
+  kind: 'web', appleAlsoPaysCard: false, holdsWebAddress: true, liveWebSite: true,
+  liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: false, liveSite: false }], shops: [{ iosOtid: 'A1' }], ...o,
+});
+
+describe('appleHolderLetterFits (letter a: "the web plan adds nothing")', () => {
+  it('fits: an Apple account, its one live App Store purchase holds the address, the shop is tied to it, the card plan is the same or a lower tier', () => {
+    expect(appleHolderLetterFits(factsA(), 'bookings')).toBe(true);
+    expect(appleHolderLetterFits(factsA(), 'website')).toBe(true);
+    expect(appleHolderLetterFits(factsA({ liveApple: [{ otid: 'A1', tier: 'store', holdsAddress: true, liveSite: true }] }), 'store')).toBe(true);
+    expect(appleHolderLetterFits(factsA({ shops: [] }), 'bookings')).toBe(true); // no shop: no gate can lose anything
+  });
+  it('the card plan is a HIGHER tier than the App Store plan: never', () => {
+    expect(appleHolderLetterFits(factsA(), 'store')).toBe(false);
+    expect(appleHolderLetterFits(factsA({ liveApple: [{ otid: 'A1', tier: 'website', holdsAddress: true, liveSite: true }] }), 'bookings')).toBe(false);
+  });
+  it('anything else that would make a word false: never', () => {
+    expect(appleHolderLetterFits(factsA({ kind: 'mixed', appleAlsoPaysCard: false, holdsWebAddress: true }), 'bookings')).toBe(false); // a web site would go offline
+    expect(appleHolderLetterFits(factsA({ appleAlsoPaysCard: false }), 'bookings')).toBe(false);
+    expect(appleHolderLetterFits(factsA({ liveApple: [] }), 'bookings')).toBe(false); // the App Store plan ended
+    expect(appleHolderLetterFits(factsA({ liveApple: [{ otid: 'A2', tier: 'bookings', holdsAddress: false, liveSite: false }] }), 'bookings')).toBe(false); // the address holder is not the live one
+    expect(appleHolderLetterFits(factsA({ liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: true }, { otid: 'A2', tier: 'website', holdsAddress: false, liveSite: false }] }), 'website')).toBe(false); // two App Store plans
+    expect(appleHolderLetterFits(factsA({ shops: [{ iosOtid: null }] }), 'bookings')).toBe(false); // an untied shop runs on the web plan
+    expect(appleHolderLetterFits(factsA({ shops: [{ iosOtid: 'A9' }] }), 'bookings')).toBe(false);
+    expect(appleHolderLetterFits(factsA({ liveApple: [{ otid: 'A1', tier: null, holdsAddress: true, liveSite: true }] }), 'bookings')).toBe(false);
+    expect(appleHolderLetterFits(factsA(), 'gold')).toBe(false);
+    // the App Store site is not online (taken offline from the app keeps the slug with removed_at; a slug can exist before the first publish)
+    expect(appleHolderLetterFits(factsA({ liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: false }] }), 'bookings')).toBe(false);
+  });
+});
+
+describe('webHolderLetterFits (letter b: "the App Store subscription adds nothing")', () => {
+  it('fits: a web account with a web address, the shop tied to its one live App Store purchase (no address), the App Store plan the same or a lower tier', () => {
+    expect(webHolderLetterFits(factsB(), 'bookings')).toBe(true);
+    expect(webHolderLetterFits(factsB(), 'store')).toBe(true);
+    expect(webHolderLetterFits(factsB({ shops: [{ iosOtid: 'A1' }, { iosOtid: null }] }), 'bookings')).toBe(true);
+  });
+  it('the App Store plan is a HIGHER tier than the card plan: never', () => {
+    expect(webHolderLetterFits(factsB(), 'website')).toBe(false);
+    expect(webHolderLetterFits(factsB({ liveApple: [{ otid: 'A1', tier: 'store', holdsAddress: false, liveSite: false }] }), 'bookings')).toBe(false);
+  });
+  it('anything else that would make a word false: never', () => {
+    expect(webHolderLetterFits(factsB({ holdsWebAddress: false, liveWebSite: false }), 'bookings')).toBe(false); // no website runs on the web plan
+    expect(webHolderLetterFits(factsB({ liveWebSite: false }), 'bookings')).toBe(false); // the web site is offline (taken offline or removed)
+    expect(webHolderLetterFits(factsB({ kind: 'apple' }), 'bookings')).toBe(false);
+    expect(webHolderLetterFits(factsB({ liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: true }] }), 'bookings')).toBe(false); // an App Store site would go offline
+    expect(webHolderLetterFits(factsB({ liveApple: [] }), 'bookings')).toBe(false);
+    expect(webHolderLetterFits(factsB({ liveApple: [{ otid: 'A2', tier: 'bookings', holdsAddress: false, liveSite: false }] }), 'bookings')).toBe(false); // the shop's purchase is not the live one
+    expect(webHolderLetterFits(factsB({ liveApple: [{ otid: 'A1', tier: 'website', holdsAddress: false, liveSite: false }, { otid: 'A2', tier: 'website', holdsAddress: false, liveSite: false }] }), 'store')).toBe(false);
+    expect(webHolderLetterFits(factsB({ shops: [] }), 'bookings')).toBe(false);
+    expect(webHolderLetterFits(factsB({ shops: [{ iosOtid: 'A1' }, { iosOtid: 'A9' }] }), 'bookings')).toBe(false);
+    expect(webHolderLetterFits(factsB({ liveApple: [{ otid: 'A1', tier: null, holdsAddress: false, liveSite: false }] }), 'bookings')).toBe(false);
+  });
+});
+
+// ---------------- the sweep ----------------
+type Opts = {
+  holder?: boolean; live?: number; state?: 'active' | 'linked' | null; link?: boolean | 'absent' | 'throw';
+  facts?: OverlapV2Facts | 'throw' | 'absent'; ledger?: boolean; mail?: 'ok' | 'none' | 'throw'; alertErr?: boolean; row?: Partial<OverlapRow>;
+};
+function deps(o: Opts = {}) {
+  const claimed = new Set<string>();
+  const row: OverlapRow = { stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', site_slug: null, status: 'active', ...o.row };
+  const d: any = {
+    candidates: vi.fn(async () => [row].filter((r) => !claimed.has(r.stripe_subscription_id))),
+    stampChecked: vi.fn(async () => {}),
+    appStoreState: vi.fn(async () => (o.state === undefined ? 'active' : o.state)),
+    claim: vi.fn(async (id: string) => { if (claimed.has(id)) return false; claimed.add(id); return true; }),
+    release: vi.fn(async (id: string) => { claimed.delete(id); }),
+    mailCustomer: vi.fn(async () => { if (o.mail === 'throw') throw new Error('resend 500'); return o.mail !== 'none'; }),
+    mailOwner: vi.fn(async () => {}),
+    holdsAppleAddress: vi.fn(async () => !!o.holder),
+    liveApplePurchases: vi.fn(async () => o.live ?? 1),
+    alert: vi.fn(async () => { if (o.alertErr) throw new Error('alert down'); }),
+    accountFacts: vi.fn(async () => ({ email: 'sam@x.co', appleSubs: ['A1'], hasSite: true, ledgerAlerted: !!o.ledger })),
+  };
+  if (o.link !== 'absent') d.shopHasIosLink = vi.fn(async () => { if (o.link === 'throw') throw new Error('db'); return !!o.link; });
+  if (o.facts !== 'absent') d.overlapV2Facts = vi.fn(async () => { if (o.facts === 'throw') throw new Error('db'); return o.facts ?? (o.holder ? factsA() : factsB()); });
+  return d; // any: the vi.fn mocks stay reachable (d.alert.mock...); the sweep takes it as IosOverlapDeps
+}
+// Production today, plus the new switch.
+const PROD = { STRIPE_REFUND_ALERTS: '1', OVERLAP_EMAIL_BY_HOLDER: '1', GATE_ANY_SOURCE: '1', WEB_APPLE_VIEW_ONLY: '1' };
+const env = (extra: Record<string, string> = {}) => { for (const [k, v] of Object.entries({ ...PROD, ...extra })) vi.stubEnv(k, v); };
+const on = (extra: Record<string, string> = {}) => env({ OVERLAP_EMAIL_V2: '1', ...extra });
+const opts = (d: any) => d.mailCustomer.mock.calls[0]?.[1];
+const APPLE_SUBJECT = 'Prime Barber web: an Apple account also pays a card plan';
+
+/** What today (switch off) does with the same account: the reference every "no new letter" case must equal. */
+async function today(o: Opts, extra: Record<string, string> = {}) {
+  vi.unstubAllEnvs(); env(extra);
+  const d = deps(o); const r = await sweepIosOverlap(d);
+  vi.unstubAllEnvs();
+  return { d, r };
+}
+
+describe('sweep (a): an Apple account that also pays a card plan', () => {
+  it('every word true: the customer gets letter (a) once, then the owner alert says so; a second run sends nothing', async () => {
+    on(); const d = deps({ holder: true });
+    const r = await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+    expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'apple-holder' });
+    expect(d.alert).toHaveBeenCalledTimes(1);
+    const [subject, lines] = d.alert.mock.calls[0];
+    expect(subject).toBe(APPLE_SUBJECT);
+    expect(lines.join('\n')).toContain('The customer was emailed to cancel the card plan');
+    expect(lines.join('\n')).not.toContain('NOT emailed');
+    expect(r.notified).toEqual(['sub_1']); expect(r.ownerOnly).toEqual([]);
+    await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1); expect(d.alert).toHaveBeenCalledTimes(1);
+    expect(d.mailOwner).not.toHaveBeenCalled();
+  });
+  it('a lower-tier card plan also gets it (the web plan really adds nothing)', async () => {
+    on(); const d = deps({ holder: true, row: { tier: 'website' } }); await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'apple-holder' });
+  });
+
+  const noLetter: Array<[string, Opts, Record<string, string>?]> = [
+    ['the card plan is a higher tier (card Store, App Store Bookings)', { holder: true, row: { tier: 'store' } }],
+    ['the card plan is a higher tier, GATE_BEST_SOURCE on', { holder: true, row: { tier: 'store' } }, { GATE_BEST_SOURCE: '1' }],
+    ['the card plan is a higher tier (card Bookings, App Store Website)', { holder: true, facts: factsA({ liveApple: [{ otid: 'A1', tier: 'website', holdsAddress: true, liveSite: true }] }) }],
+    ['WEB_APPLE_VIEW_ONLY off (no "Manage card plan" on the web)', { holder: true }, { WEB_APPLE_VIEW_ONLY: '' }],
+    ['two live App Store purchases', { holder: true, live: 2 }],
+    ['the card plan is past_due', { holder: true, row: { status: 'past_due' } }],
+    ['the card plan is trialing', { holder: true, row: { status: 'trialing' } }],
+    ['no card plan status known', { holder: true, row: { status: undefined } }],
+    ['a mixed account (a web site would go offline)', { holder: true, facts: factsA({ kind: 'mixed', appleAlsoPaysCard: false, holdsWebAddress: true }) }],
+    ['the App Store plan holding the address has ended', { holder: true, facts: factsA({ liveApple: [{ otid: 'A2', tier: 'bookings', holdsAddress: false, liveSite: false }] }) }],
+    ['the shop is not tied to the App Store purchase', { holder: true, facts: factsA({ shops: [{ iosOtid: null }] }) }],
+    ['the App Store site is offline (taken offline from the app)', { holder: true, facts: factsA({ liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: false }] }) }],
+    ['the facts reader is not wired', { holder: true, facts: 'absent' }],
+  ];
+  for (const [name, o, extra] of noLetter) {
+    it(`${name}: no customer letter, exactly today's owner alert`, async () => {
+      const ref = await today(o, extra);
+      on(extra); const d = deps(o); const r = await sweepIosOverlap(d);
+      expect(d.mailCustomer).not.toHaveBeenCalled();
+      expect(d.alert.mock.calls).toEqual(ref.d.alert.mock.calls);
+      expect(d.alert).toHaveBeenCalledTimes(1);
+      expect(d.alert.mock.calls[0][1].join('\n')).toContain('NOT emailed');
+      expect(r).toEqual(ref.r);
+      expect(d.release).not.toHaveBeenCalled();
+    });
+  }
+  it('the facts read fails: nothing is claimed or sent, it is retried next run', async () => {
+    on(); const d = deps({ holder: true, facts: 'throw' });
+    const r = await sweepIosOverlap(d);
+    expect(r.lookupFailed).toBe(1);
+    expect(d.claim).not.toHaveBeenCalled(); expect(d.alert).not.toHaveBeenCalled(); expect(d.mailCustomer).not.toHaveBeenCalled();
+    d.overlapV2Facts = vi.fn(async () => factsA());
+    await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'apple-holder' });
+  });
+  it('the customer mail fails: the claim is released, no owner alert yet, and the next run sends both', async () => {
+    on(); const d = deps({ holder: true, mail: 'throw' });
+    const r = await sweepIosOverlap(d);
+    expect(r.mailFailed).toEqual(['sub_1']);
+    expect(d.release).toHaveBeenCalledWith('sub_1');
+    expect(d.alert).not.toHaveBeenCalled();
+    d.mailCustomer.mockImplementation(async () => true);
+    await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(2); expect(d.alert).toHaveBeenCalledTimes(1);
+  });
+  it('the owner alert fails after the letter went: the claim stays (the customer is never emailed twice)', async () => {
+    on(); const d = deps({ holder: true, alertErr: true });
+    const r = await sweepIosOverlap(d);
+    expect(r.notified).toEqual(['sub_1']); expect(r.mailFailed).toEqual([]);
+    expect(d.release).not.toHaveBeenCalled();
+    await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+  });
+  it('no email address: nothing reached the customer, so exactly today\'s alert (and its retry when it fails)', async () => {
+    const ref = await today({ holder: true });
+    on(); const d = deps({ holder: true, mail: 'none' });
+    const r = await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+    expect(d.alert.mock.calls).toEqual(ref.d.alert.mock.calls);
+    expect(r.ownerOnly).toEqual(['sub_1']);
+    const e = deps({ holder: true, mail: 'none', alertErr: true });
+    const r2 = await sweepIosOverlap(e);
+    expect(e.release).toHaveBeenCalledWith('sub_1'); expect(r2.mailFailed).toEqual(['sub_1']);
+  });
+  it('switch off: the letter facts are never read, no customer letter, today\'s alert', async () => {
+    env(); const d = deps({ holder: true });
+    await sweepIosOverlap(d);
+    expect(d.overlapV2Facts).not.toHaveBeenCalled(); expect(d.mailCustomer).not.toHaveBeenCalled();
+    expect(d.alert).toHaveBeenCalledTimes(1);
+  });
+  it('STRIPE_REFUND_ALERTS off: the Apple-holder check never runs, so neither does the new letter (today\'s path)', async () => {
+    on({ STRIPE_REFUND_ALERTS: '' }); const d = deps({ holder: true, link: true });
+    await sweepIosOverlap(d);
+    expect(d.overlapV2Facts).not.toHaveBeenCalled();
+    expect(opts(d)).toEqual({ byHolder: false });
+  });
+});
+
+describe('sweep (b): a web account whose shop is tied to an App Store purchase', () => {
+  it('every word true: letter (b) instead of the old "cancel your web plan" letter, then the owner alert', async () => {
+    on(); const d = deps({ link: true });
+    const r = await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+    expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'web-holder' });
+    expect(r.notified).toEqual(['sub_1']);
+    expect(d.mailOwner).toHaveBeenCalledTimes(1);
+    expect(d.mailOwner.mock.calls[0][2]).toBe('The customer was emailed; nothing was cancelled or refunded.');
+    expect(d.shopHasIosLink).toHaveBeenCalledTimes(1); // read once, shared with the old wording check
+    await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+  });
+  it('the App Store plan is a lower tier: letter (b)', async () => {
+    on(); const d = deps({ link: true, row: { tier: 'store' } }); await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'web-holder' });
+  });
+
+  const noLetter: Array<[string, Opts, Record<string, string>?]> = [
+    ['the App Store plan is a higher tier (App Store Bookings, card Website)', { link: true, row: { tier: 'website' } }],
+    ['the App Store plan is a higher tier, GATE_BEST_SOURCE on', { link: true, row: { tier: 'website' } }, { GATE_BEST_SOURCE: '1' }],
+    ['the App Store plan is a higher tier (App Store Store, card Bookings)', { link: true, facts: factsB({ liveApple: [{ otid: 'A1', tier: 'store', holdsAddress: false, liveSite: false }] }) }],
+    ['the card plan is past_due', { link: true, row: { status: 'past_due' } }],
+    ['no web site', { link: true, facts: factsB({ holdsWebAddress: false, liveWebSite: false }) }],
+    ['the web site is offline', { link: true, facts: factsB({ liveWebSite: false }) }],
+    ['the tied App Store purchase holds an address', { link: true, facts: factsB({ liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: true }] }) }],
+    ['the tied purchase ended and another one is live', { link: true, facts: factsB({ liveApple: [{ otid: 'A2', tier: 'bookings', holdsAddress: false, liveSite: false }] }) }],
+    ['the facts reader is not wired', { link: true, facts: 'absent' }],
+  ];
+  for (const [name, o, extra] of noLetter) {
+    it(`${name}: NO customer letter (never the old one), the owner alert says so`, async () => {
+      on(extra); const d = deps(o); const r = await sweepIosOverlap(d);
+      expect(d.mailCustomer).not.toHaveBeenCalled();
+      expect(r.ownerOnly).toEqual(['sub_1']); expect(r.notified).toEqual([]);
+      expect(d.mailOwner).toHaveBeenCalledTimes(1);
+      expect(d.mailOwner.mock.calls[0][2]).toMatch(/NOT emailed/);
+      expect(d.release).not.toHaveBeenCalled();
+    });
+  }
+  it('no letter and the blocked-purchase ledger already alerted: the owner alert still goes (nobody else told the customer)', async () => {
+    on(); const d = deps({ link: true, ledger: true, row: { tier: 'website' } }); await sweepIosOverlap(d);
+    expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.mailOwner).toHaveBeenCalledTimes(1);
+  });
+  it('letter (b) sent and the ledger already alerted: no second owner alert (today\'s rule)', async () => {
+    on(); const d = deps({ link: true, ledger: true }); await sweepIosOverlap(d);
+    expect(d.mailCustomer).toHaveBeenCalledTimes(1); expect(d.mailOwner).not.toHaveBeenCalled();
+  });
+  it('the facts read fails: the claim is released, nothing is sent, retried next run', async () => {
+    on(); const d = deps({ link: true, facts: 'throw' });
+    const r = await sweepIosOverlap(d);
+    expect(r.lookupFailed).toBe(1);
+    expect(d.release).toHaveBeenCalledWith('sub_1');
+    expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.mailOwner).not.toHaveBeenCalled();
+    d.overlapV2Facts = vi.fn(async () => factsB());
+    await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'web-holder' });
+  });
+  it('GATE_ANY_SOURCE off: today\'s old letter (cancelling the App Store plan would close the shop), facts never read', async () => {
+    on({ GATE_ANY_SOURCE: '' }); const d = deps({ link: true }); await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: false });
+    expect(d.overlapV2Facts).not.toHaveBeenCalled();
+  });
+  it('the shop is not tied: today\'s "cancel the app subscription" letter (byHolder), facts never read', async () => {
+    on(); const d = deps({ link: false }); await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: true });
+    expect(d.overlapV2Facts).not.toHaveBeenCalled();
+  });
+  it('the link read fails, or the link reader is not wired: today\'s old letter', async () => {
+    on(); const a = deps({ link: 'throw' }); await sweepIosOverlap(a);
+    expect(opts(a)).toEqual({ byHolder: false }); expect(a.overlapV2Facts).not.toHaveBeenCalled();
+    const b = deps({ link: 'absent' }); await sweepIosOverlap(b);
+    expect(opts(b)).toEqual({ byHolder: false }); expect(b.overlapV2Facts).not.toHaveBeenCalled();
+  });
+  it('OVERLAP_EMAIL_BY_HOLDER off: the link is still read once for letter (b)', async () => {
+    on({ OVERLAP_EMAIL_BY_HOLDER: '' }); const d = deps({ link: true }); await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: false, overlapV2: 'web-holder' });
+    expect(d.shopHasIosLink).toHaveBeenCalledTimes(1);
+  });
+  it('the App Store plan has lapsed (linked state): no customer letter at all, as today', async () => {
+    on(); const d = deps({ link: true, state: 'linked' }); await sweepIosOverlap(d);
+    expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.overlapV2Facts).not.toHaveBeenCalled();
+  });
+  it('switch off: exactly { byHolder: false } for a tied shop, facts never read, link read once', async () => {
+    env(); const d = deps({ link: true }); await sweepIosOverlap(d);
+    expect(opts(d)).toEqual({ byHolder: false });
+    expect(d.overlapV2Facts).not.toHaveBeenCalled();
+    expect(d.shopHasIosLink).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------- over the wire: a tiny PostgREST fake, Resend captured ----------------
+type Row = Record<string, any>;
+function fakeWorld(tables: Record<string, Row[]>, users: Record<string, Row>) {
+  const outbox: any[] = []; const calls: string[] = [];
+  const match = (row: Row, k: string, v: string): boolean => {
+    if (v === 'not.is.null') return row[k] != null;
+    if (v === 'is.null') return row[k] == null;
+    if (v.startsWith('eq.')) return String(row[k]) === v.slice(3);
+    if (v.startsWith('in.(')) return v.slice(4, -1).split(',').includes(String(row[k]));
+    if (v.startsWith('not.like.')) return !String(row[k] ?? '').startsWith(v.slice(9).replace(/\*$/, ''));
+    throw new Error(`fake PostgREST: unknown filter ${k}=${v}`);
+  };
+  const query = (table: string, qs: URLSearchParams) => (tables[table] ?? []).filter((r) => [...qs.entries()].every(([k, v]) => ['select', 'order', 'limit'].includes(k) || match(r, k, v)));
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init: any = {}) => {
+    const url = new URL(input); calls.push(`${init.method ?? 'GET'} ${decodeURIComponent(url.pathname + url.search)}`);
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+    if (url.hostname === 'api.resend.com') { outbox.push(JSON.parse(init.body)); return json({ id: `m${outbox.length}` }); }
+    if (url.pathname.startsWith('/auth/v1/admin/users/')) { const u = users[decodeURIComponent(url.pathname.split('/').pop()!)]; return u ? json(u) : json({}, 404); }
+    if (url.hostname === 'api.stripe.com') return json({ email: null });
+    const m = /^\/rest\/v1\/(\w+)$/.exec(url.pathname);
+    if (!m) throw new Error(`unexpected fetch ${input}`);
+    const rows = query(m[1], url.searchParams);
+    if ((init.method ?? 'GET') === 'PATCH') { const body = JSON.parse(init.body); for (const r of rows) Object.assign(r, body); return json(rows); }
+    return json(rows);
+  }));
+  return { outbox, calls };
+}
+const FUT = new Date(Date.now() + 30 * 86_400_000).toISOString();
+const purchase = (o: Row = {}): Row => ({ original_transaction_id: 'A1', user_id: 'u1', product_id: 'com.ibrahim1774.aibarber.bookings.monthly', environment: 'Production', expires_at: FUT, revoked_at: null, taken_down_at: null, site_slug: null, published_at: null, removed_at: null, last_notification: null, ...o });
+const entitlement = (o: Row = {}): Row => ({ stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', billing_interval: 'month', site_slug: null, status: 'active', environment: 'live', ios_overlap_notified_at: null, ios_overlap_checked_at: null, created_at: '2026-11-01T00:00:00Z', ...o });
+const wire = () => { for (const [k, v] of Object.entries({ SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_ROLE_KEY: 'k', STRIPE_WEBAPP_SECRET_KEY: 'sk_live_x', RESEND_API_KEY: 'rk', WEB_APP_ALERT_EMAIL: 'owner@example.com', WEB_APP_EMAIL_FROM: '', WEB_APP_NUDGE_FROM: '', WEB_APP_REPLY_TO: '' })) vi.stubEnv(k, v); };
+const USERS = { u1: { email: 'sam@example.com', user_metadata: { first_name: 'Sam' } } };
+const appleWorld = (extra: Row[] = []) => ({ ios_purchases: [purchase({ site_slug: 'sams-cuts', published_at: '2026-11-02T00:00:00Z' }), ...extra], ab_shops: [{ owner_id: 'u1', ios_otid: 'A1' }], web_app_sites: [], web_app_entitlements: [entitlement()], blocked_purchases: [] });
+const webWorld = (extra: Row[] = []) => ({ ios_purchases: [purchase(), ...extra], ab_shops: [{ owner_id: 'u1', ios_otid: 'A1' }], web_app_sites: [{ slug: 'sams-cuts', user_id: 'u1', environment: 'live', published_at: '2026-11-02T00:00:00Z', removed_at: null, taken_down_at: null }], web_app_entitlements: [entitlement()], blocked_purchases: [] });
+const customerMails = (outbox: any[]) => outbox.filter((m) => m.to[0] !== 'owner@example.com');
+
+describe('liveIosOverlapDeps over the wire', () => {
+  it('overlapV2Facts: kind, web address, the live App Store purchases (own and the shop\'s), shops; a Sandbox row never counts on live', async () => {
+    wire();
+    const { calls } = fakeWorld({
+      ios_purchases: [purchase({ site_slug: 'sams-cuts', published_at: '2026-11-02T00:00:00Z' }), purchase({ original_transaction_id: 'S1', environment: 'Sandbox', product_id: 'com.ibrahim1774.aibarber.store.monthly' }), purchase({ original_transaction_id: 'T1', user_id: null, product_id: 'com.ibrahim1774.aibarber.store.yearly' })],
+      ab_shops: [{ owner_id: 'u1', ios_otid: 'T1' }],
+      web_app_sites: [], web_app_entitlements: [entitlement()],
+    }, USERS);
+    const f = await liveIosOverlapDeps('live').overlapV2Facts!('u1');
+    expect(f).toEqual({
+      kind: 'apple', appleAlsoPaysCard: true, holdsWebAddress: false, liveWebSite: false,
+      liveApple: [{ otid: 'A1', tier: 'bookings', holdsAddress: true, liveSite: true }, { otid: 'T1', tier: 'store', holdsAddress: false, liveSite: false }],
+      shops: [{ iosOtid: 'T1' }],
+    });
+    expect(calls.some((c) => c.includes('web_app_sites?') && c.includes('environment=eq.live'))).toBe(true);
+    // A Sandbox deployment (test mode) counts Sandbox rows too, as every other overlap reader does.
+    const t = await liveIosOverlapDeps('test').overlapV2Facts!('u1');
+    expect(t.liveApple.map((p) => p.otid)).toEqual(['A1', 'S1', 'T1']);
+  });
+
+  it('mailCustomer with a letter sends exactly that letter to the contact address', async () => {
+    wire(); const { outbox } = fakeWorld({}, USERS);
+    expect(await liveIosOverlapDeps('live').mailCustomer({ stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', site_slug: null }, { byHolder: false, overlapV2: 'web-holder' })).toBe(true);
+    const m = overlapV2Email('web-holder', { firstName: 'Sam' });
+    expect(outbox).toEqual([{ from: m.from, to: ['sam@example.com'], subject: m.subject, html: m.html, text: m.text, reply_to: m.replyTo }]);
+  });
+
+  it('switch OFF, an Apple account that pays a card plan: the outbox is today\'s (owner alert only); switch ON: letter (a) plus the alert', async () => {
+    wire(); env();
+    const off = fakeWorld(appleWorld(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(customerMails(off.outbox)).toEqual([]);
+    expect(off.outbox).toHaveLength(1);
+    expect(off.outbox[0].subject).toBe(APPLE_SUBJECT);
+    expect(off.outbox[0].text).toContain('The customer was NOT emailed');
+    expect(off.calls.some((c) => c.includes('ab_shops?owner_id=eq.u1&select=ios_otid&limit=20'))).toBe(false); // nothing new is read
+
+    vi.stubEnv('OVERLAP_EMAIL_V2', '1');
+    const on1 = fakeWorld(appleWorld(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const a = overlapV2Email('apple-holder', { firstName: 'Sam' });
+    expect(customerMails(on1.outbox)).toEqual([{ from: a.from, to: ['sam@example.com'], subject: a.subject, html: a.html, text: a.text, reply_to: a.replyTo }]);
+    expect(on1.outbox.filter((m) => m.to[0] === 'owner@example.com').map((m) => m.subject)).toEqual([APPLE_SUBJECT]);
+  });
+
+  it('switch ON, an Apple account whose card plan is a higher tier: no customer letter, the outbox equals today\'s', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    const w = appleWorld(); w.web_app_entitlements = [entitlement({ tier: 'store' })];
+    const { outbox } = fakeWorld(w, USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    vi.stubEnv('OVERLAP_EMAIL_V2', '');
+    const w0 = appleWorld(); w0.web_app_entitlements = [entitlement({ tier: 'store' })];
+    const ref = fakeWorld(w0, USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(outbox).toEqual(ref.outbox);
+    expect(customerMails(outbox)).toEqual([]);
+  });
+
+  it('a Sandbox App Store purchase never changes the live decision (letter a still goes)', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    const { outbox } = fakeWorld(appleWorld([purchase({ original_transaction_id: 'S1', environment: 'Sandbox', product_id: 'com.ibrahim1774.aibarber.hosting.monthly' })]), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(customerMails(outbox).map((m) => m.subject)).toEqual(['You are paying for Prime Barber twice']);
+  });
+
+  it('switch ON, the Apple account took its site offline in the app (removed_at, slug kept), or never published: no customer letter', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    for (const over of [{ removed_at: '2026-11-20T00:00:00Z' }, { published_at: null }]) {
+      const w = appleWorld(); Object.assign(w.ios_purchases[0], over);
+      const { outbox } = fakeWorld(w, USERS);
+      await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(customerMails(outbox), JSON.stringify(over)).toEqual([]);
+      expect(outbox.map((m) => m.subject)).toEqual([APPLE_SUBJECT]);
+    }
+  });
+
+  it('switch ON, the web account\'s site is offline (taken down or removed): no customer letter, the owner is told', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    for (const over of [{ taken_down_at: '2026-11-20T00:00:00Z' }, { removed_at: '2026-11-20T00:00:00Z' }]) {
+      const w = webWorld(); Object.assign(w.web_app_sites[0], over);
+      const { outbox } = fakeWorld(w, USERS);
+      await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(customerMails(outbox), JSON.stringify(over)).toEqual([]);
+      expect(outbox).toHaveLength(1);
+      expect(outbox[0].text).toContain('NOT emailed');
+    }
+  });
+
+  it('switch OFF, a web account whose shop is tied: today\'s old letter, byte for byte; switch ON: letter (b) instead', async () => {
+    wire(); env();
+    const off = fakeWorld(webWorld(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const old = iosOverlapEmail({ email: 'sam@example.com', firstName: 'Sam', siteUrl: null, tier: 'bookings' });
+    expect(customerMails(off.outbox)).toEqual([{ from: 'Prime Barber <support@davoxa.com>', to: ['sam@example.com'], subject: old.subject, html: old.html, text: old.text }]);
+
+    vi.stubEnv('OVERLAP_EMAIL_V2', '1');
+    const on1 = fakeWorld(webWorld(), USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const b = overlapV2Email('web-holder', { firstName: 'Sam' });
+    expect(customerMails(on1.outbox)).toEqual([{ from: b.from, to: ['sam@example.com'], subject: b.subject, html: b.html, text: b.text, reply_to: b.replyTo }]);
+  });
+
+  it('switch ON, a web account whose tied App Store plan is a higher tier: no customer letter at all, the owner is told', async () => {
+    wire(); env({ OVERLAP_EMAIL_V2: '1' });
+    const w = webWorld(); w.web_app_entitlements = [entitlement({ tier: 'website' })];
+    const { outbox } = fakeWorld(w, USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(customerMails(outbox)).toEqual([]);
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0].text).toContain('NOT emailed');
+  });
+
+  it('switch OFF, a web account whose shop is NOT tied: today\'s "cancel the app subscription" letter, unchanged', async () => {
+    wire(); env();
+    const w = webWorld(); w.ab_shops = [{ owner_id: 'u1', ios_otid: null }];
+    const off = fakeWorld(w, USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const w2 = webWorld(); w2.ab_shops = [{ owner_id: 'u1', ios_otid: null }];
+    vi.stubEnv('OVERLAP_EMAIL_V2', '1');
+    const on1 = fakeWorld(w2, USERS);
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(customerMails(off.outbox)).toHaveLength(1);
+    expect(customerMails(off.outbox)[0].subject).toBe('You now pay for Prime Barber twice');
+    expect(customerMails(off.outbox)[0].text).toContain('So that you are not charged twice, cancel the app subscription');
+    expect(on1.outbox).toEqual(off.outbox);
+  });
+});
