@@ -1,4 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
+import {
+  NOT_AUTHORIZED,
+  clientOnboardAdminOn,
+  mayOnboardSite,
+  onboardCaller,
+  type OnboardCaller,
+} from '../lib/clientSiteOnboardAuth.js';
 
 /*
  * Onboard a Client Site from the browser (/onboard page) — server-side port
@@ -14,8 +21,8 @@ import { createClient } from '@supabase/supabase-js';
  * `client-sites` bucket, provisions the login, and upserts the client_sites
  * row.
  *
- * SECURITY MODEL — the page is deliberately unauthenticated (operator
- * convenience, like /admin-generate), and auth is SHARED with the main
+ * SECURITY MODEL — the page is unauthenticated with the switch off (operator
+ * convenience, like /admin-generate; rule 4 closes it), and auth is SHARED with the main
  * product's paying customers, so this endpoint must never be usable to take
  * over an account or an existing site. Rules:
  *   1. A site that is already onboarded (row with an owner) can only be
@@ -26,6 +33,12 @@ import { createClient } from '@supabase/supabase-js';
  *      account (no password resets of arbitrary customers).
  *   3. The login is provisioned AFTER the file import succeeds, so a failed
  *      run never strands a half-created account that blocks retries.
+ *   4. H70: with CLIENT_ONBOARD_ADMIN=1 the route is no longer open. The
+ *      caller sends their Supabase access token (Authorization: Bearer). A new
+ *      onboard needs the admin (lib/admin/auth.ts checkAdmin, as /admin); a
+ *      re-sync needs the site's owner or the admin. No token: 401. Anyone
+ *      else: 403. Both before any Vercel lookup, account lookup or write.
+ *      Rules 1-3 still apply on top. Switch off: unchanged (open).
  *
  * Env: SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL (falls back to
  * VITE_SUPABASE_URL), VERCEL_CLIENT_SITES_TOKEN.
@@ -106,6 +119,35 @@ export default async function handler(req: any, res: any) {
       return res.status(500).json({ ok: false, error: 'Server missing Vercel token' });
     }
 
+    const sb = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+
+    // ── 0. H70: who is calling (CLIENT_ONBOARD_ADMIN=1 only) ──────────────
+    // Before anything else, so an unsigned caller learns nothing (no site or
+    // email probe) and nothing is fetched or written for them. Switch off:
+    // the header is never read and the route stays open, as before.
+    const adminGate = clientOnboardAdminOn();
+    let caller: OnboardCaller | null = null;
+    if (adminGate) {
+      const who = await onboardCaller(req.headers?.authorization, async (token) => {
+        const { data, error } = await sb.auth.getUser(token);
+        if (error || !data?.user) return null;
+        return { id: data.user.id, email: data.user.email ?? null };
+      });
+      if (who.refusal) return res.status(who.refusal.status).json(who.refusal.body);
+      caller = who.caller;
+      // A non-admin can only ever re-sync a site they own: someone who owns
+      // none is refused here, before any Vercel lookup.
+      if (!caller.admin) {
+        const { data: own, error: ownErr } = await sb
+          .from('client_sites')
+          .select('slug')
+          .eq('owner', caller.userId)
+          .limit(1);
+        if (ownErr) throw new Error(`client_sites owner lookup failed: ${ownErr.message}`);
+        if (!own?.length) return res.status(NOT_AUTHORIZED.status).json(NOT_AUTHORIZED.body);
+      }
+    }
+
     const { site, email, password } = req.body || {};
     if (!site || typeof site !== 'string') {
       return res.status(400).json({ ok: false, error: 'Missing the Vercel site URL or project name' });
@@ -174,8 +216,6 @@ export default async function handler(req: any, res: any) {
       }
     } catch { /* non-fatal */ }
 
-    const sb = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-
     // ── 2. Enforce the security rules BEFORE any slow/mutating work ───────
     const { data: existingRows, error: rowReadErr } = await sb
       .from('client_sites')
@@ -184,6 +224,13 @@ export default async function handler(req: any, res: any) {
       .limit(1);
     if (rowReadErr) throw new Error(`client_sites lookup failed: ${rowReadErr.message}`);
     const existing = existingRows?.[0] || null;
+
+    // H70: a new onboard (no owner yet) is the admin's only; a re-sync is the
+    // owner's or the admin's. Checked on the token's user id, never on the
+    // submitted email. Rules 1-2 below still apply on top.
+    if (caller && !mayOnboardSite(caller, existing?.owner)) {
+      return res.status(NOT_AUTHORIZED.status).json(NOT_AUTHORIZED.body);
+    }
 
     // Look up the submitted email once; used by both branches.
     let existingUser: any = null;
@@ -284,6 +331,11 @@ export default async function handler(req: any, res: any) {
     if (resync) {
       ownerId = existing.owner;
     } else {
+      // H70: with the switch on, a confirmed login is only ever made for the
+      // admin's request (the check above already sends everyone else away).
+      if (adminGate && !caller?.admin) {
+        return res.status(NOT_AUTHORIZED.status).json(NOT_AUTHORIZED.body);
+      }
       const { data: created, error: createErr } = await sb.auth.admin.createUser({
         email: clientEmail,
         password,

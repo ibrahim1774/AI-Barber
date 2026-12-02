@@ -120,7 +120,8 @@ export function isClientEditPath(pathname?: string): boolean {
 // `/onboard` — operator page that sets up a Client Site portal from the
 // browser: pulls the live Vercel files + creates the client login via
 // /api/client-site-onboard. Open like /admin-generate; the API guards
-// shared-auth accounts server-side.
+// shared-auth accounts server-side, and with CLIENT_ONBOARD_ADMIN=1 it needs
+// the admin's sign-in (sign in at /admin first; H70).
 export const ONBOARD_PATH = '/onboard';
 export function isOnboardPath(pathname?: string): boolean {
   const p = pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/');
