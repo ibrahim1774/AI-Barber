@@ -113,6 +113,14 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   return { may: true };
 }
 
+/** GUARD_CARD_FIRST (b): the whole Stripe step is capped (stripeCall has no timeout of its own); past it, it throws like a Stripe error. */
+export const CARD_CHECK_TIMEOUT_MS = 8_000;
+function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms); })])
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+
 /** GUARD_CARD_FIRST (b): a web row in the purchase's Stripe mode, then Stripe. False (nothing asked) in another mode or with no web row. */
 async function paidButUnrecorded(uid: string, env: KindEnv, deps: MayTakeDeps): Promise<boolean> {
   if (!deps.stripeMode || !deps.webSignal || !deps.paidCardPlan) return false;
@@ -125,7 +133,8 @@ async function paidButUnrecorded(uid: string, env: KindEnv, deps: MayTakeDeps): 
     console.error('[one-site] card-first: web rows unreadable, counted as none (no Stripe call):', e?.status ?? e?.message ?? e);
     return false;
   }
-  return signal ? deps.paidCardPlan(uid, mode) : false; // a throw here: checkTie answers unavailable ('1') / allow ('alert')
+  // A throw here (Stripe down, or slower than the cap): checkTie answers unavailable ('1') / allow ('alert').
+  return signal ? within(deps.paidCardPlan(uid, mode), CARD_CHECK_TIMEOUT_MS, 'card-first Stripe check') : false;
 }
 
 /** GUARD_CARD_FIRST (a), ONE_SITE_GUARD=1: an already-linked purchase on a web account with a live card plan (local rows only). */

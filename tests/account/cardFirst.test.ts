@@ -3,7 +3,7 @@
 //  (b) a card plan paid but not recorded yet (the web webhook has not landed): Stripe is asked, only for an account with a web row.
 // Switch off: the decision and every read are exactly today's. The flows (plan check, shop setup) run the REAL checkTie + mayTakePurchase over fakes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { checkTie, mayTakePurchase, type MayTakeDeps, type MayTakeOptions, type TieCheck } from '../../lib/account/mayTake.js';
+import { CARD_CHECK_TIMEOUT_MS, checkTie, mayTakePurchase, type MayTakeDeps, type MayTakeOptions, type TieCheck } from '../../lib/account/mayTake.js';
 import { guardMode, type AddressRow, type GuardMode } from '../../lib/account/sites.js';
 import { cardFirstOn } from '../../lib/account/cardFirst.js';
 import type { ApplePurchaseFact, EntitlementFact, StripeMode, WebSiteFact } from '../../lib/account/kind.js';
@@ -156,6 +156,19 @@ describe('(b) a card plan paid but not recorded yet', () => {
   });
   it('a web row and Stripe cannot be asked: the error propagates (checkTie: 503 at 1, allow at alert)', async () => {
     await expect(mayTakePurchase(UID, 'NEW', world({ signal: true, paid: new Error('stripe down') }).deps, ON_1)).rejects.toThrow('stripe down');
+  });
+  it('a Stripe check slower than the cap throws like a Stripe error (no request hangs): 503 at 1, allow at alert', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const [mode, want] of [['enforce', { action: 'unavailable' }], ['alert', { action: 'allow' }]] as const) {
+        const w = world({ signal: true });
+        w.deps.paidCardPlan = vi.fn(() => new Promise<boolean>(() => {})); // Stripe never answers
+        const p = checkTie(UID, 'NEW', 'shop/plan', { mode: () => mode, mayTake: (u, o, m) => mayTakePurchase(u, o, w.deps, { cardFirst: true, guard: m }), report: async () => {} });
+        await vi.advanceTimersByTimeAsync(CARD_CHECK_TIMEOUT_MS + 10);
+        expect(await p).toEqual(want);
+      }
+    } finally { vi.useRealTimers(); vi.restoreAllMocks(); }
   });
   it('a former card payer (web row, nothing live at Stripe) is allowed', async () => {
     expect(await mayTakePurchase(UID, 'NEW', world({ ents: { live: [ended] }, signal: true, paid: false }).deps, ON_1)).toEqual({ may: true });
