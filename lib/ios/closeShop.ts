@@ -36,7 +36,8 @@ import type { OrderRow } from '../store/types.js';
 export const CLOSE_CAP = 40;
 /**
  * DELETE_CLOSURE_V2=1 (batch H109): a card-paid order marked Ready for pickup is refunded, cancelled and its customer told (H111); a booking
- * hold whose Checkout was already paid waits for its webhook instead of being cancelled as unpaid (H112). Read per call.
+ * hold whose Checkout was already paid waits for its webhook instead of being cancelled as unpaid (H112); a closure that ends with customers
+ * still owed money or rows left as they were tells the operator (H110, ClosureDeps.reportOwed). Read per call.
  * Off: every lane behaves exactly as before.
  */
 export const deleteClosureV2On = (): boolean => process.env.DELETE_CLOSURE_V2 === '1';
@@ -130,6 +131,8 @@ export interface ClosureDeps {
   pauseShop?(shopId: string): Promise<void>;
   /** Records when this closure first started (the window for re-checking earlier cancellations). */
   env?: Pick<LaneEnv, 'firstSeen'>;
+  /** DELETE_CLOSURE_V2 only (H110): told once a closure ends ok with needsRefund or notCancelled non-empty. A failure is logged and ignored. */
+  reportOwed?(shopId: string, result: ClosureOk): Promise<unknown>;
 }
 
 export async function closeShopForDeletion(userId: string, deps: ClosureDeps, opts: { cap?: number } = {}): Promise<ClosureResult> {
@@ -210,7 +213,12 @@ export async function closeShopForDeletion(userId: string, deps: ClosureDeps, op
   }
   if (out.needsRefund.length) console.warn(`[ios/delete-account] needs refund: ${out.needsRefund.join(',')}`);
   if (out.notCancelled.length) console.warn(`[ios/delete-account] not cancelled: ${out.notCancelled.join(',')}`);
-  return failure ? { ok: false, reason: failure, ...out } : { ok: true, ...out };
+  if (failure) return { ok: false, reason: failure, ...out };
+  const done: ClosureOk = { ok: true, ...out };
+  if (deleteClosureV2On() && deps.reportOwed && (out.needsRefund.length || out.notCancelled.length)) {
+    try { await deps.reportOwed(shopId, done); } catch (e: any) { console.error('[ios/delete-account] owed alert failed (ignored):', e?.message || e); }
+  }
+  return done;
 }
 
 // ---------------------------------------------------------------------------
@@ -592,6 +600,7 @@ export function liveCloseShop(): (userId: string) => Promise<ClosureResult> {
       shopIdFor: async () => shopId,
       pauseShop: (id) => pauseShopLive(db, id),
       lanes: (id, uid) => [bookingLane(flow, id, bq, env), orderLane(store, uid, id, oq, env)],
+      reportOwed: async (id, r) => (await import('./closureAlert.js')).alertClosureOwed(userId, id, r),
     });
   };
 }
