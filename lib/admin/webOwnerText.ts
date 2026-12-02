@@ -8,6 +8,8 @@
 // Review round 3: only that answer, marked `code: 'email-unproven'` (never set with the switch off). Every other answer
 // prints exactly as at b2692669, which ignored `detail` on an ok answer: an unconfirmed account's answer has carried a
 // detail since before this item, and it keeps the sign-in line.
+// Review round 4: the web-owner lookup (getWebOwner) marks its answer the same way, with the same detail, so a lookup
+// shows the same reason as set-web-owner (switch on only).
 import type { WebOwnerView } from '../siteOwners.js';
 
 export function webOwnerText(r: Pick<WebOwnerView, 'slug' | 'owner' | 'detail' | 'code'>, opts: { since?: boolean } = {}): string {

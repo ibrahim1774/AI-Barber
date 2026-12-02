@@ -18,7 +18,7 @@
 // on, a new site such an account pays for at a web checkout is still its own (recordCheckoutOwner).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { slugify } from './publishSite.js';
-import { checkoutSessionProvesPayer, emailCountsForClaim, emailProofMissing, emailProvenOf } from './emailProof.js';
+import { checkoutSessionProvesPayer, emailCountsForClaim, emailProofForClaimOn, emailProofMissing, emailProvenOf } from './emailProof.js';
 
 export type OwnerSource = 'checkout' | 'admin' | 'backfill';
 
@@ -296,24 +296,45 @@ export interface WebOwnerView {
    * H27 review round 3: set only on set-web-owner's ok answer when the email is stored to be claimed because the
    * account has not proven its email (EMAIL_PROOF_FOR_CLAIM=1, so never with the switch off). Only then do the CLI and
    * the admin page show `detail` (lib/admin/webOwnerText.ts); every other answer prints as at b2692669.
+   * Review round 4: the web-owner lookup sets it too, with the same detail, when the row waits for an email whose account
+   * has not proven it (switch on only; off, the lookup reads no account).
    */
   code?: 'email-unproven';
   slug?: string;
   owner?: { userId: string | null; email: string | null; claimEmail: string | null; source: OwnerSource; since: string | null } | null;
 }
 
-export async function getWebOwner(slug: unknown, deps: WebOwnerAdminDeps): Promise<WebOwnerView> {
-  const s = slugify(String(slug ?? ''));
-  if (!s) return { ok: false, error: 'bad-request', detail: 'slug required' };
+/** The reason shown when the email waits because its account has not proven it (set-web-owner and the lookup). */
+const EMAIL_UNPROVEN_DETAIL = 'that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)';
+
+/** The owner row as the admin sees it: getWebOwner as at b2692669. */
+async function webOwnerView(s: string, deps: WebOwnerAdminDeps): Promise<{ view: WebOwnerView; row: SiteOwnerRow | null }> {
   const row = await deps.store.get(s);
-  if (!row) return { ok: true, slug: s, owner: null };
-  return {
+  if (!row) return { view: { ok: true, slug: s, owner: null }, row };
+  const view: WebOwnerView = {
     ok: true, slug: s,
     owner: {
       userId: row.user_id, email: row.user_id ? await deps.emailOf(row.user_id) : null, claimEmail: row.claim_email,
       source: row.source, since: row.claimed_at ?? row.created_at ?? null,
     },
   };
+  return { view, row };
+}
+
+export async function getWebOwner(slug: unknown, deps: WebOwnerAdminDeps): Promise<WebOwnerView> {
+  const s = slugify(String(slug ?? ''));
+  if (!s) return { ok: false, error: 'bad-request', detail: 'slug required' };
+  const { view, row } = await webOwnerView(s, deps);
+  // H27 review round 4: a row waiting for an email whose account was made without proof of it is never claimed by a
+  // sign-in, so say why, as set-web-owner does. Switch off: no account is read and the answer is as at b2692669.
+  if (!row || row.user_id || !row.claim_email || !emailProofForClaimOn()) return view;
+  try {
+    if (emailProofMissing(await deps.userByEmail(row.claim_email))) return { ...view, code: 'email-unproven', detail: EMAIL_UNPROVEN_DETAIL };
+  } catch (err: any) {
+    // The reason is a hint: a failed account read leaves the lookup's plain answer (the row's facts are still right).
+    console.warn(`[SiteOwners] ${s}: web-owner lookup could not read the account behind the claim email (plain answer):`, err?.message || err);
+  }
+  return view;
 }
 
 /**
@@ -343,8 +364,8 @@ export async function setWebOwner(slug: unknown, email: unknown, deps: WebOwnerA
     .catch((err: any) => console.warn('[SiteOwners] audit write failed (ignored):', err?.message || err));
   const unproven = !user && emailProofMissing(found);
   console.log(`[SiteOwners] ${s}: owner set by ${by || 'admin'} (${user ? 'existing account' : unproven ? 'account without proof of its email: email to claim' : found ? 'unconfirmed account: email to claim' : 'email to claim'})`);
-  const view = await getWebOwner(s, deps);
-  if (unproven) return { ...view, code: 'email-unproven', detail: 'that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)' };
+  const { view } = await webOwnerView(s, deps); // not getWebOwner: `found` is already known (one account read)
+  if (unproven) return { ...view, code: 'email-unproven', detail: EMAIL_UNPROVEN_DETAIL };
   return found && !user ? { ...view, detail: 'that account has not confirmed its email: it owns the site once it signs in with the email confirmed' } : view;
 }
 

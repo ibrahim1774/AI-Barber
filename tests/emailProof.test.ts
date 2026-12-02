@@ -426,6 +426,75 @@ describe('admin actions by email', () => {
     expect(webOwnerText({ slug: 'mine', owner: { ...owner, userId: A, email: EMAIL, claimEmail: null }, detail: 'anything' })).toBe(`mine: owned by ${EMAIL} (admin).`);
   });
 
+  it('review round 4: the web-owner lookup (CLI and admin page) shows the same email-unproven reason as set-web-owner, switch on only; off it looks nothing up', async () => {
+    quiet();
+    const { getWebOwner } = await import('../lib/siteOwners.js');
+    const { runCli } = await import('../lib/admin/cli.js');
+    const { webOwnerText } = await import('../lib/admin/webOwnerText.js');
+    const io = (out: string[]) => ({ out: (l: string) => out.push(l), err: (l: string) => out.push(`ERR ${l}`), readFile: () => '', newRunId: () => 'r' });
+    const REASON = 'that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)';
+    const SIGN_IN_LINE = `fresh-cuts: waiting for ${EMAIL} to sign in with a confirmed email (checkout).`;
+    const lookupDeps = (found: { id: string; email: string; emailConfirmed: boolean; emailProven?: boolean } | null, rows: SiteOwnerRow[] = [waiting('fresh-cuts')]) => {
+      const d = { ...adminDeps(found), store: memStore(rows) };
+      d.userByEmail = vi.fn(async () => found);
+      return d;
+    };
+    const OLD_VIEW = { ok: true, slug: 'fresh-cuts', owner: { userId: null, email: null, claimEmail: EMAIL, source: 'checkout', since: null } };
+
+    // Switch off (every off value): the answer is exactly the b2692669 shape, and no account is looked up.
+    for (const v of SWITCH_OFF) {
+      vi.stubEnv('EMAIL_PROOF_FOR_CLAIM', v as string);
+      const d = lookupDeps(unproven);
+      expect(await getWebOwner('fresh-cuts', d), `switch ${v}`).toEqual(OLD_VIEW);
+      const out: string[] = [];
+      expect(await runCli(['web-owner', 'fresh-cuts'], () => ({ webOwners: d }) as any, io(out))).toBe(0);
+      expect(out, `switch ${v}`).toEqual([SIGN_IN_LINE]);
+      expect(d.userByEmail, `switch ${v}`).not.toHaveBeenCalled();
+      vi.unstubAllEnvs();
+    }
+
+    // Switch on, the finding's case: a checkout row waiting for an account made without proof of its email.
+    proofOn();
+    const d = lookupDeps(unproven);
+    const view = await getWebOwner('fresh-cuts', d);
+    expect(view).toEqual({ ...OLD_VIEW, code: 'email-unproven', detail: REASON });
+    expect(d.userByEmail).toHaveBeenCalledWith(EMAIL);
+    const LINE = `fresh-cuts: waiting for ${EMAIL} (checkout); ${REASON}.`;
+    const out: string[] = [];
+    expect(await runCli(['web-owner', 'fresh-cuts'], () => ({ webOwners: d }) as any, io(out))).toBe(0);
+    expect(out).toEqual([LINE]); // CLI
+    expect(webOwnerText(JSON.parse(JSON.stringify(view)))).toBe(LINE); // admin page (reads the JSON body)
+
+    // The lookup straight after set-web-owner gives the same reason; set-web-owner looks the account up once.
+    const s = lookupDeps(unproven, []);
+    const set = await setWebOwner('fresh-cuts', EMAIL, s);
+    expect(s.userByEmail).toHaveBeenCalledTimes(1);
+    const after = await getWebOwner('fresh-cuts', s);
+    expect(after).toMatchObject({ code: 'email-unproven', detail: REASON });
+    expect(webOwnerText(after)).toBe(webOwnerText(set));
+    expect(webOwnerText(after)).toBe(`fresh-cuts: waiting for ${EMAIL} (admin); ${REASON}.`);
+
+    // Switch on, everything else is as before: an unconfirmed account, no account, a proven or unmarked one.
+    for (const found of [{ ...unproven, emailConfirmed: false }, null, proven, legacy]) {
+      const v = await getWebOwner('fresh-cuts', lookupDeps(found));
+      expect(v).toEqual(OLD_VIEW);
+      expect(webOwnerText(v)).toBe(SIGN_IN_LINE);
+    }
+    // An owned row and no row never look an account up.
+    const owned = lookupDeps(unproven, [{ ...waiting('fresh-cuts'), user_id: A, claim_email: null }]);
+    expect(await getWebOwner('fresh-cuts', owned)).toMatchObject({ owner: { userId: A, email: EMAIL } });
+    expect('code' in (await getWebOwner('fresh-cuts', owned))).toBe(false);
+    const none = lookupDeps(unproven, []);
+    expect(await getWebOwner('fresh-cuts', none)).toEqual({ ok: true, slug: 'fresh-cuts', owner: null });
+    expect(owned.userByEmail).not.toHaveBeenCalled();
+    expect(none.userByEmail).not.toHaveBeenCalled();
+    // The account lookup failing never fails the lookup: the answer is the plain one (as with the switch off).
+    const broken = lookupDeps(unproven);
+    broken.userByEmail = vi.fn(async () => { throw new Error('auth listUsers failed: down'); });
+    expect(await getWebOwner('fresh-cuts', broken)).toEqual(OLD_VIEW);
+    expect(console.warn).toHaveBeenCalled();
+  });
+
   it('review round 2: the backfill script\'s auth user -> account mapping (backfillAccountOf) carries the mark, and the script uses it', () => {
     expect(backfillAccountOf(marked())).toEqual({ id: A, emailConfirmed: true, emailProven: false });
     expect(backfillAccountOf(marked({ app_metadata: { provider: 'email', providers: ['email'] } }))).toEqual({ id: A, emailConfirmed: true, emailProven: true });
