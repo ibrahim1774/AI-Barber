@@ -26,11 +26,13 @@ import {
 } from '../publishSite.js';
 import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from './appleVerify.js';
 import { liveTie, type TieCheck } from '../account/mayTake.js';
-import { guardMode, tryMarkPublishedOnce, tryRelease, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
+import { guardMode, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { reportBlocked } from '../account/blocked.js';
+import { sandboxTakeoverOf, sandboxTakeoverOn } from '../account/sandboxTakeover.js';
+import { alertOwner } from '../webApp/emails.js';
 import { webPublishInProgress } from '../account/webInflight.js';
 import { supabaseDomains } from './domainsRepo.js';
-import { supabasePurchases, type PurchaseRow, type PurchasesRepo } from './purchases.js';
+import { BOUND_OF_USER_LIMIT, supabasePurchases, type PurchaseRow, type PurchasesRepo } from './purchases.js';
 import { createClient } from '@supabase/supabase-js';
 import { chooseSlug, makeIsTaken, urlServes, vercelProjectExists } from './slug.js';
 import { buildImageUrlMap, toPendingSiteData } from './pendingData.js';
@@ -145,7 +147,45 @@ export interface PublishDeps {
   clearDomainRemoval?(slug: string): Promise<unknown>;
   /** Dry render before storing (lib/publishSite.ts renderPending). Throws on unrenderable data. */
   render?(p: Pick<PendingSite, 'siteData' | 'imageUrlMap'>): SiteFile[];
+  /** SANDBOX_TAKEOVER (tests): overrides the env var (lib/account/sandboxTakeover.ts). Absent: read from the environment. */
+  sandboxTakeover?: boolean;
+  /**
+   * The owner alert (lib/webApp/emails.ts alertOwner), sent when a publish is refused because the account already holds a site on a different
+   * purchase (a different Apple ID), at most once per account per hour. Absent: no alert. Never changes the answer.
+   */
+  alert?(subject: string, lines: string[]): Promise<void>;
   now(): number;
+}
+
+/** The different-Apple-ID alert: at most one per account per hour. In memory (per function instance): a cold instance may alert again. */
+export const DIFFERENT_APPLE_ID_ALERT_MS = 3600_000;
+const lastDifferentAppleIdAlert = new Map<string, number>();
+/** Tests only. */
+export const resetDifferentAppleIdAlerts = () => lastDifferentAppleIdAlert.clear();
+
+/** Best effort, never throws: tell the owner a paid purchase was refused because the account's site sits on another purchase. */
+async function alertDifferentAppleId(deps: Pick<PublishDeps, 'alert' | 'emailOf' | 'now'>, uid: string, otid: string, environment: string, held: PurchaseRow): Promise<void> {
+  if (!deps.alert) return;
+  const now = deps.now();
+  const last = lastDifferentAppleIdAlert.get(uid);
+  if (last !== undefined && now - last < DIFFERENT_APPLE_ID_ALERT_MS) return;
+  if (lastDifferentAppleIdAlert.size > 2000) lastDifferentAppleIdAlert.clear();
+  lastDifferentAppleIdAlert.set(uid, now);
+  let email = '(unknown)';
+  try { email = (await deps.emailOf?.(uid))?.trim() || '(unknown)'; } catch { /* alert without it */ }
+  try {
+    await deps.alert('Prime Barber: Apple purchase refused, the account has a site on a different Apple ID', [
+      'where: ios/publish', `account: ${uid}`, `account email: ${email}`, `new purchase: ${otid} (${environment})`,
+      `account's site: ${held.site_slug} on purchase ${held.original_transaction_id} (${held.environment})`,
+      'answer: 409 account-has-site. Nothing was linked or published, and the barber is not emailed.',
+      ...(environment === 'Sandbox' ? ['Sandbox purchase (for example the App Store review demo account): with SANDBOX_TAKEOVER=1 a new Sandbox Apple ID takes the account over once every other purchase with a site is a Sandbox one that has ended.'] : []),
+      'At most one of these alerts per account per hour.',
+    ]);
+  } catch (e: any) {
+    // Not sent: the next refusal may try again.
+    if (lastDifferentAppleIdAlert.get(uid) === now) lastDifferentAppleIdAlert.delete(uid);
+    console.error('[ios/publish] different-Apple-ID alert failed:', e?.message || e);
+  }
 }
 
 /**
@@ -284,6 +324,20 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   // Every repo call is keyed on Apple's originalTransactionId, never the
   // transactionId the app sent (renewals have new transactionIds).
   const otid = tx.originalTransactionId;
+  // SANDBOX_TAKEOVER (H84, lib/account/sandboxTakeover.ts): the account's other bound purchases when this SANDBOX purchase may take the account
+  // over (every one of them a Sandbox purchase that has ended), else null. Read at most once, and only where a different-Apple-ID refusal is about
+  // to be answered. Switch off, a Production purchase, no reader, a full page or a failed read: null, so the refusal stands as today.
+  let takeoverRead: Promise<PurchaseRow[] | null> | null = null;
+  const takeoverOf = (uid: string): Promise<PurchaseRow[] | null> => (takeoverRead ??= (async () => {
+    if (!(deps.sandboxTakeover ?? sandboxTakeoverOn()) || tx.environment !== 'Sandbox' || !deps.repo.boundOfUser) return null;
+    try {
+      const rows = await deps.repo.boundOfUser(uid);
+      return rows.length >= BOUND_OF_USER_LIMIT ? null : sandboxTakeoverOf(otid, tx.environment, rows, deps.now());
+    } catch (e: any) {
+      console.error(`[ios/publish] ${otid}: sandbox takeover: the account's purchases could not be read, refused as before:`, e?.message || e);
+      return null;
+    }
+  })());
   try {
     const row = await deps.repo.upsertVerified(tx, { checkedAt });
 
@@ -348,8 +402,11 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       // One site per account: an account that already holds a different live site cannot take a second.
       if (deps.repo.liveSitesOfUser) {
         const mine = (await deps.repo.liveSitesOfUser(caller)).find((r) => r.original_transaction_id !== otid && r.site_slug);
-        if (mine) {
+        if (mine && (await takeoverOf(caller))) {
+          console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: every other purchase of the account with a site is an ended Sandbox one; this Sandbox purchase takes over`);
+        } else if (mine) {
           console.warn(`[ios/publish] ${otid}: account already owns a different site; refused`);
+          await alertDifferentAppleId(deps, caller, otid, tx.environment, mine);
           return { status: 409, body: { error: 'account-has-site', slug: mine.site_slug as string } };
         }
       }
@@ -430,6 +487,15 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
             }
             if (adopt) {
               await tryRelease(caller, tx.environment, ex.slug, mode, deps.sites);
+              took = await tryTake(caller, tx.environment, candidate, 'apple', mode, deps.sites);
+            }
+          }
+          // SANDBOX_TAKEOVER: the account's Sandbox Apple row sits on one of its ended Sandbox purchases. It moves to this purchase as for a first
+          // purchase (deleted, then taken again for the new slug), in alert and 1 alike. Off, or anything else: the refusal below as today.
+          if (took.kind === 'refused' && took.existing?.holder === 'apple' && took.existing.environment === 'Sandbox') {
+            const ex = took.existing;
+            if ((await takeoverOf(caller))?.some((p) => p.site_slug === ex.slug) && (await tryReleaseForTakeover(caller, ex.slug, mode, deps.sites))) {
+              console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: the account's Sandbox address ${ex.slug} (an ended Sandbox purchase) moves to this purchase`);
               took = await tryTake(caller, tx.environment, candidate, 'apple', mode, deps.sites);
             }
           }
@@ -729,6 +795,7 @@ export function liveDeps(): PublishDeps {
     emailOf: liveEmailOf,
     bindingOwner: liveBindingOwner,
     tie: liveTie,
+    alert: alertOwner,
     clearDomainRemoval: (slug) => supabaseDomains().clearOwnerRemoved(slug),
     now: () => Date.now(),
   };

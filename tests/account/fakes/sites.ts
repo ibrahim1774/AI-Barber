@@ -32,6 +32,13 @@ export function fakeSites(seed: AddressRow[] = [], opts: { missing?: boolean; fa
     },
     async touch(uid, env, slug) { guard('touch'); for (const r of rows) if (r.user_id === uid && r.environment === env && r.slug === slug && !r.published_once) r.taken_at = new Date().toISOString(); },
     async held(slug) { guard('held'); return rows.some((r) => r.slug === slug); },
+    async releaseSandboxApple(uid, slug) {
+      guard('releaseSandboxApple');
+      for (let i = rows.length - 1; i >= 0; i--) {
+        const r = rows[i];
+        if (r.user_id === uid && r.environment === 'Sandbox' && r.holder === 'apple' && r.slug === slug) rows.splice(i, 1);
+      }
+    },
     async cleanup(beforeIso, env) {
       guard('cleanup');
       let n = 0;

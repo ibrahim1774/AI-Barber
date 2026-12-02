@@ -1,0 +1,41 @@
+// SANDBOX_TAKEOVER (H84; read as === '1', default off). The App Store demo account: the first Sandbox Apple ID that publishes on it binds the
+// account's one site, and every later reviewer (another device, another review round, another Sandbox Apple ID) paid and got "already runs a
+// live website" / "different Apple ID". With the switch on, a NEW Sandbox purchase may take over such an account exactly as a first purchase
+// would, but only when EVERY other bound purchase of the account (removed ones included) is a Sandbox purchase that is no longer live.
+//   - A Production purchase never takes over, and a Production row (bound, live or not) is never displaced: any such row means no takeover.
+//   - A row whose environment is missing or unknown means no takeover.
+//   - "No longer live": revoked, taken down by the sweep, or expired at least GRACE_MS ago (lib/ios/lapse.ts isLapsed). The stored expiry is used as
+//     well as taken_down_at because a bound, published row stays "live" for the gates until the sweep stamps it.
+//   - Nothing on the old purchase is written: it keeps its account link and its slug (a bound slug is permanent). The new purchase binds a slug of
+//     its own, and the account's Sandbox address row (account_sites, holder apple) is moved to it.
+// Off: nothing here is called and nothing new is read or written.
+import { isLapsed } from '../ios/lapse.js';
+
+export const sandboxTakeoverOn = (env: Record<string, string | undefined> = process.env): boolean => env.SANDBOX_TAKEOVER === '1';
+
+/** The purchase fields the rule reads (an ios_purchases row, or the kind facts' ApplePurchaseFact). */
+export interface TakeoverRow {
+  original_transaction_id?: string | null;
+  environment?: string | null;
+  site_slug?: string | null;
+  expires_at?: string | null;
+  revoked_at?: string | null;
+  taken_down_at?: string | null;
+}
+
+/** A Sandbox purchase that is no longer live (revoked, taken down, or expired at least GRACE_MS ago). Any other environment: false. */
+export function endedSandbox(row: TakeoverRow, now: number): boolean {
+  if (row.environment !== 'Sandbox') return false;
+  if (row.revoked_at != null || row.taken_down_at != null) return true;
+  return isLapsed({ expires_at: row.expires_at ?? null, revoked_at: row.revoked_at ?? null }, now);
+}
+
+/**
+ * The account's other bound purchases (a slug, not `otid`) when the purchase `otid` of environment `env` may take the account over: `env` is
+ * 'Sandbox', there is at least one, and every one of them is an ended Sandbox purchase. null otherwise. `rows`: the account's purchases.
+ */
+export function sandboxTakeoverOf<T extends TakeoverRow>(otid: string, env: string | null | undefined, rows: T[], now: number): T[] | null {
+  if (env !== 'Sandbox') return null;
+  const others = rows.filter((r) => !!r.site_slug && r.original_transaction_id !== otid);
+  return others.length > 0 && others.every((r) => endedSandbox(r, now)) ? others : null;
+}

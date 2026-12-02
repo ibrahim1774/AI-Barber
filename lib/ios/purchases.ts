@@ -93,6 +93,11 @@ export interface PurchasesRepo {
   ofUser?(userId: string): Promise<PurchaseRow[]>;
   /** Purchases linked to this account that hold a live (not removed) site: the one-site-per-account check. */
   liveSitesOfUser?(userId: string): Promise<PurchaseRow[]>;
+  /**
+   * SANDBOX_TAKEOVER only (lib/account/sandboxTakeover.ts): every purchase linked to this account that holds a slug, removed or not, at most
+   * BOUND_OF_USER_LIMIT rows (a full page means "maybe more": no takeover). Optional for older fakes (absent: no takeover).
+   */
+  boundOfUser?(userId: string): Promise<PurchaseRow[]>;
   /** 019: unclaimed rows (no user, no slug, not revoked/removed) whose claim_expires_at has passed. */
   expiredUnclaimed?(limit: number, now: number): Promise<PurchaseRow[]>;
   /** 014 (M1): stamp links_due_at (the product stopped covering Book/Shop links). Optional for older fakes. */
@@ -104,6 +109,8 @@ export interface PurchasesRepo {
 }
 
 const TABLE = 'ios_purchases';
+/** boundOfUser's page size (SANDBOX_TAKEOVER): a full page may hide a row, so it never allows a takeover. */
+export const BOUND_OF_USER_LIMIT = 100;
 const iso = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString());
 
 function fail(op: string, error: { message?: string } | null): never {
@@ -318,6 +325,13 @@ export function supabasePurchases(client?: SupabaseClient): PurchasesRepo {
       const { data, error } = await db().from(TABLE).select('*')
         .eq('user_id', userId).not('site_slug', 'is', null).is('removed_at', null);
       if (error) fail('liveSitesOfUser', error);
+      return (data as PurchaseRow[]) ?? [];
+    },
+
+    async boundOfUser(userId) {
+      const { data, error } = await db().from(TABLE).select('*')
+        .eq('user_id', userId).not('site_slug', 'is', null).limit(BOUND_OF_USER_LIMIT);
+      if (error) fail('boundOfUser', error);
       return (data as PurchaseRow[]) ?? [];
     },
 

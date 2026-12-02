@@ -23,6 +23,11 @@
 //      as none. A Stripe failure for an account with a web row throws (checkTie: 503 at '1', allow at 'alert').
 //      The plan GET words such a refusal with refusedPlanLive: the same question, so it never says the plan "ended" right after (b).
 //
+// SANDBOX_TAKEOVER=1 (lib/account/sandboxTakeover.ts; off = exactly the above, nothing new is read): the two 'other-apple-id' answers allow a
+// SANDBOX purchase when every other bound purchase of the account (the kind facts' Apple rows, removed ones included) is a Sandbox purchase that
+// is no longer live (the App Store demo account, reviewed with a new Sandbox Apple ID). A Production purchase, or any Production or unknown row,
+// keeps today's answer. Web and mixed refusals never change. No read is added (the facts are already loaded). Not at Move (ios/transfer): see takeoverAt.
+//
 // Two layers:
 //   mayTakePurchase(uid, otid)    pure-ish decision over injected readers. Throws on a read error.
 //   checkTie(uid, otid, where)    what a tie point calls. Applies ONE_SITE_GUARD: OFF = 'allow' with no read at all; 'alert' = record and
@@ -36,6 +41,7 @@ import { defaultKindEnv } from './plan.js';
 import { guardMode, tableMissing, type AddressRow, type GuardMode } from './sites.js';
 import { reportBlocked, type BlockReason, type BlockedInfo } from './blocked.js';
 import { cardFirstOn, livePaidCardPlan, liveShopTiedTo, liveStripeMode, liveWebSignal } from './cardFirst.js';
+import { sandboxTakeoverOf, sandboxTakeoverOn } from './sandboxTakeover.js';
 
 export type MayTake =
   | { may: true }
@@ -68,6 +74,8 @@ export interface MayTakeOptions {
   cardFirst?: boolean;
   /** The guard mode the caller acts on (checkTie passes its own). Part (a) applies only at 'enforce' (ONE_SITE_GUARD=1). */
   guard?: GuardMode;
+  /** SANDBOX_TAKEOVER=1 (sandboxTakeoverOn). Off or absent: today's decision. */
+  sandboxTakeover?: boolean;
 }
 
 /** A card plan Stripe shows but this server has not recorded yet (GUARD_CARD_FIRST (b)): counted like a recorded one by readKind. */
@@ -97,17 +105,19 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   if (reading.kind === 'mixed') return { may: false, reason: 'mixed', kind: 'mixed', slug: webSlug ?? appleSlug, environment, planLive: await planLive() };
   // An unpublished web row (a first publish in flight or failed) is not a web account yet.
   if (reading.kind === 'web' || (row?.holder === 'web' && row.published_once)) return { may: false, reason: 'web-account', kind: reading.kind, slug: webSlug, environment, planLive: await planLive() };
+  // SANDBOX_TAKEOVER: asked only where 'other-apple-id' would be answered. The account's Apple rows, all environments (the filter is the rule's own).
+  const takesOver = (): boolean => opts.sandboxTakeover === true && sandboxTakeoverOf(otid, environment, facts.applePurchases, facts.now) !== null;
   // The Apple address sits on another purchase.
   if (row?.holder === 'apple') {
     // The purchase holding the slug counts only when it is THIS account's: a stale row (a failed Move hand-over) never refuses the old account.
     let holder: string | null = own.find((p) => p.site_slug === row.slug)?.original_transaction_id ?? null;
     if (!holder) { const p = await deps.purchaseOfSlug(row.slug); if (p && p.user_id === uid) holder = p.original_transaction_id; }
-    if (holder && holder !== otid) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: row.slug, environment };
+    if (holder && holder !== otid && !takesOver()) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: row.slug, environment };
     if (holder) return { may: true };
     // A stale row: fall through to what the account's own purchases say.
   }
   const other = own.find((p) => p.original_transaction_id !== otid);
-  if (other) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: other.site_slug, environment };
+  if (other && !takesOver()) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: other.site_slug, environment };
   // GUARD_CARD_FIRST (b): every check above allows. A card plan could change that only when none is recorded and the account holds no
   // Apple address (an address on this purchase: Apple wins). readKind decides with the unrecorded plan added.
   if (opts.cardFirst === true && !reading.cardPlan && !reading.holdsAppleAddress && (await paidButUnrecorded(uid, env, deps))) {
@@ -262,10 +272,13 @@ export function liveMayTakeDeps(): MayTakeDeps {
     shopTiedTo: (uid, otid) => liveShopTiedTo(uid, otid),
   };
 }
-export function liveTieDeps(): TieDeps {
-  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode }), report: (info) => reportBlocked(info) };
+export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
+  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn() }), report: (info) => reportBlocked(info) };
 }
 
+/** SANDBOX_TAKEOVER applies at every tie point except Move (ios/transfer link and move): a Move is not a first purchase. */
+export const takeoverAt = (where: string): boolean => !/^ios\/transfer/.test(where);
+
 /** The dep flows take: (uid, otid, where) -> decision. Live wiring. */
-export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where);
+export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));
 export type TieCheck = (uid: string, otid: string, where: string) => Promise<TieDecision>;
