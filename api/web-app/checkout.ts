@@ -19,6 +19,14 @@ export default async function handler(req: any, res: any) {
   let caller: Awaited<ReturnType<typeof callerFrom>>;
   try { caller = await callerFrom(req.headers.authorization); } catch (e) { if (authOutage(res, e)) return; throw e; }
   if (!caller) return res.status(401).json({ error: 'unauthorized' });
+  return openCheckout(req, res, caller, []);
+}
+
+/**
+ * Everything after sign-in. `gone` (WEB_CHECKOUT_FIXES only, H10; always empty with the switch off): Stripe customers this request found
+ * deleted in Stripe. They are left out of every lookup and the session, and the request runs once more without them (at most twice in all).
+ */
+async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<ReturnType<typeof callerFrom>>>, gone: string[]): Promise<any> {
   const { tier, interval, siteSlug, draftId, revision, publish } = req.body ?? {};
   if (!isTier(tier) || !isInterval(interval)) return res.status(400).json({ error: 'bad_plan' });
   const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
@@ -78,12 +86,13 @@ export default async function handler(req: any, res: any) {
     let plan: IntentPlan | null = null;
     if (reliabilityOn() && publish === true) {
       if (typeof draftId !== 'string' || !Number.isSafeInteger(revision)) return res.status(400).json({ error: 'client_outdated' }); // a cached pre-draft client
-      plan = await planIntent(caller.id, draftId, revision, 'checkout:publish', null, publicationFrom(req.body?.publication)); // 409 draft_changed | 400 invalid_snapshot, mapped below
+      plan = await planIntent(caller.id, draftId, revision, 'checkout:publish', null, publicationFrom(req.body?.publication)) // 409 draft_changed | 400 invalid_snapshot, mapped below
+        .catch((e: any) => { throw Object.assign(e, { fromDraft: true }); }); // WEB_CHECKOUT_FIXES (H10): only this 400 is a draft problem
     }
     // A customer we already know (stored, or from an older entitlement row) is reused. A first-time user has NONE: Stripe creates
     // the customer itself only when the subscription checkout is paid, so someone who never pays leaves no customer behind.
     // (The row read still fails closed with 502 when migration 024 is missing.)
-    const customer = await knownCustomer(mode, uid, rows);
+    const customer = await knownCustomer(mode, uid, rows, gone);
     // Customers whose subscriptions decide "already paying". A first-time user has none stored, but may have just paid a session whose
     // webhook has not landed: that session names the customer Stripe created.
     const toCheck = new Set<string>(customer ? [customer] : []);
@@ -93,14 +102,14 @@ export default async function handler(req: any, res: any) {
         for (const o of mine?.data ?? []) {
           if (o?.metadata?.app !== WEB_APP_TAG || o?.metadata?.user_id !== caller.id || o.status !== 'complete') continue;
           const c = typeof o.customer === 'string' ? o.customer : o.customer?.id;
-          if (c) toCheck.add(c);
+          if (c && !gone.includes(c)) toCheck.add(c);
         }
       } catch (e: any) { console.error('[web-app checkout] recent-payment lookup failed:', e?.message || e); } // best effort; the duplicate handler is the backstop
     }
     let declined = false;
     for (const c of toCheck) {
       // Stripe is the authority on "already paying" (the webhook may not have landed yet).
-      const subs = await stripeCall(`subscriptions?customer=${encodeURIComponent(c)}&status=all&limit=20`, null, 'GET');
+      const subs = await stripeCall(`subscriptions?customer=${encodeURIComponent(c)}&status=all&limit=20`, null, 'GET').catch((e: any) => { throw Object.assign(e, { customerAsked: c }); });
       const ours: any[] = (subs?.data ?? []).filter((x: any) => x?.metadata?.app === WEB_APP_TAG);
       if (ours.some((x) => isEntitledStatus(String(x.status)) || x.status === 'unpaid' || x.status === 'paused')) return res.status(409).json({ error: 'already_subscribed' });
       // An incomplete subscription is a payment still being confirmed (3DS, slow card) for a while; after an hour it is abandoned
@@ -166,7 +175,7 @@ export default async function handler(req: any, res: any) {
     const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}`;
     // Stripe replays the FIRST response for a repeated key, so that response can be stale: always read the session's real status.
     const createOrReplay = async (k: string) => {
-      const made = await stripeCall('checkout/sessions', sessionBody, 'POST', { idempotencyKey: k });
+      const made = await stripeCall('checkout/sessions', sessionBody, 'POST', { idempotencyKey: k }).catch((e: any) => { throw customer ? Object.assign(e, { customerAsked: customer }) : e; });
       return stripeCall(`checkout/sessions/${encodeURIComponent(made.id)}`, null, 'GET');
     };
     let session: any;
@@ -249,20 +258,44 @@ export default async function handler(req: any, res: any) {
       console.error(`[web-app checkout] PRICE NOT FOUND IN STRIPE: group=${logGroup} tier=${tier} interval=${interval} price=${logPrice}`);
       return res.status(503).json({ error: 'price_not_configured' });
     }
+    if (webCheckoutFixesOn()) {
+      // H10: a Stripe customer deleted in Stripe (dashboard clean-up) is forgotten here, and the request runs once more without it (by email).
+      const asked: unknown = e?.customerAsked;
+      if (typeof asked === 'string' && isMissingCustomer(e) && !gone.includes(asked) && gone.length < 2) {
+        console.error(`[web-app checkout] Stripe customer ${asked} no longer exists in Stripe; forgetting it and opening checkout by email`);
+        await sbRest(`web_app_customers?user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}&stripe_customer_id=eq.${encodeURIComponent(asked)}`, { method: 'DELETE' })
+          .catch((x: any) => console.error('[web-app checkout] forgetting the deleted customer failed:', x?.message || x));
+        return openCheckout(req, res, caller, [...gone, asked]);
+      }
+      // H10: only the draft check's own 400 is a website problem. Any other 400 (Stripe refused the request) is a checkout failure, logged.
+      if (e?.status === 400 && !e?.fromDraft) {
+        console.error(`[web-app checkout] Stripe refused the request: code=${e?.code ?? '-'} type=${e?.type ?? '-'} param=${e?.param ?? '-'}`);
+        return res.status(502).json({ error: 'checkout_failed' });
+      }
+    }
     if (e?.status === 400) return res.status(400).json({ error: 'invalid_draft', reason: e?.reason ?? 'invalid_snapshot' });
     return res.status(e?.status === 409 ? 409 : 502).json({ error: e?.status === 409 ? 'draft_changed' : 'checkout_failed' });
   }
 }
 
-/** The user's stored Stripe customer in this mode, else one from an older entitlement row (stored for next time); undefined for a first-time user. Never creates one. */
-async function knownCustomer(mode: 'live' | 'test', uid: string, entRows: any[]): Promise<string | undefined> {
+/**
+ * The user's stored Stripe customer in this mode, else one from an older entitlement row (stored for next time); undefined for a first-time user. Never creates one.
+ * `gone` (WEB_CHECKOUT_FIXES only; empty otherwise): customers deleted in Stripe. Never returned, and never stored again from an older row.
+ */
+async function knownCustomer(mode: 'live' | 'test', uid: string, entRows: any[], gone: string[] = []): Promise<string | undefined> {
   const read = async (): Promise<string | undefined> => (await sbRest(`web_app_customers?user_id=eq.${uid}&environment=eq.${mode}&select=stripe_customer_id&limit=1`))?.[0]?.stripe_customer_id;
   const stored = await read();
-  if (stored) return stored;
+  if (stored) return gone.includes(stored) ? undefined : stored; // a gone one whose row could not be removed: none (the row stays; ignore-duplicates keeps it)
+  if (gone.length) entRows = entRows.filter((r) => !gone.includes(r.stripe_customer_id));
   const legacy: string | undefined = (entRows.find((r) => isEntitledStatus(r.status)) ?? entRows[0])?.stripe_customer_id;
   if (!legacy) return undefined;
   await sbRest('web_app_customers?on_conflict=user_id,environment', { method: 'POST', body: { user_id: decodeURIComponent(uid), environment: mode, stripe_customer_id: legacy }, prefer: 'resolution=ignore-duplicates,return=minimal' });
   return (await read()) ?? legacy; // a lost race converges on whichever row won
+}
+
+/** H10: Stripe says the customer does not exist (deleted in the dashboard). */
+function isMissingCustomer(e: any): boolean {
+  return e?.code === 'resource_missing' && (e?.param === 'customer' || /no such customer/i.test(String(e?.message ?? '')));
 }
 
 // 'declined' only when the incomplete subscription's latest payment intent is requires_payment_method; 'unknown' when Stripe could not be read.

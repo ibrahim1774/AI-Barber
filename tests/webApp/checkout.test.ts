@@ -15,6 +15,7 @@ vi.mock('../../lib/webApp/webAppServer.js', () => ({
     if (path.startsWith('web_app_entitlements')) return sb.ents;
     if (path.startsWith('web_app_customers') && (globalThis as any).__failCustomers) throw new Error('supabase 404');
     if (path.startsWith('web_app_customers') && (init.method ?? 'GET') === 'GET') return sb.customers.slice(0, 1);
+    if (path.startsWith('web_app_customers') && init.method === 'DELETE') { sb.customers = []; return null; }
     if (path.startsWith('web_app_customers')) { if (!sb.customers.length) sb.customers.push(init.body); return null; }
     if (path.startsWith('web_app_checkout_sessions')) { if ((globalThis as any).__csFail) throw new Error('relation does not exist'); if ((init.method ?? 'GET') === 'GET') return (globalThis as any).__cs ? [{ stripe_session_id: (globalThis as any).__cs }] : []; (globalThis as any).__csSaved = init.body; return null; }
     if (path.startsWith('web_app_drafts')) return (globalThis as any).__shop === undefined ? [] : [{ shop: (globalThis as any).__shop }];
@@ -35,7 +36,7 @@ vi.mock('../../lib/webApp/appStoreGuard.js', () => ({
 
 vi.mock('../../lib/webApp/reliability.js', async (orig) => {
   const a: any = await orig();
-  return { ...a, planIntent: async (...x: any[]) => ((globalThis as any).__plan ? { id: 'int1' } : a.planIntent(...x)), submitIntent: async (...x: any[]) => ((globalThis as any).__plan ? { id: 'int1' } : a.submitIntent(...x)) };
+  return { ...a, planIntent: async (...x: any[]) => { if ((globalThis as any).__planErr) throw (globalThis as any).__planErr; return (globalThis as any).__plan ? { id: 'int1' } : a.planIntent(...x); }, submitIntent: async (...x: any[]) => ((globalThis as any).__plan ? { id: 'int1' } : a.submitIntent(...x)) };
 });
 
 import handler from '../../api/web-app/checkout.js';
@@ -712,5 +713,100 @@ describe('H5: retry after a declined first purchase (WEB_CHECKOUT_FIXES)', () =>
     sb.customers = [];
     await run();
     expect(created()[0].opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+  });
+});
+
+// H10 (2026-12-01 bug hunt): any Stripe 400 was answered 400 invalid_draft ("check your photos and logo"), and a stored Stripe customer
+// that was deleted in Stripe blocked checkout for good.
+describe('H10: Stripe errors are not blamed on the website; a deleted customer is forgotten (WEB_CHECKOUT_FIXES)', () => {
+  afterEach(() => { (globalThis as any).__planErr = undefined; });
+  const failCreate = (err: any) => { const h = stripe.handler; stripe.handler = (path: string, body: any, m: string, o: any) => { if (path === 'checkout/sessions' && m === 'POST') throw err; return h(path, body, m, o); }; };
+  const stripe400 = () => Object.assign(new Error('Invalid string: ...'), { status: 400, code: 'parameter_invalid_string', type: 'invalid_request_error', param: 'custom_text[submit][message]' });
+
+  it('switch on: a Stripe 400 on the session create is 502 checkout_failed (the app says it could not open checkout), and it is logged', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failCreate(stripe400());
+    const r = await run();
+    expect(r.code).toBe(502); expect(r.body).toEqual({ error: 'checkout_failed' });
+    expect(log.mock.calls.some((c) => String(c[0]).includes('Stripe refused the request') && String(c[0]).includes('parameter_invalid_string'))).toBe(true);
+    log.mockRestore();
+  });
+
+  it('switch off (today): the same Stripe 400 is 400 invalid_draft', async () => {
+    failCreate(stripe400());
+    const r = await run();
+    expect(r.code).toBe(400); expect(r.body.error).toBe('invalid_draft');
+  });
+
+  it('switch on or off: the draft check\'s own 400 is still 400 invalid_draft with its reason', async () => {
+    for (const on of ['', '1']) {
+      vi.stubEnv('WEB_CHECKOUT_FIXES', on); vi.stubEnv('WEB_APP_RELIABILITY', '1');
+      (globalThis as any).__planErr = Object.assign(new Error('invalid_snapshot'), { status: 400, reason: 'logo-folder' });
+      const r = await run({ tier: 'website', interval: 'month', publish: true, draftId: 'd1', revision: 1 });
+      expect(r.code).toBe(400); expect(r.body).toEqual({ error: 'invalid_draft', reason: 'logo-folder' });
+    }
+  });
+
+  it('switch on: the price-missing answer is unchanged (503 price_not_configured)', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    failCreate(Object.assign(new Error('No such price: price_w_m'), { status: 400, code: 'resource_missing', param: 'line_items[0][price]' }));
+    expect((await run()).body).toEqual({ error: 'price_not_configured' });
+  });
+
+  // The stored customer was deleted in the Stripe dashboard. The canceled entitlement row still names it (knownCustomer's older-row fallback).
+  const goneCustomer = (where: 'list' | 'create') => {
+    sb.customers = [{ stripe_customer_id: 'cus_gone' }];
+    sb.ents = [{ stripe_customer_id: 'cus_gone', status: 'canceled' }];
+    const noSuch = () => Object.assign(new Error("No such customer: 'cus_gone'"), { status: 400, code: 'resource_missing', type: 'invalid_request_error', param: 'customer' });
+    const h = stripe.handler;
+    stripe.handler = (path: string, body: any, m: string, o: any) => {
+      if (where === 'list' && path.startsWith('subscriptions?customer=cus_gone')) throw noSuch();
+      if (where === 'create' && path === 'checkout/sessions' && m === 'POST' && body?.customer === 'cus_gone') throw noSuch();
+      // the by-email lookup still finds an old completed session of the deleted customer
+      if (path.startsWith('checkout/sessions?customer_details')) return { data: [{ id: 'cs_old', status: 'complete', customer: 'cus_gone', metadata: { app: 'aibarber-app', user_id: 'u1' } }] };
+      return h(path, body, m, o);
+    };
+  };
+
+  for (const where of ['list', 'create'] as const) {
+    it(`switch on: a deleted stored customer (Stripe fails at the ${where}) is forgotten and checkout opens by email`, async () => {
+      vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      goneCustomer(where);
+      const r = await run();
+      expect(r.code).toBe(200); expect(r.body.url).toMatch(/^https:\/\/stripe\.test\//);
+      const last = created().at(-1)!;
+      expect(last.body.customer).toBeUndefined(); expect(last.body.customer_email).toBe('owner@example.com');
+      expect(sb.calls.some((c) => c.method === 'DELETE' && c.path.startsWith('web_app_customers?user_id=eq.u1&environment=eq.test&stripe_customer_id=eq.cus_gone'))).toBe(true);
+      // never stored again from the old entitlement row, and never asked again in the retry
+      expect(sb.calls.some((c) => c.path.startsWith('web_app_customers') && c.method === 'POST')).toBe(false);
+      expect(sb.customers).toEqual([]);
+      if (where === 'create') expect(created()).toHaveLength(2);
+      if (where === 'create') expect(created()[1].opts.idempotencyKey).not.toBe(created()[0].opts.idempotencyKey);
+      vi.restoreAllMocks();
+    });
+  }
+
+  it('switch off (today): a deleted stored customer is 400 invalid_draft and nothing is forgotten', async () => {
+    goneCustomer('create');
+    const r = await run();
+    expect(r.code).toBe(400); expect(r.body.error).toBe('invalid_draft');
+    expect(sb.calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('switch on: a customer that is gone again after the retry is not retried a second time (502 checkout_failed)', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.customers = [{ stripe_customer_id: 'cus_gone' }];
+    const h = stripe.handler;
+    stripe.handler = (path: string, body: any, m: string, o: any) => {
+      if (path === 'checkout/sessions' && m === 'POST') throw Object.assign(new Error("No such customer: 'cus_x'"), { status: 400, code: 'resource_missing', param: 'customer' });
+      return h(path, body, m, o);
+    };
+    const r = await run();
+    expect(r.code).toBe(502); expect(r.body.error).toBe('checkout_failed');
+    expect(created()).toHaveLength(2); // the first try, then one retry by email; never a loop
+    vi.restoreAllMocks();
   });
 });
