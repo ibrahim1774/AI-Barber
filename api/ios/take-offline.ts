@@ -113,7 +113,7 @@ async function nativeTakeOffline(req: VercelRequest, res: VercelResponse, body: 
       appleSlug = p.row!.site_slug;
     } catch (e: any) { console.error('[ios/take-offline] precondition check failed (nothing done):', e?.message || e); return unavailable(); }
   }
-  // Content: the web take offline always keeps it; the Apple one purges unless SAFE_TAKE_OFFLINE=1.
+  // Content: the web take offline always keeps it; the Apple one purges unless SAFE_TAKE_OFFLINE=1, and always with APPLE_OFFLINE_PURGES=1 (H122).
   const purges = site === 'apple' && applePurgesContent();
   if (exp.value === 'keep' && purges) return res.status(409).json({ error: 'confirm-purge' });
   if (uid) {

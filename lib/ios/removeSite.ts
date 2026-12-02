@@ -54,6 +54,14 @@ export async function purge(site: RemovableSite, deps: Pick<RemoveSiteDeps, 'rel
 export const safeTakeOfflineOn = (): boolean => process.env.SAFE_TAKE_OFFLINE === '1';
 
 /**
+ * Does an APPLE site's take offline (lib/ios/takeOffline.ts) keep the stored copy and photos? Only with SAFE_TAKE_OFFLINE=1, and not with
+ * APPLE_OFFLINE_PURGES=1 (H122, default off): every app build tells the barber the photos are deleted, the phone throws its own copy away, and a
+ * purchase with no account has no other way to delete it, so the switch makes the Apple take offline purge again whatever SAFE_TAKE_OFFLINE
+ * says. Web sites (lib/webApp/deleteAccount.ts) and the publishSite guard keep reading safeTakeOfflineOn().
+ */
+export const appleTakeOfflineKeepsContent = (): boolean => safeTakeOfflineOn() && process.env.APPLE_OFFLINE_PURGES !== '1';
+
+/**
  * Take-offline variant of `purge` (SAFE_TAKE_OFFLINE): detaches the custom domain, then forgets the shop's
  * stored address, and deletes NOTHING from storage. Account delete keeps the full `purge`.
  */
