@@ -300,23 +300,62 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
       expect(siteRowOwner.mock.calls).toEqual([[U]]);
     });
 
-    it('another account showing the same confirmed email gets a fresh id, never the row id', async () => {
+    it('another account showing the same confirmed email gets its own id, never the row id', async () => {
       siteRows = { [U]: 'user-jo' };
       const a = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-second' });
       const b = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-second' });
       expect(a.statusCode).toBe(200);
       expect(a.body.siteInstance.id).toMatch(UUID_RE);
       expect(a.body.siteInstance.id).not.toBe(U);
-      expect(b.body.siteInstance.id).not.toBe(a.body.siteInstance.id);
+      // Review round 1 (changed, was: a new id on every lookup): stable per account and copy, so that account's
+      // repeat attaches upsert one row of its own; still never U.
+      expect(b.body.siteInstance.id).toBe(a.body.siteInstance.id);
       expect(JSON.stringify(a.body)).not.toContain(U);
+      expect(JSON.stringify(b.body)).not.toContain(U);
     });
 
-    it('no such row (deleted, or never written): a fresh id', async () => {
+    it('no such row (deleted, or never written): an id of its own, not the row id', async () => {
       const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
       expect(r.statusCode).toBe(200);
       expect(r.body.siteInstance.id).toMatch(UUID_RE);
       expect(r.body.siteInstance.id).not.toBe(U);
+      expect(JSON.stringify(r.body)).not.toContain(U);
       expect(siteRowOwner.mock.calls).toEqual([[U]]);
+    });
+
+    it('review round 1: no such row, repeat and concurrent lookups by the same account get the same id (one row, not two)', async () => {
+      // A payer whose row was never written (the client writes it): the /recover lookup run twice, or the
+      // post-sign-up attach racing the dashboard self-heal, must upsert one row, not one per lookup.
+      const first = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+      const [x, y] = await Promise.all([
+        recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' }),
+        recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' }),
+      ]);
+      expect([first.statusCode, x.statusCode, y.statusCode]).toEqual([200, 200, 200]);
+      const id = first.body.siteInstance.id;
+      expect(id).toMatch(UUID_RE);
+      expect(id).not.toBe(U);
+      expect(x.body.siteInstance.id).toBe(id);
+      expect(y.body.siteInstance.id).toBe(id);
+      // Another account showing the same email gets a different id, and neither is U.
+      const other = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-second' });
+      expect(other.statusCode).toBe(200);
+      expect(other.body.siteInstance.id).toMatch(UUID_RE);
+      expect(other.body.siteInstance.id).not.toBe(id);
+      expect(other.body.siteInstance.id).not.toBe(U);
+      // Once that row exists and is the caller's, the caller gets U itself (the row the phone may write).
+      siteRows = { [U]: 'user-jo' };
+      expect((await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' })).body.siteInstance.id).toBe(U);
+    });
+
+    it('review round 1: the id is per copy too (another existingSiteId gives another id)', async () => {
+      const a = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+      const U2 = '0b9e8d7c-6a5f-4e3d-9c2b-1a0f9e8d7c6b';
+      putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app', existingSiteId: U2 }));
+      const b = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+      expect(b.body.siteInstance.id).toMatch(UUID_RE);
+      expect(b.body.siteInstance.id).not.toBe(a.body.siteInstance.id);
+      expect(b.body.siteInstance.id).not.toBe(U2);
     });
 
     it('the row read fails: the fixed 503, no id at all (a fresh id would give the owner a second row)', async () => {

@@ -4,7 +4,7 @@ import { liveDeployAuthDeps } from '../lib/deployAuth.js';
 import { randomUUID } from 'node:crypto';
 import { isUuid } from '../lib/ensureUuid.js';
 import {
-  emailLookupCaller, isCheckoutSessionId, isNotASiteId, isSiteCheckoutApp, NOT_PUBLISHED, recoverSiteV2On, SIGN_IN_UNAVAILABLE,
+  callerCopyId, emailLookupCaller, isCheckoutSessionId, isNotASiteId, isSiteCheckoutApp, NOT_PUBLISHED, recoverSiteV2On, SIGN_IN_UNAVAILABLE,
   type RecoverSiteRowOwner, type RecoverUserOf,
 } from '../lib/recoverSiteV2.js';
 import type { DeployUser } from '../lib/deployAuth.js';
@@ -52,7 +52,7 @@ import type { DeployUser } from '../lib/deployAuth.js';
 // lookup's answer never carries the paid session id, the unpublished copy, the site id, the plan or the
 // payment date and amount: a never-published site gets NOT_PUBLISHED, a live one its public instance.
 // That instance carries the copy's existing `sites` row id only when the row is already the caller's
-// (a server-side read, H71 follow-up); otherwise a fresh UUID.
+// (a server-side read, H71 follow-up); otherwise an id of the caller's own, stable per account and copy.
 // See lib/recoverSiteV2.ts. With the switch off the header is never read and nothing below changes.
 
 interface RecoverBody {
@@ -383,18 +383,21 @@ export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
       // signedIn: the account that asked may have it added straight away (the /recover page does that).
       // H71 follow-up: the copy's existing `sites` row id (existingSiteId) only when that row is already the
       // caller's, so the owner's attach updates it instead of adding a second row. Anyone else who shows this
-      // email (weak proof, H78), or no such row: a fresh UUID. A failed read: 503, since a fresh id would give
-      // the owner a duplicate row.
+      // email (weak proof, H78), or no such row: callerCopyId, an id derived from the caller and the copy, the
+      // same on every lookup by that account (review round 1: a new random id per lookup gave a payer whose row
+      // was never written one row per attach). See callerCopyId for the case left to the owner. A failed read:
+      // 503, since any other id would give the owner a duplicate row. No UUID existingSiteId: a fresh UUID, as before.
       let id: string = randomUUID();
       if (isUuid(pending.existingSiteId)) {
+        const existingSiteId = pending.existingSiteId as string;
         let owner: string | null;
         try {
-          owner = await deps.siteRowOwner(pending.existingSiteId as string);
+          owner = await deps.siteRowOwner(existingSiteId);
         } catch (e: any) {
           console.error('[recover-site] sites row check failed (refusing):', e?.message || e);
           return res.status(SIGN_IN_UNAVAILABLE.status).json(SIGN_IN_UNAVAILABLE.body);
         }
-        if (owner && caller && owner === caller.id) id = pending.existingSiteId as string;
+        if (caller) id = owner === caller.id ? existingSiteId : callerCopyId(caller.id, existingSiteId);
       }
       return res.status(200).json({
         ok: true, deployedUrl, customerEmail, shopName: siteData.shopName || null,
