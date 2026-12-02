@@ -344,4 +344,26 @@ describe('api/deploy-site authorisation (C1)', () => {
     expect(res.status).toHaveBeenCalledWith(400);
     expect(findBySlug).not.toHaveBeenCalled();
   });
+
+  it('H76, LEGACY_DEPLOY_OWNER_ROWS=1: an existing project with no owner row → 403 owner-not-set, nothing deployed, the owner alerted (live wiring)', async () => {
+    vi.stubEnv('LEGACY_DEPLOY_OWNER_ROWS', '1');
+    vi.stubEnv('WEB_APP_ALERT_EMAIL', ''); // alertOwner then only logs: no mail in tests
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // No site_owners row (the mocked table is empty), no stamp, no claim, and the Vercel project exists.
+    const res = mkRes();
+    await handler(post({ siteId: 'h76-old-shop', html: '<h1>x</h1>' }, 'other-jwt'), res);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith({ ok: false, error: 'owner-not-set' });
+    expect(deployRenderedSite).not.toHaveBeenCalled();
+    expect(writePendingSite).not.toHaveBeenCalled();
+    const alerts = errors.mock.calls.map((c) => String(c[0])).filter((m) => m.startsWith('[web-app] ALERT Site publish refused, no owner on record: h76-old-shop'));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain(`account: ${OTHER}`);
+    // Switch off: the same request deploys, as before.
+    vi.stubEnv('LEGACY_DEPLOY_OWNER_ROWS', '');
+    const res2 = mkRes();
+    await handler(post({ siteId: 'h76-old-shop', html: '<h1>x</h1>' }, 'other-jwt'), res2);
+    expect(res2.status).toHaveBeenCalledWith(200);
+    expect(deployRenderedSite).toHaveBeenCalledTimes(1);
+  });
 });
