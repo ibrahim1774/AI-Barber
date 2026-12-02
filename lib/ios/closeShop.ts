@@ -34,6 +34,11 @@ import type { OrderRow } from '../store/types.js';
 
 /** Bookings or orders handled per lane per call. The rest wait for the next (retried) call. */
 export const CLOSE_CAP = 40;
+/**
+ * DELETE_CLOSURE_V2=1 (batch H109): a card-paid order marked Ready for pickup is refunded, cancelled and its customer told (H111). Read per call.
+ * Off: every lane behaves exactly as before.
+ */
+export const deleteClosureV2On = (): boolean => process.env.DELETE_CLOSURE_V2 === '1';
 /** Without a recorded run start: how far back a previous attempt's cancellations are re-checked. */
 const CARRIED_WINDOW_MS = 24 * 3600_000;
 /** A refund (or other blocker) that has failed for this long since it was first seen no longer holds the deletion. */
@@ -331,6 +336,8 @@ export interface OrderQueries {
   openIds(shopId: string, limit: number): Promise<string[]>;
   /** Orders packed for pickup: the existing path cannot cancel them. */
   readyIds(shopId: string): Promise<string[]>;
+  /** DELETE_CLOSURE_V2 only (H111): orders packed for pickup that were paid by card and are not refunded in full. */
+  readyCardIds?(shopId: string, limit: number): Promise<string[]>;
 }
 
 /** What a card order still owes its customer: the recorded refund target if there is one, else everything unrefunded. */
@@ -375,15 +382,51 @@ export function orderLane(deps: StoreOwnerDeps, userId: string, shopId: string, 
     return { cancelled: true, needsRefund: true };
   }
 
+  /**
+   * DELETE_CLOSURE_V2=1 (H111): an order marked Ready for pickup that the customer paid by card. The owner's refund path refunds it but cancels
+   * only new/paid orders, so once it is refunded in full it is cancelled here (compare-and-set on 'ready') and the customer is emailed that the
+   * business closed, with the refund. A refund that cannot be sent holds the deletion exactly as a paid order's does (until the sweep marks it
+   * stuck or GIVE_UP_MS), then abandon: the money is recorded as owed, the order cancelled and the customer told to contact the shop.
+   * Anything else Ready (not card, nothing owed) is left as it is and reported in notCancelled, as before.
+   */
+  async function closeReadyCard(o: OrderRow, shop: Parameters<typeof refundOrderOwed>[1]): Promise<LaneOutcome> {
+    const owing = orderOwedCents(o);
+    if (o.payment_method !== 'card' || owing <= 0) return { cancelled: false };
+    const key = `order:${o.id}:refund`;
+    if (!o.stripe_payment_intent_id) return (await giveUp(env, key, false)) ? abandon(o, shop, owing, 'no-payment-intent') : { cancelled: false, retryLater: true };
+    if (o.refund_stuck_at != null) return abandon(o, shop, owing, 'refund-stuck');
+    if (o.refund_due_cents > o.amount_refunded_cents) {
+      await refundOrderOwed(closing, shop, o, o.refund_due_cents - o.amount_refunded_cents, false); // a refund an earlier call (or the owner) left owed
+    } else {
+      const res = await refundOwnerOrder(auth, o.id, {}, closing);
+      if (res.status !== 200) throw new Error(`order refund answered ${res.status}`);
+    }
+    const after = (await deps.repo.orderById(o.id)) ?? o;
+    if (after.status !== 'ready') return { cancelled: false }; // changed meanwhile: nothing more to do here
+    if (orderOwedCents(after) > 0) {
+      if (await giveUp(env, key, after.refund_stuck_at != null)) return abandon(after, shop, orderOwedCents(after), 'refund-failed');
+      return { cancelled: false, retryLater: true };
+    }
+    const upd = await deps.repo.updateOrder(o.id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: new Date(deps.now()).toISOString() }, { status: 'ready' });
+    if (!upd.ok) return { cancelled: false, retryLater: true }; // changed under us: look again next call
+    await safeNotifyOrder(closing, { kind: 'order_cancelled', orderId: o.id, refundedCents: upd.row.amount_refunded_cents });
+    return { cancelled: true };
+  }
+
   return {
     label: 'order',
-    open: (limit) => q.openIds(shopId, limit),
+    async open(limit) {
+      const ids = await q.openIds(shopId, limit);
+      if (!deleteClosureV2On() || !q.readyCardIds || ids.length >= limit) return ids;
+      return [...ids, ...(await q.readyCardIds(shopId, limit - ids.length))];
+    },
     notCancelled: () => q.readyIds(shopId),
     async process(id) {
       const o = await deps.repo.orderById(id);
       const shop = o && o.shop_id === shopId ? await deps.repo.shopById(shopId) : null;
       if (!o || !shop) throw new Error('order or shop not found');
       if (o.status === 'cancelled') return { cancelled: false };
+      if (o.status === 'ready' && deleteClosureV2On()) return closeReadyCard(o, shop);
 
       // An unpaid card hold is not an order the customer has: close its Checkout and cancel it, no email.
       if (isUnpaidCardHold(o)) {
@@ -452,6 +495,8 @@ export function liveOrderQueries(): OrderQueries {
   return {
     openIds: (shopId, limit) => ids(db.from('ab_orders').select('id').eq('shop_id', shopId).in('status', ['new', 'paid']).order('created_at').limit(limit)),
     readyIds: (shopId) => ids(db.from('ab_orders').select('id').eq('shop_id', shopId).eq('status', 'ready').limit(200)),
+    readyCardIds: (shopId, limit) => ids(db.from('ab_orders').select('id').eq('shop_id', shopId).eq('status', 'ready').eq('payment_method', 'card')
+      .gt('amount_paid_cents', 0).neq('payment_status', 'refunded').order('created_at').limit(limit)),
   };
 }
 
