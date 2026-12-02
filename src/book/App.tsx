@@ -476,8 +476,8 @@ function Reschedule({ api, token, data, onBack, onDone }: { api: Api; token: str
       {info === null && <Spinner />}
       {info === 'unavailable' && <p className="note warn">Rescheduling isn't available online. {a.shop.phone && <>Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
       {info && info !== 'unavailable' && shopData && (!date
-        ? <DayPicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} selected={null} onPick={setDate} />
-        : <TimePicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} date={date} onPick={pick} />)}
+        ? <DayPicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} selected={null} onPick={setDate} token={token} />
+        : <TimePicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} date={date} onPick={pick} token={token} />)}
       {busy && <Spinner />}
       {problem && <div className="note warn" role="alert"><p style={{ margin: 0 }}>{problem}</p>
         {alts.length > 0 && <div className="times" style={{ marginTop: 10 }}>{alts.map((s) => <button key={s.start} className="time" onClick={() => pick(s)}>{formatWhen(s.start, tz).replace(' at ', ' ')}</button>)}</div>}

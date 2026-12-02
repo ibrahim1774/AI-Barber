@@ -13,3 +13,6 @@ export const customerLimitsOn = (env: Env = process.env): boolean => env.BOOK_CU
 
 /** H158: an unpaid card hold is not a confirmed booking: its cancel sends nothing, its reschedule does not tell the shop, it cannot be marked done. */
 export const holdQuietOn = (env: Env = process.env): boolean => env.BOOK_HOLD_QUIET === '1';
+
+/** H154: /api/book/days and /api/book/slots with a manage token do not let that booking hide the times around it. */
+export const rescheduleOwnSlotOn = (env: Env = process.env): boolean => env.BOOK_RESCHEDULE_OWN_SLOT === '1';

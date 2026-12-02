@@ -62,7 +62,7 @@ import {
   type PaymentStatus,
   type ShopRow,
 } from './repo.js';
-import { customerLimitsOn, finishPaymentOn, retryOwnHoldOn } from './switches.js';
+import { customerLimitsOn, finishPaymentOn, rescheduleOwnSlotOn, retryOwnHoldOn } from './switches.js';
 
 type Params = Record<string, unknown>;
 
@@ -152,8 +152,19 @@ async function resolve(deps: FlowDeps, slug: unknown, serviceId: unknown, member
   return { ok: true, shop, cat, service, members };
 }
 
+/**
+ * H154 (BOOK_RESCHEDULE_OWN_SLOT=1): the booking a reschedule screen is moving (its manage token), so the days and times
+ * it shows ignore it, as the reschedule itself does (postManage passes appt.id). Only a live booking of this shop;
+ * anything else (switch off, no or bad token, another shop, cancelled or finished) is undefined: the public answer.
+ */
+async function ownBookingId(deps: FlowDeps, shop: ShopRow, token: unknown): Promise<string | undefined> {
+  if (!rescheduleOwnSlotOn() || !isToken(token)) return undefined;
+  const appt = await deps.repo.appointmentByToken(token);
+  return appt && appt.shop_id === shop.id && appt.status === 'booked' ? appt.id : undefined;
+}
+
 // ---------------------------------------------------------------------------
-// GET /api/book/days?slug=&serviceId=&memberId=&month=YYYY-MM
+// GET /api/book/days?slug=&serviceId=&memberId=&month=YYYY-MM[&token=]
 // ---------------------------------------------------------------------------
 export async function getDays(params: Params, deps: FlowDeps): Promise<FlowResult> {
   const month = typeof params.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month) ? params.month : null;
@@ -174,7 +185,7 @@ export async function getDays(params: Params, deps: FlowDeps): Promise<FlowResul
   if (lo <= hi && members.length > 0) {
     const [rangeStart] = localDayBounds(lo.toISODate()!, zone);
     const [, rangeEnd] = localDayBounds(hi.toISODate()!, zone);
-    const scheds = await loadSchedules(deps.repo, members, rangeStart - DAY, rangeEnd + DAY);
+    const scheds = await loadSchedules(deps.repo, members, rangeStart - DAY, rangeEnd + DAY, await ownBookingId(deps, shop, params.token));
     for (let d = lo; d <= hi; d = d.plus({ days: 1 })) {
       const date = d.toISODate()!;
       if (daySlots(shop, service.duration_min, date, scheds, nowMs, publicRules(shop)).length > 0) days[date] = true;
@@ -184,7 +195,7 @@ export async function getDays(params: Params, deps: FlowDeps): Promise<FlowResul
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/book/slots?slug=&serviceId=&memberId=&date=YYYY-MM-DD
+// GET /api/book/slots?slug=&serviceId=&memberId=&date=YYYY-MM-DD[&token=]
 // ---------------------------------------------------------------------------
 export async function getSlots(params: Params, deps: FlowDeps): Promise<FlowResult> {
   const date = typeof params.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : null;
@@ -193,7 +204,7 @@ export async function getSlots(params: Params, deps: FlowDeps): Promise<FlowResu
   if (r.ok === false) return r.result;
   const { shop, service, members } = r;
   const [dayStart, dayEnd] = localDayBounds(date, shop.timezone);
-  const scheds = await loadSchedules(deps.repo, members, dayStart - DAY, dayEnd + DAY);
+  const scheds = await loadSchedules(deps.repo, members, dayStart - DAY, dayEnd + DAY, await ownBookingId(deps, shop, params.token));
   const slots = daySlots(shop, service.duration_min, date, scheds, deps.now(), publicRules(shop));
   return ok({ slots });
 }

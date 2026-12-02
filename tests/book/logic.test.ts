@@ -191,6 +191,20 @@ describe('friendly API errors', () => {
     expect(payErrorMessage({ status: 500, code: 'error' })).toBe('Something went wrong. Please try again.');
     expect(payErrorMessage(null)).toBe('Something went wrong. Please try again.');
   });
+  it('H154: days and slots carry the manage token only when given', async () => {
+    const urls: string[] = [];
+    const api = createApi(async (url) => { urls.push(url); return new Response(JSON.stringify({ days: {}, slots: [], timezone: 'UTC' }), { status: 200 }); });
+    await api.days('demo', 's1', 'any', '2026-12');
+    await api.slots('demo', 's1', 'any', '2026-12-01');
+    await api.days('demo', 's1', 'm1', '2026-12', 'tok_123');
+    await api.slots('demo', 's1', 'm1', '2026-12-01', 'tok_123');
+    expect(urls).toEqual([
+      '/api/book/days?slug=demo&serviceId=s1&memberId=any&month=2026-12',
+      '/api/book/slots?slug=demo&serviceId=s1&memberId=any&date=2026-12-01',
+      '/api/book/days?slug=demo&serviceId=s1&memberId=m1&month=2026-12&token=tok_123',
+      '/api/book/slots?slug=demo&serviceId=s1&memberId=m1&date=2026-12-01&token=tok_123',
+    ]);
+  });
   it('H155: api.pay posts the pay action to the manage route', async () => {
     const calls: { url: string; init: any }[] = [];
     const api = createApi(async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ checkoutUrl: 'https://checkout.stripe.com/c/cs_1' }), { status: 200 }); });

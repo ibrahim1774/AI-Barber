@@ -30,10 +30,11 @@ export function createApi(fetchImpl: FetchLike = (i, init) => fetch(i, init)) {
 
   return {
     shop: (slug: string) => call<ShopResponse>(`/api/book/shop?${q({ slug })}`),
-    days: (slug: string, serviceId: string, memberId: string, month: string) =>
-      call<{ days: Record<string, boolean>; timezone: string }>(`/api/book/days?${q({ slug, serviceId, memberId, month })}`),
-    slots: (slug: string, serviceId: string, memberId: string, date: string) =>
-      call<{ slots: Slot[] }>(`/api/book/slots?${q({ slug, serviceId, memberId, date })}`),
+    // token (H154): the manage token of the booking being rescheduled, so it does not hide the times around itself.
+    days: (slug: string, serviceId: string, memberId: string, month: string, token?: string) =>
+      call<{ days: Record<string, boolean>; timezone: string }>(`/api/book/days?${q({ slug, serviceId, memberId, month, ...(token ? { token } : {}) })}`),
+    slots: (slug: string, serviceId: string, memberId: string, date: string, token?: string) =>
+      call<{ slots: Slot[] }>(`/api/book/slots?${q({ slug, serviceId, memberId, date, ...(token ? { token } : {}) })}`),
     book: (b: {
       slug: string; serviceId: string; memberId: string; start: string;
       customer: { name: string; phone: string; email: string }; note?: string; pay: PayChoice; method?: ManualMethod;
