@@ -51,7 +51,7 @@ import iosTakeOffline from '../../api/ios/take-offline.js';
 const res = () => { const r: any = { code: 0, body: null }; r.status = (c: number) => { r.code = c; return r; }; r.json = (b: any) => { r.body = b; return r; }; r.setHeader = () => {}; r.end = () => r; return r; };
 const post = async (h: any, header: boolean, body: any = {}) => { const r = res(); await h({ method: 'POST', headers: { authorization: 'Bearer t', ...(header ? { 'x-pb-build': '57' } : {}) }, body }, r); return r; };
 const WAITING = { original_transaction_id: 'stripe:sub_w', source: 'stripe', site_slug: 'web-site', domain: 'waiting.com', state: 'awaiting_setup' };
-const LIVE = { original_transaction_id: 'stripe:sub_l', source: 'stripe', site_slug: 'web-site', domain: 'live.com', state: 'manual_live', linked_at: 'x' };
+const LIVE = { original_transaction_id: 'stripe:sub_l', source: 'stripe', site_slug: 'web-site', domain: 'live.com', state: 'manual_live', linked_at: 'x', paid_until: '2099-01-01T00:00:00.000Z' };
 
 beforeEach(() => {
   w.domainRows = []; w.domainsDown = false; w.log = [];

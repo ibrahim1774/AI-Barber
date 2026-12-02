@@ -100,12 +100,13 @@ export async function domainFacts(
 /**
  * DOMAIN_KEEP_ON_OFFLINE=1: a website domain that a web take offline keeps and a later web publish puts back (read BEFORE the action): connected
  * now (bought and attached by the domain machine, or set up by hand and marked live; the same rule as isKeptStripeRow), or kept already by an
- * earlier take offline and still paid (a kept domain whose paid period is over reads 'expired' and a publish does not put it back). Not refunded.
- * An order still waiting to be set up (awaiting_setup) is not: it is refunded.
+ * earlier take offline, and in both cases still paid by the row's own record (rowStillPaid: not refunded or revoked, paid_until in the future).
+ * That is exactly when the status after the take offline reads 'disconnected' (then 'linking' after a publish); a domain whose paid period is
+ * over reads 'expired' and a publish does not put it back. An order still waiting to be set up (awaiting_setup) is not kept: it is refunded.
  */
 function keptThroughOffline(r: DomainRow, now: number): boolean {
-  if (r.source !== 'stripe' || r.refunded_at) return false;
-  if (r.state === 'detached') return isKeptStripeRow(r) && rowStillPaid(r, now);
+  if (r.source !== 'stripe' || !rowStillPaid(r, now)) return false;
+  if (r.state === 'detached') return isKeptStripeRow(r);
   if (r.state === 'manual_live') return true;
   return ATTACHED_STATES.includes(r.state) && (!!r.vercel_bought_at || !!r.linked_at);
 }

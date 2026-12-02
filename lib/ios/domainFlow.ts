@@ -63,9 +63,10 @@ export interface PayerStatus {
   expiresAt: number | null;
   revoked: boolean;
   /**
-   * Set (true) only when the subscription has really ended: a Stripe subscription 'canceled' or 'incomplete_expired', or a payer that will
-   * never answer (a permanent failure). Absent otherwise, also while Stripe is still retrying a failed renewal (past_due, unpaid) and for
-   * every App Store status. Read only with DOMAIN_KEEP_ON_OFFLINE=1 (a hand-set-up website domain is retired only once it is set).
+   * Set (true) only when the subscription has really ended: a Stripe subscription 'canceled', 'incomplete_expired' or 'unpaid' (its retries
+   * ran out: Stripe makes no more attempts), or a payer that will never answer (a permanent failure). Absent otherwise, also while Stripe is
+   * still retrying a failed renewal (past_due) and for every App Store status. Read only with DOMAIN_KEEP_ON_OFFLINE=1 (a hand-set-up website
+   * domain is retired only once it is set).
    */
   ended?: true;
 }
@@ -1270,7 +1271,7 @@ export async function sweepDomains(
    */
   async function settleGone(row: DomainRow, s: PayerStatus): Promise<DomainRow> {
     // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never judged (or written at Vercel) on what the Vercel registration says
-    // while its subscription has not really ended: paid, or a failed renewal Stripe is still retrying (past_due, unpaid), which may yet be
+    // while its subscription has not really ended: paid, or a failed renewal Stripe is still retrying (past_due), which may yet be
     // paid. Once it has ended (s.ended) it is retired as before (failed when the name is gone), so it does not hold the name for good; but
     // not while a reconnect attempt may have left the name on the project (RECONNECT_ON_PROJECT): the web sweep takes it off first.
     if (domainKeepOnOfflineOn() && handSetUp(row)) {

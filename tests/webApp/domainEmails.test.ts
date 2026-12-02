@@ -1,7 +1,7 @@
 // The exact texts of the manual-domain mails (lib/webApp/domainEmails.ts).
 import { describe, it, expect } from 'vitest';
 import {
-  FULFIL_PROMISE, customerLiveEmail, customerOrderedEmail, customerRefundedEmail, endedEmail, orderEmail, orderReminderEmail, orderVoidEmail,
+  FULFIL_PROMISE, customerLiveEmail, customerOrderedEmail, customerRefundedEmail, endedEmail, keptEndedEmail, orderEmail, orderReminderEmail, orderVoidEmail,
   renewalDueEmail, type OrderFacts,
 } from '../../lib/webApp/domainEmails.js';
 
@@ -19,7 +19,7 @@ describe('emails', () => {
   });
 
   it('every mail has a text part that matches its HTML (links become anchors) and no card data', () => {
-    const mails = [orderEmail(F, L), orderReminderEmail(F, L), orderVoidEmail(F, L, 'subscription'), orderVoidEmail(F, null, 'owner-removed'), endedEmail(F, L.live), renewalDueEmail(F, '2027-11-07T10:00:00.000Z'), customerOrderedEmail(F, O), customerLiveEmail(F, O), customerRefundedEmail(F, O)];
+    const mails = [orderEmail(F, L), orderReminderEmail(F, L), orderVoidEmail(F, L, 'subscription'), orderVoidEmail(F, null, 'owner-removed'), endedEmail(F, L.live), keptEndedEmail(F), renewalDueEmail(F, '2027-11-07T10:00:00.000Z'), customerOrderedEmail(F, O), customerLiveEmail(F, O), customerRefundedEmail(F, O)];
     for (const m of mails) {
       expect(m.text.length).toBeGreaterThan(40);
       expect(m.html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')).toBe(m.text);
@@ -34,6 +34,34 @@ describe('emails', () => {
     expect(orderEmail(F, null).text).toContain('DOMAIN_ADMIN_LINK_SECRET is not set');
     expect(orderEmail({ ...F, testMode: true }, L).text).toContain('TEST MODE');
     expect(orderEmail({ ...F, testMode: true }, L).text).toContain('dashboard.stripe.com/test/subscriptions/sub_m1');
+  });
+
+  it('the ended mail of a domain kept through a take offline (DOMAIN_KEEP_ON_OFFLINE): exact text, no project step, no Mark ended link', () => {
+    const m = keptEndedEmail(F);
+    expect(m.subject).toBe('Domain period ended: freshcuts.com - do not renew it');
+    expect(m.text).toBe([
+      'The subscription for freshcuts.com is no longer active, so the paid period is over.',
+      'freshcuts.com is already off Vercel project ab-fresh-cuts (its owner took the site offline), and the order closes by itself.',
+      '',
+      'What to do:',
+      'Do not renew the registration at your registrar.',
+      '',
+      'Domain: freshcuts.com',
+      'Vercel quote: available, $11.25 first year, $11.25 renewal',
+      'Customer: shop@customer.test (Fresh Cuts)',
+      'Site: fresh-cuts',
+      'Current address: https://fresh-cuts.vercel.app',
+      'Vercel project: ab-fresh-cuts',
+      'Project domains: https://vercel.com/team-x/ab-fresh-cuts/settings/domains',
+      'Stripe subscription: sub_m1 https://dashboard.stripe.com/subscriptions/sub_m1',
+      'Stripe customer: cus_1 https://dashboard.stripe.com/customers/cus_1',
+      'Paid: $39.00 for one year (to 2027-11-07 10:00:00 UTC)',
+      'Ordered: 2026-11-07 10:00:00 UTC',
+    ].join('\n'));
+    expect(m.text).not.toMatch(/domain-action|DOMAIN_ADMIN_LINK_SECRET|Mark ended/);
+    // The connected-domain mail is unchanged.
+    expect(endedEmail(F, L.live).subject).toBe('Domain period ended: freshcuts.com - detach it');
+    expect(endedEmail(F, L.live).text).toContain('3. Click Mark ended.');
   });
 
   it('exact customer texts', () => {

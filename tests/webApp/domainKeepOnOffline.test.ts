@@ -350,7 +350,7 @@ describe('H56: the app\'s take-offline outcome (domainFacts, read before the act
     const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
     return domainFacts([SLUG], site, fakeDomainsRepo(rows), T0);
   };
-  const machineLive = row({ state: 'live', vercel_bought_at: iso(T0), linked_at: iso(T0) });
+  const machineLive = row({ state: 'live', vercel_bought_at: iso(T0), linked_at: iso(T0), paid_until: iso(T0 + 100 * DAY) });
 
   it('switch off: unchanged (a web site reattaches only with SAFE_TAKE_OFFLINE=1)', async () => {
     expect(await facts([machineLive])).toEqual({ domainDetached: true, domainReattachesOnPublish: false });
@@ -526,7 +526,7 @@ describe('H22: the app\'s take-offline outcome counts a hand-set-up connected do
     keepOn();
     const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
     const r = (over: Partial<DomainRow>) => blankRow({ original_transaction_id: 'stripe:x', source: 'stripe', site_slug: SLUG, domain: DOMAIN, ...over });
-    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'manual_live', linked_at: iso(T0) })]), T0)).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'manual_live', linked_at: iso(T0), paid_until: iso(T0 + 100 * DAY) })]), T0)).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
     expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'detached', failure_reason: OWNER_REMOVED, linked_at: iso(T0), paid_until: iso(T0 + 100 * DAY) })]), T0)).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
   });
 });
@@ -937,9 +937,12 @@ describe('H56 review round 1: kept rows, unpaid hand-set-up names, the reconnect
     expect(w.onProject()).toEqual([]);
     expect(w.row()).toMatchObject({ state: 'detached' });
     expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-on-project');
+    // Round 3: the "already off the project" ended mail goes out only once the name really is off it.
+    expect(w.fm.toOrders().filter((x) => /^Domain period ended/.test(x.mail.subject))).toHaveLength(0);
     for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
     expect(w.onProject()).toEqual([]);
     expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+    expect(w.fm.toOrders().filter((x) => /^Domain period ended/.test(x.mail.subject)).map((x) => x.mail.subject)).toEqual([`Domain period ended: ${DOMAIN} - do not renew it`]);
   });
 
   it('switch on: DNS pending left the name on the project, then the paid period ran out (renewal was off): the next sweep takes it off again', async () => {
@@ -1241,8 +1244,30 @@ describe('H56 review round 2: the take-offline outcome, the ended mail, Stripe r
       await w.sweep();
       const mails = ended(w);
       expect(mails).toHaveLength(1);
-      expect(mails[0].mail.subject).toBe(`Domain period ended: ${DOMAIN} - detach it`);
-      expect(mails[0].mail.text).toContain('2. Do not renew the registration at your registrar.');
+      // Round 3: the kept variant. The take offline already took the name off the project and the sweep closes the row by itself, so the mail
+      // asks for nothing else (no "remove it from the project", no Mark ended link: that page answers "Not live" for a row that is not manual_live).
+      expect(mails[0].mail.subject).toBe(`Domain period ended: ${DOMAIN} - do not renew it`);
+      expect(mails[0].mail.text).toBe([
+        `The subscription for ${DOMAIN} is no longer active, so the paid period is over.`,
+        `${DOMAIN} is already off Vercel project ${projectFor(SLUG)} (its owner took the site offline), and the order closes by itself.`,
+        '',
+        'What to do:',
+        'Do not renew the registration at your registrar.',
+        '',
+        `Domain: ${DOMAIN}`,
+        'Vercel quote: not available at Vercel (taken, or already on the team), $11.25 first year, $11.25 renewal',
+        'Customer: shop@customer.test (Fresh Cuts)',
+        `Site: ${SLUG}`,
+        `Current address: https://${SLUG}.vercel.app`,
+        `Vercel project: ${projectFor(SLUG)}`,
+        `Project domains: https://vercel.com/team-x/${projectFor(SLUG)}/settings/domains`,
+        'Stripe subscription: sub_k1 https://dashboard.stripe.com/subscriptions/sub_k1',
+        'Stripe customer: cus_k1 https://dashboard.stripe.com/customers/cus_k1',
+        `Paid: $39.00 for one year (to ${iso(T0 + 200 * DAY).replace('T', ' ').replace(/\.\d+Z$/, '')} UTC)`,
+        `Ordered: ${iso(T0 - 100 * DAY).replace('T', ' ').replace(/\.\d+Z$/, '')} UTC`,
+      ].join('\n'));
+      expect(mails[0].mail.text).not.toMatch(/domain-action|Mark ended|Remove |close the order by hand|republish/i);
+      expect(w.onProject()).toEqual([]);
       expect(w.row().alerts_sent).toHaveProperty('kept-ended');
       expect(w.row().alerts_sent).toHaveProperty('ended');
       // Retired at once when the name is not on the team (as before); a name on the team stays until it is gone (as before).
@@ -1285,11 +1310,12 @@ describe('H56 review round 2: the take-offline outcome, the ended mail, Stripe r
   it('stripePayerStatus: ended only for a subscription that has really ended (the key is absent otherwise)', () => {
     const base = { status: 'active', current_period_end: 2000 };
     expect(stripePayerStatus(base, 0)).not.toHaveProperty('ended');
-    for (const status of ['past_due', 'unpaid', 'incomplete', 'trialing', 'paused']) expect(stripePayerStatus({ ...base, status }, 0)).not.toHaveProperty('ended');
-    for (const status of ['canceled', 'incomplete_expired']) expect(stripePayerStatus({ ...base, status }, 0)).toMatchObject({ active: false, ended: true });
+    // Round 3: 'unpaid' is ended too (Stripe makes no more attempts on it), as the N1 rule (inDunning) counts only past_due as still retrying.
+    for (const status of ['past_due', 'incomplete', 'trialing', 'paused', '']) expect(stripePayerStatus({ ...base, status }, 0)).not.toHaveProperty('ended');
+    for (const status of ['canceled', 'incomplete_expired', 'unpaid']) expect(stripePayerStatus({ ...base, status }, 0)).toMatchObject({ active: false, ended: true });
   });
 
-  for (const retrying of ['past_due', 'unpaid']) {
+  for (const retrying of ['past_due']) { // round 3: 'unpaid' is no longer retrying (it ends the domain): see the round 3 tests
     it(`switch on, name at another registrar: while Stripe still retries (${retrying}) it is kept (reads expired); paid after all it is disconnected again and comes back on publish`, async () => {
       keepOn();
       const w = world({ hand: true, outside: true });
@@ -1393,4 +1419,63 @@ describe('H56 review round 2: the take-offline outcome, the ended mail, Stripe r
     w.getSubscription.mockResolvedValue(null);
     expect((await webDomainPanelStatus({ siteId: SLUG }, 'Bearer t', w.panel)).body).toMatchObject({ state: 'disconnected', canTurnOffRenewal: false });
   });
+});
+
+describe('H56 review round 3: the take-offline outcome matches the status after it; an unpaid subscription ends the kept domain', () => {
+  const ended = (w: ReturnType<typeof world>) => w.fm.toOrders().filter((x) => /^Domain period ended/.test(x.mail.subject));
+
+  it('switch on: domainReattachesOnPublish is true exactly when the domain reads disconnected after the take offline (and linking after a publish)', async () => {
+    keepOn();
+    const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
+    const kinds: Record<string, Partial<DomainRow>> = {
+      'hand-set-up, marked live': { state: 'manual_live', vercel_bought_at: null },
+      'bought by the domain machine': { state: 'live', vercel_bought_at: iso(T0 - 100 * DAY) },
+      'hand-set-up, put back by the older machine path': { state: 'live', vercel_bought_at: null },
+    };
+    const pays: Record<string, Partial<DomainRow>> = {
+      paid: { paid_until: iso(T0 + 5 * DAY) },
+      'period over': { paid_until: iso(T0 - 3 * DAY) },
+      revoked: { paid_until: iso(T0 + 5 * DAY), revoked_at: iso(T0 - DAY) },
+      'no paid_until': { paid_until: null },
+    };
+    for (const [kind, k] of Object.entries(kinds)) {
+      for (const [pay, p] of Object.entries(pays)) {
+        const label = `${kind}, ${pay}`;
+        const repo = fakeDomainsRepo([blankRow({
+          original_transaction_id: KEY, source: 'stripe', site_slug: SLUG, domain: DOMAIN, linked_at: iso(T0 - 90 * DAY), auto_renew: true, ...k, ...p,
+        })], () => T0);
+        const facts = await domainFacts([SLUG], 'web', repo, T0);
+        await releaseDomainsForRemoval(SLUG, { repo, vercel: fakeRegistrar({ now: () => T0 }).api, now: () => T0 });
+        const offline = statusBody(repo.rows.get(KEY)!, T0).state;
+        await repo.liftOwnerRemoved!(SLUG);
+        const published = statusBody(repo.rows.get(KEY)!, T0).state;
+        expect(facts.domainReattachesOnPublish, label).toBe(pay === 'paid');
+        expect(offline, label).toBe(pay === 'paid' ? 'disconnected' : 'expired');
+        expect(published, label).toBe(pay === 'paid' ? 'linking' : 'expired');
+      }
+    }
+  });
+
+  for (const outside of [true, false]) {
+    it(`switch on, hand-set-up name ${outside ? 'at another registrar' : 'on the Vercel team'}: a renewal that ends 'unpaid' (Stripe stopped retrying) lets the kept domain go, and the orders inbox is told once`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await w.takeOffline();
+      w.tick(201 * DAY);
+      w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: (T0 + 565 * DAY) / 1000 });
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+      expect(ended(w)).toHaveLength(0); // past due: Stripe is still retrying
+      w.subs.sub_k1 = mkSub({ status: 'unpaid', current_period_end: (T0 + 565 * DAY) / 1000 });
+      w.tick(13 * 3600_000);
+      await w.sweep();
+      expect(w.row().alerts_sent).toHaveProperty('kept-ended');
+      expect(w.row()).toMatchObject(outside ? { state: 'failed', failure_reason: 'registration-expired' } : { state: 'detached', failure_reason: OWNER_REMOVED });
+      expect(statusBody(w.row(), w.clock()).state).toBe(outside ? 'failed:registration-expired' : 'expired');
+      if (!outside) expect(w.renewsAtVercel()).toBe(false);
+      for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+      expect(ended(w).map((x) => x.mail.subject)).toEqual([`Domain period ended: ${DOMAIN} - do not renew it`]);
+      expect(w.onProject()).toEqual([]);
+    });
+  }
 });

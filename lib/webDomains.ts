@@ -97,8 +97,10 @@ export function stripePayerStatus(sub: any, now: number): PayerStatus {
     expiresAt: active && Number.isFinite(periodEnd) ? periodEnd * 1000 : null,
     // Cancelled before its period ended (an immediate cancel or a refund): the period is void.
     revoked: status === 'canceled' && Number.isFinite(ended) && Number.isFinite(periodEnd) && ended < periodEnd - 3600,
-    // Really over (never paid again by itself); past_due / unpaid are still being retried. Key absent otherwise (PayerStatus.ended).
-    ...(status === 'canceled' || status === 'incomplete_expired' ? { ended: true as const } : {}),
+    // Really over (never paid again by itself): cancelled, expired before the first payment, or 'unpaid' (Stripe's retries ran out and it
+    // makes no more attempts). Only past_due is still being retried (the N1 rule, inDunning in lib/webApp/domainManual.ts). Key absent
+    // otherwise, also for an unknown status (PayerStatus.ended).
+    ...(status === 'canceled' || status === 'incomplete_expired' || status === 'unpaid' ? { ended: true as const } : {}),
   };
 }
 

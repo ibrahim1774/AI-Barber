@@ -29,7 +29,7 @@ import {
 } from '../webDomains.js';
 import type { Mail } from './emails.js';
 import {
-  customerLiveEmail, customerOrderedEmail, customerRefundedEmail, endedEmail, orderEmail, orderReminderEmail, orderVoidEmail,
+  customerLiveEmail, customerOrderedEmail, customerRefundedEmail, endedEmail, keptEndedEmail, orderEmail, orderReminderEmail, orderVoidEmail,
   renewalDueEmail, type OrderFacts, type OrderLinks,
 } from './domainEmails.js';
 
@@ -920,11 +920,13 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
       }
 
       // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain whose subscription has really ended (KEPT_ENDED, stamped by the domain sweep's
-      // refresh pass, also when that pass then retired the row as failed): the orders inbox gets the usual "Domain period ended" mail once,
-      // as for a connected one, so the registration is not renewed at the registrar for a name nobody pays for.
+      // refresh pass, also when that pass then retired the row as failed): the orders inbox gets a "Domain period ended" mail once, so the
+      // registration is not renewed at the registrar for a name nobody pays for. Its own variant: the name is already off the project
+      // (KEPT_ENDED is stamped only once no reconnect attempt may have left it there) and the sweep closes the row by itself, so no project
+      // step and no Mark ended link (that action answers "Not live" for a row that is not manual_live).
       if (domainKeepOnOfflineOn() && handSetUp(row) && row.alerts_sent?.[KEPT_ENDED] && !row.alerts_sent?.ended && (row.state === 'detached' || row.state === 'failed')) {
         const f = await factsFor(row, env);
-        if (await sendRowMailOnce(row, 'ended', m.ordersEmail, () => endedEmail(f, linkFor('end', row, m, endedBaseMs(row))), env)) out.ended.push(row.domain);
+        if (await sendRowMailOnce(row, 'ended', m.ordersEmail, () => keptEndedEmail(f), env)) out.ended.push(row.domain);
         if (row.state === 'failed') continue;
       }
 
