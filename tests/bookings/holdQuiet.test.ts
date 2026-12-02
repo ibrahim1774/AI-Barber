@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notify, type NotifyContext, type NotifyDeps } from '../../lib/bookings/notify.js';
 import { createAppointment } from '../../lib/bookings/publicFlow.js';
 import { markOwnerAppointment } from '../../lib/bookings/ownerFlow.js';
+import { cancelAppointment } from '../../lib/bookings/core.js';
 import { world } from './fakeRepo.js';
 
 const HOLD = { payment_method: 'card', payment_status: 'awaiting', amount_paid_cents: 0 } as const;
@@ -56,13 +57,24 @@ describe('notify, switch off: unchanged', () => {
 });
 
 describe('notify, BOOK_HOLD_QUIET=1', () => {
-  it.each(['customer', 'shop'] as const)('a cancel of a hold (by %s) sends nothing at all', async (by) => {
+  it.each(['customer', 'shop'] as const)('a cancel of a hold (by %s) that closed its Checkout sends nothing at all', async (by) => {
     on();
     const d = mkDeps(ctx({ ...HOLD, status: 'cancelled', cancelled_by: by }));
-    await notify({ kind: 'booking_cancelled', appointmentId: 'appt-1', by, refundedCents: 0 }, d);
+    await notify({ kind: 'booking_cancelled', appointmentId: 'appt-1', by, refundedCents: 0, holdClosed: true }, d);
     expect(d.push).not.toHaveBeenCalled();
     expect(d.emailOwner).not.toHaveBeenCalled();
     expect(d.sendEmail).not.toHaveBeenCalled();
+  });
+
+  // Round 1: a Checkout paid before the cancel (webhook not yet recorded) is refunded by the webhook with no message, so
+  // the cancel itself must still tell the customer. Also close-shop's give-up notice (lib/ios/closeShop.ts) carries no flag.
+  it.each(['customer', 'shop'] as const)('a cancel of a hold (by %s) whose Checkout was not closed is told as before', async (by) => {
+    on();
+    const d = mkDeps(ctx({ ...HOLD, status: 'cancelled', cancelled_by: by }));
+    await notify({ kind: 'booking_cancelled', appointmentId: 'appt-1', by, refundedCents: 0 }, d);
+    expect(d.sendEmail).toHaveBeenCalledTimes(1);
+    expect(d.sendEmail.mock.calls[0][0].to).toBe('sam@example.com');
+    expect(d.push).toHaveBeenCalledTimes(by === 'customer' ? 1 : 0);
   });
 
   it('a customer reschedule of a hold: no push or email to the shop; the customer still gets the new time', async () => {
@@ -145,5 +157,61 @@ describe('owner mark done / no-show on a hold', () => {
       customer: { name: 'Sam', phone: '5551234567', email: 'sam@example.com' }, pay: 'shop',
     }, w.deps);
     expect((await markOwnerAppointment('Bearer owner-jwt', (r.body as any).appointment.id, { action: 'no_show' }, w.deps)).status).toBe(200);
+  });
+});
+
+// Review round 1: the quiet decision is made in cancelAppointment, where Stripe's answer is known. Only a Checkout Stripe
+// says is closed (expired) makes the cancel quiet; a paid-in-flight ('complete') or unknown one keeps every message.
+describe('cancelAppointment: holdClosed only when Stripe closed the Checkout', () => {
+  const cardShop = { stripe_account_id: 'acct_1', stripe_charges_enabled: true };
+  async function hold(state: 'expired' | 'complete' | 'unknown') {
+    const w = world({ shop: cardShop });
+    const closeCheckoutSession = vi.fn(async (_s: unknown, _id: string) => state);
+    Object.assign(w.payments, { closeCheckoutSession });
+    const r = await createAppointment({
+      slug: 'fresh-cuts', serviceId: w.ids.cut, memberId: 'any', start: '2026-11-03T15:00:00.000Z',
+      customer: { name: 'Sam', phone: '5551234567', email: 'sam@example.com' }, pay: 'card',
+    }, w.deps);
+    expect(r.status).toBe(201);
+    w.notified.length = 0;
+    return { w, appt: w.state.appointments[0], closeCheckoutSession };
+  }
+
+  it('switch off: the Checkout is expired as before and the event carries no flag', async () => {
+    const { w, appt, closeCheckoutSession } = await hold('expired');
+    await cancelAppointment(w.deps, w.shop(), appt, 'shop');
+    expect(w.payments.expireCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({ id: w.ids.shopId }), `cs_${appt.id}`);
+    expect(closeCheckoutSession).not.toHaveBeenCalled();
+    expect(w.notified).toEqual([{ kind: 'booking_cancelled', appointmentId: appt.id, by: 'shop', refundedCents: 0 }]);
+  });
+
+  it.each(['customer', 'shop'] as const)('switch on, Stripe closed it (by %s): holdClosed, so notify is quiet', async (by) => {
+    on();
+    const { w, appt, closeCheckoutSession } = await hold('expired');
+    await cancelAppointment(w.deps, w.shop(), appt, by);
+    expect(closeCheckoutSession).toHaveBeenCalledWith(expect.objectContaining({ id: w.ids.shopId }), `cs_${appt.id}`);
+    expect(w.notified).toEqual([{ kind: 'booking_cancelled', appointmentId: appt.id, by, refundedCents: 0, holdClosed: true }]);
+  });
+
+  it.each(['complete', 'unknown'] as const)('switch on, Stripe says %s: no flag, and the customer still gets the cancel email', async (state) => {
+    on();
+    const { w, appt } = await hold(state);
+    await cancelAppointment(w.deps, w.shop(), appt, 'shop');
+    expect(w.notified).toEqual([{ kind: 'booking_cancelled', appointmentId: appt.id, by: 'shop', refundedCents: 0 }]);
+    // The same event through the real notify, for the row as the cancel left it (card, awaiting, nothing paid yet).
+    const d = mkDeps(ctx({ ...HOLD, id: appt.id, status: 'cancelled', cancelled_by: 'shop' }));
+    await notify(w.notified[0], d);
+    expect(d.sendEmail).toHaveBeenCalledTimes(1);
+    expect(d.sendEmail.mock.calls[0][0].to).toBe('sam@example.com');
+  });
+
+  it('switch on, a hold whose session was never stored: Stripe not asked, no flag', async () => {
+    on();
+    const { w, appt, closeCheckoutSession } = await hold('expired');
+    w.state.appointments[0].stripe_checkout_session_id = null;
+    await cancelAppointment(w.deps, w.shop(), { ...appt, stripe_checkout_session_id: null }, 'customer');
+    expect(closeCheckoutSession).not.toHaveBeenCalled();
+    expect(w.payments.expireCheckoutSession).not.toHaveBeenCalled();
+    expect(w.notified).toEqual([{ kind: 'booking_cancelled', appointmentId: appt.id, by: 'customer', refundedCents: 0 }]);
   });
 });

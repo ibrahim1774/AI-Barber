@@ -30,7 +30,8 @@ export type ManualMethod = 'cashapp' | 'venmo' | 'zelle' | 'paypal';
 
 export type NotifyEvent =
   | { kind: 'booking_created'; appointmentId: string }
-  | { kind: 'booking_cancelled'; appointmentId: string; by: 'customer' | 'shop'; refundedCents?: number; /** The business closed its account (delete-account): different wording, no rebook link. */ closed?: boolean }
+  | { kind: 'booking_cancelled'; appointmentId: string; by: 'customer' | 'shop'; refundedCents?: number; /** The business closed its account (delete-account): different wording, no rebook link. */ closed?: boolean;
+      /** H158 (BOOK_HOLD_QUIET=1): the cancel closed an unpaid hold's Checkout at Stripe (expired), so nothing can have been paid. Only then is it quiet. */ holdClosed?: boolean }
   | { kind: 'booking_rescheduled'; appointmentId: string; by?: 'customer' | 'shop' }
   | { kind: 'customer_says_paid'; appointmentId: string; method: ManualMethod; amountCents?: number }
   | { kind: 'reminder'; appointmentId: string };
@@ -362,7 +363,9 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
         break;
       }
       case 'booking_cancelled': {
-        if (quietHold(appt)) return;
+        // Quiet only when the cancel closed the Checkout (holdClosed): a session paid before the cancel is refunded by the
+        // webhook, and that customer must still hear the booking was cancelled.
+        if (quietHold(appt) && event.holdClosed === true) return;
         const refunded = event.refundedCents ?? appt.amount_refunded_cents ?? 0;
         if (event.by !== 'shop') {
           jobs.push(d.push(pushRecipients(ctx), {

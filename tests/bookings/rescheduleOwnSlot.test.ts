@@ -86,3 +86,48 @@ describe('BOOK_RESCHEDULE_OWN_SLOT=1', () => {
     expect(await days(appt.manage_token)).not.toHaveProperty('2026-11-03');
   });
 });
+
+// Review round 1: the picker now offers the booking's own time. Picking it (same barber, same start) is no move: nothing is
+// written, the reminder stays sent, nobody is told. Another barber at the same start is still a real move.
+describe('a reschedule to the booking\'s own time', () => {
+  const on = () => vi.stubEnv('BOOK_RESCHEDULE_OWN_SLOT', '1');
+  const SENT = '2026-11-02T11:00:00.000Z';
+  async function booked() {
+    const s = await setup();
+    s.w.state.appointments[0].reminder_sent_at = SENT;
+    s.w.notified.length = 0;
+    return s;
+  }
+
+  it('switch off: unchanged (written again, the reminder cleared, everyone told)', async () => {
+    const { w, appt } = await booked();
+    const r = await postManage({ token: appt.manage_token, action: 'reschedule', start: T14, memberId: w.ids.mike }, w.deps);
+    expect(r.status).toBe(200);
+    expect(w.state.appointments[0].reminder_sent_at).toBeNull();
+    expect(w.notified).toEqual([{ kind: 'booking_rescheduled', appointmentId: appt.id, by: 'customer' }]);
+  });
+
+  it.each([
+    ['the same barber', (w: Awaited<ReturnType<typeof setup>>['w']) => ({ memberId: w.ids.mike })],
+    ['no barber named (defaults to the same one)', () => ({})],
+    ['"any", when the own barber is the first free one', () => ({ memberId: 'any' })],
+  ])('switch on, %s: 200 with the booking as it is, nothing written, nobody told', async (_n, member) => {
+    on();
+    const { w, appt } = await booked();
+    const before = { ...w.state.appointments[0] };
+    const r = await postManage({ token: appt.manage_token, action: 'reschedule', start: T14, ...member(w) }, w.deps);
+    expect(r.status).toBe(200);
+    expect((r.body as any).appointment).toMatchObject({ id: appt.id, start: T14, memberName: 'Mike' });
+    expect(w.state.appointments[0]).toEqual(before);
+    expect(w.notified).toEqual([]);
+  });
+
+  it('switch on, another barber at the same start: a real move, told as before', async () => {
+    on();
+    const { w, appt } = await booked();
+    const r = await postManage({ token: appt.manage_token, action: 'reschedule', start: T14, memberId: w.ids.jay }, w.deps);
+    expect(r.status).toBe(200);
+    expect(w.state.appointments[0]).toMatchObject({ member_id: w.ids.jay, reminder_sent_at: null });
+    expect(w.notified).toEqual([{ kind: 'booking_rescheduled', appointmentId: appt.id, by: 'customer' }]);
+  });
+});

@@ -8,6 +8,7 @@ import { refundKey, type Notify, type Payments } from './deps.js';
 import { REFUND_5XX_EVENT, alreadyRefundedBeforeRetry, isStripe5xx, withRefundAttempt } from './payments.js';
 import { entitlementActive } from '../ios/lapse.js';
 import { gateRow } from '../webApp/entitlementGate.js';
+import { holdQuietOn } from './switches.js';
 import {
   MANUAL_METHODS,
   type AppointmentRow,
@@ -292,13 +293,16 @@ export function cardRequired(shop: ShopRow, service: ServiceRow, price: number |
   return (dep > 0 ? dep : price ?? 0) >= STRIPE_MIN_CENTS;
 }
 
-/** Each member's availability, time off and busy times overlapping [fromMs, toMs). */
+/**
+ * Each member's availability, time off and busy times overlapping [fromMs, toMs). `excludeAppointmentId`: appointment(s)
+ * that do not count as busy (one id, or a list for H152's release of a customer's own holds).
+ */
 export async function loadSchedules(
   repo: BookingRepo,
   members: MemberRow[],
   fromMs: number,
   toMs: number,
-  excludeAppointmentId?: string,
+  excludeAppointmentId?: string | readonly string[],
 ): Promise<MemberSchedule[]> {
   const ids = members.map((m) => m.id);
   if (ids.length === 0) return [];
@@ -307,12 +311,13 @@ export async function loadSchedules(
     repo.timeOff(ids, iso(fromMs), iso(toMs)),
     repo.busy(ids, iso(fromMs), iso(toMs)),
   ]);
+  const skip = new Set<string>(typeof excludeAppointmentId === 'string' ? [excludeAppointmentId] : excludeAppointmentId ?? []);
   return members.map((m) => ({
     id: m.id,
     availability: avail.filter((a) => a.member_id === m.id),
     timeOff: off.filter((t) => t.member_id === m.id).map((t) => ({ start: t.start_at, end: t.end_at })),
     busy: busy
-      .filter((b) => b.member_id === m.id && b.id !== excludeAppointmentId)
+      .filter((b) => b.member_id === m.id && !skip.has(b.id))
       .map((b) => ({ start: b.start_at, end: b.end_at })),
   }));
 }
@@ -363,7 +368,7 @@ export async function membersFreeAt(
   startMs: number,
   nowMs: number,
   rules: Rules,
-  excludeAppointmentId?: string,
+  excludeAppointmentId?: string | readonly string[],
 ): Promise<MemberRow[]> {
   const date = localDate(startMs, shop.timezone);
   const [dayStart, dayEnd] = localDayBounds(date, shop.timezone);
@@ -543,13 +548,21 @@ export async function cancelAppointment(
     return { appt: cur, refundedCents: 0, alreadyFinal: true };
   }
   let row = claim.row;
+  // H158 (BOOK_HOLD_QUIET=1): the cancel of an unpaid hold is told to nobody only when Stripe says its Checkout is closed
+  // now, so no payment can land. A session that is complete (paid, webhook still on its way), unknown, or never stored
+  // keeps every message, as with the switch off: that customer may have paid and will be refunded.
+  let holdClosed = false;
   if (isUnpaidCardHold(row) && row.stripe_checkout_session_id) {
-    // Nothing was paid: close the Checkout so it can't be paid now (S2's webhook still
-    // refunds in full if a payment slips through, because the booking is cancelled).
-    try {
-      await deps.payments.expireCheckoutSession(shop, row.stripe_checkout_session_id);
-    } catch (e: any) {
-      console.error(`[bookings] expiring checkout for ${row.id} failed:`, e?.message || e);
+    if (holdQuietOn()) {
+      holdClosed = (await closeHoldCheckout(deps, shop, row.stripe_checkout_session_id)) === 'expired';
+    } else {
+      // Nothing was paid: close the Checkout so it can't be paid now (S2's webhook still
+      // refunds in full if a payment slips through, because the booking is cancelled).
+      try {
+        await deps.payments.expireCheckoutSession(shop, row.stripe_checkout_session_id);
+      } catch (e: any) {
+        console.error(`[bookings] expiring checkout for ${row.id} failed:`, e?.message || e);
+      }
     }
   }
   // What the cancel owes, from the row the claim returned (never an earlier read). Recorded
@@ -569,7 +582,7 @@ export async function cancelAppointment(
     refunded = r.refunded;
     row = r.row;
   }
-  await safeNotify(deps, { kind: 'booking_cancelled', appointmentId: row.id, by, refundedCents: refunded });
+  await safeNotify(deps, { kind: 'booking_cancelled', appointmentId: row.id, by, refundedCents: refunded, ...(holdClosed ? { holdClosed: true } : {}) });
   return { appt: row, refundedCents: refunded, alreadyFinal: false };
 }
 

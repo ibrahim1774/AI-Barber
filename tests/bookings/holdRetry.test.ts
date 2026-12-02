@@ -18,11 +18,12 @@ function mk(state: 'expired' | 'complete' | 'unknown' = 'expired') {
 const book = (w: ReturnType<typeof mk>, over: Record<string, unknown> = {}) =>
   createAppointment({ slug: 'fresh-cuts', serviceId: w.ids.cut, memberId: w.ids.mike, start: T10, customer, pay: 'card', ...over }, w.deps);
 
-/** A first card booking that went to Stripe Checkout and was left there (the hold). */
+/** A first card booking that went to Stripe Checkout and was left there (the hold); the retry comes a minute later. */
 async function abandoned(w: ReturnType<typeof mk>, over: Record<string, unknown> = {}) {
   const r = await book(w, over);
   expect(r.status).toBe(201);
   w.notified.length = 0;
+  w.setNow('2026-11-02T12:01:00Z'); // past HOLD_RETRY_GRACE_MS (round 1: a younger hold is never released)
   return w.state.appointments[0];
 }
 
@@ -133,5 +134,133 @@ describe('BOOK_RETRY_OWN_HOLD=1', () => {
     });
     expect(await book(w)).toEqual({ status: 409, body: { error: 'duplicate' } });
     expect(w.state.appointments.find((a) => a.id === hold.id)).toMatchObject({ status: 'booked', payment_status: 'paid' });
+  });
+});
+
+// Review round 1: the hold is released only once the new booking can go ahead (caps, pay method, free barber), never in
+// its first HOLD_RETRY_GRACE_MS, and every branch of the guarded release is pinned.
+describe('BOOK_RETRY_OWN_HOLD=1, round 1: release only when the booking can go ahead', () => {
+  const on = () => vi.stubEnv('BOOK_RETRY_OWN_HOLD', '1');
+  const kept = (w: ReturnType<typeof mk>, holdId: string) => {
+    expect(w.closeCheckoutSession).not.toHaveBeenCalled();
+    expect(w.payments.expireCheckoutSession).not.toHaveBeenCalled();
+    expect(w.state.appointments).toHaveLength(1);
+    expect(w.state.appointments[0]).toMatchObject({ id: holdId, status: 'booked', payment_status: 'awaiting', stripe_checkout_session_id: `cs_${holdId}` });
+  };
+
+  it('over the customer limit: 429, and the hold stays booked and payable (Stripe never asked)', async () => {
+    on();
+    vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
+    const w = mk();
+    const hold = await abandoned(w);
+    const shopHits: string[] = [];
+    w.deps.limits = { shopBooking: async (id) => { shopHits.push(id); return true; }, customerBooking: async () => false };
+    const r = await book(w);
+    expect(r.status).toBe(429);
+    expect((r.body as any).error).toBe('rate-limited');
+    expect(shopHits).toEqual([]);
+    kept(w, hold.id);
+  });
+
+  it('over the shop cap: 429, and the hold stays', async () => {
+    on();
+    const w = mk();
+    const hold = await abandoned(w);
+    w.deps.limits = { shopBooking: async () => false };
+    const r = await book(w);
+    expect(r.status).toBe(429);
+    expect((r.body as any).message).toMatch(/This shop is getting a lot of bookings/);
+    kept(w, hold.id);
+  });
+
+  it('pay in shop at a shop that requires card: 400 card-required, and the hold stays', async () => {
+    on();
+    const w = mk();
+    w.state.shops[0].require_card = true;
+    const hold = await abandoned(w);
+    expect(await book(w, { pay: 'shop' })).toEqual({ status: 400, body: { error: 'card-required', field: 'pay' } });
+    kept(w, hold.id);
+  });
+
+  it('min notice has passed since the hold was made: 409 duplicate unpaid, the hold stays, no limit counted', async () => {
+    on();
+    vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
+    const w = mk();
+    w.state.shops[0].min_notice_min = 60;
+    w.setNow('2026-11-03T13:50:00Z'); // 70 min before 10:00 EST
+    expect((await book(w)).status).toBe(201);
+    const hold = w.state.appointments[0];
+    w.setNow('2026-11-03T14:05:00Z'); // 55 min before: inside the notice
+    const hits: string[] = [];
+    w.deps.limits = { shopBooking: async () => { hits.push('shop'); return true; }, customerBooking: async () => { hits.push('customer'); return true; } };
+    expect(await book(w)).toEqual({ status: 409, body: { error: 'duplicate', unpaid: true } });
+    expect(hits).toEqual([]);
+    kept(w, hold.id);
+  });
+
+  it('a second tap while the browser is going to Stripe: the young hold is not released; after the grace it is', async () => {
+    on();
+    const w = mk();
+    expect((await book(w)).status).toBe(201);
+    const first = w.state.appointments[0];
+    expect(await book(w)).toEqual({ status: 409, body: { error: 'duplicate', unpaid: true } });
+    w.setNow('2026-11-02T12:00:29.999Z');
+    expect(await book(w)).toEqual({ status: 409, body: { error: 'duplicate', unpaid: true } });
+    kept(w, first.id);
+    w.setNow('2026-11-02T12:00:30Z'); // HOLD_RETRY_GRACE_MS after it was made
+    expect((await book(w)).status).toBe(201);
+    expect(w.state.appointments.find((a) => a.id === first.id)!.status).toBe('cancelled');
+  });
+
+  it('released by the webhook or the sweep at the same moment: the booking goes ahead', async () => {
+    on();
+    const w = mk();
+    const hold = await abandoned(w);
+    w.closeCheckoutSession.mockImplementationOnce(async () => {
+      Object.assign(w.state.appointments[0], { status: 'cancelled', cancelled_by: 'customer', payment_status: 'none' });
+      return 'expired';
+    });
+    const r = await book(w);
+    expect(r.status).toBe(201);
+    expect(w.state.appointments.map((a) => [a.id === hold.id ? 'old' : 'new', a.status, a.payment_status])).toEqual([
+      ['old', 'cancelled', 'none'],
+      ['new', 'booked', 'awaiting'],
+    ]);
+  });
+
+  it('the hold row gone meanwhile: the booking goes ahead', async () => {
+    on();
+    const w = mk();
+    await abandoned(w);
+    w.closeCheckoutSession.mockImplementationOnce(async () => { w.state.appointments.splice(0, 1); return 'expired'; });
+    expect((await book(w)).status).toBe(201);
+    expect(w.state.appointments).toHaveLength(1);
+    expect(w.state.appointments[0]).toMatchObject({ status: 'booked', payment_status: 'awaiting' });
+  });
+
+  it('two holds of the customer at that start (two barbers): both are left out, both released, one booking made', async () => {
+    on();
+    const w = mk();
+    const hold = await abandoned(w);
+    const twinId = '00000000-0000-4000-8000-00000000beef';
+    w.state.appointments.push({ ...hold, id: twinId, member_id: w.ids.jay, stripe_checkout_session_id: `cs_${twinId}`, manage_token: 'y'.repeat(40) });
+    const r = await book(w, { memberId: w.ids.jay }); // Jay is free only once his own hold is left out too
+    expect(r.status).toBe(201);
+    expect(w.closeCheckoutSession).toHaveBeenCalledTimes(2);
+    expect(w.state.appointments.filter((a) => a.status === 'cancelled').map((a) => a.id).sort()).toEqual([hold.id, twinId].sort());
+    expect(w.state.appointments.filter((a) => a.status === 'booked')).toEqual([expect.objectContaining({ member_id: w.ids.jay })]);
+  });
+
+  it('pinned: a checkout Stripe cannot make after the release answers 502, and the old hold is gone too', async () => {
+    on();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const w = mk();
+    const hold = await abandoned(w);
+    w.payments.createCardCheckout.mockRejectedValueOnce(Object.assign(new Error('stripe down'), { status: 500 }));
+    const r = await book(w);
+    expect(r).toEqual({ status: 502, body: { error: 'payment-unavailable' } });
+    expect(w.state.appointments.filter((a) => a.status !== 'cancelled')).toEqual([]);
+    expect(w.state.appointments.find((a) => a.id === hold.id)!.status).toBe('cancelled');
+    err.mockRestore();
   });
 });

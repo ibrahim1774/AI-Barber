@@ -256,25 +256,55 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
   // Duplicate: the same customer (normalized phone) at the same start anywhere in the shop.
   const sameStart = await deps.repo.appointmentsStartingAt(shop.id, iso(startMs));
   const mine = sameStart.filter((a) => a.status !== 'cancelled' && normalizePhone(a.customer_phone) === phoneKey);
+  // H152 (BOOK_RETRY_OWN_HOLD=1): the customer's own unpaid card holds at this start. Nothing is asked of Stripe and
+  // nothing is written here: they are released further down, only once this booking can go ahead.
+  let holds: AppointmentRow[] = [];
   if (mine.length > 0) {
     if (!retryOwnHoldOn()) return err(409, 'duplicate');
-    const dup = await releaseOwnHolds(deps, shop, mine, email);
-    if (dup) return dup;
+    const own = releasableHolds(mine, email, nowMs);
+    if (!Array.isArray(own)) return own;
+    holds = own;
   }
 
   // Server-side slot rules (hours, breaks, time off, buffer, min notice, lead days) via the
   // slot engine in the shop's timezone; the DB exclusion constraint is the final guard.
+  // H152: the holds to release do not count as busy (as after their release).
   const rules = publicRules(shop);
-  const free = await membersFreeAt(deps.repo, shop, r.members, service.duration_min, startMs, nowMs, rules);
+  const free = await membersFreeAt(deps.repo, shop, r.members, service.duration_min, startMs, nowMs, rules, holds.length > 0 ? holds.map((h) => h.id) : undefined);
+
+  // Why this way to pay cannot be used with barber `m` (their own price decides), or null when it can.
+  const payProblem = (m: MemberRow): FlowResult | null => {
+    const price = priceFor(cat, service, m.id);
+    // The shop requires card for this service (checked with THIS barber's price): pay in shop and manual are refused.
+    if (pay !== 'card' && cardRequired(shop, service, price, nowMs)) return err(400, 'card-required', { field: 'pay' });
+    if (pay === 'card') {
+      const deposit = effectiveDeposit(shop, service, price);
+      if ((deposit > 0 ? deposit : price ?? 0) < STRIPE_MIN_CENTS) return invalid('pay');
+    }
+    return null;
+  };
+  // H152 / H153: the booking can go ahead only with a free barber this way to pay fits.
+  const fits = free.some((m) => !payProblem(m));
+  if (holds.length > 0 && !fits) {
+    // H152: nothing could replace the hold, so it stays (still payable): the answer it would get if it were not released.
+    if (free.length === 0) return err(409, 'duplicate', { unpaid: true });
+    return payProblem(free[0])!;
+  }
 
   // H153 (BOOK_CUSTOMER_LIMITS=1): per phone and per email across shops, asked first so a refused customer never uses up
-  // the shop's budget below. Counted only for requests that are about to insert, like the shop cap.
-  if (free.length > 0 && deps.limits?.customerBooking && customerLimitsOn() && !(await deps.limits.customerBooking(phoneKey, email.toLowerCase()))) {
+  // the shop's budget below. Counted only for a booking that can go ahead (a free barber takes this way to pay).
+  if (fits && deps.limits?.customerBooking && customerLimitsOn() && !(await deps.limits.customerBooking(phoneKey, email.toLowerCase()))) {
     return customerRateLimited();
   }
   // Per-shop cap across all IPs (so rotating IPs can't flood one calendar), counted only for
   // requests that are about to insert.
   if (free.length > 0 && deps.limits && !(await deps.limits.shopBooking(shop.id))) return shopRateLimited();
+
+  // H152: release the holds now, right before the insert (Stripe first, then the guarded cancel).
+  if (holds.length > 0) {
+    const dup = await releaseOwnHolds(deps, shop, holds);
+    if (dup) return dup;
+  }
 
   // A free barber the chosen pay method cannot be used with (their own price decides): skipped, so "any barber" tries the
   // next one. When no free barber fits, the reason is reported instead of "slot taken".
@@ -283,13 +313,9 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
   for (const m of free) {
     const price = priceFor(cat, service, m.id);
     const deposit = effectiveDeposit(shop, service, price);
-    // The shop requires card for this service (checked with THIS barber's price): pay in shop and manual are refused.
-    if (pay !== 'card' && cardRequired(shop, service, price, nowMs)) { payRefused ??= err(400, 'card-required', { field: 'pay' }); continue; }
-    let chargeCents = 0;
-    if (pay === 'card') {
-      chargeCents = deposit > 0 ? deposit : price ?? 0;
-      if (chargeCents < STRIPE_MIN_CENTS) { payRefused ??= invalid('pay'); continue; }
-    }
+    const refused = payProblem(m);
+    if (refused) { payRefused ??= refused; continue; }
+    const chargeCents = pay === 'card' ? (deposit > 0 ? deposit : price ?? 0) : 0;
     tookTurn = true;
     const row: NewAppointment = {
       shop_id: shop.id,
@@ -417,19 +443,35 @@ export function customerCausedCheckoutFailure(e: any): boolean {
 const LIVE_CARD_HOLD: AppointmentGuard = { status: 'booked', method: 'card', paymentStatusIn: ['awaiting'], paidCents: 0 };
 
 /**
- * H152 (BOOK_RETRY_OWN_HOLD=1). `rows`: this customer's (same phone) live rows at the start being booked. When every one
- * is their own unpaid card hold (same email too) with a Checkout session, Stripe is asked to close each session first;
- * only a session that is closed now (or already) is released, with the sweep's fields and guard, no notice and no refund
- * (nothing was paid). Returns null when all were released (the booking goes ahead), else the 409 to answer:
- * plain `duplicate` for a real booking or a session Stripe says was paid (its confirmation is on the way), and
- * `duplicate` with `unpaid: true` when the copy is an unpaid card hold that cannot be released here.
+ * H152: a hold younger than this is never released. A second tap on "Pay online by card" while the browser is still on
+ * its way to the first Checkout would otherwise close the Checkout the customer is about to land on.
  */
-async function releaseOwnHolds(deps: FlowDeps, shop: ShopRow, rows: AppointmentRow[], email: string): Promise<FlowResult | null> {
-  const plain = err(409, 'duplicate');
-  if (!rows.every((a) => a.status === 'booked' && isUnpaidCardHold(a))) return plain;
-  const unpaid = err(409, 'duplicate', { unpaid: true });
+export const HOLD_RETRY_GRACE_MS = 30_000;
+
+/**
+ * H152 (BOOK_RETRY_OWN_HOLD=1), with no side effects. `rows`: this customer's (same phone) live rows at the start being
+ * booked. Returns them when every one is their own unpaid card hold (same email too) with a Checkout session and at
+ * least HOLD_RETRY_GRACE_MS old; else the 409 to answer: plain `duplicate` for a real booking, and `duplicate` with
+ * `unpaid: true` for an unpaid card hold that cannot be released here.
+ */
+function releasableHolds(rows: AppointmentRow[], email: string, nowMs: number): AppointmentRow[] | FlowResult {
+  if (!rows.every((a) => a.status === 'booked' && isUnpaidCardHold(a))) return err(409, 'duplicate');
   const sameEmail = (a: AppointmentRow) => (a.customer_email ?? '').trim().toLowerCase() === email.toLowerCase();
-  if (!rows.every((a) => !!a.stripe_checkout_session_id && sameEmail(a))) return unpaid;
+  const fresh = (a: AppointmentRow) => nowMs - Date.parse(a.created_at ?? '') < HOLD_RETRY_GRACE_MS;
+  if (!rows.every((a) => !!a.stripe_checkout_session_id && sameEmail(a) && !fresh(a))) return err(409, 'duplicate', { unpaid: true });
+  return rows;
+}
+
+/**
+ * H152 (BOOK_RETRY_OWN_HOLD=1): release the holds releasableHolds returned, once the new booking is known to go ahead.
+ * Stripe is asked to close each session first; only a session that is closed now (or already) is released, with the
+ * sweep's fields and guard, no notice and no refund (nothing was paid). Returns null when all were released, else the
+ * 409 to answer: plain `duplicate` when Stripe says a session was paid (its confirmation is on the way) or the hold was
+ * paid meanwhile, `duplicate` with `unpaid: true` when Stripe cannot say.
+ */
+async function releaseOwnHolds(deps: FlowDeps, shop: ShopRow, rows: AppointmentRow[]): Promise<FlowResult | null> {
+  const plain = err(409, 'duplicate');
+  const unpaid = err(409, 'duplicate', { unpaid: true });
   for (const h of rows) {
     const state = await closeHoldCheckout(deps, shop, h.stripe_checkout_session_id!);
     if (state === 'complete') return plain;
@@ -454,7 +496,8 @@ const shopRateLimited = (): FlowResult => ({
 });
 
 const customerRateLimited = (): FlowResult => ({
-  ...err(429, 'rate-limited', { message: 'You have made a lot of bookings in the last hour. Please try again later.' }),
+  // Tries, not bookings: a try that then fails (a checkout Stripe could not make, a time taken meanwhile) still counts.
+  ...err(429, 'rate-limited', { message: 'Too many booking tries in the last hour. Please try again later.' }),
   headers: { 'Retry-After': '3600' },
 });
 
@@ -606,6 +649,11 @@ export async function postManage(body: unknown, deps: FlowDeps): Promise<FlowRes
   const rules = publicRules(shop);
   const free = await membersFreeAt(deps.repo, shop, candidates, duration, startMs, nowMs, rules, appt.id);
   for (const m of free) {
+    // H154 (BOOK_RESCHEDULE_OWN_SLOT=1): the reschedule screen now offers the booking's own time. The same barber at the
+    // same start is no move: nothing is written (the reminder stays sent) and nobody is told.
+    if (rescheduleOwnSlotOn() && m.id === appt.member_id && startMs === Date.parse(appt.start_at)) {
+      return ok({ appointment: manageView(appt, m.display_name, shop) });
+    }
     // Compare-and-set on the start the customer saw: a concurrent owner reschedule wins and
     // this one gets 409 instead of silently overwriting it.
     const upd = await deps.repo.updateAppointment(

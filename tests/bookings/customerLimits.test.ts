@@ -65,11 +65,24 @@ describe('BOOK_CUSTOMER_LIMITS=1', () => {
     c.set({ cust: false });
     const r = await book(w);
     expect(r.status).toBe(429);
-    expect(r.body).toEqual({ error: 'rate-limited', message: 'You have made a lot of bookings in the last hour. Please try again later.' });
+    expect(r.body).toEqual({ error: 'rate-limited', message: 'Too many booking tries in the last hour. Please try again later.' });
     expect(r.headers).toEqual({ 'Retry-After': '3600' });
     expect(w.state.appointments).toHaveLength(0);
     expect(w.notified).toHaveLength(0);
     expect(c.shop).toEqual([]);
+  });
+
+  // Review round 1: a try that no free barber can take with this way to pay is refused before it counts.
+  it('a try refused for the way to pay (card required) is not counted against the customer', async () => {
+    on();
+    const w = world({ shop: { stripe_account_id: 'acct_1', stripe_charges_enabled: true, require_card: true } });
+    const c = counting();
+    w.deps.limits = c.limits;
+    for (let i = 0; i < CUSTOMER_BOOKING_LIMIT + 1; i++) {
+      expect(await book(w)).toEqual({ status: 400, body: { error: 'card-required', field: 'pay' } });
+    }
+    expect(c.cust).toEqual([]);
+    expect(c.shop).toHaveLength(CUSTOMER_BOOKING_LIMIT + 1); // the shop cap counts as before (unchanged)
   });
 
   it('the shop cap still applies after the customer check', async () => {
