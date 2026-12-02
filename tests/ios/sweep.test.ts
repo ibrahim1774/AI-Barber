@@ -614,10 +614,18 @@ describe('sweepIos log noise (A9)', () => {
   const DAY = 24 * 3_600_000;
   const unclaimed = (otid: string, over: Partial<PurchaseRow>): PurchaseRow => ({ ...row(otid, ''), site_slug: null, claim_expires_at: new Date(NOW - DAY).toISOString(), ...over });
   const withStale = (stale: PurchaseRow[]) => {
-    const { r } = repo([]);
-    Object.assign(r, { expiredUnclaimed: vi.fn(async () => stale) });
-    return r;
+    const m = repo([]);
+    Object.assign(m.r, { expiredUnclaimed: vi.fn(async () => stale) });
+    return m;
   };
+  // Every call that changes something: the repo writes, a publish, an offline deploy.
+  type Actions = Pick<ReturnType<typeof repo>, 'markPublished' | 'markTakenDown' | 'clearTakenDown' | 'upsertVerified' | 'markLapseChecked'> & { publish: ReturnType<typeof vi.fn>; deployOffline: ReturnType<typeof vi.fn> };
+  const actionCalls = (a: Actions) => ({
+    markPublished: [...a.markPublished.mock.calls], markTakenDown: [...a.markTakenDown.mock.calls], clearTakenDown: [...a.clearTakenDown.mock.calls],
+    upsertVerified: [...a.upsertVerified.mock.calls], markLapseChecked: [...a.markLapseChecked.mock.calls],
+    publish: [...a.publish.mock.calls], deployOffline: [...a.deployOffline.mock.calls],
+  });
+  const noActions = { markPublished: [], markTakenDown: [], clearTakenDown: [], upsertVerified: [], markLapseChecked: [], publish: [], deployOffline: [] };
   const spies = () => ({
     warn: vi.spyOn(console, 'warn').mockImplementation(() => {}),
     log: vi.spyOn(console, 'log').mockImplementation(() => {}),
@@ -633,8 +641,13 @@ describe('sweepIos log noise (A9)', () => {
       unclaimed('sbx', { environment: 'Sandbox', expires_at: new Date(NOW + 20 * DAY).toISOString() }),
       unclaimed('prodEnded', { environment: 'Production', expires_at: new Date(NOW - 5 * DAY).toISOString() }),
     ];
-    const out = await sweepIos({ repo: withStale(stale), publish: vi.fn(), deployOffline: noOffline, verify: neverVerify }, 50, { now: () => NOW });
+    const m = withStale(stale);
+    const publish = vi.fn();
+    const deployOffline = vi.fn(async (_s: string) => {});
+    const out = await sweepIos({ repo: m.r, publish, deployOffline, verify: neverVerify }, 50, { now: () => NOW });
     expect(out).toEqual(summary({ expiredUnclaimed: ['prodLive', 'prodNoDate', 'sbx', 'prodEnded'] }));
+    // No action for any of the four rows, warned about or not: no repo write, no publish, no offline deploy.
+    expect(actionCalls({ ...m, publish, deployOffline })).toEqual(noActions);
     const warned = text(c.warn);
     expect(warned).toContain('prodLive');
     expect(warned).toContain('prodNoDate');
@@ -649,10 +662,15 @@ describe('sweepIos log noise (A9)', () => {
     };
     const verify = async (otid: string): Promise<VerifiedTx> => { throw otid === 'a' ? new VerifyFailure('not-found') : new Error('apple down'); };
     const summaries: IosSweepSummary[] = [];
+    const actions: ReturnType<typeof actionCalls>[] = [];
     for (const env of ['Production', 'Sandbox'] as const) {
       const c = spies();
-      const { r } = mk(env);
-      summaries.push(await sweepIos({ repo: r, publish: vi.fn(), deployOffline: noOffline, verify, takedownSandbox: true }, 50, { now: () => NOW }));
+      const m = mk(env);
+      const publish = vi.fn();
+      const deployOffline = vi.fn(async (_s: string) => {});
+      summaries.push(await sweepIos({ repo: m.r, publish, deployOffline, verify, takedownSandbox: true }, 50, { now: () => NOW }));
+      // Read the calls here, before the restore at the end of the loop body.
+      actions.push(actionCalls({ ...m, publish, deployOffline }));
       if (env === 'Production') {
         expect(text(c.error)).toContain('sa');
         expect(text(c.error)).toContain('sb');
@@ -665,5 +683,8 @@ describe('sweepIos log noise (A9)', () => {
     }
     expect(summaries[1]).toEqual(summaries[0]);
     expect(summaries[0]).toEqual(summary({ appleUnresolvable: ['sa'], appleUnavailable: ['sb'] }));
+    // Same actions in both environments: both rows are stamped as checked, and nothing else is written, published or taken down.
+    expect(actions[0]).toEqual({ ...noActions, markLapseChecked: [['a', NOW], ['b', NOW]] });
+    expect(actions[1]).toEqual(actions[0]);
   });
 });
