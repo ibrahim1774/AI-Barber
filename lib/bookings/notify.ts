@@ -6,6 +6,7 @@ import { customerAppointmentIcs } from './ics.js';
 import { dollars, keptCents, keptSentence, paymentLine, paymentSummary } from './money.js';
 import { manageUrl, bookingPageUrl, serviceDb } from './payments.js';
 import { maybeEmailOwner, ownerHasWebPlan, sendOwnerEmail, type OwnerEvent } from '../webApp/ownerNotify.js';
+import { holdQuietOn } from './switches.js';
 
 /**
  * Booking notifications: owner pushes (Expo) and customer emails (SMTP).
@@ -326,6 +327,14 @@ async function emailCustomer(ctx: NotifyContext, deps: NotifyDeps, build: () => 
   return deps.sendEmail(build());
 }
 
+/**
+ * H158 (BOOK_HOLD_QUIET=1): a card booking whose Checkout was never paid (the same test as core isUnpaidCardHold). Nobody
+ * was told of it (booking_created waits for the payment), so its cancel or move is not news to the shop, and its cancel
+ * is not news to the customer either.
+ */
+const quietHold = (a: NotifyAppointment) =>
+  holdQuietOn() && a.payment_method === 'card' && a.payment_status === 'awaiting' && a.amount_paid_cents === 0;
+
 export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<void> {
   try {
     const d = deps ?? liveNotifyDeps();
@@ -353,6 +362,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
         break;
       }
       case 'booking_cancelled': {
+        if (quietHold(appt)) return;
         const refunded = event.refundedCents ?? appt.amount_refunded_cents ?? 0;
         if (event.by !== 'shop') {
           jobs.push(d.push(pushRecipients(ctx), {
@@ -365,7 +375,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
         break;
       }
       case 'booking_rescheduled': {
-        if (event.by !== 'shop') {
+        if (event.by !== 'shop' && !quietHold(appt)) {
           jobs.push(d.push(pushRecipients(ctx), {
             body: `Rescheduled: ${customerLabel(appt)} → ${shortWhen(appt.start_at, shop.timezone)}`,
             data,

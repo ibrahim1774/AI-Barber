@@ -10,3 +10,6 @@ export const finishPaymentOn = (env: Env = process.env): boolean => env.BOOK_FIN
 
 /** H153: at most CUSTOMER_BOOKING_LIMIT online bookings an hour per phone number and per email address, across shops. */
 export const customerLimitsOn = (env: Env = process.env): boolean => env.BOOK_CUSTOMER_LIMITS === '1';
+
+/** H158: an unpaid card hold is not a confirmed booking: its cancel sends nothing, its reschedule does not tell the shop, it cannot be marked done. */
+export const holdQuietOn = (env: Env = process.env): boolean => env.BOOK_HOLD_QUIET === '1';

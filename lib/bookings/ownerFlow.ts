@@ -9,6 +9,7 @@ import {
   err,
   invalid,
   isObj,
+  isUnpaidCardHold,
   isUuid,
   iso,
   memberName,
@@ -34,6 +35,7 @@ import { chooseShopSlug, vercelLabel } from './slug.js';
 import type { RateLimiter } from './rateLimit.js';
 import type { TieCheck } from '../account/mayTake.js';
 import type { AppointmentRow, MemberRow, NewAppointment, NewService, PaymentStatus, ShopRow } from './repo.js';
+import { holdQuietOn } from './switches.js';
 
 export interface VerifiedPurchase {
   originalTransactionId: string;
@@ -453,6 +455,8 @@ export async function markOwnerAppointment(
   if (action === 'done' || action === 'no_show') {
     if (appt.status === action) return view(appt); // a repeated tap changes nothing
     if (appt.status !== 'booked') return err(409, 'not-markable');
+    // H158 (BOOK_HOLD_QUIET=1): a card booking still waiting for its Checkout payment is not a visit yet.
+    if (holdQuietOn() && isUnpaidCardHold(appt)) return err(409, 'not-markable', { reason: 'awaiting-payment' });
     const upd = await deps.repo.updateAppointment(appt.id, { status: action }, 'booked');
     if (upd.ok === true) return view(upd.row);
     const cur = await deps.repo.appointmentById(appt.id);
