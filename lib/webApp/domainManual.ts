@@ -19,7 +19,7 @@ import {
   PAYER_REFRESH_MS, WEB_REFUND_REASONS, type DomainFlowDeps, type DomainStatusBody,
 } from '../ios/domainFlow.js';
 import {
-  OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
+  KEPT_ENDED, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
   handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow,
 } from '../ios/domainsRepo.js';
@@ -48,6 +48,16 @@ export const MANUAL_ORIGIN = 'manual-origin';
 const MARK_LIVE_TIMEOUT = 'mark-live-timeout:';
 const STUCK_REFUND_ALERT_MS = 6 * HOUR;
 const OWNER_REMOVED_REFUND_MAX_AGE_MS = 30 * DAY;
+
+/**
+ * A paid website domain order that was still waiting to be set up when its owner removed the site or deleted the account
+ * (releaseDomainsForRemoval: detached, owner-removed, never linked or bought), recent enough that the web sweep still closes it: cancels and
+ * refunds it, tells the orders inbox, and (DOMAIN_KEEP_ON_OFFLINE=1) then frees it (failed). Also read by the take-offline answer (H57).
+ */
+export function closedWaitingOrder(row: DomainRow, now: number): boolean {
+  return row.source === 'stripe' && row.state === 'detached' && row.failure_reason === OWNER_REMOVED && !row.linked_at && !row.vercel_bought_at
+    && !!row.alerts_sent?.[MANUAL_ORIGIN] && now - Date.parse(row.detached_at || row.updated_at || '') < OWNER_REMOVED_REFUND_MAX_AGE_MS;
+}
 const iso = (ms: number) => new Date(ms).toISOString();
 const errMsg = (e: unknown) => String((e as any)?.code || (e as Error)?.message || e).slice(0, 200);
 
@@ -126,8 +136,9 @@ export async function fulfilManually(sub: any, slug: string, manual?: Pick<Manua
 // ─── public status ───
 
 /** statusBody plus the manual states: awaiting-setup, a live manual domain, a manually ended one. */
-export function webStatusBody(row: DomainRow | null): DomainStatusBody {
-  return withRenewalReason(row, webStatusBodyBase(row));
+/** `now`: the clock the paid period is judged by (DOMAIN_KEEP_ON_OFFLINE 'disconnected'); the wall clock unless a caller injects one. */
+export function webStatusBody(row: DomainRow | null, now: number = Date.now()): DomainStatusBody {
+  return withRenewalReason(row, webStatusBodyBase(row, now));
 }
 
 /** Renewal is off because the hosting plan ended (not the customer's choice): the client says so. Applied to every web status path. */
@@ -136,7 +147,7 @@ export function withRenewalReason<T extends DomainStatusBody>(row: DomainRow | n
   return b;
 }
 
-function webStatusBodyBase(row: DomainRow | null): DomainStatusBody {
+function webStatusBodyBase(row: DomainRow | null, now: number): DomainStatusBody {
   if (!row) return statusBody(null);
   if (row.state === 'awaiting_setup') {
     return {
@@ -144,22 +155,23 @@ function webStatusBodyBase(row: DomainRow | null): DomainStatusBody {
       ...(row.simulated ? { sandbox: true as const } : {}),
     };
   }
-  if (row.state === 'manual_live') return statusBody({ ...row, state: 'live' });
+  if (row.state === 'manual_live') return statusBody({ ...row, state: 'live' }, now);
   if (row.state === 'transferred' && row.transferred_by === 'manual-ended') {
     return { domain: row.domain, state: 'expired', paidUntil: row.paid_until ? iso(Date.parse(row.paid_until)) : null, autoRenew: false, ...(row.simulated ? { sandbox: true as const } : {}) };
   }
   if (row.state === 'failed' && row.refunded_at) {
     // Refunded: nothing is paid, nothing renews, and a retry would be a free reclaim (refused server-side).
-    return { ...statusBody(row), paidUntil: null, autoRenew: false, canRetry: false, refunded: true } as DomainStatusBody;
+    return { ...statusBody(row, now), paidUntil: null, autoRenew: false, canRetry: false, refunded: true } as DomainStatusBody;
   }
-  return statusBody(row);
+  return statusBody(row, now);
 }
 
 /** webStatusBody with the DNS / TLS probe on a live manual domain. */
 export async function webStatusWithProbe(row: DomainRow | null, flow: DomainFlowDeps): Promise<DomainStatusBody> {
+  const now = typeof flow.now === 'function' ? flow.now() : Date.now(); // the web panel's flow may have no now()
   if (row?.state === 'manual_live') return withRenewalReason(row, await statusWithProbe({ ...row, state: 'live' }, flow));
-  if (row?.state === 'failed' && row.refunded_at) return webStatusBody(row);
-  if (row?.state === 'awaiting_setup' || (row?.state === 'transferred' && row.transferred_by === 'manual-ended')) return webStatusBody(row);
+  if (row?.state === 'failed' && row.refunded_at) return webStatusBody(row, now);
+  if (row?.state === 'awaiting_setup' || (row?.state === 'transferred' && row.transferred_by === 'manual-ended')) return webStatusBody(row, now);
   return withRenewalReason(row, await statusWithProbe(row, flow)); // every other state: the existing status + probe
 }
 
@@ -907,15 +919,28 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
         continue;
       }
 
+      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain whose subscription has really ended (KEPT_ENDED, stamped by the domain sweep's
+      // refresh pass, also when that pass then retired the row as failed): the orders inbox gets the usual "Domain period ended" mail once,
+      // as for a connected one, so the registration is not renewed at the registrar for a name nobody pays for.
+      if (domainKeepOnOfflineOn() && handSetUp(row) && row.alerts_sent?.[KEPT_ENDED] && !row.alerts_sent?.ended && (row.state === 'detached' || row.state === 'failed')) {
+        const f = await factsFor(row, env);
+        if (await sendRowMailOnce(row, 'ended', m.ordersEmail, () => endedEmail(f, linkFor('end', row, m, endedBaseMs(row))), env)) out.ended.push(row.domain);
+        if (row.state === 'failed') continue;
+      }
+
       // DOMAIN_KEEP_ON_OFFLINE=1 (H22): a connected hand-set-up domain kept through a take offline.
       if (domainKeepOnOfflineOn() && row.state === 'detached' && handSetUp(row) && isKeptStripeRow(row)) {
-        if (row.failure_reason === OWNER_REPUBLISHED) {
-          if ((await reconnectHandSetUp(row, env, deadline)) === 'reconnected') (out.reconnected ??= []).push(row.domain);
-        } else if (row.auto_renew && rowStillPaid(row, now()) && Date.parse(row.paid_until!) - now() <= RENEWAL_DUE_MS) {
-          // Still disconnected and still renewing: the registration is renewed by hand, so the operator gets the usual renewal reminder.
-          const due = iso(Date.parse(row.paid_until!));
-          const f = await factsFor(row, env);
-          if (await sendRowMailOnce(row, `renewal-due:${due}`, m.ordersEmail, () => renewalDueEmail(f, due), env, `:${due}`)) out.renewalDue.push(row.domain);
+        if (row.failure_reason === OWNER_REPUBLISHED && (await reconnectHandSetUp(row, env, deadline)) === 'reconnected') {
+          (out.reconnected ??= []).push(row.domain);
+          continue;
+        }
+        // Still off the website (disconnected, or lifted by a publish but not back yet) and still renewing: the registration is renewed by
+        // hand, so the operator gets the usual renewal reminder.
+        const cur = (await repo.get(row.original_transaction_id)) ?? row;
+        if (cur.state === 'detached' && isKeptStripeRow(cur) && cur.auto_renew && rowStillPaid(cur, now()) && Date.parse(cur.paid_until!) - now() <= RENEWAL_DUE_MS) {
+          const due = iso(Date.parse(cur.paid_until!));
+          const f = await factsFor(cur, env);
+          if (await sendRowMailOnce(cur, `renewal-due:${due}`, m.ordersEmail, () => renewalDueEmail(f, due), env, `:${due}`)) out.renewalDue.push(cur.domain);
         }
         continue;
       }
@@ -923,8 +948,7 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
       // The owner removed the site / deleted the account while the order was waiting (releaseDomainsForRemoval).
       // Nothing was bought by the system (never linked): cancel and refund in full, once (the Stripe idempotency key
       // domain-refund-<sub> makes a repeat harmless), then tell Ibrahim. The notice does not depend on the order mail having gone out.
-      if (row.state === 'detached' && row.failure_reason === OWNER_REMOVED && !row.linked_at && !row.vercel_bought_at
-        && !!row.alerts_sent?.[MANUAL_ORIGIN] && now() - Date.parse(row.detached_at || row.updated_at || '') < OWNER_REMOVED_REFUND_MAX_AGE_MS) {
+      if (closedWaitingOrder(row, now())) {
         let cur = row;
         let refunded = !!cur.refunded_at || !!cur.alerts_sent?.['owner-removed-refund'];
         if (!refunded) {

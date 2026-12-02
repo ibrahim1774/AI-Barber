@@ -98,5 +98,18 @@ for (const guard of ['alert', '1']) {
       const kept = await post(iosTakeOffline, true, { expect: 'keep' });
       expect(kept.body.outcome).toEqual({ site: 'web', contentKept: true, otherSiteLive: false, domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
     });
+
+    it('switch on: a retry after an earlier call closed the order (not refunded and freed by the sweep yet) still says domainOrderCancelled true, on both routes', async () => {
+      vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '1'); vi.stubEnv('ACCOUNT_PLAN_V2', '1');
+      const DAY = 24 * 3600_000;
+      // What the first call's releaseDomainsForRemoval left behind (its answer was lost: a later step threw, or the client timed out).
+      const CLOSED = { ...WAITING, state: 'detached', failure_reason: 'owner-removed', alerts_sent: { 'manual-origin': new Date(Date.now() - DAY).toISOString() }, detached_at: new Date().toISOString() };
+      w.domainRows = [CLOSED];
+      expect((await post(webTakeOffline, false)).body).toEqual({ ok: true, contentKept: false, domainOrderCancelled: true });
+      expect((await post(iosTakeOffline, true, { expect: 'keep' })).body.outcome).toEqual({ site: 'web', contentKept: true, otherSiteLive: false, domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: true });
+      // Closed over 30 days ago (the sweep no longer refunds it): not this call's.
+      w.domainRows = [{ ...CLOSED, detached_at: new Date(Date.now() - 31 * DAY).toISOString() }];
+      expect((await post(webTakeOffline, false)).body).toEqual({ ok: true, contentKept: false, domainOrderCancelled: false });
+    });
   });
 }

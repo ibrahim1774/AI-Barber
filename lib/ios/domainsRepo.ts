@@ -67,6 +67,12 @@ export const RECONNECT_STUCK = 'reconnect-stuck';
  */
 export const RECONNECT_ON_PROJECT = 'reconnect-on-project';
 export const RECONNECT_MARKERS: readonly string[] = [RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK, RECONNECT_ON_PROJECT];
+/**
+ * alerts_sent marker (DOMAIN_KEEP_ON_OFFLINE=1): the subscription of a KEPT hand-set-up website domain has really ended (cancelled, not a
+ * card still being retried). Stamped by the domain sweep's refresh pass before it may retire the row; the web pass then sends the orders
+ * inbox the usual "Domain period ended" mail once (do not renew the registration), whether the row is still detached or already failed.
+ */
+export const KEPT_ENDED = 'kept-ended';
 /** The row's own record says the period is paid: not refunded, not revoked, paid_until in the future (display and cheap filters only). */
 export function rowStillPaid(r: Pick<DomainRow, 'refunded_at' | 'revoked_at' | 'paid_until'>, now: number): boolean {
   return !r.refunded_at && !r.revoked_at && Date.parse(r.paid_until || '') > now;

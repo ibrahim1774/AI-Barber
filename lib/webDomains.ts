@@ -97,6 +97,8 @@ export function stripePayerStatus(sub: any, now: number): PayerStatus {
     expiresAt: active && Number.isFinite(periodEnd) ? periodEnd * 1000 : null,
     // Cancelled before its period ended (an immediate cancel or a refund): the period is void.
     revoked: status === 'canceled' && Number.isFinite(ended) && Number.isFinite(periodEnd) && ended < periodEnd - 3600,
+    // Really over (never paid again by itself); past_due / unpaid are still being retried. Key absent otherwise (PayerStatus.ended).
+    ...(status === 'canceled' || status === 'incomplete_expired' ? { ended: true as const } : {}),
   };
 }
 
@@ -119,12 +121,13 @@ export interface CheckoutDeps {
  * any Stripe write: the site must not already hold a domain, the name must be available (or be
  * this site's own detached name) at a standard price. null = fine to sell.
  */
-export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'>, slug: string, domain: string): Promise<WebResult | null> {
+export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'> & Partial<Pick<DomainFlowDeps, 'now'>>, slug: string, domain: string): Promise<WebResult | null> {
   try {
     if (await flow.repo.holdingSite(slug)) return { status: 409, body: { error: 'This site already has a custom domain' } };
     // DOMAIN_KEEP_ON_OFFLINE=1: a domain kept through a take offline is still this site's and still paid: never sell a second subscription
     // next to it (publishing again puts it back).
-    if (domainKeepOnOfflineOn() && (await flow.repo.forSite(slug)).some((r) => isKeptStripeRow(r) && rowStillPaid(r, Date.now()))) {
+    const now = typeof flow.now === 'function' ? flow.now() : Date.now();
+    if (domainKeepOnOfflineOn() && (await flow.repo.forSite(slug)).some((r) => isKeptStripeRow(r) && rowStillPaid(r, now))) {
       return { status: 409, body: { error: 'This site already has a custom domain' } };
     }
     const pre = await precheckDomain(flow, domain);
@@ -562,7 +565,8 @@ export async function webDomainStatus(subId: string, deps: Pick<DomainFlowDeps, 
 
 export interface PanelDeps {
   authorize: AuthorizeOwner;
-  flow: Pick<DomainFlowDeps, 'repo'> & Partial<Pick<DomainFlowDeps, 'vercel' | 'probeHttps'>>;
+  /** `now`: the clock a paid period is judged by (DOMAIN_KEEP_ON_OFFLINE); unset = the wall clock. */
+  flow: Pick<DomainFlowDeps, 'repo'> & Partial<Pick<DomainFlowDeps, 'vercel' | 'probeHttps' | 'now'>>;
   getSubscription(id: string): Promise<any | null>;
   /** POST /v1/billing_portal/sessions → { url }. */
   createPortalSession(customer: string, returnUrl: string, subscriptionId: string): Promise<{ ok: boolean; data: any }>;
@@ -594,12 +598,12 @@ export function domainPortalForm(customer: string, returnUrl: string, subscripti
  * whose period is still paid, else the most recent. The kept one wins over a newer failed or refunded row while it is paid, so its status,
  * renewal and portal stay reachable.
  */
-export async function webRowFor(slug: string, deps: Pick<PanelDeps, 'flow'>) {
+export async function webRowFor(slug: string, deps: Pick<PanelDeps, 'flow'>, now: number = panelNow(deps)) {
   const rows = (await deps.flow.repo.all()).filter((r) => r.site_slug === slug && r.source === 'stripe');
   const holding = rows.find((r) => !['failed', 'detached', 'transferred'].includes(r.state));
   const byRecent = (a: DomainRow, b: DomainRow) => b.updated_at.localeCompare(a.updated_at);
   // Only while its period is still paid: a kept domain whose paid period is over must not hide a newer order (refused, refunded).
-  const kept = domainKeepOnOfflineOn() ? rows.filter((r) => isKeptStripeRow(r) && rowStillPaid(r, Date.now())).sort(byRecent)[0] : undefined;
+  const kept = domainKeepOnOfflineOn() ? rows.filter((r) => isKeptStripeRow(r) && rowStillPaid(r, now)).sort(byRecent)[0] : undefined;
   return holding ?? kept ?? rows.sort(byRecent)[0] ?? null;
 }
 
@@ -619,12 +623,18 @@ async function liveCanTurnOffRenewal(row: DomainRow, deps: Pick<PanelDeps, 'getS
   }
 }
 
+/** The panel's clock: the flow's now() when it has one, else the wall clock (the live panel deps have none). */
+function panelNow(deps: Pick<PanelDeps, 'flow'>): number {
+  return typeof deps.flow.now === 'function' ? deps.flow.now() : Date.now();
+}
+
 /** { siteId } + the owner's bearer → the domain status for the dashboard (or state 'none'). */
 export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps): Promise<WebResult> {
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
-  const row = await webRowFor(auth.target, deps);
-  const st = row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row);
+  const now = panelNow(deps);
+  const row = await webRowFor(auth.target, deps, now);
+  const st = row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row, now);
   if (row && st.state === 'disconnected') st.canTurnOffRenewal = await liveCanTurnOffRenewal(row, deps, st.canTurnOffRenewal);
   return { status: 200, body: { ...st, ...(row?.refunded_at ? { refunded: true } : {}) } };
 }
@@ -658,7 +668,7 @@ export async function webDomainPortal(body: any, authorization: unknown, returnU
 export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewal', body: any, authorization: unknown, deps: PanelDeps, now: () => number = Date.now): Promise<WebResult> {
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
-  const row = await webRowFor(auth.target, deps);
+  const row = await webRowFor(auth.target, deps, now());
   // DOMAIN_KEEP_ON_OFFLINE=1: renewal can be turned OFF on a domain its owner took offline (kept, still billing). Turning it back on waits
   // for the domain to be connected again.
   const keptOff = (r: DomainRow) => action === 'cancel-renewal' && domainKeepOnOfflineOn() && isKeptStripeRow(r);
@@ -705,5 +715,5 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
       updated = fresh ?? row;
     }
   }
-  return { status: 200, body: { ...webStatusBody(updated) } };
+  return { status: 200, body: { ...webStatusBody(updated, now()) } };
 }

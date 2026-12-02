@@ -7,7 +7,7 @@ import { projectFor, releaseDomainsForRemoval, statusBody, sweepDomains, type Do
 import { OWNER_REMOVED, OWNER_REPUBLISHED, supabaseDomains, type DomainRow } from '../../lib/ios/domainsRepo.js';
 import { makePayer } from '../../lib/ios/domainLive.js';
 import { sweepManualDomains, webStatusBody, type ManualEnv } from '../../lib/webApp/domainManual.js';
-import { webDomainPanelStatus, webDomainRenewal, webRowFor, type PanelDeps } from '../../lib/webDomains.js';
+import { stripePayerStatus, webDomainPanelStatus, webDomainRenewal, webRowFor, type PanelDeps } from '../../lib/webDomains.js';
 import { onPlanEnded } from '../../lib/webApp/domainPlanEnd.js';
 import { runWebPublish, type WebPublishDeps } from '../../lib/webApp/publishFlow.js';
 import { fakeRegistrar } from '../ios/fakeRegistrar.js';
@@ -65,7 +65,7 @@ function world(opts: { hand?: boolean; outside?: boolean; siteLive?: () => Promi
   const setRenewal = vi.fn(async (id: string, cancel: boolean) => { subs[id] = { ...subs[id], cancel_at_period_end: cancel }; return { ok: true, status: 200, data: {} }; });
   const panel: PanelDeps = {
     authorize: async () => ({ ok: true, target: SLUG, actor: 'web-user', userId: 'u1' } as any),
-    flow: { repo },
+    flow: { repo, now: clock },
     getSubscription,
     createPortalSession: vi.fn(async () => ({ ok: true, data: { url: 'https://portal.example.test' } })),
     hasActivePlan: vi.fn(async () => true),
@@ -105,7 +105,7 @@ describe('H56: a connected website domain bought by the domain machine, taken of
     expect(w.onProject()).toEqual([]); // off the website
     const b = statusBody(w.row(), w.clock());
     expect(b).toMatchObject({ domain: DOMAIN, state: 'disconnected', canReconnect: true, canTurnOffRenewal: true, autoRenew: true });
-    expect(webStatusBody(w.row())).toMatchObject({ state: 'disconnected', canReconnect: true, canTurnOffRenewal: true });
+    expect(webStatusBody(w.row(), w.clock())).toMatchObject({ state: 'disconnected', canReconnect: true, canTurnOffRenewal: true });
     w.tick(13 * 3600_000);
     await w.sweep(); await w.sweep();
     expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: true });
@@ -187,9 +187,9 @@ describe('H56: a connected website domain bought by the domain machine, taken of
     await w.takeOffline();
     w.tick(DAY);
     w.repo.rows.set('stripe:sub_k2', blankRow({ original_transaction_id: 'stripe:sub_k2', source: 'stripe', site_slug: SLUG, domain: 'other.com', state: 'failed', failure_reason: 'taken', refunded_at: iso(T0 + DAY), updated_at: iso(T0 + DAY) }));
-    expect((await webRowFor(SLUG, { flow: { repo: w.repo } }))!.original_transaction_id).toBe(KEY);
+    expect((await webRowFor(SLUG, { flow: { repo: w.repo, now: w.clock } }))!.original_transaction_id).toBe(KEY);
     vi.unstubAllEnvs();
-    expect((await webRowFor(SLUG, { flow: { repo: w.repo } }))!.original_transaction_id).toBe('stripe:sub_k2'); // switch off: as before
+    expect((await webRowFor(SLUG, { flow: { repo: w.repo, now: w.clock } }))!.original_transaction_id).toBe('stripe:sub_k2'); // switch off: as before
   });
 });
 
@@ -348,7 +348,7 @@ describe('H56: the app\'s take-offline outcome (domainFacts, read before the act
   const row = (over: Partial<DomainRow>) => blankRow({ original_transaction_id: 'stripe:x', source: 'stripe', site_slug: SLUG, domain: DOMAIN, ...over });
   const facts = async (rows: DomainRow[], site: 'web' | 'apple' = 'web') => {
     const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
-    return domainFacts([SLUG], site, fakeDomainsRepo(rows));
+    return domainFacts([SLUG], site, fakeDomainsRepo(rows), T0);
   };
   const machineLive = row({ state: 'live', vercel_bought_at: iso(T0), linked_at: iso(T0) });
 
@@ -363,7 +363,7 @@ describe('H56: the app\'s take-offline outcome (domainFacts, read before the act
     keepOn();
     // H57 adds domainOrderCancelled with the switch on (true only for a waiting order).
     expect(await facts([machineLive])).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
-    expect(await facts([row({ state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0) })])).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
+    expect(await facts([row({ state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0), paid_until: iso(T0 + 100 * DAY) })])).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
     expect(await facts([row({ state: 'awaiting_setup' })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: true });
     expect(await facts([row({ state: 'detached', failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0), refunded_at: iso(T0) })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: false });
     vi.stubEnv('SAFE_TAKE_OFFLINE', '1');
@@ -516,7 +516,7 @@ describe('H22: no second domain subscription next to a kept one', () => {
     keepOn();
     expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN)).toEqual({ status: 409, body: { error: 'This site already has a custom domain' } });
     expect(await domainSaleRefusal(w.flow, SLUG, 'another.com')).toEqual({ status: 409, body: { error: 'This site already has a custom domain' } });
-    await w.repo.update(KEY, null, { paid_until: iso(Date.now() - DAY) });
+    await w.repo.update(KEY, null, { paid_until: iso(w.clock() - DAY) });
     expect(await domainSaleRefusal(w.flow, SLUG, 'another.com')).toBeNull();
   });
 });
@@ -526,8 +526,8 @@ describe('H22: the app\'s take-offline outcome counts a hand-set-up connected do
     keepOn();
     const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
     const r = (over: Partial<DomainRow>) => blankRow({ original_transaction_id: 'stripe:x', source: 'stripe', site_slug: SLUG, domain: DOMAIN, ...over });
-    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'manual_live', linked_at: iso(T0) })]))).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
-    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'detached', failure_reason: OWNER_REMOVED, linked_at: iso(T0) })]))).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'manual_live', linked_at: iso(T0) })]), T0)).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'detached', failure_reason: OWNER_REMOVED, linked_at: iso(T0), paid_until: iso(T0 + 100 * DAY) })]), T0)).toMatchObject({ domainDetached: true, domainReattachesOnPublish: true });
   });
 });
 
@@ -560,7 +560,7 @@ describe('H57: a take offline while a domain order is still waiting to be set up
     const claimDeps = { flow, cancelAndRefund: (id: string) => cancelAndRefund(id), notifySupport, manual: fm.deps };
     const onOrderClosed = vi.fn(async (_r: DomainRow) => {});
     return {
-      repo, subs, fm, flow, cancelAndRefund, onOrderClosed,
+      repo, subs, fm, flow, cancelAndRefund, onOrderClosed, clock,
       order: (id = 'sub_w1') => claimDomainSubscription(structuredClone(subs[id]), { domain: DOMAIN, slug: SLUG, subscriptionId: id }, false, claimDeps),
       takeOffline: () => releaseDomainsForRemoval(SLUG, { ...flow, onOrderClosed }),
       sweep: async () => { await sweepDomains(flow, { deadline: now + 120_000 }); await sweepManualDomains(env, now + 120_000); now += 10 * 60_000; },
@@ -649,6 +649,57 @@ describe('H57: a take offline while a domain order is still waiting to be set up
     await w.sweep();
     expect(w.row()).toMatchObject({ state: 'failed', failure_reason: OWNER_REMOVED });
     expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('H57 review round 2: a retried take offline', () => {
+  it('switch on: still says domainOrderCancelled for the order an earlier call closed, until the sweep refunded and freed it', async () => {
+    keepOn();
+    const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
+    const { DOMAIN_SESSION_APP, claimDomainSubscription, domainSig } = await import('../../lib/webDomains.js');
+    let now = T0;
+    const clock = () => now;
+    const repo = fakeDomainsRepo([], clock);
+    const sub = {
+      id: 'sub_w1', status: 'active', livemode: true, customer: 'cus_cust0001', cancel_at_period_end: false, cancel_at: null, current_period_end: (T0 + 365 * DAY) / 1000,
+      metadata: { type: 'domain_purchase', app: DOMAIN_SESSION_APP, domain: DOMAIN, siteId: SLUG, sig: domainSig('test-domain-secret', DOMAIN, SLUG), fulfil: 'manual' },
+      items: { data: [{ quantity: 1, price: { id: 'p', currency: 'usd', unit_amount: 3900, recurring: { interval: 'year', interval_count: 1 } } }] },
+    };
+    const subs: Record<string, any> = { sub_w1: sub };
+    const getSubscription = vi.fn(async (id: string) => (subs[id] ? structuredClone(subs[id]) : null));
+    const cancelAndRefund = vi.fn(async (id: string) => { subs[id] = { ...subs[id], status: 'canceled', ended_at: Math.floor(now / 1000) }; });
+    const reg = fakeRegistrar({ now: clock });
+    const flow = {
+      repo, vercel: reg.api, contact: null, verifyDomain: vi.fn(), verifySite: vi.fn(),
+      payer: makePayer(async () => { throw new Error('no Apple'); }, getSubscription, clock),
+      sitePurchase: async () => null, hooks: { onDomainLinked: vi.fn(), onDomainUnlinked: vi.fn() }, now: clock, notifySupport: vi.fn(async () => {}), cancelAndRefund,
+    } as unknown as DomainFlowDeps;
+    const fm = fakeManual({ getSubscription, isWebAppSite: vi.fn(async () => true), siteLive: vi.fn(async () => true) });
+    const env: ManualEnv = { flow, manual: fm.deps, cancelAndRefund: (id) => cancelAndRefund(id), notifySupport: vi.fn(async () => {}) };
+    expect((await claimDomainSubscription(structuredClone(sub), { domain: DOMAIN, slug: SLUG, subscriptionId: 'sub_w1' }, false, { flow, cancelAndRefund, notifySupport: vi.fn(async () => {}), manual: fm.deps })).status).toBe(202);
+    const facts = () => domainFacts([SLUG], 'web', repo, clock());
+    expect(await facts()).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: true }); // call 1, read before the removal
+    await releaseDomainsForRemoval(SLUG, flow); // call 1 closed the order, then its answer was lost (a later step threw, or the client timed out)
+    expect(repo.rows.get('stripe:sub_w1')).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    now += 5 * 60_000;
+    expect(await facts()).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: true }); // the retry
+    await sweepDomains(flow, { deadline: now + 120_000 }); await sweepManualDomains(env, now + 120_000); // refunded, the orders inbox told, freed
+    expect(repo.rows.get('stripe:sub_w1')!.state).toBe('failed');
+    expect(cancelAndRefund).toHaveBeenCalledTimes(1);
+    expect(await facts()).toEqual({ domainDetached: false, domainReattachesOnPublish: false, domainOrderCancelled: false });
+  });
+
+  it('switch on: an order closed more than 30 days ago (the sweep no longer refunds it) is not reported as closed by this call', async () => {
+    keepOn();
+    const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
+    const closed = blankRow({
+      original_transaction_id: 'stripe:sub_old', source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'detached', failure_reason: OWNER_REMOVED,
+      alerts_sent: { 'manual-origin': iso(T0 - 40 * DAY) }, detached_at: iso(T0 - 31 * DAY), created_at: iso(T0 - 40 * DAY), updated_at: iso(T0 - 31 * DAY),
+    });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([closed]), T0)).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: false });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([{ ...closed, detached_at: iso(T0 - 29 * DAY) }]), T0)).toMatchObject({ domainOrderCancelled: true });
+    // A connected domain kept by an earlier take offline (linked) is never a closed order.
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([{ ...closed, detached_at: iso(T0 - DAY), linked_at: iso(T0 - 90 * DAY), paid_until: iso(T0 + DAY) }]), T0)).toMatchObject({ domainOrderCancelled: false, domainReattachesOnPublish: true });
   });
 });
 
@@ -1102,5 +1153,244 @@ describe('H159 review round 1: owner-removed rows, a failing auto-renew write, s
     keepOn();
     const b = statusBody(blankRow({ original_transaction_id: 'stripe:x', source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'failed', failure_reason: 'registration-expired', paid_until: iso(T0 + DAY) }), T0);
     expect(b).not.toHaveProperty('slotPaid');
+  });
+
+  it('switch on (round 2): the site taken offline after the renewal was asked: expired again (not renewing), and the next payer refresh turns Vercel auto-renew off', async () => {
+    keepOn();
+    const w = appleWorld(10);
+    await w.sweep();
+    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'linking', renewing: true });
+    expect(w.reg.registered.get(DOMAIN)!.renew).toBe(true);
+    await releaseDomainsForRemoval(SLUG, w.flow);
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    expect(w.row().alerts_sent).toHaveProperty('renew-asked'); // a removal drops only the reconnect markers
+    const b = statusBody(w.row(), w.clock());
+    expect(b.state).toBe('expired');
+    expect(b).not.toHaveProperty('renewing');
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: false });
+    expect(w.reg.api.setAutoRenew).toHaveBeenLastCalledWith(DOMAIN, false);
+    expect(w.reg.registered.get(DOMAIN)!.renew).toBe(false);
+  });
+
+  it('switch on (round 2): the step that asks for the renewal stores auto_renew_synced false when turning Vercel auto-renew on failed, true when it worked', async () => {
+    // At the step itself: advance() ends with syncAutoRenew, which marks an expired (not owned) name synced without a write either way.
+    keepOn();
+    const { step } = await import('../../lib/ios/domainFlow.js');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = appleWorld(10);
+    failing.reg.api.setAutoRenew = vi.fn(async () => { throw new Error('vercel 500'); }) as any;
+    expect((await step(failing.row(), failing.flow, { payer: failing.s })).next).toBe('wait');
+    expect(failing.row()).toMatchObject({ state: 'detached', auto_renew: true, auto_renew_synced: false });
+    expect(failing.row().alerts_sent).toHaveProperty('renew-asked');
+    const working = appleWorld(10);
+    expect((await step(working.row(), working.flow, { payer: working.s })).next).toBe('wait');
+    expect(working.reg.api.setAutoRenew).toHaveBeenCalledWith(DOMAIN, true);
+    expect(working.row()).toMatchObject({ state: 'detached', auto_renew: true, auto_renew_synced: true });
+  });
+});
+
+describe('H56 review round 2: the take-offline outcome, the ended mail, Stripe retries, reminders while lifted, small branches', () => {
+  const ended = (w: ReturnType<typeof world>) => w.fm.toOrders().filter((x) => /^Domain period ended/.test(x.mail.subject));
+  const renewalDue = (w: ReturnType<typeof world>) => w.fm.toOrders().filter((x) => /^Domain renewal due/.test(x.mail.subject));
+  const keptRow = (over: Partial<DomainRow>) => blankRow({
+    original_transaction_id: KEY, source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'detached', failure_reason: OWNER_REMOVED,
+    linked_at: iso(T0 - 90 * DAY), auto_renew: false, ...over,
+  });
+
+  it('switch on: a kept domain whose paid period is over is not promised back on publish (it reads expired); still paid, it is', async () => {
+    keepOn();
+    const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
+    for (const reason of [OWNER_REMOVED, OWNER_REPUBLISHED]) {
+      for (const bought of [null, iso(T0 - 100 * DAY)]) {
+        const over = keptRow({ failure_reason: reason, vercel_bought_at: bought, paid_until: iso(T0 - 5 * DAY) });
+        expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([over]), T0)).toEqual({ domainDetached: true, domainReattachesOnPublish: false, domainOrderCancelled: false });
+        expect(statusBody(over, T0).state).toBe('expired');
+        const paid = { ...over, paid_until: iso(T0 + 5 * DAY) };
+        expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([paid]), T0)).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
+        expect(statusBody(paid, T0).state).toBe(reason === OWNER_REMOVED ? 'disconnected' : 'linking');
+      }
+    }
+  });
+
+  it('switch on: a hand-set-up domain put back live by the older machine path (linked, never bought by it) is promised back, as the panel says', async () => {
+    keepOn();
+    const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
+    const repo = fakeDomainsRepo([blankRow({
+      original_transaction_id: KEY, source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'live', vercel_bought_at: null,
+      linked_at: iso(T0 - 90 * DAY), paid_until: iso(T0 + 200 * DAY), auto_renew: true,
+    })], () => T0);
+    expect(await domainFacts([SLUG], 'web', repo, T0)).toEqual({ domainDetached: true, domainReattachesOnPublish: true, domainOrderCancelled: false });
+    await releaseDomainsForRemoval(SLUG, { repo, vercel: fakeRegistrar({ now: () => T0 }).api, now: () => T0 });
+    expect(statusBody(repo.rows.get(KEY)!, T0)).toMatchObject({ state: 'disconnected', canReconnect: true, canTurnOffRenewal: true });
+    await repo.liftOwnerRemoved!(SLUG);
+    expect(repo.rows.get(KEY)!.failure_reason).toBe(OWNER_REPUBLISHED);
+  });
+
+  for (const outside of [true, false]) {
+    it(`switch on, hand-set-up name ${outside ? 'at another registrar' : 'on the Vercel team'}: renewal off, then the period ended: the orders inbox is told once to stop renewing the name`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await w.takeOffline();
+      expect((await webDomainRenewal('cancel-renewal', { siteId: SLUG }, 'Bearer t', w.panel, w.clock)).status).toBe(200);
+      await w.sweep();
+      expect(ended(w)).toHaveLength(0);
+      w.tick(201 * DAY);
+      w.subs.sub_k1 = mkSub({ status: 'canceled', cancel_at_period_end: true, ended_at: (T0 + 200 * DAY) / 1000 });
+      await w.sweep();
+      const mails = ended(w);
+      expect(mails).toHaveLength(1);
+      expect(mails[0].mail.subject).toBe(`Domain period ended: ${DOMAIN} - detach it`);
+      expect(mails[0].mail.text).toContain('2. Do not renew the registration at your registrar.');
+      expect(w.row().alerts_sent).toHaveProperty('kept-ended');
+      expect(w.row().alerts_sent).toHaveProperty('ended');
+      // Retired at once when the name is not on the team (as before); a name on the team stays until it is gone (as before).
+      expect(w.row()).toMatchObject(outside ? { state: 'failed', failure_reason: 'registration-expired' } : { state: 'detached', failure_reason: OWNER_REMOVED });
+      for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+      expect(ended(w)).toHaveLength(1);
+    });
+  }
+
+  it('switch on, name at another registrar: a subscription Stripe no longer has is treated as ended (retired, the orders inbox told)', async () => {
+    keepOn();
+    const w = world({ hand: true, outside: true });
+    await w.takeOffline();
+    delete w.subs.sub_k1;
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+    expect(ended(w)).toHaveLength(1);
+  });
+
+  it('no ended mail with the switch off (retired as before), nor for a kept domain the domain machine bought (it handles its own registration)', async () => {
+    const off = world({ hand: true, outside: true });
+    await off.takeOffline();
+    off.subs.sub_k1 = mkSub({ status: 'canceled' });
+    off.tick(13 * 3600_000);
+    await off.sweep();
+    expect(off.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+    expect(off.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+    expect(ended(off)).toHaveLength(0);
+    keepOn();
+    const machine = world();
+    await machine.takeOffline();
+    machine.subs.sub_k1 = mkSub({ status: 'canceled' });
+    machine.tick(13 * 3600_000);
+    await machine.sweep(); await machine.sweep();
+    expect(machine.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+    expect(ended(machine)).toHaveLength(0);
+  });
+
+  it('stripePayerStatus: ended only for a subscription that has really ended (the key is absent otherwise)', () => {
+    const base = { status: 'active', current_period_end: 2000 };
+    expect(stripePayerStatus(base, 0)).not.toHaveProperty('ended');
+    for (const status of ['past_due', 'unpaid', 'incomplete', 'trialing', 'paused']) expect(stripePayerStatus({ ...base, status }, 0)).not.toHaveProperty('ended');
+    for (const status of ['canceled', 'incomplete_expired']) expect(stripePayerStatus({ ...base, status }, 0)).toMatchObject({ active: false, ended: true });
+  });
+
+  for (const retrying of ['past_due', 'unpaid']) {
+    it(`switch on, name at another registrar: while Stripe still retries (${retrying}) it is kept (reads expired); paid after all it is disconnected again and comes back on publish`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside: true });
+      await w.takeOffline();
+      w.tick(201 * DAY);
+      w.subs.sub_k1 = mkSub({ status: retrying, current_period_end: (T0 + 565 * DAY) / 1000 });
+      await w.sweep();
+      w.tick(13 * 3600_000);
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+      expect(statusBody(w.row(), w.clock()).state).toBe('expired');
+      expect(ended(w)).toHaveLength(0);
+      w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 }); // the retried card went through
+      w.tick(13 * 3600_000);
+      await w.sweep();
+      expect(w.row().paid_until).toBe(iso(T0 + 565 * DAY));
+      expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'disconnected', canReconnect: true });
+      await w.repo.liftOwnerRemoved!(SLUG);
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null });
+    });
+  }
+
+  it('switch on, name at another registrar: past due and then cancelled: retired once it has really ended, and the orders inbox is told', async () => {
+    keepOn();
+    const w = world({ hand: true, outside: true });
+    await w.takeOffline();
+    w.tick(201 * DAY);
+    w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: (T0 + 565 * DAY) / 1000 });
+    await w.sweep();
+    expect(w.row().state).toBe('detached');
+    w.subs.sub_k1 = mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000), current_period_end: (T0 + 565 * DAY) / 1000 });
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+    expect(ended(w)).toHaveLength(1);
+  });
+
+  for (const outside of [true, false]) {
+    it(`switch on, name ${outside ? 'at another registrar' : 'on the Vercel team'}: a lifted domain whose reconnect is stuck still gets the renewal reminder 30 days before it renews`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await w.takeOffline();
+      await w.repo.liftOwnerRemoved!(SLUG);
+      (w.reg.api.domainConfig as any).mockResolvedValue({ misconfigured: true });
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+      expect(renewalDue(w)).toHaveLength(0);
+      w.tick(175 * DAY);
+      await w.sweep(); await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+      const due = renewalDue(w);
+      expect(due).toHaveLength(1);
+      expect(due[0].mail.subject).toBe(`Domain renewal due: ${DOMAIN} renews ${iso(T0 + 200 * DAY).slice(0, 10)}`);
+    });
+  }
+
+  for (const lifted of [false, true]) {
+    it(`switch on: no renewal reminder for a ${lifted ? 'lifted' : 'disconnected'} hand-set-up domain whose renewal was turned off, even inside the 30 days`, async () => {
+      keepOn();
+      const w = world({ hand: true });
+      await w.takeOffline();
+      expect((await webDomainRenewal('cancel-renewal', { siteId: SLUG }, 'Bearer t', w.panel, w.clock)).status).toBe(200);
+      if (lifted) {
+        await w.repo.liftOwnerRemoved!(SLUG);
+        (w.reg.api.domainConfig as any).mockResolvedValue({ misconfigured: true }); // stays off the website
+      }
+      w.tick(175 * DAY);
+      await w.sweep(); await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'detached', auto_renew: false, failure_reason: lifted ? OWNER_REPUBLISHED : OWNER_REMOVED });
+      expect(renewalDue(w)).toHaveLength(0);
+      expect(Object.keys(w.row().alerts_sent ?? {}).filter((k) => k.startsWith('renewal-due:'))).toEqual([]);
+    });
+  }
+
+  it('switch on: cancel-renewal racing a take offline stores the customer\'s choice on the kept row', async () => {
+    keepOn();
+    const w = world();
+    let raced = false;
+    const racing = {
+      ...w.repo,
+      update: async (otid: string, from: any, patch: any, where?: any) => {
+        if (!raced) { raced = true; await w.takeOffline(); return null; } // the row moved to kept detached between the read and the write
+        return w.repo.update(otid, from, patch, where);
+      },
+    } as typeof w.repo;
+    const r = await webDomainRenewal('cancel-renewal', { siteId: SLUG }, 'Bearer t', { ...w.panel, flow: { repo: racing, now: w.clock } }, w.clock);
+    expect(r.status).toBe(200);
+    expect(raced).toBe(true);
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: false, auto_renew_synced: false });
+    expect(w.row().alerts_sent).toHaveProperty('renewal-off-customer');
+    expect(r.body).toMatchObject({ state: 'disconnected', autoRenew: false });
+  });
+
+  it('switch on: the status action answers canTurnOffRenewal false when Stripe no longer has the domain subscription', async () => {
+    keepOn();
+    const w = world();
+    await w.takeOffline();
+    expect(w.row().auto_renew).toBe(true); // the row alone would say true
+    w.getSubscription.mockResolvedValue(null);
+    expect((await webDomainPanelStatus({ siteId: SLUG }, 'Bearer t', w.panel)).body).toMatchObject({ state: 'disconnected', canTurnOffRenewal: false });
   });
 });

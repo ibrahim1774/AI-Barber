@@ -11,7 +11,8 @@
 //   A web site's domain has no free way to be added again, and none in the app; what really happens to it is in docs/one-account-app-contract.md 6b (the two custom domain rows).
 import { safeTakeOfflineOn } from '../ios/removeSite.js';
 import { sweepWatches } from '../ios/lapse.js';
-import { ATTACHED_STATES, domainKeepOnOfflineOn, isKeptStripeRow, supabaseDomains, type DomainRow, type DomainsRepo } from '../ios/domainsRepo.js';
+import { ATTACHED_STATES, domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, supabaseDomains, type DomainRow, type DomainsRepo } from '../ios/domainsRepo.js';
+import { closedWaitingOrder } from '../webApp/domainManual.js';
 import { sbRest } from '../webApp/webAppServer.js';
 import type { AccountKind } from './kind.js';
 
@@ -75,7 +76,7 @@ export async function webSlugsOf(uid: string): Promise<string[]> {
  *    the app's domain claim needs App Store purchases). Facts and wording rules: docs/one-account-app-contract.md 6b.
  */
 export async function domainFacts(
-  slugs: string[], site: 'web' | 'apple', repo: Pick<DomainsRepo, 'forSite'> = supabaseDomains(),
+  slugs: string[], site: 'web' | 'apple', repo: Pick<DomainsRepo, 'forSite'> = supabaseDomains(), now: number = Date.now(),
 ): Promise<{ domainDetached: boolean; domainReattachesOnPublish: boolean; domainOrderCancelled?: boolean }> {
   let has = false;
   let kept = false;
@@ -83,8 +84,10 @@ export async function domainFacts(
   for (const slug of slugs) {
     const rows = (await repo.forSite(slug)).filter((r) => r.state !== 'failed' && r.state !== 'transferred');
     if (rows.length) has = true;
-    if (rows.some(keptThroughOffline)) kept = true;
-    if (rows.some((r) => r.state === 'awaiting_setup')) waiting = true;
+    if (rows.some((r) => keptThroughOffline(r, now))) kept = true;
+    // A waiting order this call closes, or one a take offline just before it closed that the sweep has not refunded and freed yet (a retry
+    // after a failed or lost answer must still say so).
+    if (rows.some((r) => r.state === 'awaiting_setup' || closedWaitingOrder(r, now))) waiting = true;
   }
   // DOMAIN_KEEP_ON_OFFLINE=1, web site: a publish puts back exactly the domains the take offline keeps (docs 6f), whatever SAFE_TAKE_OFFLINE says.
   const keepOn = domainKeepOnOfflineOn();
@@ -96,14 +99,15 @@ export async function domainFacts(
 
 /**
  * DOMAIN_KEEP_ON_OFFLINE=1: a website domain that a web take offline keeps and a later web publish puts back (read BEFORE the action): connected
- * now (bought and attached by the domain machine, or set up by hand and marked live), or kept already by an earlier take offline. Not refunded.
+ * now (bought and attached by the domain machine, or set up by hand and marked live; the same rule as isKeptStripeRow), or kept already by an
+ * earlier take offline and still paid (a kept domain whose paid period is over reads 'expired' and a publish does not put it back). Not refunded.
  * An order still waiting to be set up (awaiting_setup) is not: it is refunded.
  */
-function keptThroughOffline(r: DomainRow): boolean {
+function keptThroughOffline(r: DomainRow, now: number): boolean {
   if (r.source !== 'stripe' || r.refunded_at) return false;
-  if (r.state === 'detached') return isKeptStripeRow(r);
+  if (r.state === 'detached') return isKeptStripeRow(r) && rowStillPaid(r, now);
   if (r.state === 'manual_live') return true;
-  return ATTACHED_STATES.includes(r.state) && !!r.vercel_bought_at;
+  return ATTACHED_STATES.includes(r.state) && (!!r.vercel_bought_at || !!r.linked_at);
 }
 
 export type Expect = 'keep' | 'purge' | undefined;
