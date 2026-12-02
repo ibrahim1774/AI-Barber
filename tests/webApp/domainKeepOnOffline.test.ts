@@ -3,7 +3,7 @@
 // Real: releaseDomainsForRemoval (every web take offline), sweepDomains + sweepManualDomains (the 10 minute domain cron), statusBody /
 // webStatusBody, webDomainRenewal, webDomainPanelStatus, onPlanEnded, runWebPublish's domain step. Fakes: the domains table, Vercel, Stripe, mail.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { projectFor, releaseDomainsForRemoval, statusBody, sweepDomains, type DomainFlowDeps } from '../../lib/ios/domainFlow.js';
+import { applyPayerEvent, projectFor, releaseDomainsForRemoval, statusBody, sweepDomains, type DomainFlowDeps } from '../../lib/ios/domainFlow.js';
 import { OWNER_REMOVED, OWNER_REPUBLISHED, supabaseDomains, type DomainRow } from '../../lib/ios/domainsRepo.js';
 import { makePayer } from '../../lib/ios/domainLive.js';
 import { sweepManualDomains, webStatusBody, type ManualEnv } from '../../lib/webApp/domainManual.js';
@@ -1310,9 +1310,9 @@ describe('H56 review round 2: the take-offline outcome, the ended mail, Stripe r
   it('stripePayerStatus: ended only for a subscription that has really ended (the key is absent otherwise)', () => {
     const base = { status: 'active', current_period_end: 2000 };
     expect(stripePayerStatus(base, 0)).not.toHaveProperty('ended');
-    // Round 3: 'unpaid' is ended too (Stripe makes no more attempts on it), as the N1 rule (inDunning) counts only past_due as still retrying.
-    for (const status of ['past_due', 'incomplete', 'trialing', 'paused', '']) expect(stripePayerStatus({ ...base, status }, 0)).not.toHaveProperty('ended');
-    for (const status of ['canceled', 'incomplete_expired', 'unpaid']) expect(stripePayerStatus({ ...base, status }, 0)).toMatchObject({ active: false, ended: true });
+    // Round 4: 'unpaid' is not ended (paying its open invoice makes it active again); it has its own key, unpaid (the round 4 tests).
+    for (const status of ['past_due', 'unpaid', 'incomplete', 'trialing', 'paused', '']) expect(stripePayerStatus({ ...base, status }, 0)).not.toHaveProperty('ended');
+    for (const status of ['canceled', 'incomplete_expired']) expect(stripePayerStatus({ ...base, status }, 0)).toMatchObject({ active: false, ended: true });
   });
 
   for (const retrying of ['past_due']) { // round 3: 'unpaid' is no longer retrying (it ends the domain): see the round 3 tests
@@ -1457,7 +1457,7 @@ describe('H56 review round 3: the take-offline outcome matches the status after 
   });
 
   for (const outside of [true, false]) {
-    it(`switch on, hand-set-up name ${outside ? 'at another registrar' : 'on the Vercel team'}: a renewal that ends 'unpaid' (Stripe stopped retrying) lets the kept domain go, and the orders inbox is told once`, async () => {
+    it(`switch on, hand-set-up name ${outside ? 'at another registrar' : 'on the Vercel team'}: a renewal that ends 'unpaid' (Stripe stopped retrying): the orders inbox is told once, the kept domain is held (round 4: not retired, it may still be paid)`, async () => {
       keepOn();
       const w = world({ hand: true, outside });
       await w.takeOffline();
@@ -1470,11 +1470,113 @@ describe('H56 review round 3: the take-offline outcome matches the status after 
       w.tick(13 * 3600_000);
       await w.sweep();
       expect(w.row().alerts_sent).toHaveProperty('kept-ended');
-      expect(w.row()).toMatchObject(outside ? { state: 'failed', failure_reason: 'registration-expired' } : { state: 'detached', failure_reason: OWNER_REMOVED });
-      expect(statusBody(w.row(), w.clock()).state).toBe(outside ? 'failed:registration-expired' : 'expired');
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED }); // round 4: held at either registrar while unpaid
+      expect(statusBody(w.row(), w.clock()).state).toBe('expired');
       if (!outside) expect(w.renewsAtVercel()).toBe(false);
       for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
       expect(ended(w).map((x) => x.mail.subject)).toEqual([`Domain period ended: ${DOMAIN} - do not renew it`]);
+      expect(w.onProject()).toEqual([]);
+    });
+  }
+});
+
+describe('H56 review round 4: an unpaid subscription paid again is not ended (not retired, no stale ended mark)', () => {
+  const ordersEnded = (w: ReturnType<typeof world>) => w.fm.toOrders().filter((x) => /^Domain period ended/.test(x.mail.subject)).map((x) => x.mail.subject);
+  const KEPT_SUBJECT = `Domain period ended: ${DOMAIN} - do not renew it`;
+  const CONNECTED_SUBJECT = `Domain period ended: ${DOMAIN} - detach it`;
+  /** Take offline, then the renewal fails: past due, then unpaid (Stripe stopped retrying). */
+  async function unpaidKept(w: ReturnType<typeof world>) {
+    await w.takeOffline();
+    w.tick(201 * DAY);
+    w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: (T0 + 565 * DAY) / 1000 });
+    await w.sweep();
+    w.subs.sub_k1 = mkSub({ status: 'unpaid', current_period_end: (T0 + 565 * DAY) / 1000 });
+    w.tick(13 * 3600_000);
+    await w.sweep();
+  }
+
+  it('stripePayerStatus: unpaid is told apart from ended (its own key; ended only once it is really over)', () => {
+    const base = { status: 'active', current_period_end: 2000 };
+    expect(stripePayerStatus({ ...base, status: 'unpaid' }, 0)).toMatchObject({ active: false, unpaid: true });
+    expect(stripePayerStatus({ ...base, status: 'unpaid' }, 0)).not.toHaveProperty('ended');
+    for (const status of ['active', 'past_due', 'canceled', 'incomplete_expired', 'incomplete', 'trialing', 'paused', '']) {
+      expect(stripePayerStatus({ ...base, status }, 0), status).not.toHaveProperty('unpaid');
+    }
+  });
+
+  for (const outside of [true, false]) {
+    const where = outside ? 'at another registrar' : 'on the Vercel team';
+    it(`switch on, hand-set-up name ${where}: unpaid tells the operator once but keeps the row; paid again it is disconnected with no ended mark, comes back on publish, and a later real end mails again`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await unpaidKept(w);
+      // Unpaid: the operator is told once not to renew; the row is kept (not retired), it reads expired.
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+      expect(w.row().alerts_sent).toHaveProperty('kept-ended');
+      expect(statusBody(w.row(), w.clock()).state).toBe('expired');
+      expect(ordersEnded(w)).toEqual([KEPT_SUBJECT]);
+      if (!outside) expect(w.renewsAtVercel()).toBe(false);
+      w.tick(13 * 3600_000); await w.sweep(); await w.sweep();
+      expect(w.row().state).toBe('detached');
+      expect(ordersEnded(w)).toEqual([KEPT_SUBJECT]);
+      // The barber pays the open invoice: active again.
+      w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+      w.tick(13 * 3600_000);
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, paid_until: iso(T0 + 565 * DAY), auto_renew: true });
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('ended');
+      expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'disconnected', canReconnect: true });
+      if (!outside) expect(w.renewsAtVercel()).toBe(true);
+      await w.repo.liftOwnerRemoved!(SLUG);
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null });
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('ended');
+      expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+      // Later it really ends: the connected domain's ended mail goes out (detach it), it is not swallowed by the earlier one.
+      w.subs.sub_k1 = mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000), current_period_end: (T0 + 565 * DAY) / 1000 });
+      for (let i = 0; i < 4; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+      expect(ordersEnded(w)).toEqual([KEPT_SUBJECT, CONNECTED_SUBJECT]);
+    });
+
+    it(`switch on, hand-set-up name ${where}: unpaid, paid again by a Stripe event (no sweep in between): the ended marks are cleared there too`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await unpaidKept(w);
+      expect(w.row().alerts_sent).toHaveProperty('kept-ended');
+      expect(w.row().alerts_sent).toHaveProperty('ended');
+      w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+      expect(await applyPayerEvent(KEY, 'customer.subscription.updated', w.flow)).toEqual({ ok: true });
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, paid_until: iso(T0 + 565 * DAY) });
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+      expect(w.row().alerts_sent ?? {}).not.toHaveProperty('ended');
+      expect(w.row().alerts_sent).toHaveProperty('manual-origin'); // other markers are kept
+      expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+    });
+
+    it(`switch on, hand-set-up name ${where}: unpaid twice (paid in between): the operator is told each time`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await unpaidKept(w);
+      w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 565 * DAY) / 1000 });
+      w.tick(13 * 3600_000); await w.sweep();
+      expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+      w.tick(366 * DAY);
+      w.subs.sub_k1 = mkSub({ status: 'unpaid', current_period_end: (T0 + 930 * DAY) / 1000 });
+      w.tick(13 * 3600_000); await w.sweep(); await w.sweep();
+      expect(w.row().state).toBe('detached');
+      expect(ordersEnded(w)).toEqual([KEPT_SUBJECT, KEPT_SUBJECT]);
+    });
+
+    it(`switch on, hand-set-up name ${where}: unpaid and then cancelled: retired once it has really ended, with no second mail`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await unpaidKept(w);
+      w.subs.sub_k1 = mkSub({ status: 'canceled', ended_at: Math.floor(w.clock() / 1000), current_period_end: (T0 + 565 * DAY) / 1000 });
+      for (let i = 0; i < 3; i++) { w.tick(13 * 3600_000); await w.sweep(); }
+      expect(w.row()).toMatchObject(outside ? { state: 'failed', failure_reason: 'registration-expired' } : { state: 'detached', failure_reason: OWNER_REMOVED });
+      expect(ordersEnded(w)).toEqual([KEPT_SUBJECT]);
       expect(w.onProject()).toEqual([]);
     });
   }

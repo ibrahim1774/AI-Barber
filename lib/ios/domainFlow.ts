@@ -40,7 +40,7 @@ import { GRACE_MS } from './lapse.js';
 import { withTimeout } from './timeout.js';
 import { candidateDomains, eligiblePrice, isComDomain, normalizeLabel } from './domainNames.js';
 import {
-  ATTACHED_STATES, DomainConflict, KEPT_ENDED, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, ENDED_MAIL_SENT, KEPT_ENDED, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
   domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow, type DomainSource, type DomainState, type DomainsRepo,
 } from './domainsRepo.js';
@@ -63,12 +63,18 @@ export interface PayerStatus {
   expiresAt: number | null;
   revoked: boolean;
   /**
-   * Set (true) only when the subscription has really ended: a Stripe subscription 'canceled', 'incomplete_expired' or 'unpaid' (its retries
-   * ran out: Stripe makes no more attempts), or a payer that will never answer (a permanent failure). Absent otherwise, also while Stripe is
-   * still retrying a failed renewal (past_due) and for every App Store status. Read only with DOMAIN_KEEP_ON_OFFLINE=1 (a hand-set-up website
-   * domain is retired only once it is set).
+   * Set (true) only when the subscription has really ended: a Stripe subscription 'canceled' or 'incomplete_expired', or a payer that will
+   * never answer (a permanent failure). Absent otherwise, also while Stripe is still retrying a failed renewal (past_due), for 'unpaid' (see
+   * `unpaid`) and for every App Store status. Read only with DOMAIN_KEEP_ON_OFFLINE=1 (a hand-set-up website domain is retired only once it
+   * is set).
    */
   ended?: true;
+  /**
+   * Set (true) only for a Stripe subscription 'unpaid': its retries ran out and Stripe makes no more attempts, so it is not paid now, but it
+   * has not ended: paying its open invoice makes it active again. Absent otherwise. Read only with DOMAIN_KEEP_ON_OFFLINE=1 (the operator is
+   * told not to renew a kept hand-set-up name, which is not retired).
+   */
+  unpaid?: true;
 }
 
 /** The payer could not answer. `permanent`: it never will (unknown purchase). */
@@ -394,6 +400,15 @@ export async function refreshFromPayer(row: DomainRow, s: PayerStatus, deps: Pic
     if (want !== row.auto_renew) {
       patch.auto_renew = want;
       patch.auto_renew_synced = false;
+    }
+    // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain paid again (an 'unpaid' subscription whose open invoice was paid) has not ended:
+    // its ended marks go, so it reads as kept again and a later real end tells the orders inbox again. The whole map is written: built from
+    // a fresh read, so no other marker (a reconnect attempt's RECONNECT_ON_PROJECT) is lost.
+    if (domainKeepOnOfflineOn() && s.active && handSetUp(row) && isKeptStripeRow(row) && (row.alerts_sent?.[KEPT_ENDED] || row.alerts_sent?.[ENDED_MAIL_SENT])) {
+      const marks = { ...((await deps.repo.get(otid))?.alerts_sent ?? row.alerts_sent ?? {}) };
+      delete marks[KEPT_ENDED];
+      delete marks[ENDED_MAIL_SENT];
+      patch.alerts_sent = marks;
     }
     const r = await deps.repo.update(otid, [row.state], patch);
     if (r) return r;
@@ -1271,17 +1286,20 @@ export async function sweepDomains(
    */
   async function settleGone(row: DomainRow, s: PayerStatus): Promise<DomainRow> {
     // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never judged (or written at Vercel) on what the Vercel registration says
-    // while its subscription has not really ended: paid, or a failed renewal Stripe is still retrying (past_due), which may yet be
-    // paid. Once it has ended (s.ended) it is retired as before (failed when the name is gone), so it does not hold the name for good; but
-    // not while a reconnect attempt may have left the name on the project (RECONNECT_ON_PROJECT): the web sweep takes it off first.
+    // while its subscription has not really ended: paid, a failed renewal Stripe is still retrying (past_due), or 'unpaid' (Stripe stopped
+    // retrying, but paying the open invoice makes it active again). Once it has ended (s.ended) it is retired as before (failed when the
+    // name is gone), so it does not hold the name for good; but not while a reconnect attempt may have left the name on the project
+    // (RECONNECT_ON_PROJECT): the web sweep takes it off first.
     if (domainKeepOnOfflineOn() && handSetUp(row)) {
-      if (!s.ended || row.alerts_sent?.[RECONNECT_ON_PROJECT]) return row;
-      // A KEPT one: marked first, so the web pass tells the orders inbox to stop renewing the name even when the row is retired below.
+      if (!(s.ended || s.unpaid) || row.alerts_sent?.[RECONNECT_ON_PROJECT]) return row;
+      // A KEPT one, ended or unpaid: marked first, so the web pass tells the orders inbox to stop renewing the name (even when the row is
+      // retired below). Paid again, refreshFromPayer clears the mark, so a later end is told again.
       if (isKeptStripeRow(row) && !row.alerts_sent?.[KEPT_ENDED]) {
         const stamped = await deps.repo.update(row.original_transaction_id, ['detached'], { alerts_sent: { ...(row.alerts_sent ?? {}), [KEPT_ENDED]: iso(deps.now()) } });
         if (!stamped) return row; // moved meanwhile: the next pass
         row = stamped;
       }
+      if (!s.ended) return row; // unpaid: kept, never retired (it reads expired; paid again it is disconnected and comes back on publish)
     }
     let gone: boolean;
     try {

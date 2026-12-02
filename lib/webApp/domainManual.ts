@@ -19,7 +19,7 @@ import {
   PAYER_REFRESH_MS, WEB_REFUND_REASONS, type DomainFlowDeps, type DomainStatusBody,
 } from '../ios/domainFlow.js';
 import {
-  KEPT_ENDED, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
+  ENDED_MAIL_SENT, KEPT_ENDED, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
   handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow,
 } from '../ios/domainsRepo.js';
@@ -822,6 +822,9 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
     }
     const marks = { ...((await repo.get(key))?.alerts_sent ?? cur.alerts_sent ?? {}) };
     for (const k of RECONNECT_MARKERS) delete marks[k];
+    // Connected again and paid (checked above): an earlier end it got over (an unpaid subscription paid again) is not this one's end.
+    delete marks[KEPT_ENDED];
+    delete marks[ENDED_MAIL_SENT];
     const at = iso(now());
     const moved = await repo.update(key, ['detached'], { state: 'manual_live', failure_reason: null, linked_at: at, dns_ready_at: at, detached_at: null, last_error: null, alerts_sent: marks });
     if (!moved) { why = 'the row moved during the reconnect'; return 'waiting'; }
@@ -919,14 +922,16 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
         continue;
       }
 
-      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain whose subscription has really ended (KEPT_ENDED, stamped by the domain sweep's
-      // refresh pass, also when that pass then retired the row as failed): the orders inbox gets a "Domain period ended" mail once, so the
+      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain whose subscription is not paid any more, ended or unpaid (KEPT_ENDED, stamped by
+      // the domain sweep's refresh pass, also when that pass then retired the row as failed): the orders inbox gets a "Domain period ended" mail once, so the
       // registration is not renewed at the registrar for a name nobody pays for. Its own variant: the name is already off the project
       // (KEPT_ENDED is stamped only once no reconnect attempt may have left it there) and the sweep closes the row by itself, so no project
       // step and no Mark ended link (that action answers "Not live" for a row that is not manual_live).
       if (domainKeepOnOfflineOn() && handSetUp(row) && row.alerts_sent?.[KEPT_ENDED] && !row.alerts_sent?.ended && (row.state === 'detached' || row.state === 'failed')) {
         const f = await factsFor(row, env);
-        if (await sendRowMailOnce(row, 'ended', m.ordersEmail, () => keptEndedEmail(f), env)) out.ended.push(row.domain);
+        // Its own Idempotency-Key per end (the KEPT_ENDED time): a later end, or this name's connected ended mail after it was paid again and
+        // reconnected, is a new mail, never taken for a repeat of this one.
+        if (await sendRowMailOnce(row, 'ended', m.ordersEmail, () => keptEndedEmail(f), env, `:kept:${row.alerts_sent?.[KEPT_ENDED]}`)) out.ended.push(row.domain);
         if (row.state === 'failed') continue;
       }
 
