@@ -14,7 +14,8 @@ import { alertOwner } from '../lib/webApp/emails.js';
 // publish after Stripe). Reads { ok, deploymentUrl }.
 //
 // Every deploy is authorised first (lib/deployAuth.ts): who may deploy, and to which slug.
-// The body never picks the target by itself. 401 sign-in-required, 403 not-authorized,
+// The body never picks the target by itself. 401 sign-in-required, 403 not-authorized (with
+// DEPLOY_DENY_OWN_PROJECTS=1 also the product's own project names, for anyone: lib/ownProjectDeny.ts),
 // 403 checkout-not-valid, 403 new-site-needs-checkout (a new Vercel project without checkout),
 // 403 owner-not-set (LEGACY_DEPLOY_OWNER_ROWS=1 only: a web site with no site_owners row, a paid
 // checkout naming a live slug with no owner row, or a rename from an address the caller does not

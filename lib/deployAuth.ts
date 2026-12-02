@@ -42,6 +42,9 @@
 //   web app (a web_app_sites row, or an owner row tagged 'webapp:') is refused (403 web-app-site) for
 //   everyone but the admin, and so is a rename from such an address: it publishes only through
 //   /api/web-app/publish, which checks the plan.
+//   With DEPLOY_DENY_OWN_PROJECTS=1 (H74, lib/ownProjectDeny.ts) the product's own Vercel project names
+//   are refused (403 not-authorized) on a web slug for everyone, the admin included, here and in
+//   authorizeSiteOwner.
 //
 // Every lookup fails closed (503): an outage must not turn into an unauthenticated deploy.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -55,6 +58,7 @@ import { isPayFirstPlan } from './payFirst.js';
 import { emailProvenOf } from './emailProof.js';
 import { legacyDeployOwnerRowsOn, OWNER_NOT_SET, ownerRowMissing, renameOwnerRow, type DeployOwnerAlert } from './legacyDeployOwner.js';
 import { isWebAppSlug, legacyDeployRefuseWebAppOn, WEB_APP_SITE } from './legacyDeployWebApp.js';
+import { isDeniedOwnProject } from './ownProjectDeny.js';
 
 export const CHECKOUT_PROOF_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -221,6 +225,13 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
   if (labelRow) {
     console.warn(`[Deploy Site] ${shopSlug}: deployedUrl hint ${label} is an app site the caller does not own; refusing`);
     return user ? deny(403, 'not-authorized') : deny(401, 'sign-in-required');
+  }
+
+  // H74 (DEPLOY_DENY_OWN_PROJECTS=1, lib/ownProjectDeny.ts): the product's own Vercel projects are never
+  // a site, for anyone (the admin included). An app (iOS) slug keeps its rules. Nothing is read.
+  if (!shopRow && isDeniedOwnProject(shopSlug)) {
+    console.warn(`[Deploy Site] ${shopSlug}: one of the product's own project names (DEPLOY_DENY_OWN_PROJECTS); refusing ${user ? user.id : 'a signed-out caller'}`);
+    return deny(403, 'not-authorized');
   }
 
   if (isAdmin) return { ok: true, target: shopSlug, row: shopRow, actor: 'admin', userId: user!.id };
@@ -464,6 +475,11 @@ export async function authorizeSiteOwner(
     return unavailable;
   }
   if (!user) return deny(401, 'sign-in-required');
+  // H74 (DEPLOY_DENY_OWN_PROJECTS=1): as in authorizeDeploy, the product's own projects get no paid add-on.
+  if (!row && isDeniedOwnProject(slug)) {
+    console.warn(`[SiteOwner] ${slug}: one of the product's own project names (DEPLOY_DENY_OWN_PROJECTS); refusing ${user.id}`);
+    return deny(403, 'not-authorized');
+  }
   if ((user.email || '').toLowerCase() === ADMIN_EMAIL) return { ok: true, target: slug, row, actor: 'admin', userId: user.id };
   if (row) {
     if (row.user_id && row.user_id === user.id) return { ok: true, target: slug, row, actor: 'app-owner', userId: user.id };
