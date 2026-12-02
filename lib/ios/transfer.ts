@@ -6,7 +6,8 @@
 //
 // REVISION 2 (2026-10-26): the WHOLE BUSINESS moves; nothing goes offline and nothing is deleted.
 // Order is the contract:
-//   proof of device (Apple-signed JWS, `proof`, signedDate not older than 45 days) when sent or when IOS_REQUIRE_TRANSFER_PROOF is on
+//   proof of device (Apple-signed JWS, `proof`, signedDate not older than 45 days; with PROOF_AGE_BY_PERIOD=1 a yearly plan's latest
+//   transaction a year plus 45 days) when sent or when IOS_REQUIRE_TRANSFER_PROOF is on
 //   verify with Apple (active, not revoked)  ->  decide  ->  [confirm:true only]
 //   0. ownerToken (HMAC of the owner the user saw + otid) must match the CURRENT owner, else 409 purchase-changed
 //   1. the caller already has a live site, or a shop of their own that is not this purchase's:
@@ -27,6 +28,7 @@ import type { MoveIntents } from './moveIntent.js';
 import { hasLiveSite, otherAccountBody, siteUrlOf, type BindingOwner } from './ownership.js';
 import type { TieCheck, TieDecision } from '../account/mayTake.js';
 import { guardMode } from '../account/sites.js';
+import { IOS_PRODUCT_IDS } from './tiers.js';
 
 /**
  * MOVE_BLOCK_BEFORE_CONFIRM=1 (H14, default off): the probe (no `confirm`) of a purchase linked to another account answers 409
@@ -93,6 +95,16 @@ export type TransferResult =
 
 /** StoreKit hands back the JWS signed at purchase/renewal time, so it can be weeks old: 45 days covers a monthly renewal plus slack. */
 export const PROOF_MAX_AGE_MS = 45 * 24 * 60 * 60 * 1000;
+/** PROOF_AGE_BY_PERIOD (H13): a yearly site plan's latest transaction may be signed up to a (leap) year plus the same 45 days ago. */
+export const PROOF_MAX_AGE_YEARLY_MS = (366 + 45) * 24 * 60 * 60 * 1000;
+/**
+ * PROOF_AGE_BY_PERIOD=1 (H13, default off): the proof's age limit follows the plan's period. A proof that is Apple's LATEST transaction of the
+ * purchase (latestTransactionId, so an old renewal is still refused) for a YEARLY site product may be up to PROOF_MAX_AGE_YEARLY_MS old, so a
+ * yearly subscriber can Move more than 45 days after the purchase or renewal. Monthly products, the fallback without latestTransactionId and
+ * every other check keep PROOF_MAX_AGE_MS. Off: 45 days for every proof.
+ */
+export const proofAgeByPeriodOn = (): boolean => process.env.PROOF_AGE_BY_PERIOD === '1';
+const isYearlySiteProduct = (productId: string | undefined): boolean => !!productId && IOS_PRODUCT_IDS.includes(productId) && productId.endsWith('.yearly');
 const PROOF_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
 const VERIFY_STATUS = { 'not-found': 404, 'bad-bundle': 400, 'bad-product': 400, 'apple-unavailable': 503 } as const;
@@ -169,8 +181,11 @@ export async function runTransfer(input: unknown, deps: TransferDeps, ctx: { aut
         ? x.transactionId === tx.latestTransactionId
         : typeof x.expiresDate === 'number' && x.expiresDate > checkedAt;
       const age = checkedAt - (d.signedDate ?? NaN); // negative = signed in the future
+      // PROOF_AGE_BY_PERIOD (H13): Apple's latest transaction of a yearly site plan gets a yearly window; everything else keeps 45 days.
+      const maxAge = proofAgeByPeriodOn() && !!tx.latestTransactionId && d.transactionId === tx.latestTransactionId && isYearlySiteProduct(d.productId)
+        ? PROOF_MAX_AGE_YEARLY_MS : PROOF_MAX_AGE_MS;
       const ok = d.originalTransactionId === otid && d.bundleId === deps.bundleId
-        && d.environment === tx.environment && latestOk(d) && Number.isFinite(age) && age <= PROOF_MAX_AGE_MS && age >= -PROOF_FUTURE_SKEW_MS;
+        && d.environment === tx.environment && latestOk(d) && Number.isFinite(age) && age <= maxAge && age >= -PROOF_FUTURE_SKEW_MS;
       if (!ok) {
         console.warn(`ios-transfer ${tag} proof rejected`);
         return { status: 403, body: { error: 'proof-invalid' } };
