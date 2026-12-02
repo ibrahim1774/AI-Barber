@@ -10,6 +10,7 @@ import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGu
 import { expireSession, rememberSession, storedSessionId } from '../../lib/webApp/checkoutSessions.js';
 import { APP_ORIGIN, callerFrom, sbRest, stripeCall, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
 import { newCheckoutMethodParams } from '../../lib/checkoutPaymentMethods.js';
+import { webCheckoutFixesOn } from '../../lib/webApp/checkoutFixes.js';
 
 export default async function handler(req: any, res: any) {
   if (webAppCors(req, res)) return;
@@ -159,7 +160,10 @@ export default async function handler(req: any, res: any) {
       expires_at: String((window + 1) * 600 + 1800 + 120),
       ...Object.fromEntries(Object.entries(meta).flatMap(([k, v]) => [[`metadata[${k}]`, v], [`subscription_data[metadata][${k}]`, v]])),
     };
-    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}`;
+    // WEB_CHECKOUT_FIXES (H5): the key also names the customer mode, so a retry after a declined FIRST purchase (Stripe has made the
+    // customer meanwhile: `customer` replaces `customer_email`) is not refused as a changed-parameter replay. A double click still shares one key.
+    const customerPart = webCheckoutFixesOn() ? `:${customer ? 'c' + digest([customer]).slice(0, 8) : 'new'}` : '';
+    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}`;
     // Stripe replays the FIRST response for a repeated key, so that response can be stale: always read the session's real status.
     const createOrReplay = async (k: string) => {
       const made = await stripeCall('checkout/sessions', sessionBody, 'POST', { idempotencyKey: k });

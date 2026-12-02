@@ -646,3 +646,71 @@ describe('POST /api/web-app/checkout: buyer user agent / IP for the server-side 
     expect(stripe.calls.some((c) => c.path === 'checkout/sessions/cs_new/expire')).toBe(false);
   });
 });
+
+// H5 (2026-12-01 bug hunt): a first-time customer (no stored Stripe customer) whose card is declined retries the SAME plan from the publish
+// screen within the same 10-minute window. Stripe has meanwhile created the customer (the webhook stored it), so the new session's
+// parameters differ (customer instead of customer_email). Stripe rejects changed parameters on a reused Idempotency-Key.
+describe('H5: retry after a declined first purchase (WEB_CHECKOUT_FIXES)', () => {
+  const declined = () => [{ id: 'sub_1', status: 'incomplete', created: Math.floor(Date.now() / 1000) - 60, metadata: { app: 'aibarber-app' }, latest_invoice: { id: 'in_1', payment_intent: { id: 'pi_1', status: 'requires_payment_method' } } }];
+  // A fake Stripe that behaves like the real one on a reused key: same parameters replay the first answer, changed ones are an idempotency_error.
+  const strictKeys = () => {
+    const seen = new Map<string, { body: string; made: any }>();
+    const h = stripe.handler;
+    stripe.handler = (path: string, body: any, method: string, opts: any) => {
+      if (path === 'checkout/sessions' && method === 'POST' && opts?.idempotencyKey) {
+        const k = opts.idempotencyKey; const b = JSON.stringify(body); const prev = seen.get(k);
+        if (prev && prev.body !== b) throw Object.assign(new Error('Keys for idempotent requests can only be used with the same parameters they were first used with.'), { status: 400, type: 'idempotency_error' });
+        if (prev) return prev.made;
+        const made = h(path, body, method, opts); seen.set(k, { body: b, made }); return made;
+      }
+      return h(path, body, method, opts);
+    };
+  };
+  const publishBody = { tier: 'website', interval: 'month', publish: true, draftId: 'd1', revision: 1 };
+  const firstThenDeclinedRetry = async () => {
+    vi.stubEnv('WEB_APP_RELIABILITY', '1'); (globalThis as any).__plan = true;
+    strictKeys();
+    sb.customers = []; nextId = ['cs_first', 'cs_retry'];
+    const first = await run(publishBody);
+    expect(first.code).toBe(200); expect(first.body.url).toBe('https://stripe.test/cs_first');
+    expect(created()[0].body.customer_email).toBe('owner@example.com');
+    // The card is declined on the Checkout page: Stripe made the customer and an incomplete subscription; the webhook stored the customer.
+    sb.customers = [{ stripe_customer_id: 'cus_made' }];
+    subs = declined();
+    (globalThis as any).__cs = 'cs_first';
+    return run(publishBody);
+  };
+
+  it('switch off (today): the retry is refused 409 checkout_in_progress (the app says "Your payment is still processing")', async () => {
+    const r = await firstThenDeclinedRetry();
+    expect(r.code).toBe(409); expect(r.body.error).toBe('checkout_in_progress');
+    const keys = created().map((c) => c.opts.idempotencyKey);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('switch on: the retry gets a new payable session for the stored customer (a different key, so no idempotency_error)', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    const r = await firstThenDeclinedRetry();
+    expect(r.code).toBe(200); expect(r.body.url).toBe('https://stripe.test/cs_retry');
+    const [a, b] = created();
+    expect(b.body.customer).toBe('cus_made'); expect(b.body.customer_email).toBeUndefined();
+    expect(b.opts.idempotencyKey).not.toBe(a.opts.idempotencyKey);
+    expect(a.opts.idempotencyKey).toMatch(/:new$/);
+    expect(b.opts.idempotencyKey).toMatch(/:c[0-9a-f]{8}$/);
+    // the declined tab's session is closed first, as before
+    expect(stripe.calls.some((c) => c.path === 'checkout/sessions/cs_first/expire')).toBe(true);
+  });
+
+  it('switch on: two parallel first clicks still share one key (double-click protection kept)', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    sb.customers = [];
+    await Promise.all([run(), run()]);
+    expect(new Set(created().map((c) => c.opts.idempotencyKey)).size).toBe(1);
+  });
+
+  it('switch off: the key is exactly today\'s (no customer part)', async () => {
+    sb.customers = [];
+    await run();
+    expect(created()[0].opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+  });
+});
