@@ -241,10 +241,11 @@ const accountDeps = (rows: Record<string, PurchaseRow>, o: { card?: boolean; sig
   };
   return { d, paid };
 };
-function planWorld(o: { shopOtid?: string | null; hasShop?: boolean; rowUser?: string | null; card?: boolean; signal?: boolean; paid?: boolean | Error }) {
+function planWorld(o: { shopOtid?: string | null; hasShop?: boolean; rowUser?: string | null; card?: boolean; signal?: boolean; paid?: boolean | Error; shopReadFails?: boolean }) {
   const shop = { id: SHOP, ios_otid: o.shopOtid ?? null };
   const rows: Record<string, PurchaseRow> = { [P_OTID]: { ...P_ROW, user_id: o.rowUser ?? null } as any };
-  const acct = accountDeps(rows, { ...o, tied: () => shop.ios_otid === P_OTID });
+  const shopRead = vi.fn(() => { if (o.shopReadFails) throw new Error('ab_shops 500'); return shop.ios_otid === P_OTID; });
+  const acct = accountDeps(rows, { ...o, tied: shopRead });
   const report = vi.fn(async () => {});
   const tie = vi.fn(tieWith(acct.d, report));
   const deps: PlanDeps = {
@@ -256,7 +257,7 @@ function planWorld(o: { shopOtid?: string | null; hasShop?: boolean; rowUser?: s
     setUserIfUnlinked: vi.fn(async (otid: string, uid: string) => { if (rows[otid].user_id) return false; rows[otid].user_id = uid; return true; }),
     now: () => NOW, tie: tie as unknown as TieCheck,
   };
-  return { deps, shop, rows, tie, report, paid: acct.paid };
+  return { deps, shop, rows, tie, report, paid: acct.paid, shopRead };
 }
 const refresh = (deps: PlanDeps) => refreshPlan('Bearer x', { transactionId: '2000000555' }, deps) as Promise<{ status: number; body: any }>;
 
@@ -296,6 +297,26 @@ describe('plan check (POST /api/shop/plan) with the real guard', () => {
     const w = planWorld({ hasShop: false, rowUser: UID, card: true });
     expect((await refresh(w.deps)).status).toBe(200);
     expect(w.tie).not.toHaveBeenCalled();
+  });
+  it('(a) switch on, guard 1: the shop-link read fails on a card account: 503 temporarily-unavailable, nothing tied, nothing recorded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    envs('1', '1');
+    const w = planWorld({ rowUser: UID, card: true, shopReadFails: true });
+    const r = await refresh(w.deps);
+    expect(r).toEqual({ status: 503, body: { error: 'temporarily-unavailable' } });
+    expect(w.shopRead).toHaveBeenCalled();
+    expect(w.deps.setShopOtid).not.toHaveBeenCalled(); expect(w.shop.ios_otid).toBeNull();
+    expect(w.report).not.toHaveBeenCalled();
+  });
+  it('(a) the shop-link read is reached only for a web account with a live card plan: an account without one, or the guard at alert, is tied as today even when that read would fail', async () => {
+    for (const [g, card] of [['1', false], ['alert', true]] as const) {
+      envs(g, '1');
+      const w = planWorld({ rowUser: UID, card, shopReadFails: true });
+      const r = await refresh(w.deps);
+      expect(r.status).toBe(200);
+      expect(w.shopRead).not.toHaveBeenCalled();
+      expect(w.shop.ios_otid).toBe(P_OTID);
+    }
   });
   it('(b) switch on, guard 1: paid at Stripe, webhook not landed: nothing tied, blockedPurchase; at alert: tied as today', async () => {
     envs('1', '1');
@@ -338,11 +359,11 @@ describe('plan check (POST /api/shop/plan) with the real guard', () => {
 describe('shop setup (POST /api/shop/setup) with the real guard', () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
   const body = { siteId: '44444444-4444-4444-8444-444444444444', name: 'Kings Cuts', timezone: 'America/Chicago', address: '9 Elm', phone: '555-0100', transactionId: '2000000555', services: [] };
-  function setup(shopOtid: string | null) {
+  function setup(shopOtid: string | null, o: { shopReadFails?: boolean } = {}) {
     const w = bookingWorld({ shop: { ios_otid: shopOtid } });
     w.state.purchases[BOOKING_OTID] = { ...w.state.purchases[BOOKING_OTID], user_id: OWNER_USER, product_id: HOSTING, revoked_at: null, taken_down_at: null, site_slug: null } as any;
     const rows: Record<string, PurchaseRow> = { [BOOKING_OTID]: { ...P_ROW, original_transaction_id: BOOKING_OTID, user_id: OWNER_USER } as any };
-    const acct = accountDeps(rows, { card: true, tied: () => w.state.shops.some((s: any) => s.owner_id === OWNER_USER && s.ios_otid === BOOKING_OTID) });
+    const acct = accountDeps(rows, { card: true, tied: () => { if (o.shopReadFails) throw new Error('ab_shops 500'); return w.state.shops.some((s: any) => s.owner_id === OWNER_USER && s.ios_otid === BOOKING_OTID); } });
     w.deps.tie = tieWith(acct.d);
     return w;
   }
@@ -361,6 +382,14 @@ describe('shop setup (POST /api/shop/setup) with the real guard', () => {
     expect(r.status).toBe(200);
     expect(r.body.shop.purchaseLinked).toBe(true);
     expect(w.shop().ios_otid).toBe(BOOKING_OTID);
+  });
+  it('(a) switch on, guard 1: the shop-link read fails on a card account: 503 temporarily-unavailable and the shop stays untied', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    envs('1', '1');
+    const w = setup(null, { shopReadFails: true });
+    const r: any = await setupShop('Bearer owner-jwt', body, w.deps);
+    expect(r).toEqual({ status: 503, body: { error: 'temporarily-unavailable' } });
+    expect(w.shop().ios_otid).toBeNull();
   });
   it('(a) switch off: tied as today', async () => {
     envs('1', '');

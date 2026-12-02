@@ -14,7 +14,9 @@
 //  (a) ONE_SITE_GUARD=1 only: an ALREADY linked purchase is refused when the account is now a web account with a live card plan (Apple
 //      lapsed, a card plan was paid, then the same Apple subscription was renewed), unless a shop of the account is already tied to it
 //      (nothing new would be tied; the overlap sweep handles that one). The local rows decide; Stripe is never asked here. A failed read of
-//      the account keeps today's answer (allowed), so no caller gets a new 503 from it.
+//      the account keeps today's answer (allowed). A failed read of the shop link, asked only once the account is known to be a web account
+//      with a live card plan, throws (checkTie: 503 at '1'); an account that is not one (an Apple-only one included) never reaches it.
+//      The plan GET keeps showing such a refusal while it holds (linkedStillRefused, the same check with every read error thrown).
 //  (b) a card plan paid but not recorded yet (the web webhook has not landed) counts as a card plan. Asked only when every check above
 //      allows, only in the Stripe mode of the purchase's environment, and only for an account with a web row (a Checkout session, a Stripe
 //      customer or a price group). An account with no web row (Apple only) never causes a Stripe call; a failed read of the web rows counts
@@ -144,15 +146,31 @@ async function linkedOnCardAccount(uid: string, otid: string, purchaseEnv: strin
   let facts: Awaited<ReturnType<typeof loadKindFacts>>;
   try { facts = await loadKindFacts(uid, environment, withoutFree(deps.kindDeps)); }
   catch (e: any) {
-    // Today's answer for a linked purchase: no caller (an Apple-only one included) gets a new 503 from this read.
+    // Today's answer for a linked purchase: a failed account read gives no caller (an Apple-only one included) a new 503.
     console.error('[one-site] card-first: account unreadable, a linked purchase is allowed as before:', e?.status ?? e?.message ?? e);
     return { may: true };
   }
+  // The shop-link read inside throws (checkTie: 503 at '1'); it is reached only for a web account with a live card plan.
+  return (await linkedCardRefusal(uid, otid, environment, facts, deps)) ?? { may: true };
+}
+
+/** GUARD_CARD_FIRST (a): the refusal over the account's facts, or null when the linked purchase is allowed. Throws on a failed shop-link read. */
+async function linkedCardRefusal(uid: string, otid: string, environment: 'Production' | 'Sandbox', facts: Awaited<ReturnType<typeof loadKindFacts>>, deps: MayTakeDeps): Promise<Extract<MayTake, { may: false }> | null> {
   const reading = readKind(facts);
-  if (reading.kind !== 'web' || !reading.cardPlan) return { may: true };
+  if (reading.kind !== 'web' || !reading.cardPlan) return null;
   // A shop already tied to it: nothing new is tied here (and "was not used" would be false). The overlap sweep handles that double pay.
-  if (deps.shopTiedTo && (await deps.shopTiedTo(uid, otid))) return { may: true };
+  if (deps.shopTiedTo && (await deps.shopTiedTo(uid, otid))) return null;
   return { may: false, reason: 'web-account', kind: 'web', slug: facts.webSites.find((s) => !!s.published_at)?.slug ?? null, environment, planLive: true };
+}
+
+/**
+ * GUARD_CARD_FIRST (a), for the plan GET (lib/ios/planFlow.ts): would this purchase, already tied to the account, still be refused now? The
+ * same check as the tie points (local rows only, never Stripe, nothing written), but every read error throws, so the GET leaves its signal
+ * out (the app keeps its row) instead of saying "none".
+ */
+export async function linkedStillRefused(uid: string, otid: string, environment: 'Production' | 'Sandbox', deps: MayTakeDeps = liveMayTakeDeps()): Promise<boolean> {
+  const facts = await loadKindFacts(uid, environment, withoutFree(deps.kindDeps));
+  return (await linkedCardRefusal(uid, otid, environment, facts, deps)) !== null;
 }
 
 export type TieDecision =

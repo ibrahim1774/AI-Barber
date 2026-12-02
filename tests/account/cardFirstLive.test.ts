@@ -38,6 +38,7 @@ vi.mock('../../lib/webApp/suppressions.js', () => ({ isSuppressed: async () => f
 import { liveTie } from '../../lib/account/mayTake.js';
 import { livePaidCardPlan, liveShopTiedTo, liveWebSignal, type PaidCardDeps } from '../../lib/account/cardFirst.js';
 import { resetFallbackAlerts } from '../../lib/account/blocked.js';
+import { getPlan, livePlanDeps, type PlanDeps } from '../../lib/ios/planFlow.js';
 
 const UID = '11111111-1111-4111-8111-111111111111';
 const OTID = '2000000123';
@@ -99,6 +100,14 @@ describe('livePaidCardPlan', () => {
     const byCustomer = vi.fn(async (p: string) => (p === 'subscriptions?customer=cus_9&status=all&limit=20' ? { data: [{ metadata: { app: 'aibarber-app' }, status: 'trialing' }] } : { data: [] }));
     expect(await livePaidCardPlan(UID, 'live', deps({ rest: rest as any, stripe: byCustomer as any }))).toBe(true);
     expect((rest.mock.calls[0] as any)[0]).toBe(`web_app_customers?user_id=eq.${UID}&environment=eq.live&select=stripe_customer_id&limit=5`);
+  });
+  it('a known customer whose only live subscription is not ours (no app tag, or another app\'s) is NOT a card plan (the Stripe account is shared)', async () => {
+    const rest = vi.fn(async () => [{ stripe_customer_id: 'cus_9' }]);
+    for (const metadata of [undefined, {}, { app: 'other' }]) {
+      const stripe = vi.fn(async (p: string) => (p === 'subscriptions?customer=cus_9&status=all&limit=20' ? { data: [{ ...(metadata ? { metadata } : {}), status: 'active' }] } : { data: [] }));
+      expect(await livePaidCardPlan(UID, 'live', deps({ rest: rest as any, stripe: stripe as any }))).toBe(false);
+      expect(stripe.mock.calls.map((c) => c[0])).toContain('subscriptions?customer=cus_9&status=all&limit=20');
+    }
   });
   it('no email: only the known customers are asked; the account gone: no; another key mode: nothing asked', async () => {
     const stripe = vi.fn(async () => ({ data: [] }));
@@ -179,5 +188,89 @@ describe('liveTie end to end', () => {
     vi.stubEnv('ONE_SITE_GUARD', 'alert'); w.sb.length = 0;
     expect(await liveTie(UID, OTID, 'shop/plan')).toEqual({ action: 'allow' });
     expect(w.sb).toEqual([`GET ios_purchases?original_transaction_id=eq.${OTID}&select=original_transaction_id,user_id,environment&limit=1`]);
+  });
+});
+
+// The GET signal for (a): after a POST refused a purchase already tied to the account, GET /api/shop/plan must not say "none" (the app would
+// clear its Settings row while the barber still pays Apple and the card plan). The live ledger reader with the real mayTake readers.
+describe('(a) GET /api/shop/plan after a refusal of a purchase already tied to the account', () => {
+  const ledgerRow = { original_transaction_id: OTID, reason: 'web-account', first_seen_at: '2026-11-18T12:00:00Z' };
+  // A web account with a live card plan whose own Apple purchase (no address) was renewed; no shop points at it.
+  const cardAccount = (o: { purchase?: any; ents?: any } = {}): Record<string, any> => ({
+    'ios_purchases?original_transaction_id': [purchase({ user_id: UID, ...(o.purchase ?? {}) })],
+    'ios_purchases?user_id': [purchase({ user_id: UID, ...(o.purchase ?? {}) })],
+    web_app_entitlements: o.ents ?? [{ stripe_subscription_id: 'sub_1', status: 'active' }],
+  });
+  const reader = () => (livePlanDeps() as any).blockedPurchase as (u: string, n: number) => Promise<any>;
+  const plan = (dep: PlanDeps['blockedPurchase']) => getPlan('Bearer x', {
+    getUser: async () => ({ id: UID, email: 'me@example.com', fullName: null }), shopByOwner: async () => ({ id: 'shop', ios_otid: null }),
+    purchase: async () => null, now: () => Date.now(), blockedPurchase: dep, planLive: async () => true,
+  } as unknown as PlanDeps) as Promise<{ status: number; body: any }>;
+
+  it('switch on, guard 1: the POST refuses and records it; the next GET still carries it (web-account, plan live), never asking Stripe', async () => {
+    vi.stubEnv('GUARD_CARD_FIRST', '1'); vi.stubEnv('ONE_SITE_GUARD', '1');
+    w.tables = cardAccount();
+    expect(await liveTie(UID, OTID, 'shop/plan')).toEqual({ action: 'refuse', reason: 'web-account', slug: '', planLive: true });
+    expect(w.sb).toContain('POST blocked_purchases?on_conflict=original_transaction_id,user_id');
+    w.tables.blocked_purchases = [ledgerRow]; // the row that POST wrote
+    expect(await reader()(UID, Date.now())).toEqual({ reason: 'web-account', originalTransactionId: OTID });
+    const r = await plan(reader());
+    expect(r.status).toBe(200);
+    expect(r.body.blockedPurchaseChecked).toBe(true);
+    expect(r.body.blockedPurchase).toEqual({ reason: 'web-account', originalTransactionId: OTID, accountEmail: 'me@example.com', planLive: true });
+    expect(w.stripe).toEqual([]);
+  });
+  it('the ledger reason is not trusted for this case: an older row with another reason is shown as web-account', async () => {
+    vi.stubEnv('GUARD_CARD_FIRST', '1');
+    w.tables = { ...cardAccount(), blocked_purchases: [{ ...ledgerRow, reason: 'mixed' }] };
+    expect(await reader()(UID, Date.now())).toEqual({ reason: 'web-account', originalTransactionId: OTID });
+  });
+  it('resolved (none) once it no longer holds: a shop points at it, the card plan ended, the account holds an Apple address on it, or the purchase ran out', async () => {
+    vi.stubEnv('GUARD_CARD_FIRST', '1');
+    const cases: Record<string, any>[] = [
+      { ...cardAccount(), ab_shops: [{ id: 'shop', ios_otid: OTID }] },
+      cardAccount({ ents: [{ stripe_subscription_id: 'sub_1', status: 'canceled' }] }),
+      cardAccount({ ents: [] }),
+      cardAccount({ purchase: { site_slug: 'apple-site', published_at: '2026-10-01T00:00:00Z' } }),
+      cardAccount({ purchase: { expires_at: '2020-01-01T00:00:00Z' } }),
+      cardAccount({ purchase: { revoked_at: '2026-11-01T00:00:00Z' } }),
+    ];
+    for (const t of cases) {
+      w.tables = { ...t, blocked_purchases: [ledgerRow] };
+      expect(await reader()(UID, Date.now())).toBeNull();
+    }
+    // Tied to ANOTHER account: never this account's signal.
+    w.tables = { ...cardAccount({ purchase: { user_id: 'someone-else' } }), blocked_purchases: [ledgerRow] };
+    expect(await reader()(UID, Date.now())).toBeNull();
+    expect(w.stripe).toEqual([]);
+  });
+  it('a failed account read for this check: the GET leaves out blockedPurchaseChecked (the app keeps its row), never a 5xx', async () => {
+    vi.stubEnv('GUARD_CARD_FIRST', '1'); vi.stubEnv('ONE_SITE_GUARD', '1');
+    w.tables = { ...cardAccount(), web_app_entitlements: new Error('supabase 500'), blocked_purchases: [ledgerRow] };
+    await expect(reader()(UID, Date.now())).rejects.toThrow('supabase 500');
+    const r = await plan(reader());
+    expect(r.status).toBe(200);
+    expect('blockedPurchaseChecked' in r.body).toBe(false); expect('blockedPurchase' in r.body).toBe(false);
+  });
+  it('an unlinked refused purchase still comes first by date, as today', async () => {
+    vi.stubEnv('GUARD_CARD_FIRST', '1');
+    const other = { original_transaction_id: '2000000999', reason: 'other-apple-id', first_seen_at: '2026-11-19T12:00:00Z' };
+    w.tables = {
+      // First, so this more specific prefix wins over cardAccount's (the fake picks the first matching key).
+      'ios_purchases?original_transaction_id=in': [purchase({ user_id: UID }), purchase({ original_transaction_id: '2000000999' })],
+      ...cardAccount(),
+      blocked_purchases: [other, ledgerRow],
+    };
+    expect(await reader()(UID, Date.now())).toEqual({ reason: 'other-apple-id', originalTransactionId: '2000000999' });
+  });
+  it('switch off: today\'s answer (resolved, so "none") and exactly today\'s reads', async () => {
+    w.tables = { ...cardAccount(), blocked_purchases: [ledgerRow] };
+    expect(await reader()(UID, Date.now())).toBeNull();
+    expect(w.sb).toEqual([
+      `GET blocked_purchases?user_id=eq.${UID}&select=original_transaction_id,reason,first_seen_at&order=first_seen_at.desc&limit=20`,
+      `GET ios_purchases?original_transaction_id=in.(${OTID})&environment=eq.Production&select=original_transaction_id,product_id,environment,expires_at,revoked_at,taken_down_at,user_id`,
+      `GET ab_shops?ios_otid=in.(${OTID})&select=ios_otid`,
+    ]);
+    expect(w.stripe).toEqual([]);
   });
 });
