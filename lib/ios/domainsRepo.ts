@@ -57,6 +57,11 @@ export function isKeptStripeRow(r: KeptFields): boolean {
  * writes Vercel auto-renew for it and never judges it by the Vercel registration.
  */
 export const handSetUp = (r: Pick<DomainRow, 'source' | 'vercel_bought_at'>): boolean => r.source === 'stripe' && !r.vercel_bought_at;
+/** alerts_sent markers of the reconnect of a hand-set-up domain (lib/webApp/domainManual.ts): cleared when a removal re-marks the row. */
+export const RECONNECT_SEEN = 'seen:reconnect';
+export const RECONNECT_TRY = 'reconnect-try';
+export const RECONNECT_STUCK = 'reconnect-stuck';
+export const RECONNECT_MARKERS: readonly string[] = [RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK];
 /** The row's own record says the period is paid: not refunded, not revoked, paid_until in the future (display and cheap filters only). */
 export function rowStillPaid(r: Pick<DomainRow, 'refunded_at' | 'revoked_at' | 'paid_until'>, now: number): boolean {
   return !r.refunded_at && !r.revoked_at && Date.parse(r.paid_until || '') > now;

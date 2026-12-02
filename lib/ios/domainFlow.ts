@@ -40,7 +40,7 @@ import { GRACE_MS } from './lapse.js';
 import { withTimeout } from './timeout.js';
 import { candidateDomains, eligiblePrice, isComDomain, normalizeLabel } from './domainNames.js';
 import {
-  ATTACHED_STATES, DomainConflict, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, SITE_HOLDING_STATES,
   domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow, type DomainSource, type DomainState, type DomainsRepo,
 } from './domainsRepo.js';
@@ -834,9 +834,12 @@ export async function releaseDomainsForRemoval(
         await deps.vercel.removeProjectDomain(project, row.domain);
       }
       if (row.state === 'detached' && row.failure_reason === OWNER_REMOVED) return true;
+      // A row being put back after a publish (DOMAIN_KEEP_ON_OFFLINE) drops its reconnect markers, so a later publish starts a fresh reconnect clock.
+      const stale = RECONNECT_MARKERS.filter((k) => row.alerts_sent?.[k]);
       const marked = await deps.repo.update(otid, [row.state], {
         state: 'detached', failure_reason: OWNER_REMOVED,
         detached_at: row.detached_at ?? iso(deps.now()),
+        ...(stale.length ? { alerts_sent: Object.fromEntries(Object.entries(row.alerts_sent ?? {}).filter(([k]) => !stale.includes(k))) } : {}),
       });
       // No row matched: the state moved meanwhile. Throw, so the removal is retried from the fresh
       // state and detaches again; never treat it as done.
@@ -1249,8 +1252,9 @@ export async function sweepDomains(
    * - detached and the payer ended (N7): nothing left to watch; failed, never re-checked.
    */
   async function settleGone(row: DomainRow, s: PayerStatus): Promise<DomainRow> {
-    // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never failed (or written at Vercel) on what the Vercel registration says.
-    if (domainKeepOnOfflineOn() && handSetUp(row)) return row;
+    // DOMAIN_KEEP_ON_OFFLINE=1: a PAID hand-set-up website domain is never judged (or written at Vercel) on what the Vercel registration says.
+    // Once its subscription ended it is retired as before (failed when the name is gone), so it does not hold the name for good.
+    if (domainKeepOnOfflineOn() && handSetUp(row) && s.active) return row;
     let gone: boolean;
     try {
       gone = await confirmedGone(row.domain, deps);

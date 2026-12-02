@@ -755,3 +755,69 @@ describe('H159: an App Store domain paid again after it lapsed, whose registrati
     expect(w.notifySupport).not.toHaveBeenCalled();
   });
 });
+
+describe('H22 review: a hand-set-up name is left alone only while paid; reconnect retries slow down; a new removal resets the clock', () => {
+  it('switch on, name at another registrar, still paid: the refresh pass writes nothing at Vercel and keeps the row', async () => {
+    keepOn();
+    const w = world({ hand: true, outside: true });
+    await w.takeOffline();
+    w.tick(13 * 3600_000);
+    await w.sweep(); await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    expect(w.reg.api.setAutoRenew).not.toHaveBeenCalled();
+  });
+
+  it('switch on, name at another registrar, subscription ended: retired as before (failed, registration-expired), so it does not hold the name', async () => {
+    keepOn();
+    const w = world({ hand: true, outside: true });
+    await w.takeOffline();
+    w.subs.sub_k1 = mkSub({ status: 'canceled' });
+    w.tick(13 * 3600_000);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired', auto_renew: false });
+  });
+
+  it('switch on: once support was alerted, a reconnect that keeps failing is tried once a day, not every hour', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    w.hooks.onDomainLinked.mockResolvedValue('site-offline');
+    await w.sweep(); // attempt 1, the clock starts
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(1);
+    w.tick(25 * 3600_000);
+    await w.sweep(); // attempt 2; over 24 hours: support alerted
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(2);
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    expect(w.row().alerts_sent).toHaveProperty('reconnect-stuck');
+    w.tick(2 * 3600_000);
+    await w.sweep();
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(2); // not hourly any more
+    w.tick(22 * 3600_000);
+    await w.sweep();
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(3);
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+  });
+
+  it('switch on: a removal while a reconnect waits drops its markers, so the next publish starts a fresh clock (no false 24 hour alert)', async () => {
+    keepOn();
+    let live = false;
+    const w = world({ hand: true, siteLive: async () => live });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    await w.sweep();
+    expect(w.row().alerts_sent).toHaveProperty('seen:reconnect');
+    await w.takeOffline();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('seen:reconnect');
+    expect(w.row().alerts_sent).toHaveProperty('manual-origin'); // other markers kept
+    w.tick(30 * 3600_000);
+    await w.repo.liftOwnerRemoved!(SLUG);
+    await w.sweep();
+    expect(w.notifySupport).not.toHaveBeenCalled();
+    live = true;
+    w.tick(3600_000);
+    await w.sweep();
+    expect(w.row().state).toBe('manual_live');
+  });
+});

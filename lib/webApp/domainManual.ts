@@ -18,7 +18,10 @@ import {
   PayerFailure, alertOnce, projectFor, precheckDomain, ownDetached, refreshFromPayer, settleWebFailure, statusBody, statusWithProbe,
   PAYER_REFRESH_MS, WEB_REFUND_REASONS, type DomainFlowDeps, type DomainStatusBody,
 } from '../ios/domainFlow.js';
-import { OWNER_REMOVED, OWNER_REPUBLISHED, domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid, type DomainRow } from '../ios/domainsRepo.js';
+import {
+  OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
+  type DomainRow,
+} from '../ios/domainsRepo.js';
 import { withTimeout, TimeoutError } from '../ios/timeout.js';
 import {
   finishRefund, recordRefusedPaidSlot, refundedResult, stripePayerStatus, type WebDomainDeps, type WebResult,
@@ -687,12 +690,11 @@ export interface ManualSweepSummary {
 
 // ─── reconnect a hand-set-up domain after a take offline (DOMAIN_KEEP_ON_OFFLINE=1, H22) ───
 
-/** alerts_sent: when the sweep first saw this lifted row waiting to be put back (the stuck alert's clock). */
-export const RECONNECT_SEEN = 'seen:reconnect';
-/** alerts_sent: the last republish attempt of a reconnect (at most one deploy per RECONNECT_RETRY_MS). */
-export const RECONNECT_TRY = 'reconnect-try';
-export const RECONNECT_STUCK = 'reconnect-stuck';
+// alerts_sent (lib/ios/domainsRepo.ts): RECONNECT_SEEN = when the sweep first saw this lifted row waiting (the stuck alert's clock);
+// RECONNECT_TRY = the last republish attempt (at most one deploy per RECONNECT_RETRY_MS, one a day once support was alerted).
+export { RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK };
 export const RECONNECT_RETRY_MS = HOUR;
+export const RECONNECT_RETRY_STUCK_MS = 24 * HOUR;
 export const RECONNECT_STUCK_MS = 24 * HOUR;
 /** A republish takes ~120-150 s; the cron's 300 s budget ends about this long after its start cutoff. */
 const RECONNECT_BUDGET_AFTER_CUTOFF_MS = 150_000;
@@ -725,8 +727,10 @@ async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: numb
   try {
     if (!(await withTimeout(m.siteLive(row.site_slug), 6_000, 'site'))) { why = 'the site is not live'; await stuck(); return 'waiting'; }
   } catch (e) { why = `site lookup failed (${errMsg(e)})`; await stuck(); return 'waiting'; }
+  // At most one republish an hour; once support was alerted (still failing after 24 hours), one a day, so a site is not redeployed hourly for good.
   const last = Date.parse(row.alerts_sent?.[RECONNECT_TRY] || '');
-  if (Number.isFinite(last) && now() - last < RECONNECT_RETRY_MS) { why = 'waiting before the next republish'; await stuck(); return 'waiting'; }
+  const gap = row.alerts_sent?.[RECONNECT_STUCK] ? RECONNECT_RETRY_STUCK_MS : RECONNECT_RETRY_MS;
+  if (Number.isFinite(last) && now() - last < gap) { why = 'waiting before the next republish'; await stuck(); return 'waiting'; }
   const budget = Math.min(REPUBLISH_TIMEOUT_MS, deadline + RECONNECT_BUDGET_AFTER_CUTOFF_MS - now());
   if (budget < RECONNECT_MIN_DEPLOY_MS) return 'waiting'; // not enough of this run left for a deploy: the next sweep
   const lease = await repo.acquireLease(key, now(), ACTION_LEASE_MS);
