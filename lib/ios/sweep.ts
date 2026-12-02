@@ -158,6 +158,9 @@ export async function sweepIos(
       if (stale.length) {
         out.expiredUnclaimed = stale.map((r) => r.original_transaction_id);
         for (const r of stale) {
+          // Log noise only: a Sandbox purchase, or one whose subscription already ended, is expected here and repeats every sweep.
+          // out.expiredUnclaimed above is unchanged.
+          if (r.environment === 'Sandbox' || (r.expires_at != null && Date.parse(r.expires_at) < now())) continue;
           console.warn(`[Sweeper:iOS] EXPIRED UNCLAIMED purchase ${r.original_transaction_id} (${r.product_id}, ${r.environment}): paid, never claimed by an account; claim window ended ${r.claim_expires_at}; no action taken`);
         }
       }
@@ -178,10 +181,11 @@ export async function sweepIos(
       tx = await withTimeout(deps.verify(otid), appleTimeoutMs, 'Apple verify');
     } catch (err: any) {
       if (PERMANENT_VERIFY_CODES.has(err?.code)) {
-        console.error(`[Sweeper:iOS] Apple can't resolve ${slug} (${otid}): ${err.code}; no action, rotated to the back`);
+        // Sandbox rows are expected to fail Apple lookups; log them quietly. Production rows keep the error.
+        (row.environment === 'Sandbox' ? console.log : console.error)(`[Sweeper:iOS] Apple can't resolve ${slug} (${otid}): ${err.code}; no action, rotated to the back`);
         out.appleUnresolvable.push(slug);
       } else {
-        console.error(`[Sweeper:iOS] Apple lookup failed for ${slug} (${otid}); no action this sweep:`, err?.code || err?.message || err);
+        (row.environment === 'Sandbox' ? console.log : console.error)(`[Sweeper:iOS] Apple lookup failed for ${slug} (${otid}); no action this sweep:`, err?.code || err?.message || err);
         out.appleUnavailable.push(slug);
       }
     }

@@ -606,3 +606,64 @@ describe('sweepIos pass 4: link strip after a downgrade (e2e M1)', () => {
     expect(out).toEqual(summary());
   });
 });
+
+// A9: log noise only. Every out.* array and every action stays the same; only which console method (or none) is used changes.
+describe('sweepIos log noise (A9)', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const NOW = 1_800_000_000_000;
+  const DAY = 24 * 3_600_000;
+  const unclaimed = (otid: string, over: Partial<PurchaseRow>): PurchaseRow => ({ ...row(otid, ''), site_slug: null, claim_expires_at: new Date(NOW - DAY).toISOString(), ...over });
+  const withStale = (stale: PurchaseRow[]) => {
+    const { r } = repo([]);
+    Object.assign(r, { expiredUnclaimed: vi.fn(async () => stale) });
+    return r;
+  };
+  const spies = () => ({
+    warn: vi.spyOn(console, 'warn').mockImplementation(() => {}),
+    log: vi.spyOn(console, 'log').mockImplementation(() => {}),
+    error: vi.spyOn(console, 'error').mockImplementation(() => {}),
+  });
+  const text = (s: { mock: { calls: unknown[][] } }) => s.mock.calls.flat().join(' ');
+
+  it('expired unclaimed: out.expiredUnclaimed lists all; only a live Production purchase is warned about', async () => {
+    const c = spies();
+    const stale = [
+      unclaimed('prodLive', { environment: 'Production', expires_at: new Date(NOW + 20 * DAY).toISOString() }),
+      unclaimed('prodNoDate', { environment: 'Production', expires_at: null }),
+      unclaimed('sbx', { environment: 'Sandbox', expires_at: new Date(NOW + 20 * DAY).toISOString() }),
+      unclaimed('prodEnded', { environment: 'Production', expires_at: new Date(NOW - 5 * DAY).toISOString() }),
+    ];
+    const out = await sweepIos({ repo: withStale(stale), publish: vi.fn(), deployOffline: noOffline, verify: neverVerify }, 50, { now: () => NOW });
+    expect(out).toEqual(summary({ expiredUnclaimed: ['prodLive', 'prodNoDate', 'sbx', 'prodEnded'] }));
+    const warned = text(c.warn);
+    expect(warned).toContain('prodLive');
+    expect(warned).toContain('prodNoDate');
+    expect(warned).not.toContain('sbx');
+    expect(warned).not.toContain('prodEnded');
+  });
+
+  it('Apple lookup failures: same summary either way; Sandbox rows go to console.log, Production rows stay on console.error', async () => {
+    const mk = (environment: 'Sandbox' | 'Production') => {
+      const p = (o: string, s: string): PurchaseRow => ({ ...row(o, s), environment, expires_at: new Date(NOW - 2 * DAY).toISOString(), published_at: new Date(NOW - 30 * DAY).toISOString() });
+      return repo([], [], [p('a', 'sa'), p('b', 'sb')]);
+    };
+    const verify = async (otid: string): Promise<VerifiedTx> => { throw otid === 'a' ? new VerifyFailure('not-found') : new Error('apple down'); };
+    const summaries: IosSweepSummary[] = [];
+    for (const env of ['Production', 'Sandbox'] as const) {
+      const c = spies();
+      const { r } = mk(env);
+      summaries.push(await sweepIos({ repo: r, publish: vi.fn(), deployOffline: noOffline, verify, takedownSandbox: true }, 50, { now: () => NOW }));
+      if (env === 'Production') {
+        expect(text(c.error)).toContain('sa');
+        expect(text(c.error)).toContain('sb');
+      } else {
+        expect(c.error).not.toHaveBeenCalled();
+        expect(text(c.log)).toContain("can't resolve sa");
+        expect(text(c.log)).toContain('lookup failed for sb');
+      }
+      vi.restoreAllMocks();
+    }
+    expect(summaries[1]).toEqual(summaries[0]);
+    expect(summaries[0]).toEqual(summary({ appleUnresolvable: ['sa'], appleUnavailable: ['sb'] }));
+  });
+});
