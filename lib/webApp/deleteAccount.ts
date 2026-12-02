@@ -8,6 +8,7 @@ import { forgetLiveAddress, markSiteOffline, reliabilityOn, suspendWork } from '
 // this flow reads and deletes web_app_customers.
 // An account with iOS purchases too is handled by the unchanged iOS parts. Flag: WEB_APP_ENTITLEMENTS.
 import { liveDeleteDeps, type DeleteAccountDeps } from '../ios/deleteAccount.js';
+import type { ClosureResult } from '../ios/closeShop.js';
 import { liveRemoveDeps } from '../ios/removeSiteLive.js';
 import { purge, purgeOffline, safeTakeOfflineOn, takeDown, type RemovableSite, type RemoveSiteDeps } from '../ios/removeSite.js';
 import { WEB_APP_TAG, isEntitledStatus, keyMode } from './stripeCore.js';
@@ -213,6 +214,12 @@ async function mayGoWithoutStripe(userId: string, reason: string): Promise<strin
 }
 
 /**
+ * H109: a failure after the shop was closed (the card plan cancel) carries the closure's result on the error (in place, so every other reader
+ * of the error sees the same object), so deleteAccount can say what was already done. A thrown value that is not an object is left as it is.
+ */
+const withClosure = (e: any, r: ClosureResult): any => (e && typeof e === 'object' ? Object.assign(e, { closure: r }) : e);
+
+/**
  * `keepPhone` (the native keep-content take offline only): the removal stamp leaves the saved contact phone alone, so "nothing is deleted" is fully true.
  * `onCancelled`: told the Stripe subscription ids the delete cancelled (the list cancelThenForgetCustomers returns), right after the cancel. Only reports; it changes nothing.
  */
@@ -266,7 +273,7 @@ export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: b
             await suspendWork(userId, 'deleting');
             const r = await base.closeShop!(userId);
             if (!r.ok || withoutStripe) return r;
-            const cancelled = await cancelThenForgetCustomers(userId).catch((e: any) => { throw e?.stripeCall ? Object.assign(e, { cardCancel: true }) : e; }); // (not inside an optional call: its argument must always be evaluated)
+            const cancelled = await cancelThenForgetCustomers(userId).catch((e: any) => { throw withClosure(e?.stripeCall ? Object.assign(e, { cardCancel: true }) : e, r); }); // (not inside an optional call: its argument must always be evaluated)
             opts.onCancelled?.(cancelled);
             return r;
           }
@@ -274,7 +281,7 @@ export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: b
           await suspendWork(userId, 'deleting');
           const r = await base.closeShop!(userId);
           if (!r.ok) return r;
-          const cancelled = await cancelThenForgetCustomers(userId); // (not inside an optional call: its argument must always be evaluated)
+          const cancelled = await cancelThenForgetCustomers(userId).catch((e: any) => { throw withClosure(e, r); }); // (not inside an optional call: its argument must always be evaluated)
           opts.onCancelled?.(cancelled); // the web delete route says in its answer whether a subscription was cancelled
           return r;
         }

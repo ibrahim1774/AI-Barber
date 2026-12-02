@@ -31,6 +31,30 @@ export interface DeleteAccountDeps {
   closeShop?(userId: string): Promise<ClosureResult>;
 }
 
+/** The closure part of a failed delete's answer (H109). */
+export interface ClosureDone {
+  shopPaused: boolean;
+  bookingsCancelled: number;
+  ordersCancelled: number;
+  needsRefund: string[];
+  notCancelled: string[];
+}
+
+/**
+ * H109, only added: a delete that fails AFTER the shop closure did something says what it did, so the app can tell the owner that
+ * customers were already told and the booking page and store are switched off. `{}` when the closure did nothing (no shop, a failed
+ * lookup or pause, no closure at all): that answer is exactly as before.
+ */
+function closureDone(c: Partial<ClosureResult> | null | undefined): { closure?: ClosureDone } {
+  if (!c || typeof c !== 'object') return {};
+  const needsRefund = Array.isArray(c.needsRefund) ? c.needsRefund : [];
+  const notCancelled = Array.isArray(c.notCancelled) ? c.notCancelled : [];
+  const bookingsCancelled = c.bookingsCancelled ?? 0;
+  const ordersCancelled = c.ordersCancelled ?? 0;
+  if (!(c.shopPaused === true || bookingsCancelled || ordersCancelled || needsRefund.length || notCancelled.length)) return {};
+  return { closure: { shopPaused: c.shopPaused === true, bookingsCancelled, ordersCancelled, needsRefund, notCancelled } };
+}
+
 export async function deleteAccount(
   authorization: string | undefined,
   deps: DeleteAccountDeps,
@@ -62,9 +86,10 @@ export async function deleteAccount(
       closure = await deps.closeShop(user.id);
     } catch (e: any) {
       console.error('[ios/delete-account] closing the shop failed:', e?.message || e);
-      return { status: 500, body: { error: 'delete-failed', retryable: true } };
+      // A step after the closure threw (the card plan cancel): the error carries the closure's result (lib/webApp/deleteAccount.ts).
+      return { status: 500, body: { error: 'delete-failed', retryable: true, ...closureDone(e?.closure) } };
     }
-    if (!closure.ok) return { status: 500, body: { error: 'delete-failed', retryable: true } };
+    if (!closure.ok) return { status: 500, body: { error: 'delete-failed', retryable: true, ...closureDone(closure) } };
   }
 
   try {
@@ -79,7 +104,7 @@ export async function deleteAccount(
         failed.push(String(s.site_slug));
       }
     }
-    if (failed.length) return { status: 500, body: { error: 'delete-failed' } };
+    if (failed.length) return { status: 500, body: { error: 'delete-failed', ...closureDone(closure) } };
     // 2. Then delete their content and release their domains.
     for (const s of sites) await deps.purge(s);
     // 3. Then the account.
@@ -87,10 +112,10 @@ export async function deleteAccount(
     await deps.deleteUser(user.id);
   } catch (e: any) {
     console.error('[ios/delete-account] failed:', e?.message || e);
-    return { status: 500, body: { error: 'delete-failed' } };
+    return { status: 500, body: { error: 'delete-failed', ...closureDone(closure) } };
   }
   if (closure && (closure.bookingsCancelled || closure.ordersCancelled || closure.needsRefund.length || closure.notCancelled.length)) {
-    const { ok: _ok, ...summary } = closure;
+    const { ok: _ok, shopPaused: _paused, ...summary } = closure;
     return { status: 200, body: { deleted: true, ...summary } };
   }
   return { status: 200, body: { deleted: true } };

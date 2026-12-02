@@ -107,6 +107,8 @@ export interface ClosureOk {
   ordersCancelled: number;
   needsRefund: string[];
   notCancelled: string[];
+  /** This call switched the shop's bookings and store off (H109). A failed delete reports it; the 200 leaves it out. */
+  shopPaused?: boolean;
 }
 export interface ClosureFail extends Omit<ClosureOk, 'ok'> {
   ok: false;
@@ -126,7 +128,7 @@ export interface ClosureDeps {
 
 export async function closeShopForDeletion(userId: string, deps: ClosureDeps, opts: { cap?: number } = {}): Promise<ClosureResult> {
   const cap = opts.cap ?? CLOSE_CAP;
-  const out = { bookingsCancelled: 0, ordersCancelled: 0, needsRefund: [] as string[], notCancelled: [] as string[] };
+  const out: Omit<ClosureOk, 'ok'> = { bookingsCancelled: 0, ordersCancelled: 0, needsRefund: [], notCancelled: [] };
   const flag = (kind: string, id: string) => { const k = `${kind}:${id}`; if (!out.needsRefund.includes(k)) out.needsRefund.push(k); };
   let shopId: string | null;
   try {
@@ -146,6 +148,7 @@ export async function closeShopForDeletion(userId: string, deps: ClosureDeps, op
       console.error('[ios/delete-account] switching the shop off failed:', e?.message || e);
       return { ok: false, reason: 'pause-failed', ...out };
     }
+    out.shopPaused = true;
   }
 
   let failure: ClosureFail['reason'] | null = null;
