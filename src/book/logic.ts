@@ -450,6 +450,14 @@ export function rescheduleErrorMessage(e: ErrLike): string {
   return 'Something went wrong. Please try again.';
 }
 
+/** H155: plain-words message for a failed "Finish payment". */
+export function payErrorMessage(e: ErrLike | null): string {
+  if (e && e.status === 409 && e.code === 'checkout-expired') return 'The time to pay ran out. Please book again.';
+  if (e && e.status === 409) return 'This booking was just changed. Reload to see the latest.';
+  if (e && e.status === 502) return "Card payments aren't available right now. Please try again in a few minutes.";
+  return 'Something went wrong. Please try again.';
+}
+
 /** Plain-words message for a failed "I've sent it". */
 export function sentErrorMessage(e: ErrLike | null): string {
   if (e && e.status === 409 && e.code === 'not-awaiting-payment') return "This booking doesn't need a payment sent.";

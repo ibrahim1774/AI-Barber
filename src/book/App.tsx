@@ -4,7 +4,7 @@ import { DayPicker, TimePicker } from './pickers';
 import {
   bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, cardRowDetail, paymentRows, CARD_REQUIRED_NOTE, cardOnlyFor, forcedKey, cancelNote, cancelledMoneyNote, manualAmountCents, manualLink, manualMethods,
   METHOD_LABEL, nextStep, parseRoute, payOptions, prevStep, progress, serviceLabel, telUrl,
-  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn,
+  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage,
 } from './logic';
 import type { BookedAppointment, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
 import { applySite, homeHref, loadSiteSlug } from '../site/site';
@@ -378,6 +378,7 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
           {a.shop.address && <div><span>Where</span><span>{a.shop.address}</span></div>}
         </div>
         {mode === 'view' && live && <>
+          {data.canPay && checkout !== 'success' && <FinishPayment api={api} token={token} onChanged={load} />}
           <button className="btn" onClick={() => downloadIcs({ id: a.id, start: a.start, end: a.end, summary: `${a.serviceName} at ${a.shop.name}`, location: a.shop.address })}>Add to calendar</button>
           {a.shop.address && <a className="btn ghost" href={directionsUrl(a.shop.address)} target="_blank" rel="noopener">Get directions</a>}
           {data.canReschedule && <button className="btn ghost" onClick={() => setMode('reschedule')}>Reschedule</button>}
@@ -390,6 +391,27 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
         onTooLate={() => { setMode('view'); load(); }} />}
       {mode === 'reschedule' && <Reschedule api={api} token={token} data={data} onBack={() => setMode('view')} onDone={() => { setMode('view'); load(); }} />}
     </Shell>
+  );
+}
+
+/** H155: back to the open payment page of an unpaid card booking. */
+function FinishPayment({ api, token, onChanged }: { api: Api; token: string; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <button className="btn" disabled={busy} onClick={async () => {
+        setBusy(true); setErr(null);
+        try { const r = await api.pay(token); window.location.assign(r.checkoutUrl); return; }
+        catch (e) {
+          const ae = e instanceof ApiError ? e : null;
+          setErr(payErrorMessage(ae));
+          if (ae?.status === 409 && ae.code !== 'checkout-expired') onChanged();
+        }
+        setBusy(false);
+      }}>{busy ? 'Opening payment…' : 'Finish payment'}</button>
+      {err && <p className="err" role="alert">{err}</p>}
+    </>
   );
 }
 

@@ -62,7 +62,7 @@ import {
   type PaymentStatus,
   type ShopRow,
 } from './repo.js';
-import { retryOwnHoldOn } from './switches.js';
+import { finishPaymentOn, retryOwnHoldOn } from './switches.js';
 
 type Params = Record<string, unknown>;
 
@@ -498,15 +498,46 @@ export async function getManage(params: Params, deps: FlowDeps): Promise<FlowRes
     canCancel: canCancel(appt, nowMs),
     canReschedule: canReschedule(shop, appt, nowMs, open),
     refundCentsIfCancelled: appt.status === 'booked' ? refundIfCancelled(shop, appt, 'customer', nowMs) : 0,
+    // H155 (BOOK_FINISH_PAYMENT=1, additive): the page may offer "Finish payment" (POST action 'pay'). Absent with the switch off.
+    ...(finishPaymentOn() ? { canPay: canPay(appt) } : {}),
     ...siteField(shop),
   });
 }
 
+/** H155: a live unpaid card hold whose Checkout Session was made; only such a booking can go back to Checkout. */
+const canPay = (appt: AppointmentRow) => appt.status === 'booked' && isUnpaidCardHold(appt) && !!appt.stripe_checkout_session_id;
+
+/**
+ * H155 (BOOK_FINISH_PAYMENT=1): POST { token, action: 'pay' } -> 200 { checkoutUrl } of the hold's own Checkout while Stripe
+ * still has it open. Read-only: nothing is written and no new session is made. 409 not-awaiting-payment when the booking
+ * is not an unpaid card hold (or Stripe says the session was paid: the webhook records it), 409 checkout-expired when the
+ * session can no longer be paid, 502 payment-unavailable when Stripe does not answer.
+ */
+async function finishPayment(deps: FlowDeps, c: ManageCtx): Promise<FlowResult> {
+  const { appt, shop } = c;
+  if (!canPay(appt)) return err(409, 'not-awaiting-payment');
+  const read = deps.payments.openCheckoutUrl;
+  if (!read) return err(502, 'payment-unavailable');
+  let link: Awaited<ReturnType<typeof read>>;
+  try {
+    link = await read(shop, appt.stripe_checkout_session_id!);
+  } catch (e: any) {
+    console.error(`[bookings] reading checkout for ${appt.id} failed:`, e?.message || e);
+    return err(502, 'payment-unavailable');
+  }
+  if (link.state === 'open' && link.url) return ok({ checkoutUrl: link.url });
+  if (link.state === 'complete') return err(409, 'not-awaiting-payment');
+  if (link.state === 'expired') return err(409, 'checkout-expired');
+  return err(502, 'payment-unavailable');
+}
+
 export async function postManage(body: unknown, deps: FlowDeps): Promise<FlowResult> {
   if (!isObj(body)) return invalid('body');
-  if (body.action !== 'cancel' && body.action !== 'reschedule') return invalid('action');
+  const pay = body.action === 'pay' && finishPaymentOn();
+  if (body.action !== 'cancel' && body.action !== 'reschedule' && !pay) return invalid('action');
   const c = await byToken(deps, body.token);
   if (isResult(c)) return c;
+  if (pay) return finishPayment(deps, c);
   const { appt, shop } = c;
   const nowMs = deps.now();
 

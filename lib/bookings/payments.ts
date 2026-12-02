@@ -368,6 +368,29 @@ export async function expireCheckoutSession(shop: PayShop, sessionId: string, op
   }
 }
 
+/** H155: where an unpaid hold's Checkout Session stands, and its URL while it can still be paid. */
+export interface CheckoutLink { state: 'open' | 'complete' | 'expired' | 'unknown'; url: string | null }
+
+/**
+ * H155: read an unpaid hold's Checkout Session (one GET on the connected account, read-only) so a customer who left it can
+ * go back to it. `url` only while Stripe reports it 'open' with an https URL. Never throws: anything Stripe does not answer
+ * clearly is 'unknown'.
+ */
+export async function checkoutSessionLink(shop: PayShop, sessionId: string, opts: StripeOpts = {}): Promise<CheckoutLink> {
+  if (!shop.stripe_account_id || !sessionId) return { state: 'unknown', url: null };
+  try {
+    const s = await stripeRequest('GET', `/checkout/sessions/${encodeURIComponent(sessionId)}`, {}, {
+      account: shop.stripe_account_id, fetch: opts.fetch,
+    });
+    if (s?.status === 'complete' || s?.status === 'expired') return { state: s.status, url: null };
+    if (s?.status === 'open' && typeof s.url === 'string' && /^https:\/\//.test(s.url)) return { state: 'open', url: s.url };
+    return { state: 'unknown', url: null };
+  } catch (e: any) {
+    console.error(`[bookings/payments] reading checkout session ${sessionId} failed:`, e?.message || e);
+    return { state: 'unknown', url: null };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Connected-account onboarding
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 // Single injection point for what the booking API needs from payments, notifications and
 // calendar text. Flows take payments/notify through their deps object, so tests inject fakes.
-import { createCardCheckout, expireCheckoutSession, refreshChargesEnabled, refundAppointment, refundKey, stripeRefundedTotal } from './payments.js';
+import { checkoutSessionLink, createCardCheckout, expireCheckoutSession, refreshChargesEnabled, refundAppointment, refundKey, stripeRefundedTotal, type CheckoutLink } from './payments.js';
 import { closeCheckoutSession } from '../store/checkout.js';
 import { notify, type NotifyEvent } from './notify.js';
 import { appointmentsToIcs, type FeedAppointment } from './ics.js';
@@ -27,6 +27,8 @@ export interface Payments {
   closeCheckoutSession?(shop: ShopRow, sessionId: string): Promise<'expired' | 'complete' | 'unknown'>;
   /** Cents Stripe already refunded on this payment intent (refunds list). Asked before a retry under a new key suffix. Optional for older fakes. */
   refundedOnStripe?(shop: ShopRow, paymentIntentId: string): Promise<number>;
+  /** H155: an unpaid hold's Checkout Session and its URL while open (read-only). Never throws. Optional for older fakes. */
+  openCheckoutUrl?(shop: ShopRow, sessionId: string): Promise<CheckoutLink>;
 }
 
 export type Notify = (event: NotifyEvent) => Promise<void>;
@@ -34,5 +36,6 @@ export type Notify = (event: NotifyEvent) => Promise<void>;
 export const livePayments: Payments = {
   createCardCheckout, refundAppointment, expireCheckoutSession, closeCheckoutSession, refreshChargesEnabled,
   refundedOnStripe: (shop, pi) => stripeRefundedTotal(shop, pi),
+  openCheckoutUrl: (shop, sessionId) => checkoutSessionLink(shop, sessionId),
 };
 export const liveNotify: Notify = (event) => notify(event);

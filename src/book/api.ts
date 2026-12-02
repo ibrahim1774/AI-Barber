@@ -43,6 +43,8 @@ export function createApi(fetchImpl: FetchLike = (i, init) => fetch(i, init)) {
     reschedule: (token: string, start: string, memberId?: string) =>
       post('/api/book/manage', { token, action: 'reschedule', start, ...(memberId ? { memberId } : {}) }),
     sent: (token: string, method: ManualMethod) => post('/api/book/sent', { token, method }) as Promise<object>,
+    /** H155: the open payment page of an unpaid card booking. */
+    pay: (token: string) => post('/api/book/manage', { token, action: 'pay' }) as Promise<{ checkoutUrl: string }>,
   };
 }
 export type Api = ReturnType<typeof createApi>;

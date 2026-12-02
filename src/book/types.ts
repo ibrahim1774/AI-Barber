@@ -79,5 +79,7 @@ export type ManageResponse = {
   canCancel: boolean;
   canReschedule: boolean;
   refundCentsIfCancelled: number;
+  /** H155: an unpaid card booking that can go back to its payment page (POST action 'pay'). Absent from an older server or with the switch off. */
+  canPay?: boolean;
   site?: SiteInfo;
 };

@@ -153,7 +153,7 @@ describe('checkout return and reschedule ids', () => {
   });
 });
 
-import { bookingErrorMessage, rescheduleErrorMessage, sentErrorMessage, manualMethods } from '../../src/book/logic';
+import { bookingErrorMessage, rescheduleErrorMessage, sentErrorMessage, manualMethods, payErrorMessage } from '../../src/book/logic';
 import { mockFetch } from '../../src/book/mock';
 import { createApi, ApiError } from '../../src/book/api';
 
@@ -183,6 +183,20 @@ describe('friendly API errors', () => {
     expect(rescheduleErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time.');
     expect(rescheduleErrorMessage({ status: 409, code: 'appointment-changed' })).toBe('This booking was just changed. Reload to see the latest.');
     expect(rescheduleErrorMessage({ status: 409, code: 'slot-taken' })).toBe('Sorry, that time was just taken.');
+  });
+  it('H155: Finish payment errors', () => {
+    expect(payErrorMessage({ status: 409, code: 'checkout-expired' })).toBe('The time to pay ran out. Please book again.');
+    expect(payErrorMessage({ status: 409, code: 'not-awaiting-payment' })).toBe('This booking was just changed. Reload to see the latest.');
+    expect(payErrorMessage({ status: 502, code: 'payment-unavailable' })).toBe("Card payments aren't available right now. Please try again in a few minutes.");
+    expect(payErrorMessage({ status: 500, code: 'error' })).toBe('Something went wrong. Please try again.');
+    expect(payErrorMessage(null)).toBe('Something went wrong. Please try again.');
+  });
+  it('H155: api.pay posts the pay action to the manage route', async () => {
+    const calls: { url: string; init: any }[] = [];
+    const api = createApi(async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ checkoutUrl: 'https://checkout.stripe.com/c/cs_1' }), { status: 200 }); });
+    await expect(api.pay('tok')).resolves.toEqual({ checkoutUrl: 'https://checkout.stripe.com/c/cs_1' });
+    expect(calls[0].url).toBe('/api/book/manage');
+    expect(JSON.parse(calls[0].init.body)).toEqual({ token: 'tok', action: 'pay' });
   });
   it('sent not-awaiting-payment', () => {
     expect(sentErrorMessage({ status: 409, code: 'not-awaiting-payment' })).toBe("This booking doesn't need a payment sent.");
