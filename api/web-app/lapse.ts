@@ -23,6 +23,14 @@ export default async function handler(req: any, res: any) {
   }
   if (auth === 'denied') return res.status(401).json({ error: 'Not authorized' });
   try {
+    // LAPSE_REREAD_STRIPE (=== '1', default off): first, entitled plans whose period end passed are re-read from Stripe and extended when
+    // Stripe says active/trialing (a renewal webhook that never arrived must not close Bookings and Store). Best effort; off: not loaded.
+    const periodReread = process.env.LAPSE_REREAD_STRIPE === '1'
+      ? await import('../../lib/webApp/periodReread.js').then((m) => {
+        const rereadMode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
+        return rereadMode ? m.rereadEndedPeriods(m.livePeriodRereadDeps(rereadMode)) : null;
+      }).catch((e: any) => { console.error('[web-app period reread]', e?.message || e); return null; })
+      : undefined;
     const summary = await sweepWebApp(await liveWebSweepDeps());
     const dunning = await sweepDunning().catch((e: any) => { console.error('[web-app dunning]', e?.message || e); return null; });
     // Backstops, best effort and independent of each other (an error in one never fails the sweep).
@@ -33,7 +41,7 @@ export default async function handler(req: any, res: any) {
     const domainRenewal = mode ? await import('../../lib/webApp/domainPlanEnd.js').then(async (m) => m.sweepDomainRenewal(await m.livePlanEndDeps(mode))).catch((e: any) => { console.error('[web-app domain renewal backstop]', e?.message || e); return null; }) : null;
     // Once-a-day account clean-ups (address rows when ONE_SITE_GUARD is on; expired kept copies), throttled by maintenance_runs. The answer keeps today's shape while the guard is off.
     const accountMaintenance = await runAccountMaintenance().catch((e: any) => { console.error('[web-app account maintenance]', e?.message || e); return null; });
-    return res.status(200).json({ ok: true, ...summary, dunning, duplicates, iosOverlap, domainRenewal, ...(accountMaintenance && guardMode() !== 'off' ? { accountMaintenance } : {}) });
+    return res.status(200).json({ ok: true, ...summary, dunning, duplicates, iosOverlap, domainRenewal, ...(accountMaintenance && guardMode() !== 'off' ? { accountMaintenance } : {}), ...(periodReread !== undefined ? { periodReread } : {}) });
   } catch (err: any) {
     console.error('[Sweeper:web] threw:', err?.message || err);
     return res.status(500).json({ error: err?.message || 'web-app sweep failed' });

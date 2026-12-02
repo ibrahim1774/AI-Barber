@@ -122,10 +122,19 @@ export interface VerifierOptions {
   includeRenewal?: boolean;
 }
 
-export function makeVerifier(deps: { lookup: AppleLookup; decode: AppleDecode; statuses: AppleStatuses; bundleId: string; decodeRenewal?: AppleDecodeRenewal } & VerifierOptions) {
+export function makeVerifier(deps: {
+  lookup: AppleLookup; decode: AppleDecode; statuses: AppleStatuses; bundleId: string; decodeRenewal?: AppleDecodeRenewal;
+  /**
+   * APPLE_APP_ID is missing or not a positive number (defaultVerifier), so Production cannot be asked. Production is skipped and
+   * Sandbox is still asked (TestFlight, App Review); a purchase Sandbox does not know is then apple-unavailable (503), not
+   * not-found: it may be a real App Store purchase. Default false: both environments, exactly as before.
+   */
+  productionUnverifiable?: boolean;
+} & VerifierOptions) {
   const products = deps.products ?? IOS_PRODUCT_IDS;
   return async function verify(transactionId: string): Promise<VerifiedTx> {
     for (const env of ENVS) {
+      if (env === 'Production' && deps.productionUnverifiable) continue;
       let res: { status: number; signedTransactionInfo?: string };
       try {
         res = await deps.lookup(env, transactionId);
@@ -208,8 +217,17 @@ export function makeVerifier(deps: { lookup: AppleLookup; decode: AppleDecode; s
       }
       return out;
     }
+    if (deps.productionUnverifiable) throw unavailable();
     throw new VerifyFailure('not-found');
   };
+}
+
+let appIdMissingLogged = false;
+/** Once per server instance: production purchases cannot be checked without APPLE_APP_ID (the setting is easy to miss). */
+function logAppIdMissingOnce(): void {
+  if (appIdMissingLogged) return;
+  appIdMissingLogged = true;
+  console.error('[appleVerify] APPLE_APP_ID is missing or not a positive number: App Store (Production) purchases cannot be checked, and a purchase not found in Sandbox is answered apple-unavailable (503). Set APPLE_APP_ID to the app\'s Apple ID.');
 }
 
 const CERT_FILES = ['AppleRootCA-G3.cer', 'AppleRootCA-G2.cer', 'AppleIncRootCertificate.cer'];
@@ -258,6 +276,8 @@ export function defaultVerifier(opts: VerifierOptions = {}) {
   const appAppleIdRaw = Number(process.env.APPLE_APP_ID);
   const appAppleId = Number.isFinite(appAppleIdRaw) && appAppleIdRaw > 0 ? appAppleIdRaw : undefined;
   if (!keyId || !issuerId || !privateKey || !bundleId) throw new VerifyFailure('apple-unavailable');
+  const productionUnverifiable = appAppleId === undefined;
+  if (productionUnverifiable) logAppIdMissingOnce();
 
   const apiEnv = { Production: Environment.PRODUCTION, Sandbox: Environment.SANDBOX } as const;
   const clients: Partial<Record<IosEnv, AppStoreServerAPIClient>> = {};
@@ -266,7 +286,7 @@ export function defaultVerifier(opts: VerifierOptions = {}) {
     (clients[env] ??= new AppStoreServerAPIClient(privateKey, keyId, issuerId, bundleId, apiEnv[env]));
 
   const lookup: AppleLookup = async (env, transactionId) => {
-    // Pre-launch: no app id yet, so production can't be verified; go straight to sandbox.
+    // No app id: production can't be verified. makeVerifier never asks Production then (productionUnverifiable); kept as a guard.
     if (env === 'Production' && appAppleId === undefined) return { status: 404 };
     try {
       const r = await client(env).getTransactionInfo(transactionId);
@@ -315,7 +335,7 @@ export function defaultVerifier(opts: VerifierOptions = {}) {
   };
 
   return makeVerifier({
-    lookup, decode, statuses, bundleId, decodeRenewal,
+    lookup, decode, statuses, bundleId, decodeRenewal, productionUnverifiable,
     products: opts.products, includeAccount: opts.includeAccount, includeRenewal: opts.includeRenewal,
   });
 }
