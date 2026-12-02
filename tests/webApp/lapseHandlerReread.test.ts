@@ -13,7 +13,7 @@ vi.mock('../../lib/webApp/duplicates.js', () => ({ sweepDuplicates: vi.fn(async 
 vi.mock('../../lib/webApp/domainPlanEnd.js', () => ({ sweepDomainRenewal: vi.fn(async () => ({ checked: 0 })), livePlanEndDeps: vi.fn(async () => ({})) }));
 vi.mock('../../lib/account/maintenance.js', () => ({ runAccountMaintenance: vi.fn(async () => ({ ran: false })) }));
 
-const SUMMARY = { checked: 1, extended: 1, notRenewed: 0, stripeUnavailable: 0, unchanged: 0, writeFailed: 0, deferred: 0 };
+const SUMMARY = { checked: 1, extended: 1, provisional: 0, notRenewed: 0, stripeUnavailable: 0, unchanged: 0, writeFailed: 0, deferred: 0 };
 const reread = vi.hoisted(() => ({ run: vi.fn(), deps: vi.fn((mode: string) => ({ mode })) }));
 vi.mock('../../lib/webApp/periodReread.js', () => ({ rereadEndedPeriods: reread.run, livePeriodRereadDeps: reread.deps }));
 

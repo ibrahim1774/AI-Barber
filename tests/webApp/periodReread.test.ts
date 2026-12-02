@@ -5,23 +5,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const st = vi.hoisted(() => ({ stripe: vi.fn(), sb: vi.fn(async (..._a: any[]): Promise<any> => []) }));
 vi.mock('../../lib/webApp/webAppServer.js', () => ({ stripeCall: st.stripe, sbRest: st.sb }));
 
-import { rereadEndedPeriods, livePeriodRereadDeps, REREAD_MAX_STRIPE_CALLS, REREAD_CALL_TIMEOUT_MS, type EndedRow, type PeriodRereadDeps } from '../../lib/webApp/periodReread.js';
+import { rereadEndedPeriods, livePeriodRereadDeps, REREAD_MAX_STRIPE_CALLS, REREAD_CALL_TIMEOUT_MS, REREAD_PROVISIONAL_MS, REREAD_PROVISIONAL_SPAN_MS, type EndedRow, type PeriodRereadDeps } from '../../lib/webApp/periodReread.js';
 import { synthPurchaseRow, type WebEntitlementRecord } from '../../lib/webApp/entitlementGate.js';
-import { purchaseLive, entitlementActive } from '../../lib/ios/lapse.js';
+import { purchaseLive, entitlementActive, GRACE_MS } from '../../lib/ios/lapse.js';
 
-const ENV = { STRIPE_WEBAPP_PRICE_BOOKINGS_MONTH: 'price_bm', STRIPE_WEBAPP_PRICE_STORE_YEAR: 'price_sy' } as Record<string, string>;
+const ENV = { STRIPE_WEBAPP_PRICE_BOOKINGS_MONTH: 'price_bm', STRIPE_WEBAPP_PRICE_BOOKINGS_YEAR: 'price_by', STRIPE_WEBAPP_PRICE_STORE_MONTH: 'price_sm', STRIPE_WEBAPP_PRICE_STORE_YEAR: 'price_sy' } as Record<string, string>;
 const NOW = Date.parse('2026-12-02T12:00:00.000Z');
 const H = 60 * 60 * 1000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const sec = (ms: number) => Math.floor(ms / 1000);
 
-/** A Stripe subscription of ours (bookings monthly, test mode) with this status and period end. */
+/** A Stripe subscription of ours (bookings monthly, test mode) with this status and period end. Its new period began
+ *  30 minutes ago and its latest invoice (the renewal, expanded) is paid, unless `over` says otherwise. */
 const sub = (id: string, status: string, endMs: number, over: any = {}) => ({
   id, object: 'subscription', status, livemode: false, customer: 'cus_1', cancel_at_period_end: false,
   metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'bookings' },
-  items: { data: [{ current_period_end: sec(endMs), price: { id: 'price_bm', recurring: { interval: 'month' } } }] },
+  items: { data: [{ current_period_start: sec(NOW - H / 2), current_period_end: sec(endMs), price: { id: 'price_bm', recurring: { interval: 'month' } } }] },
+  latest_invoice: { id: 'in_1', object: 'invoice', status: 'paid', created: sec(NOW - H / 2) },
   ...over,
 });
+/** The same subscription on another price (tier / interval), period start and end as given. */
+const items = (price: string, startMs: number, endMs: number) => ({ data: [{ current_period_start: sec(startMs), current_period_end: sec(endMs), price: { id: price } }] });
 
 function fakeDeps(rows: EndedRow[], subs: Record<string, any>, over: Partial<PeriodRereadDeps> = {}) {
   const stored = new Map(rows.map((r) => [r.stripe_subscription_id, { ...r }]));
@@ -37,10 +41,10 @@ function fakeDeps(rows: EndedRow[], subs: Record<string, any>, over: Partial<Per
       if (!s) throw Object.assign(new Error('No such subscription'), { status: 404 });
       return s;
     }),
-    extend: vi.fn(async (id: string, endIso: string) => {
+    extend: vi.fn(async (id: string, endIso: string, plan?: { tier: string; billing_interval: string }) => {
       const r = stored.get(id);
       if (!r || !['active', 'trialing', 'past_due'].includes(r.status) || !(r.current_period_end < endIso)) return 0;
-      r.current_period_end = endIso; return 1;
+      r.current_period_end = endIso; if (plan) Object.assign(r, plan); return 1;
     }),
     env: ENV,
     now: () => NOW,
@@ -213,6 +217,7 @@ describe('livePeriodRereadDeps (fake sbRest / stripeCall)', () => {
     expect(path).toContain(`current_period_end=lt.${encodeURIComponent('2026-12-02T12:00:00.000Z')}`);
     expect(path).toContain('order=current_period_end.desc');
     expect(path).toContain('limit=20');
+    expect(path).toContain('select=stripe_subscription_id,current_period_end,status,tier,billing_interval');
     expect(st.sb.mock.calls[0][1]).toBeUndefined(); // a GET
   });
 
@@ -232,15 +237,183 @@ describe('livePeriodRereadDeps (fake sbRest / stripeCall)', () => {
     expect(await livePeriodRereadDeps('test').extend('sub_1', '2027-01-02T12:00:00.000Z')).toBe(0);
   });
 
+  it('extend with a plan change: the same guarded PATCH also writes tier and billing_interval (never status)', async () => {
+    st.sb.mockResolvedValueOnce([{ stripe_subscription_id: 'sub_1' }]);
+    expect(await livePeriodRereadDeps('test').extend('sub_1', '2027-01-02T12:00:00.000Z', { tier: 'bookings', billing_interval: 'month' })).toBe(1);
+    const [path, init] = st.sb.mock.calls[0] as any[];
+    expect(path).toContain(`current_period_end=lt.${encodeURIComponent('2027-01-02T12:00:00.000Z')}`);
+    expect(path).toContain('status=in.(active,trialing,past_due)');
+    expect(init.body).toEqual({ current_period_end: '2027-01-02T12:00:00.000Z', tier: 'bookings', billing_interval: 'month' });
+  });
+
   it('subscription: a GET of the subscription; a hung Stripe call gives up after REREAD_CALL_TIMEOUT_MS', async () => {
     st.stripe.mockResolvedValueOnce({ id: 'sub_1' });
     expect(await livePeriodRereadDeps('test').subscription('sub_1')).toEqual({ id: 'sub_1' });
-    expect(st.stripe).toHaveBeenCalledWith('subscriptions/sub_1', null, 'GET');
+    expect(st.stripe).toHaveBeenCalledWith('subscriptions/sub_1?expand[0]=latest_invoice', null, 'GET');
     vi.useFakeTimers();
     st.stripe.mockReturnValueOnce(new Promise(() => {}));
     const p = livePeriodRereadDeps('test').subscription('sub_2');
     const caught = p.catch((e) => e);
     await vi.advanceTimersByTimeAsync(REREAD_CALL_TIMEOUT_MS + 1);
     expect(String((await caught)?.message)).toMatch(/timed out/);
+  });
+});
+
+// ---- Review round 1 ----
+const DAY = 24 * H;
+const gateRecord = (r: { current_period_end: string; tier?: string; billing_interval?: string }): WebEntitlementRecord => ({
+  stripe_subscription_id: 'sub_g', stripe_customer_id: 'cus_1', user_id: 'u1', site_slug: null, tier: (r.tier ?? 'bookings') as any, billing_interval: (r.billing_interval ?? 'month') as any,
+  status: 'active', environment: 'test', current_period_end: r.current_period_end, cancel_at_period_end: false, updated_at: iso(NOW - 30 * DAY),
+});
+
+describe('round 1: an unpaid renewal never opens a full period', () => {
+  /** A Store yearly subscription whose new period began at `startMs`, ending a year later, latest invoice as given. */
+  const storeYear = (id: string, status: string, startMs: number, invoice: any) => sub(id, status, startMs + 365 * DAY, {
+    metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'store' }, items: items('price_sy', startMs, startMs + 365 * DAY), latest_invoice: invoice,
+  });
+
+  it('reviewer scenario: active with a new year but the renewal invoice is a draft, then the card fails and Stripe cancels: Stripe is asked again and the Store gate closes', async () => {
+    let t = NOW;
+    const oldEnd = NOW - 10 * 60 * 1000; // the stored end passed 10 minutes ago (the renewal rolled over then)
+    const live: Record<string, any> = { sub_y: storeYear('sub_y', 'active', oldEnd, { id: 'in_2', object: 'invoice', status: 'draft', created: sec(oldEnd) }) };
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_y', current_period_end: iso(oldEnd), status: 'active', tier: 'store', billing_interval: 'year' }], live, { now: () => t });
+    const r1 = await rereadEndedPeriods(d);
+    expect(r1).toMatchObject({ checked: 1, extended: 0, provisional: 1 });
+    const stored1 = Date.parse(d.stored.get('sub_y')!.current_period_end);
+    expect(stored1).toBeLessThan(oldEnd + 365 * DAY); // never the full year
+    expect(stored1).toBe(NOW + REREAD_PROVISIONAL_MS);
+    expect(entitlementActive(synthPurchaseRow(gateRecord({ ...d.stored.get('sub_y')!, tier: 'store', billing_interval: 'year' }), null), 'store', t)).toBe(true); // a paying shop is not paused while Stripe collects
+
+    // The charge fails and dunning cancels; no webhook stores any of it.
+    live.sub_y = storeYear('sub_y', 'canceled', oldEnd, { id: 'in_2', object: 'invoice', status: 'uncollectible', created: sec(oldEnd) });
+    for (const step of [H, REREAD_PROVISIONAL_MS + 10 * 60 * 1000, REREAD_PROVISIONAL_MS + GRACE_MS + 20 * 60 * 1000, 200 * DAY]) {
+      t = NOW + step;
+      await rereadEndedPeriods(d);
+    }
+    expect((d.subscription as any).mock.calls.length).toBeGreaterThanOrEqual(2); // asked again once the short extension passed
+    expect(d.stored.get('sub_y')!.current_period_end).toBe(iso(NOW + REREAD_PROVISIONAL_MS));
+    const rec = gateRecord({ ...d.stored.get('sub_y')!, tier: 'store', billing_interval: 'year' });
+    expect(entitlementActive(synthPurchaseRow(rec, null), 'store', NOW + REREAD_PROVISIONAL_MS + GRACE_MS + 20 * 60 * 1000)).toBe(false);
+    expect(entitlementActive(synthPurchaseRow(rec, null), 'store', NOW + 200 * DAY)).toBe(false);
+  });
+
+  it('active with an open (unpaid) invoice and the charge then fails (past_due): the short extension is not renewed', async () => {
+    let t = NOW;
+    const oldEnd = NOW - 10 * 60 * 1000;
+    const live: Record<string, any> = { sub_o: storeYear('sub_o', 'active', oldEnd, { id: 'in_3', object: 'invoice', status: 'open', created: sec(oldEnd) }) };
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_o', current_period_end: iso(oldEnd), status: 'active', tier: 'store', billing_interval: 'year' }], live, { now: () => t });
+    expect(await rereadEndedPeriods(d)).toMatchObject({ provisional: 1, extended: 0 });
+    live.sub_o = storeYear('sub_o', 'past_due', oldEnd, { id: 'in_3', object: 'invoice', status: 'open', created: sec(oldEnd) });
+    t = NOW + REREAD_PROVISIONAL_MS + 10 * 60 * 1000;
+    expect(await rereadEndedPeriods(d)).toMatchObject({ checked: 1, notRenewed: 1, provisional: 0, extended: 0 });
+    expect(d.stored.get('sub_o')!.current_period_end).toBe(iso(NOW + REREAD_PROVISIONAL_MS));
+  });
+
+  it('active and unpaid, then the renewal is paid: the next run moves the end to the full new period', async () => {
+    let t = NOW;
+    const oldEnd = NOW - 10 * 60 * 1000;
+    const live: Record<string, any> = { sub_p: storeYear('sub_p', 'active', oldEnd, { id: 'in_4', object: 'invoice', status: 'draft', created: sec(oldEnd) }) };
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_p', current_period_end: iso(oldEnd), status: 'active', tier: 'store', billing_interval: 'year' }], live, { now: () => t });
+    expect(await rereadEndedPeriods(d)).toMatchObject({ provisional: 1 });
+    live.sub_p = storeYear('sub_p', 'active', oldEnd, { id: 'in_4', object: 'invoice', status: 'paid', created: sec(oldEnd) });
+    t = NOW + REREAD_PROVISIONAL_MS + 10 * 60 * 1000;
+    expect(await rereadEndedPeriods(d)).toMatchObject({ extended: 1, provisional: 0 });
+    expect(d.stored.get('sub_p')!.current_period_end).toBe(iso(oldEnd + 365 * DAY));
+  });
+
+  it('the short extension is bounded: once the new period is older than REREAD_PROVISIONAL_SPAN_MS and still unpaid, nothing is written', async () => {
+    const start = NOW - REREAD_PROVISIONAL_SPAN_MS - 60_000;
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_b', current_period_end: iso(NOW - H / 2), status: 'active', tier: 'store', billing_interval: 'year' }],
+      { sub_b: storeYear('sub_b', 'active', start, { id: 'in_5', object: 'invoice', status: 'draft', created: sec(start) }) });
+    expect(await rereadEndedPeriods(d)).toMatchObject({ checked: 1, notRenewed: 1, provisional: 0, extended: 0 });
+    expect(d.extend).not.toHaveBeenCalled();
+  });
+
+  it('a short extension never goes past the new period end Stripe reports', async () => {
+    const start = NOW - 10 * 60 * 1000; const end = NOW + H; // a period shorter than the short extension
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_c', current_period_end: iso(start), status: 'active' }],
+      { sub_c: sub('sub_c', 'active', end, { items: items('price_bm', start, end), latest_invoice: { id: 'in_6', object: 'invoice', status: 'draft', created: sec(start) } }) });
+    expect(await rereadEndedPeriods(d)).toMatchObject({ provisional: 1 });
+    expect(d.extend).toHaveBeenCalledWith('sub_c', iso(end));
+  });
+
+  it.each([
+    ['no latest invoice', null],
+    ['the invoice id only (not expanded)', 'in_7'],
+    ['an invoice that was voided', { id: 'in_7', object: 'invoice', status: 'void', created: sec(NOW - H / 2) }],
+    ['a paid invoice from before the new period (not the renewal)', { id: 'in_7', object: 'invoice', status: 'paid', created: sec(NOW - 30 * DAY) }],
+  ])('active with %s: not a paid renewal, no full period', async (_l, invoice) => {
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_n', current_period_end: iso(NOW - H / 2), status: 'active' }], { sub_n: sub('sub_n', 'active', NOW + 30 * DAY, { latest_invoice: invoice }) });
+    const out = await rereadEndedPeriods(d);
+    expect(out.extended).toBe(0);
+    expect(d.stored.get('sub_n')!.current_period_end).not.toBe(iso(NOW + 30 * DAY));
+  });
+
+  it('period fields on the subscription itself (API 2024-06-20 shape, none on the item): paid gives the full end, a draft gives the short one', async () => {
+    const start = NOW - 10 * 60 * 1000; const end = start + 30 * DAY;
+    const topLevel = (status: string) => sub('sub_top', 'active', end, {
+      current_period_start: sec(start), current_period_end: sec(end),
+      items: { data: [{ price: { id: 'price_bm', recurring: { interval: 'month' } } }] },
+      latest_invoice: { id: 'in_8', object: 'invoice', status, created: sec(start) },
+    });
+    const paid = fakeDeps([{ stripe_subscription_id: 'sub_top', current_period_end: iso(start), status: 'active' }], { sub_top: topLevel('paid') });
+    expect(await rereadEndedPeriods(paid)).toMatchObject({ extended: 1 });
+    expect(paid.stored.get('sub_top')!.current_period_end).toBe(iso(end));
+    const draft = fakeDeps([{ stripe_subscription_id: 'sub_top', current_period_end: iso(start), status: 'active' }], { sub_top: topLevel('draft') });
+    expect(await rereadEndedPeriods(draft)).toMatchObject({ provisional: 1 });
+    expect(draft.stored.get('sub_top')!.current_period_end).toBe(iso(NOW + REREAD_PROVISIONAL_MS));
+  });
+
+  it('a short extension with a plan change writes the plan Stripe now bills too (the charge is still being collected)', async () => {
+    const start = NOW - 10 * 60 * 1000;
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_pc', current_period_end: iso(start), status: 'active', tier: 'store', billing_interval: 'month' }],
+      { sub_pc: sub('sub_pc', 'active', start + 30 * DAY, { items: items('price_bm', start, start + 30 * DAY), latest_invoice: { id: 'in_9', object: 'invoice', status: 'draft', created: sec(start) } }) });
+    expect(await rereadEndedPeriods(d)).toMatchObject({ provisional: 1 });
+    expect(d.extend).toHaveBeenCalledWith('sub_pc', iso(NOW + REREAD_PROVISIONAL_MS), { tier: 'bookings', billing_interval: 'month' });
+  });
+
+  it('trialing needs no paid invoice: the full trial end is written', async () => {
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_t2', current_period_end: iso(NOW - H / 2), status: 'trialing' }], { sub_t2: sub('sub_t2', 'trialing', NOW + 7 * DAY, { latest_invoice: null }) });
+    expect(await rereadEndedPeriods(d)).toMatchObject({ extended: 1 });
+    expect(d.stored.get('sub_t2')!.current_period_end).toBe(iso(NOW + 7 * DAY));
+  });
+});
+
+describe('round 1: a plan change Stripe made but the webhook never stored is written with the new end', () => {
+  const paidOn = (id: string, price: string, endMs: number) => sub(id, 'active', endMs, { items: items(price, NOW - H / 2, endMs) });
+
+  it('Store monthly downgraded to Bookings in Stripe: the row becomes Bookings, the Store gate closes and Bookings stays open', async () => {
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_g', current_period_end: iso(NOW - 61 * 60 * 1000), status: 'active', tier: 'store', billing_interval: 'month' }],
+      { sub_g: paidOn('sub_g', 'price_bm', NOW + 30 * DAY) });
+    expect(await rereadEndedPeriods(d)).toMatchObject({ extended: 1 });
+    expect(d.extend).toHaveBeenCalledWith('sub_g', iso(NOW + 30 * DAY), { tier: 'bookings', billing_interval: 'month' });
+    const row = d.stored.get('sub_g')!;
+    expect(row).toMatchObject({ tier: 'bookings', billing_interval: 'month', status: 'active' });
+    const gate = synthPurchaseRow(gateRecord(row), null);
+    expect(entitlementActive(gate, 'store', NOW)).toBe(false);
+    expect(entitlementActive(gate, 'bookings', NOW)).toBe(true);
+    expect(warn.mock.calls.flat().join(' ')).toMatch(/sub_g.*store.*bookings/);
+  });
+
+  it('Bookings monthly upgraded to Store yearly in Stripe: the row becomes Store yearly', async () => {
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_u', current_period_end: iso(NOW - H / 2), status: 'active', tier: 'bookings', billing_interval: 'month' }],
+      { sub_u: paidOn('sub_u', 'price_sy', NOW + 365 * DAY) });
+    await rereadEndedPeriods(d);
+    expect(d.extend).toHaveBeenCalledWith('sub_u', iso(NOW + 365 * DAY), { tier: 'store', billing_interval: 'year' });
+    expect(entitlementActive(synthPurchaseRow(gateRecord(d.stored.get('sub_u')!), null), 'store', NOW)).toBe(true);
+  });
+
+  it('same tier, monthly to yearly: only the interval is different, both are written', async () => {
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_i', current_period_end: iso(NOW - H / 2), status: 'active', tier: 'bookings', billing_interval: 'month' }],
+      { sub_i: paidOn('sub_i', 'price_by', NOW + 365 * DAY) });
+    await rereadEndedPeriods(d);
+    expect(d.extend).toHaveBeenCalledWith('sub_i', iso(NOW + 365 * DAY), { tier: 'bookings', billing_interval: 'year' });
+  });
+
+  it('same tier and interval: the write is the end only (two arguments)', async () => {
+    const d = fakeDeps([{ stripe_subscription_id: 'sub_s2', current_period_end: iso(NOW - H / 2), status: 'active', tier: 'bookings', billing_interval: 'month' }],
+      { sub_s2: paidOn('sub_s2', 'price_bm', NOW + 30 * DAY) });
+    await rereadEndedPeriods(d);
+    expect((d.extend as any).mock.calls[0]).toEqual(['sub_s2', iso(NOW + 30 * DAY)]);
   });
 });
