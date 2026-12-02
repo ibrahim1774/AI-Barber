@@ -4,7 +4,7 @@
 // and the sweep is exactly as before.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { webOfflineEmail } from '../../lib/webApp/emails.js';
-import { endedForNonPayment, onWebTakedown, takedownEmailOn, type WebTakedownMailDeps } from '../../lib/webApp/takedownMail.js';
+import { checkoutRefusesForAppStore, endedForNonPayment, onWebTakedown, takedownEmailOn, type WebTakedownMailDeps } from '../../lib/webApp/takedownMail.js';
 import { sweepWebApp, TAKEDOWN_MAIL_MS, webTakedownMailStep, type WebSweepDeps } from '../../lib/webApp/lapse.js';
 import { TimeoutError } from '../../lib/ios/timeout.js';
 import type { WebSiteRow } from '../../lib/webApp/publishFlow.js';
@@ -63,13 +63,28 @@ describe('webOfflineEmail (proposed wording, owner to approve)', () => {
     ].join('\n'));
     expect(m.text).not.toContain('choose a plan');
   });
+  it('ended, but checkout would refuse the account (an App Store plan): no path named, a reply asked for instead', () => {
+    const m = webOfflineEmail({ firstName: 'Jack', siteUrl: 'https://joes.vercel.app', helpOnly: true }, O);
+    expect(m.subject).toBe('Jack, your website is offline');
+    expect(m.text).toBe([
+      'Your website is offline', '',
+      "We couldn't renew your Prime Barber plan, so it has ended and your website is offline. Your website is saved. To bring it back, reply to this email and we will help.", '',
+      'Site: joes.vercel.app', '',
+      `Sign in to Prime Barber: ${O}/app/sign-in`, '',
+      'You are getting this because you have a Prime Barber plan. Questions? Reply to this email.',
+    ].join('\n'));
+    expect(m.text).not.toContain('choose a plan');
+    expect(m.html).toContain('To bring it back, reply to this email and we will help.');
+    // 'unpaid' wins: its way back (the billing portal) does not depend on the account's kind
+    expect(webOfflineEmail({ firstName: 'Jack', siteUrl: null, unpaid: true, helpOnly: true }, O).text).toBe(webOfflineEmail({ firstName: 'Jack', siteUrl: null, unpaid: true }, O).text);
+  });
   it('no name, no site: plain subject, no site row', () => {
     const m = webOfflineEmail({ firstName: null, siteUrl: null }, O);
     expect(m.subject).toBe('Your website is offline');
     expect(m.text).not.toContain('Site:');
   });
   it('content rules: one link (our sign-in page), no price, no other company, no em dash, html mirrors the text', () => {
-    for (const m of [webOfflineEmail({ firstName: 'Jack', siteUrl: 'https://joes.vercel.app' }, O), webOfflineEmail({ siteUrl: 'https://x.app/<b>"' }, O)]) {
+    for (const m of [webOfflineEmail({ firstName: 'Jack', siteUrl: 'https://joes.vercel.app' }, O), webOfflineEmail({ siteUrl: 'https://x.app/<b>"' }, O), webOfflineEmail({ firstName: 'Jack', siteUrl: 'https://joes.vercel.app', helpOnly: true }, O)]) {
       expect(m.html.match(/href="/g)).toHaveLength(1);
       expect(m.html).toContain(`href="${O}/app/sign-in"`);
       const all = `${m.subject}\n${m.html.replace(/style="[^"]*"/g, '')}\n${m.text}`; // the font list names -apple-system
@@ -80,7 +95,7 @@ describe('webOfflineEmail (proposed wording, owner to approve)', () => {
   });
 });
 
-function mailDeps(o: { sub?: any; email?: string | null; list?: Record<string, string>; sendFails?: boolean; env?: Record<string, string | undefined> } = {}) {
+function mailDeps(o: { sub?: any; email?: string | null; list?: Record<string, string>; sendFails?: boolean; env?: Record<string, string | undefined>; refused?: boolean } = {}) {
   const sent: { to: string; subject: string; text: string; key: string }[] = [];
   const list = o.list ?? {};
   const d: WebTakedownMailDeps = {
@@ -88,6 +103,7 @@ function mailDeps(o: { sub?: any; email?: string | null; list?: Record<string, s
     subscription: vi.fn(async () => (o.sub === undefined ? { status: 'unpaid', customer: 'cus_1' } : o.sub)),
     contact: vi.fn(async () => ({ email: o.email === undefined ? 'jack@example.com' : o.email, firstName: 'Jack' })),
     isBounced: vi.fn(async (e: string) => list[e] === 'bounce'),
+    checkoutRefuses: vi.fn(async () => !!o.refused),
     siteUrl: vi.fn(async (slug: string) => `https://${slug}.vercel.app`),
     send: vi.fn(async (to, mail, key) => { if (o.sendFails) throw new Error('resend 500'); sent.push({ to, subject: mail.subject, text: mail.text, key }); return 'rid'; }),
   };
@@ -111,6 +127,34 @@ describe('onWebTakedown', () => {
     expect(await onWebTakedown(c.d, site)).toBe('sent');
     expect(c.sent[0].text).toContain('sign in and choose a plan');
     expect(c.d.contact).toHaveBeenCalledWith('u1', 'cus_2');
+  });
+  it('ended plan, but checkout would refuse the account (App Store plan): the reply-to-us letter, never "choose a plan"', async () => {
+    const canceled = { status: 'canceled', cancellation_details: { reason: 'payment_failed' }, customer: 'cus_1' };
+    const a = mailDeps({ sub: canceled, refused: true });
+    expect(await onWebTakedown(a.d, site)).toBe('sent');
+    expect(a.d.checkoutRefuses).toHaveBeenCalledWith('u1');
+    expect(a.sent[0].text).toContain('To bring it back, reply to this email and we will help.');
+    expect(a.sent[0].text).not.toContain('choose a plan');
+    expect(a.sent[0].key).toBe('web-app:offline:joes:sub_1');
+    // checkout would take it: "choose a plan", as before
+    const b = mailDeps({ sub: canceled, refused: false });
+    expect(await onWebTakedown(b.d, site)).toBe('sent');
+    expect(b.sent[0].text).toContain('sign in and choose a plan');
+    // no account on the row: nothing to check, so no path is named
+    const c = mailDeps({ sub: canceled });
+    expect(await onWebTakedown(c.d, { ...site, user_id: null })).toBe('sent');
+    expect(c.d.checkoutRefuses).not.toHaveBeenCalled();
+    expect(c.sent[0].text).toContain('reply to this email and we will help');
+    // the read fails: no letter
+    const e = mailDeps({ sub: canceled }); (e.d.checkoutRefuses as any).mockRejectedValueOnce(err(500));
+    expect(await onWebTakedown(e.d, site)).toBe('error');
+    expect(e.sent).toEqual([]);
+  });
+  it('unpaid: the App Store is not read (the billing portal does not depend on it)', async () => {
+    const { d, sent } = mailDeps({ refused: true });
+    expect(await onWebTakedown(d, site)).toBe('sent');
+    expect(d.checkoutRefuses).not.toHaveBeenCalled();
+    expect(sent[0].text).toContain('open Settings, then Manage subscription');
   });
   it('a plan the customer cancelled (or any other ending) gets no letter, and no address is read', async () => {
     const { d, sent } = mailDeps({ sub: { status: 'canceled', cancellation_details: { reason: 'cancellation_requested' }, customer: 'cus_1' } });
@@ -142,6 +186,64 @@ describe('onWebTakedown', () => {
     const { d } = mailDeps();
     expect(await onWebTakedown(d, { ...site, stripe_subscription_id: 'free:u1' })).toBe('not_non_payment');
     expect(d.subscription).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkoutRefusesForAppStore: the same answer as api/web-app/checkout.ts', () => {
+  const reads = (appStore: 'active' | 'linked' | null, kind: string, kindFails = false) => ({
+    appStoreState: vi.fn(async () => appStore),
+    kind: vi.fn(async () => { if (kindFails) throw err(500); return { kind: kind as any }; }),
+  });
+  it('GATE_ANY_SOURCE off: refused when the App Store plan is active or the shop is still tied to one', async () => {
+    for (const [appStore, want] of [['active', true], ['linked', true], [null, false]] as const) {
+      const r = reads(appStore, 'mixed');
+      expect(await checkoutRefusesForAppStore('u1', { STRIPE_WEBAPP_SECRET_KEY: 'sk_live_x' }, r), String(appStore)).toBe(want);
+      expect(r.appStoreState).toHaveBeenCalledWith('u1', 'live');
+      expect(r.kind).not.toHaveBeenCalled();
+    }
+  });
+  it('GATE_ANY_SOURCE=1: active always; otherwise an apple or mixed account, whatever the shop link says', async () => {
+    const env = { STRIPE_WEBAPP_SECRET_KEY: 'sk_test_x', GATE_ANY_SOURCE: '1' };
+    expect(await checkoutRefusesForAppStore('u1', env, reads('active', 'web'))).toBe(true);
+    for (const appStore of ['linked', null] as const) {
+      for (const [kind, want] of [['apple', true], ['mixed', true], ['web', false], ['neither', false]] as const) {
+        const r = reads(appStore, kind);
+        expect(await checkoutRefusesForAppStore('u1', env, r), `${appStore} ${kind}`).toBe(want);
+        expect(r.kind).toHaveBeenCalledWith('u1', 'Sandbox');
+      }
+    }
+    const live = reads(null, 'web');
+    await checkoutRefusesForAppStore('u1', { STRIPE_WEBAPP_SECRET_KEY: 'sk_live_x', GATE_ANY_SOURCE: '1' }, live);
+    expect(live.kind).toHaveBeenCalledWith('u1', 'Production'); // Sandbox rows never decide on a live key
+  });
+  it('a read error or an unknown key throws (the letter then does not go)', async () => {
+    await expect(checkoutRefusesForAppStore('u1', { STRIPE_WEBAPP_SECRET_KEY: 'sk_live_x', GATE_ANY_SOURCE: '1' }, reads(null, 'web', true))).rejects.toThrow();
+    await expect(checkoutRefusesForAppStore('u1', { STRIPE_WEBAPP_SECRET_KEY: 'sk_live_x' }, { appStoreState: async () => { throw err(500); }, kind: async () => ({ kind: 'web' as any }) })).rejects.toThrow();
+    await expect(checkoutRefusesForAppStore('u1', {}, reads(null, 'web'))).rejects.toThrow();
+  });
+});
+
+describe('live wiring: liveWebTakedownMailDeps.checkoutRefuses is the checkout mirror', () => {
+  it('reads the App Store state (and the kind with GATE_ANY_SOURCE=1) through the live readers', async () => {
+    const appStoreStateOf = vi.fn(async (): Promise<'active' | 'linked' | null> => 'active');
+    const accountKindReading = vi.fn(async () => ({ kind: 'mixed' }));
+    vi.resetModules();
+    vi.doMock('../../lib/webApp/appStoreGuard.js', () => ({ appStoreStateOf }));
+    vi.doMock('../../lib/account/kind.js', () => ({ accountKindReading }));
+    try {
+      const fresh = await import('../../lib/webApp/takedownMail.js');
+      const live = fresh.liveWebTakedownMailDeps({ STRIPE_WEBAPP_SECRET_KEY: 'sk_live_x' });
+      expect(await live.checkoutRefuses('u1')).toBe(true);
+      expect(appStoreStateOf).toHaveBeenCalledWith('u1', 'live');
+      appStoreStateOf.mockResolvedValueOnce(null);
+      expect(await live.checkoutRefuses('u1')).toBe(false);
+      expect(accountKindReading).not.toHaveBeenCalled();
+      appStoreStateOf.mockResolvedValueOnce(null);
+      expect(await fresh.liveWebTakedownMailDeps({ STRIPE_WEBAPP_SECRET_KEY: 'sk_test_x', GATE_ANY_SOURCE: '1' }).checkoutRefuses('u2')).toBe(true);
+      expect(accountKindReading).toHaveBeenCalledWith('u2', 'Sandbox');
+    } finally {
+      vi.doUnmock('../../lib/webApp/appStoreGuard.js'); vi.doUnmock('../../lib/account/kind.js'); vi.resetModules();
+    }
   });
 });
 
@@ -251,5 +353,25 @@ describe('live wiring: the sweep gets a mail step only with TAKEDOWN_EMAIL=1', (
     }
     vi.stubEnv('TAKEDOWN_EMAIL', '1');
     expect(typeof (await liveWebSweepDeps()).takenDownMail).toBe('function');
+  });
+  it('the live step is the cut-off one: a letter that never settles is still pending at 14,999 ms and rejects with TimeoutError at 15 s', async () => {
+    vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_x');
+    vi.stubEnv('TAKEDOWN_EMAIL', '1');
+    const hangs = vi.fn(() => new Promise<never>(() => {}));
+    vi.doMock('../../lib/webApp/takedownMail.js', () => ({ onWebTakedown: hangs, liveWebTakedownMailDeps: () => ({ fake: true }) }));
+    try {
+      await import('../../lib/webApp/takedownMail.js'); // the mocked module, loaded before the clock is faked
+      const { liveWebSweepDeps } = await import('../../lib/webApp/lapse.js');
+      const { TimeoutError } = await import('../../lib/ios/timeout.js'); // the class lapse.js sees (another test may have reset the module graph)
+      const step = (await liveWebSweepDeps()).takenDownMail!;
+      vi.useFakeTimers();
+      let settled: unknown = 'pending';
+      step(row()).then((v) => { settled = v; }, (e) => { settled = e; });
+      await vi.advanceTimersByTimeAsync(TAKEDOWN_MAIL_MS - 1);
+      expect(settled).toBe('pending');
+      expect(hangs).toHaveBeenCalledWith({ fake: true }, expect.objectContaining({ slug: 's1' }));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBeInstanceOf(TimeoutError);
+    } finally { vi.useRealTimers(); vi.doUnmock('../../lib/webApp/takedownMail.js'); }
   });
 });

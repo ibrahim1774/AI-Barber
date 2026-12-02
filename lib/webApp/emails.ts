@@ -166,7 +166,10 @@ export const takedownEmailOn = (env: Record<string, string | undefined> = proces
  * layout as failedPaymentEmail: ONE link (our sign-in page), the site address as text, the same footer and Reply-To.
  * PROPOSED wording, not yet approved by the owner: the switch stays off until it is.
  */
-export function webOfflineEmail(i: { firstName?: string | null; siteUrl?: string | null; /** Stripe left the plan 'unpaid' (not cancelled): a new checkout is refused, so the way back is the open invoice. */ unpaid?: boolean }, origin = APP_ORIGIN()): Mail {
+export function webOfflineEmail(i: {
+  firstName?: string | null; siteUrl?: string | null; /** Stripe left the plan 'unpaid' (not cancelled): a new checkout is refused, so the way back is the open invoice. */ unpaid?: boolean;
+  /** Ended plan only: checkout would refuse this account (an App Store plan, or no account to check), so "choose a plan" would be wrong. */ helpOnly?: boolean;
+}, origin = APP_ORIGIN()): Mail {
   const href = signInLink(origin);
   const first = firstOf(i.firstName);
   const subject = first ? `${first}, your website is offline` : 'Your website is offline';
@@ -174,9 +177,12 @@ export function webOfflineEmail(i: { firstName?: string | null; siteUrl?: string
   // 'unpaid': the subscription still exists and checkout answers already_subscribed, so "choose a plan" would be wrong: the real path (H6).
   // Plain "Manage subscription" (not manageCardPlanRow): the taken-down web site keeps its published_at, so its account holds a web address
   // and is never kind 'apple' (lib/account/kind.ts readKind), and never view-only.
+  // helpOnly: checkout answers 409 for an account with an App Store plan (api/web-app/checkout.ts), so the letter names no path and asks for a reply.
   const lead = i.unpaid
     ? "We couldn't renew your Prime Barber plan, so your website is offline. Your website is saved. To bring it back, sign in, open Settings, then Manage subscription to check your details."
-    : "We couldn't renew your Prime Barber plan, so it has ended and your website is offline. Your website is saved. To bring it back, sign in and choose a plan.";
+    : i.helpOnly
+      ? "We couldn't renew your Prime Barber plan, so it has ended and your website is offline. Your website is saved. To bring it back, reply to this email and we will help."
+      : "We couldn't renew your Prime Barber plan, so it has ended and your website is offline. Your website is saved. To bring it back, sign in and choose a plan.";
   const rows: Array<[string, string]> = i.siteUrl ? [['Site', i.siteUrl.replace(/^https?:\/\//, '')]] : [];
   const footer = 'You are getting this because you have a Prime Barber plan. Questions? Reply to this email.';
   const factRows = rows.map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#555;font-size:14px;vertical-align:top">${esc(k)}</td><td style="padding:4px 0;color:#111;font-size:14px">${esc(v)}</td></tr>`).join('');
