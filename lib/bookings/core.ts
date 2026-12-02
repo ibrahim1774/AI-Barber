@@ -730,7 +730,7 @@ export interface SweepDeps {
 }
 
 /** Ask Stripe to close the hold's session; never throws. Without closeCheckoutSession (older fakes), a refused expire is 'unknown'. */
-async function closeHoldCheckout(deps: SweepDeps, shop: ShopRow, sessionId: string): Promise<HoldCheckoutState> {
+export async function closeHoldCheckout(deps: SweepDeps, shop: ShopRow, sessionId: string): Promise<HoldCheckoutState> {
   try {
     if (deps.payments.closeCheckoutSession) return await deps.payments.closeCheckoutSession(shop, sessionId);
     return (await deps.payments.expireCheckoutSession(shop, sessionId)) ? 'expired' : 'unknown';

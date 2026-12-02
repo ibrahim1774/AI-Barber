@@ -416,14 +416,18 @@ export function resolveIds(
 
 /* ---------- friendly API error messages ---------- */
 
-export type ErrLike = { status: number; code: string; field?: string; serverMessage?: string };
+export type ErrLike = { status: number; code: string; field?: string; serverMessage?: string; body?: any };
 
 export const RATE_LIMITED_FALLBACK = 'Too many bookings right now. Please try again in a few minutes.';
+/** H152: the same start is held for this phone's unfinished card payment (no email was sent, so don't point at one). */
+export const UNPAID_HOLD_DUPLICATE = "That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.";
 
 /** Plain-words message for a failed booking create, or null when the caller has special handling (paused, slot-taken). */
 export function bookingErrorMessage(e: ErrLike, opts: { cardOnly?: boolean } = {}): string {
   if (e.status === 429 || e.code === 'rate-limited') return e.serverMessage?.trim() || RATE_LIMITED_FALLBACK;
-  if (e.status === 409 && e.code === 'duplicate') return 'You already have a booking at that time. Check your email for the manage link.';
+  if (e.status === 409 && e.code === 'duplicate') {
+    return e.body?.unpaid === true ? UNPAID_HOLD_DUPLICATE : 'You already have a booking at that time. Check your email for the manage link.';
+  }
   if (e.status === 409) return 'Sorry, that time was just taken.';
   if (e.status === 400 && e.code === 'card-required') return CARD_REQUIRED_ERROR;
   if (e.status === 400 && e.field === 'method') return 'Please choose how you want to send payment.';

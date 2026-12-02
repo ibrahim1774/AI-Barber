@@ -9,6 +9,7 @@ import {
   bookingsOpen,
   cancelAppointment,
   candidateMembers,
+  closeHoldCheckout,
   cardEnabled,
   daySlots,
   err,
@@ -53,6 +54,7 @@ import { appointmentsToIcs } from './deps.js';
 import { customerOrigin, siteField } from '../customerUrls.js';
 import {
   MANUAL_METHODS,
+  type AppointmentGuard,
   type AppointmentRow,
   type ManualMethod,
   type MemberRow,
@@ -60,6 +62,7 @@ import {
   type PaymentStatus,
   type ShopRow,
 } from './repo.js';
+import { retryOwnHoldOn } from './switches.js';
 
 type Params = Record<string, unknown>;
 
@@ -241,8 +244,11 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
 
   // Duplicate: the same customer (normalized phone) at the same start anywhere in the shop.
   const sameStart = await deps.repo.appointmentsStartingAt(shop.id, iso(startMs));
-  if (sameStart.some((a) => a.status !== 'cancelled' && normalizePhone(a.customer_phone) === phoneKey)) {
-    return err(409, 'duplicate');
+  const mine = sameStart.filter((a) => a.status !== 'cancelled' && normalizePhone(a.customer_phone) === phoneKey);
+  if (mine.length > 0) {
+    if (!retryOwnHoldOn()) return err(409, 'duplicate');
+    const dup = await releaseOwnHolds(deps, shop, mine, email);
+    if (dup) return dup;
   }
 
   // Server-side slot rules (hours, breaks, time off, buffer, min notice, lead days) via the
@@ -389,6 +395,41 @@ export function customerCausedCheckoutFailure(e: any): boolean {
   // Stripe names the offending request field in error.param (primary signal); the message check is a fallback.
   if (typeof e?.param === 'string' && e.param.startsWith('customer_email')) return true;
   return /e-?mail/i.test(`${e?.message ?? ''} ${e?.code ?? ''} ${e?.param ?? ''}`);
+}
+
+/** The sweep's guard: still a live card hold with nothing paid, so a payment that lands meanwhile is never overwritten. */
+const LIVE_CARD_HOLD: AppointmentGuard = { status: 'booked', method: 'card', paymentStatusIn: ['awaiting'], paidCents: 0 };
+
+/**
+ * H152 (BOOK_RETRY_OWN_HOLD=1). `rows`: this customer's (same phone) live rows at the start being booked. When every one
+ * is their own unpaid card hold (same email too) with a Checkout session, Stripe is asked to close each session first;
+ * only a session that is closed now (or already) is released, with the sweep's fields and guard, no notice and no refund
+ * (nothing was paid). Returns null when all were released (the booking goes ahead), else the 409 to answer:
+ * plain `duplicate` for a real booking or a session Stripe says was paid (its confirmation is on the way), and
+ * `duplicate` with `unpaid: true` when the copy is an unpaid card hold that cannot be released here.
+ */
+async function releaseOwnHolds(deps: FlowDeps, shop: ShopRow, rows: AppointmentRow[], email: string): Promise<FlowResult | null> {
+  const plain = err(409, 'duplicate');
+  if (!rows.every((a) => a.status === 'booked' && isUnpaidCardHold(a))) return plain;
+  const unpaid = err(409, 'duplicate', { unpaid: true });
+  const sameEmail = (a: AppointmentRow) => (a.customer_email ?? '').trim().toLowerCase() === email.toLowerCase();
+  if (!rows.every((a) => !!a.stripe_checkout_session_id && sameEmail(a))) return unpaid;
+  for (const h of rows) {
+    const state = await closeHoldCheckout(deps, shop, h.stripe_checkout_session_id!);
+    if (state === 'complete') return plain;
+    if (state !== 'expired') return unpaid;
+    const upd = await deps.repo.updateAppointment(
+      h.id,
+      { status: 'cancelled', cancelled_by: 'customer', cancelled_at: iso(deps.now()), payment_status: 'none' },
+      LIVE_CARD_HOLD,
+    );
+    if (upd.ok === false) {
+      // Changed meanwhile: released by the webhook or the sweep is fine; anything else (paid) stays a booking.
+      const cur = await deps.repo.appointmentById(h.id);
+      if (cur && cur.status !== 'cancelled') return plain;
+    }
+  }
+  return null;
 }
 
 const shopRateLimited = (): FlowResult => ({

@@ -171,6 +171,14 @@ describe('friendly API errors', () => {
     expect(m).toBe('Please choose how you want to send payment.');
     expect(m).not.toMatch(/invalid|method/);
   });
+  it('H152: a duplicate that is an unfinished card payment never points at an email', () => {
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time. Check your email for the manage link.');
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate' } })).toBe('You already have a booking at that time. Check your email for the manage link.');
+    const m = bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate', unpaid: true } });
+    expect(m).toBe("That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.");
+    expect(m).not.toMatch(/email/i);
+    expect(bookingErrorMessage(new ApiError(409, 'duplicate', { error: 'duplicate', unpaid: true }))).toBe(m);
+  });
   it('reschedule 409 variants', () => {
     expect(rescheduleErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time.');
     expect(rescheduleErrorMessage({ status: 409, code: 'appointment-changed' })).toBe('This booking was just changed. Reload to see the latest.');
