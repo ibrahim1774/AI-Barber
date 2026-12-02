@@ -124,6 +124,17 @@ export default async function handler(req: any, res: any) {
       try { await handleDuplicates(row.user_id, liveDupDeps(mode)); }
       catch (e: any) { console.error('[web-app webhook dup check]', e?.message || e); }
     }
+    // GUARD_CARD_FIRST (c): a card Checkout paid while an App Store plan is active (opened before the Apple purchase was tied) alerts the owner.
+    // Nothing is refunded or cancelled; the overlap sweep tells the customer. Best effort and capped: NEVER changes the response. Off: not loaded.
+    const paidBy = row.user_id;
+    if (process.env.GUARD_CARD_FIRST === '1' && event.type === 'checkout.session.completed' && paidBy && isEntitledStatus(row.status)) {
+      const step = (async () => {
+        const { alertCardPaidWhileApple } = await import('../../lib/account/cardFirst.js');
+        await alertCardPaidWhileApple({ userId: paidBy, subscriptionId: row.stripe_subscription_id, tier: row.tier, mode });
+      })().catch((e: any) => console.error('[web-app webhook card-first]', e?.message || e));
+      try { waitUntil(step); } catch { /* not on Vercel */ }
+      await withTimeout(step, CARD_FIRST_STEP_TIMEOUT_MS, undefined);
+    }
     // The plan's effect on the site's custom domain. Best effort: NEVER changes the response.
     try {
       const domainStep = (async () => {
@@ -154,6 +165,8 @@ const SLUG_LOOKUP_TIMEOUT_MS = 3_000;
 const DOMAIN_STEP_TIMEOUT_MS = 8_000;
 /** The server-side Purchase never holds the webhook longer than this (its own HTTP calls are capped at 5 s). */
 const PURCHASE_STEP_TIMEOUT_MS = 6_000;
+/** The GUARD_CARD_FIRST owner alert (a few reads and one mail) never holds the webhook longer than this. */
+const CARD_FIRST_STEP_TIMEOUT_MS = 5_000;
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return new Promise<T>((resolve) => {
     const t = setTimeout(() => resolve(fallback), ms);

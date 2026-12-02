@@ -9,6 +9,17 @@
 // change today's behaviour for a mixed account ("today's behaviour on both sides"). A republish by a linked purchase never reaches this.
 // Kind uses the DECISION reading of lib/account/kind.ts (Apple rows filtered by environment like appStoreGuard.counts()).
 //
+// GUARD_CARD_FIRST=1 (lib/account/cardFirst.ts; off = exactly the above, nothing new is read) closes two double-pay paths, both refused as
+// 'web-account' with a live plan (today's answers and letters):
+//  (a) ONE_SITE_GUARD=1 only: an ALREADY linked purchase is refused when the account is now a web account with a live card plan (Apple
+//      lapsed, a card plan was paid, then the same Apple subscription was renewed), unless a shop of the account is already tied to it
+//      (nothing new would be tied; the overlap sweep handles that one). The local rows decide; Stripe is never asked here. A failed read of
+//      the account keeps today's answer (allowed), so no caller gets a new 503 from it.
+//  (b) a card plan paid but not recorded yet (the web webhook has not landed) counts as a card plan. Asked only when every check above
+//      allows, only in the Stripe mode of the purchase's environment, and only for an account with a web row (a Checkout session, a Stripe
+//      customer or a price group). An account with no web row (Apple only) never causes a Stripe call; a failed read of the web rows counts
+//      as none. A Stripe failure for an account with a web row throws (checkTie: 503 at '1', allow at 'alert').
+//
 // Two layers:
 //   mayTakePurchase(uid, otid)    pure-ish decision over injected readers. Throws on a read error.
 //   checkTie(uid, otid, where)    what a tie point calls. Applies ONE_SITE_GUARD: OFF = 'allow' with no read at all; 'alert' = record and
@@ -17,10 +28,11 @@
 // Flows receive it as an optional dep (`tie`); absent = today's behaviour. liveTie() is the live wiring.
 import { sbRest } from '../webApp/webAppServer.js';
 import { isFreeOrUnknown } from './planLive.js';
-import { withoutFree, loadKindFacts, liveKindDeps, readKind, countedApplePurchases, type AccountKind, type KindDeps, type KindEnv } from './kind.js';
+import { withoutFree, loadKindFacts, liveKindDeps, readKind, countedApplePurchases, stripeModeOf, type AccountKind, type EntitlementFact, type KindDeps, type KindEnv, type StripeMode } from './kind.js';
 import { defaultKindEnv } from './plan.js';
 import { guardMode, tableMissing, type AddressRow, type GuardMode } from './sites.js';
 import { reportBlocked, type BlockReason, type BlockedInfo } from './blocked.js';
+import { cardFirstOn, livePaidCardPlan, liveShopTiedTo, liveStripeMode, liveWebSignal } from './cardFirst.js';
 
 export type MayTake =
   | { may: true }
@@ -38,11 +50,29 @@ export interface MayTakeDeps {
   isFree?(uid: string): Promise<boolean>;
   /** The purchase holding a slug. */
   purchaseOfSlug(slug: string): Promise<{ original_transaction_id: string; user_id: string | null } | null>;
+  /** GUARD_CARD_FIRST (b) only: the Stripe mode this deployment's key asks (null: no usable key). Stripe is asked only when it equals the purchase's mode. */
+  stripeMode?(): StripeMode | null;
+  /** GUARD_CARD_FIRST (b) only: does the account have a web row in this Stripe mode (a Checkout session, a Stripe customer, or a price group)? A throw counts as none. */
+  webSignal?(uid: string, mode: StripeMode): Promise<boolean>;
+  /** GUARD_CARD_FIRST (b) only, asked only after webSignal said yes: does Stripe show a live card plan of ours for the account? Throws when it cannot tell. */
+  paidCardPlan?(uid: string, mode: StripeMode): Promise<boolean>;
+  /** GUARD_CARD_FIRST (a) only: is a shop of this account already tied to this purchase? Throws on a read error. */
+  shopTiedTo?(uid: string, otid: string): Promise<boolean>;
 }
 
-export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDeps = liveMayTakeDeps()): Promise<MayTake> {
+export interface MayTakeOptions {
+  /** GUARD_CARD_FIRST=1 (cardFirstOn). Off or absent: today's decision, nothing new is read. */
+  cardFirst?: boolean;
+  /** The guard mode the caller acts on (checkTie passes its own). Part (a) applies only at 'enforce' (ONE_SITE_GUARD=1). */
+  guard?: GuardMode;
+}
+
+/** A card plan Stripe shows but this server has not recorded yet (GUARD_CARD_FIRST (b)): counted like a recorded one by readKind. */
+const UNRECORDED_CARD_PLAN: EntitlementFact = { stripe_subscription_id: 'card-first:unrecorded', status: 'active' };
+
+export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDeps = liveMayTakeDeps(), opts: MayTakeOptions = {}): Promise<MayTake> {
   const purchase = await deps.purchase(otid);
-  if (purchase?.user_id === uid) return { may: true };
+  if (purchase?.user_id === uid) return opts.cardFirst === true && opts.guard === 'enforce' ? linkedOnCardAccount(uid, otid, purchase.environment, deps) : { may: true };
   const environment = purchase?.environment === 'Production' || purchase?.environment === 'Sandbox' ? purchase.environment : null;
   // The SAME environment tryTake uses for this purchase (tx.environment): a Sandbox purchase is judged against Sandbox rows, a Production one against
   // Production rows. Web tables map Production -> live, Sandbox -> test inside loadKindFacts. No dependence on the deployment's Stripe key.
@@ -75,7 +105,45 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   }
   const other = own.find((p) => p.original_transaction_id !== otid);
   if (other) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: other.site_slug, environment };
+  // GUARD_CARD_FIRST (b): every check above allows. A card plan could change that only when none is recorded and the account holds no
+  // Apple address (an address on this purchase: Apple wins). readKind decides with the unrecorded plan added.
+  if (opts.cardFirst === true && !reading.cardPlan && !reading.holdsAppleAddress && (await paidButUnrecorded(uid, env, deps))) {
+    if (readKind({ ...facts, entitlements: [...facts.entitlements, UNRECORDED_CARD_PLAN] }).kind === 'web') return { may: false, reason: 'web-account', kind: 'web', slug: webSlug, environment, planLive: true };
+  }
   return { may: true };
+}
+
+/** GUARD_CARD_FIRST (b): a web row in the purchase's Stripe mode, then Stripe. False (nothing asked) in another mode or with no web row. */
+async function paidButUnrecorded(uid: string, env: KindEnv, deps: MayTakeDeps): Promise<boolean> {
+  if (!deps.stripeMode || !deps.webSignal || !deps.paidCardPlan) return false;
+  const mode = stripeModeOf(env);
+  // A Sandbox purchase on a live key (or the reverse), or no usable key: Stripe cannot answer for this purchase, so it is not asked.
+  if (deps.stripeMode() !== mode) return false;
+  let signal: boolean;
+  try { signal = await deps.webSignal(uid, mode); }
+  catch (e: any) {
+    console.error('[one-site] card-first: web rows unreadable, counted as none (no Stripe call):', e?.status ?? e?.message ?? e);
+    return false;
+  }
+  return signal ? deps.paidCardPlan(uid, mode) : false; // a throw here: checkTie answers unavailable ('1') / allow ('alert')
+}
+
+/** GUARD_CARD_FIRST (a), ONE_SITE_GUARD=1: an already-linked purchase on a web account with a live card plan (local rows only). */
+async function linkedOnCardAccount(uid: string, otid: string, purchaseEnv: string | null, deps: MayTakeDeps): Promise<MayTake> {
+  const environment = purchaseEnv === 'Production' || purchaseEnv === 'Sandbox' ? purchaseEnv : null;
+  if (!environment) return { may: true };
+  let facts: Awaited<ReturnType<typeof loadKindFacts>>;
+  try { facts = await loadKindFacts(uid, environment, withoutFree(deps.kindDeps)); }
+  catch (e: any) {
+    // Today's answer for a linked purchase: no caller (an Apple-only one included) gets a new 503 from this read.
+    console.error('[one-site] card-first: account unreadable, a linked purchase is allowed as before:', e?.status ?? e?.message ?? e);
+    return { may: true };
+  }
+  const reading = readKind(facts);
+  if (reading.kind !== 'web' || !reading.cardPlan) return { may: true };
+  // A shop already tied to it: nothing new is tied here (and "was not used" would be false). The overlap sweep handles that double pay.
+  if (deps.shopTiedTo && (await deps.shopTiedTo(uid, otid))) return { may: true };
+  return { may: false, reason: 'web-account', kind: 'web', slug: facts.webSites.find((s) => !!s.published_at)?.slug ?? null, environment, planLive: true };
 }
 
 export type TieDecision =
@@ -85,7 +153,8 @@ export type TieDecision =
 
 export interface TieDeps {
   mode(): GuardMode;
-  mayTake(uid: string, otid: string): Promise<MayTake>;
+  /** `mode` is the guard mode this check acts on (GUARD_CARD_FIRST (a) applies only at 'enforce'). */
+  mayTake(uid: string, otid: string, mode?: GuardMode): Promise<MayTake>;
   report(info: BlockedInfo): Promise<void>;
 }
 
@@ -95,7 +164,7 @@ export async function checkTie(uid: string, otid: string, where: string, deps: T
   if (mode === 'off') return { action: 'allow' };
   let d: MayTake;
   try {
-    d = await deps.mayTake(uid, otid);
+    d = await deps.mayTake(uid, otid, mode);
   } catch (e: any) {
     console.error(`[one-site] ${where}: could not decide whether the account may take the purchase:`, e?.status ?? e?.message ?? e);
     return mode === 'enforce' ? { action: 'unavailable' } : { action: 'allow' };
@@ -119,10 +188,15 @@ export function liveMayTakeDeps(): MayTakeDeps {
     async purchase(otid) { return (await rest(`ios_purchases?original_transaction_id=eq.${enc(otid)}&select=original_transaction_id,user_id,environment&limit=1`))[0] ?? null; },
     isFree: isFreeOrUnknown, // the same rule as the GET plan check (lib/account/planLive.ts): a missing table or failed read never claims the plan ended
     async purchaseOfSlug(slug) { return (await rest(`ios_purchases?site_slug=eq.${enc(slug)}&select=original_transaction_id,user_id&limit=1`))[0] ?? null; },
+    // GUARD_CARD_FIRST only (never called with the switch off).
+    stripeMode: liveStripeMode,
+    webSignal: (uid, mode) => liveWebSignal(uid, mode),
+    paidCardPlan: (uid, mode) => livePaidCardPlan(uid, mode),
+    shopTiedTo: (uid, otid) => liveShopTiedTo(uid, otid),
   };
 }
 export function liveTieDeps(): TieDeps {
-  return { mode: () => guardMode(), mayTake: (uid, otid) => mayTakePurchase(uid, otid), report: (info) => reportBlocked(info) };
+  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode }), report: (info) => reportBlocked(info) };
 }
 
 /** The dep flows take: (uid, otid, where) -> decision. Live wiring. */

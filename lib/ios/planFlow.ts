@@ -277,7 +277,9 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
     return { status: 200, body: planView(shop, current, now(), user.id) };
   }
   // ONE_SITE_GUARD: asked before the shop link or the account link is written. Not allowed (or undecidable): nothing is tied and the
-  // account's current plan comes back, exactly as for a purchase that is not live. An already-linked purchase is always allowed.
+  // account's current plan comes back, exactly as for a purchase that is not live. An already-linked purchase is allowed, except with
+  // GUARD_CARD_FIRST=1 and ONE_SITE_GUARD=1 on a web account with a live card plan (lib/account/mayTake.ts). A shop already tied to an
+  // already-linked purchase ties nothing new, so it is not asked.
   if (deps.tie && (shop.ios_otid !== otid || !row.user_id)) {
     const t = await deps.tie(user.id, otid, 'shop/plan');
     // Undecidable (a blip): 503, so a new Apple payer is not shown "no plan" for a moment. A real refusal keeps the 200 with the current plan.
