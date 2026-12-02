@@ -1746,3 +1746,21 @@ describe('H22 review round 4: a kept hand-set-up domain paid again after the sit
     expect(w.row().alerts_sent ?? {}).not.toHaveProperty('reconnect-conflict');
   });
 });
+
+describe('H56 review round 4: the reconnect itself drops an ended mark written meanwhile', () => {
+  it('switch on: an ended mark written while the reconnect republishes (an overlapping sweep\'s kept mail) is not carried into manual_live', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    w.hooks.onDomainLinked.mockImplementationOnce(async () => {
+      const t = iso(w.clock());
+      await w.repo.update(KEY, null, { alerts_sent: { ...(w.row().alerts_sent ?? {}), 'kept-ended': t, ended: t } });
+      return 'republished';
+    });
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null });
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('kept-ended');
+    expect(w.row().alerts_sent ?? {}).not.toHaveProperty('ended');
+  });
+});
