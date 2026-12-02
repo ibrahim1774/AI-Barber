@@ -193,6 +193,7 @@ The order inside the call: every site is taken offline first, then the domain is
 - The server reads the Apple state once the shop is closed and the card plan cancelled, before any site goes down. A delete that is refused before that reads nothing new.
 - `outcome` missing on a 200 means an older server. The client must then not claim a cancel it cannot know about.
 - No other answer carries `outcome`, and none of them changed: 401 `unauthorized`, 403 `not-account-mode` (a native `device` caller), 404 `not_found`, 405 `method-not-allowed`, 409 `move-in-progress`, 500 `delete-failed` (with `retryable: true` when it failed at the shop-closing stage, which on this route includes asking Stripe what to cancel and the cancel itself) and 503 `temporarily-unavailable`. Unlike 6a, a failed web delete never carries `cardPlanCanceled` or `cardCancelFailed`, and a publish in progress is 500 `delete-failed` with `retryable: true` here, not 409.
+- Sign-in outage (2b): with `AUTH_OUTAGE_503=1` this route answers 503 `temporarily-unavailable` when the sign-in service could not be asked, for a browser as well as a native caller, and nothing is done to the account. A token that is not valid is still 401 `unauthorized`. With the switch off both are 401, as today. `POST /api/ios/delete-account` does not read this switch: its answers in an outage are the same with the switch on and off.
 
 ## 6c. Get paid (Stripe onboarding) return page
 

@@ -6,11 +6,12 @@ import { resumeAfterFailedDelete } from '../../lib/webApp/reliability.js';
 //   appleSubscriptionActive: a linked Apple purchase may still bill (lib/account/nativeRoutes.ts). It only drives a reminder to cancel at Apple, never a decision.
 //     Read once the shop is closed and the card plan cancelled (so a refused delete reads nothing new) and BEFORE any site goes down: a takedown stamp and the user's
 //     deletion both change what the purchase rows say. A read that fails, or does not answer within 3 seconds, leaves the field out. It never fails the delete.
+// AUTH_OUTAGE_503=1 only (contract 2b): a sign-in outage answers 503 temporarily-unavailable with nothing done, never 401. Switch off: the caller is checked exactly as before.
 import { nativeDeleteGate, nativeSingleRoute } from '../../lib/account/siteMode.js';
 import { appleSubscriptionActive } from '../../lib/account/nativeRoutes.js';
 import { deleteAccount } from '../../lib/ios/deleteAccount.js';
 import { liveWebDeleteDeps } from '../../lib/webApp/deleteAccount.js';
-import { authOutage, callerFrom, webAppCors, webAppEntitlementsOn } from '../../lib/webApp/webAppServer.js';
+import { authOutage, authOutage503On, callerFrom, isAuthUnavailable, webAppCors, webAppEntitlementsOn } from '../../lib/webApp/webAppServer.js';
 
 export const config = { maxDuration: 300 };
 
@@ -49,7 +50,18 @@ export default async function handler(req: any, res: any) {
         return closed;
       };
     }
+    // AUTH_OUTAGE_503=1 only: the caller is checked the way every other web-app route checks it (callerFrom), which tells "the sign-in service could not be asked" from
+    // "this token is not valid". deleteAccount answers 401 for both and is shared with /api/ios/delete-account, which must not change, so the outage is remembered here.
+    // The check is deleteAccount's first step: when it fails, nothing has been done to the account.
+    let outage: unknown = null;
+    if (authOutage503On()) {
+      deps.getUser = async (jwt) => {
+        try { const who = await callerFrom(`Bearer ${jwt}`); return who ? { id: who.id } : null; }
+        catch (e) { if (isAuthUnavailable(e)) outage = e; throw e; }
+      };
+    }
     const r = await deleteAccount(req.headers?.authorization, deps);
+    if (r.status === 401 && outage && authOutage(res, outage)) return;
     if (r.status !== 200 && deletingUser) await resumeAfterFailedDelete(deletingUser);
     if (r.status === 200) return res.status(200).json({ ...r.body, outcome: { cardPlanCanceled: cancelled.length > 0, ...(apple === undefined ? {} : { appleSubscriptionActive: apple }) } });
     return res.status(r.status).json(r.body);
