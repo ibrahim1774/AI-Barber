@@ -1,8 +1,13 @@
 import { Storage } from '@google-cloud/storage';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { liveDeployAuthDeps } from '../lib/deployAuth.js';
 import { randomUUID } from 'node:crypto';
 import { isUuid } from '../lib/ensureUuid.js';
-import { emailLookupRefusal, isCheckoutSessionId, isNotASiteId, isSiteCheckoutApp, NOT_PUBLISHED, recoverSiteV2On, type RecoverUserOf } from '../lib/recoverSiteV2.js';
+import {
+  emailLookupCaller, isCheckoutSessionId, isNotASiteId, isSiteCheckoutApp, NOT_PUBLISHED, recoverSiteV2On, SIGN_IN_UNAVAILABLE,
+  type RecoverSiteRowOwner, type RecoverUserOf,
+} from '../lib/recoverSiteV2.js';
+import type { DeployUser } from '../lib/deployAuth.js';
 
 // /recover endpoint — finds a customer's already-deployed site when
 // the post-payment flow failed to surface it.
@@ -21,7 +26,8 @@ import { emailLookupRefusal, isCheckoutSessionId, isNotASiteId, isSiteCheckoutAp
 //      activeSite + return the deployedUrl — AFTER checking that URL
 //      actually serves a page (see below).
 //
-// This endpoint does NOT touch Supabase. The client takes the
+// This endpoint does NOT write to Supabase (with RECOVER_SITE_V2=1 an email lookup reads the
+// caller's token and at most one `sites` row, see H71 below). The client takes the
 // returned payload, sets it as activeSite, and runs the normal
 // AuthModal signup flow — handleAuthSuccess then upserts the recovered
 // SiteInstance into Supabase under the new user.id automatically.
@@ -45,6 +51,8 @@ import { emailLookupRefusal, isCheckoutSessionId, isNotASiteId, isSiteCheckoutAp
 // A confirmed email is not proof of the mailbox while sign-ups are confirmed at once (H78), so an email
 // lookup's answer never carries the paid session id, the unpublished copy, the site id, the plan or the
 // payment date and amount: a never-published site gets NOT_PUBLISHED, a live one its public instance.
+// That instance carries the copy's existing `sites` row id only when the row is already the caller's
+// (a server-side read, H71 follow-up); otherwise a fresh UUID.
 // See lib/recoverSiteV2.ts. With the switch off the header is never read and nothing below changes.
 
 interface RecoverBody {
@@ -107,10 +115,26 @@ const isSiteCheckout = (s: any): boolean => {
 export interface RecoverSiteDeps {
   /** Token -> user (null for a bad token; throws on an outage). Read only with RECOVER_SITE_V2=1, for an email lookup. */
   userOf: RecoverUserOf;
+  /** sites.id -> its user_id (null: no such row; throws on an outage). Read only with RECOVER_SITE_V2=1, for an email lookup of a live site whose copy names a UUID existingSiteId. */
+  siteRowOwner: RecoverSiteRowOwner;
 }
 
 let liveAuth: ReturnType<typeof liveDeployAuthDeps> | undefined;
-const liveDeps: RecoverSiteDeps = { userOf: (token) => (liveAuth ??= liveDeployAuthDeps()).userOf(token) };
+let liveDb: SupabaseClient | undefined;
+const db = () => (liveDb ??= createClient(
+  (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL)!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  { auth: { persistSession: false, autoRefreshToken: false } },
+));
+const liveDeps: RecoverSiteDeps = {
+  userOf: (token) => (liveAuth ??= liveDeployAuthDeps()).userOf(token),
+  async siteRowOwner(siteRowId) {
+    const { data, error } = await db().from('sites').select('user_id').eq('id', siteRowId).maybeSingle();
+    if (error) throw new Error(`sites row lookup failed: ${error.message}`);
+    const owner = (data as { user_id?: unknown } | null)?.user_id;
+    return typeof owner === 'string' ? owner : null;
+  },
+};
 
 export default async function handler(req: any, res: any) {
   return recoverSite(req, res, liveDeps);
@@ -147,9 +171,11 @@ export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
   // RECOVER_SITE_V2: a lookup by email alone. Only a signed-in account with that confirmed email may make it,
   // and (that being weak proof today, H78) its answer carries nothing a stranger could use: see the returns below.
   const v2Email = v2 && !sessionId;
+  let caller: DeployUser | undefined;
   if (v2Email) {
-    const refusal = await emailLookupRefusal(req.headers?.authorization, email, deps.userOf);
-    if (refusal) return res.status(refusal.status).json(refusal.body);
+    const lookup = await emailLookupCaller(req.headers?.authorization, email, deps.userOf);
+    if (lookup.refusal) return res.status(lookup.refusal.status).json(lookup.refusal.body);
+    caller = lookup.user;
   }
 
   try {
@@ -355,7 +381,21 @@ export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
       // (RecoverPage via App.tsx, the post-sign-up attach, the dashboard self-heal) runs ensureUuid() on it,
       // which keeps a UUID and replaces anything else, so doing the same here changes nothing for them.
       // signedIn: the account that asked may have it added straight away (the /recover page does that).
-      const id = isUuid(pending.existingSiteId) ? (pending.existingSiteId as string) : randomUUID();
+      // H71 follow-up: the copy's existing `sites` row id (existingSiteId) only when that row is already the
+      // caller's, so the owner's attach updates it instead of adding a second row. Anyone else who shows this
+      // email (weak proof, H78), or no such row: a fresh UUID. A failed read: 503, since a fresh id would give
+      // the owner a duplicate row.
+      let id: string = randomUUID();
+      if (isUuid(pending.existingSiteId)) {
+        let owner: string | null;
+        try {
+          owner = await deps.siteRowOwner(pending.existingSiteId as string);
+        } catch (e: any) {
+          console.error('[recover-site] sites row check failed (refusing):', e?.message || e);
+          return res.status(SIGN_IN_UNAVAILABLE.status).json(SIGN_IN_UNAVAILABLE.body);
+        }
+        if (owner && caller && owner === caller.id) id = pending.existingSiteId as string;
+      }
       return res.status(200).json({
         ok: true, deployedUrl, customerEmail, shopName: siteData.shopName || null,
         siteInstance: { ...siteInstance, id }, needsDeploy: false, signedIn: true,

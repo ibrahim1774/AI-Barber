@@ -15,6 +15,9 @@
 //     copy, the site id, the plan, or the payment date and amount. A paid site that was never published gets
 //     NOT_PUBLISHED (the receipt id route or support finish it); a live site gets its public instance (its id a
 //     UUID, never the site id), marked signedIn so the /recover page adds it to the account that asked.
+//     That id is the copy's existing `sites` row id (existingSiteId) only when a server-side read shows the row
+//     already belongs to the caller (user_id = the token's user), so the owner's attach updates that row; for
+//     anyone else, or no such row, a fresh UUID; a failed read is the 503 below (H71 follow-up, 2026-12-02).
 //     STILL OPEN until H78 is fixed: that stranger can add a payer's LIVE site to their own account (the same
 //     sites row anyone can write, H76/H114). Do not count the email gate as owner proof anywhere else.
 //   - recover-site, any lookup: only site checkouts are used (metadata.app 'aibarber', subscription mode,
@@ -98,25 +101,35 @@ export const NOT_PUBLISHED: RecoverRefusal = {
 export type RecoverUserOf = (token: string) => Promise<DeployUser | null>;
 
 /**
- * May this caller look up `email`? Null when the Bearer token's user has a confirmed email equal to it
+ * May this caller look up `email`? The caller when the Bearer token's user has a confirmed email equal to it
  * (trimmed, case-insensitive); otherwise the refusal to send. Never touches Stripe or storage.
  * Not proof of the mailbox while sign-ups are confirmed at once (H78): see the header.
  */
-export async function emailLookupRefusal(authorization: unknown, email: unknown, userOf: RecoverUserOf): Promise<RecoverRefusal | null> {
+export async function emailLookupCaller(
+  authorization: unknown, email: unknown, userOf: RecoverUserOf,
+): Promise<{ user: DeployUser; refusal?: undefined } | { user?: undefined; refusal: RecoverRefusal }> {
   const token = bearerOf(authorization);
-  if (!token) return SIGN_IN_FIRST;
+  if (!token) return { refusal: SIGN_IN_FIRST };
   let user: DeployUser | null;
   try {
     user = await userOf(token);
   } catch (e: any) {
     console.error('[recover-site] sign-in check failed (refusing):', e?.message || e);
-    return SIGN_IN_UNAVAILABLE;
+    return { refusal: SIGN_IN_UNAVAILABLE };
   }
-  if (!user) return SIGN_IN_FIRST;
+  if (!user) return { refusal: SIGN_IN_FIRST };
   const want = normEmail(email);
-  if (!want || user.emailConfirmed !== true || normEmail(user.email) !== want) return WRONG_EMAIL;
+  if (!want || user.emailConfirmed !== true || normEmail(user.email) !== want) return { refusal: WRONG_EMAIL };
   // H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address is refused too,
   // with its own answer (review round 1: WRONG_EMAIL would send it back to the same sign-in, in a loop).
-  if (emailProofMissing(user)) return EMAIL_UNPROVEN;
-  return null;
+  if (emailProofMissing(user)) return { refusal: EMAIL_UNPROVEN };
+  return { user };
 }
+
+/** emailLookupCaller's refusal, or null when the caller may look up `email`. */
+export async function emailLookupRefusal(authorization: unknown, email: unknown, userOf: RecoverUserOf): Promise<RecoverRefusal | null> {
+  return (await emailLookupCaller(authorization, email, userOf)).refusal ?? null;
+}
+
+/** The user_id of the `sites` row with this id, or null when there is none. Throws on an outage. */
+export type RecoverSiteRowOwner = (siteRowId: string) => Promise<string | null>;

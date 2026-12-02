@@ -3,8 +3,20 @@
 // other V2 tests inject a fake userOf; these go through the real one with @supabase/supabase-js mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { getUser } = vi.hoisted(() => ({ getUser: vi.fn() }));
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUser } }) }));
+const { getUser, rowRead, fromCalls } = vi.hoisted(() => ({ getUser: vi.fn(), rowRead: vi.fn(), fromCalls: [] as string[][] }));
+// H71 follow-up: the live sites row read is from('sites').select('user_id').eq('id', <id>).maybeSingle().
+vi.mock('@supabase/supabase-js', () => ({
+  createClient: () => ({
+    auth: { getUser },
+    from: (table: string) => ({
+      select: (cols: string) => ({
+        eq: (col: string, val: string) => ({
+          maybeSingle: () => { fromCalls.push([table, cols, col, val]); return rowRead(); },
+        }),
+      }),
+    }),
+  }),
+}));
 
 const store = new Map<string, string>();
 vi.mock('@google-cloud/storage', () => ({
@@ -69,6 +81,8 @@ beforeEach(() => {
   store.set('pending-sites/fresh-cuts.json', JSON.stringify({ siteId: 'fresh-cuts', savedAt: 1, data: pending }));
   stripeCalls.length = 0;
   getUser.mockReset();
+  rowRead.mockReset();
+  fromCalls.length = 0;
   vi.stubGlobal('fetch', fetchMock);
   process.env.STRIPE_SECRET_KEY = 'sk_test_x';
   process.env.GCS_BUCKET_NAME = 'b';
@@ -118,6 +132,25 @@ describe('api/recover-site live handler, RECOVER_SITE_V2=1: the token is checked
     getUser.mockResolvedValue(authUser('someone@example.com', true));
     expect(await lookUp('other-jwt')).toMatchObject({ statusCode: 403, body: { code: 'email-mismatch' } });
     expect(stripeCalls).toEqual([]);
+  });
+
+  it('H71 follow-up: the copy\'s sites row id only for the account whose row it is (live read of sites.user_id)', async () => {
+    const ROW = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b';
+    store.set('pending-sites/fresh-cuts.json', JSON.stringify({ siteId: 'fresh-cuts', savedAt: 1, data: { ...pending, existingSiteId: ROW } }));
+    getUser.mockResolvedValue(authUser(EMAIL, true)); // user-jo
+    rowRead.mockResolvedValue({ data: { user_id: 'user-jo' }, error: null });
+    const own = await lookUp('good-jwt');
+    expect(own.statusCode).toBe(200);
+    expect(own.body.siteInstance.id).toBe(ROW);
+    expect(fromCalls).toEqual([['sites', 'user_id', 'id', ROW]]);
+    rowRead.mockResolvedValue({ data: { user_id: 'someone-else' }, error: null });
+    const other = await lookUp('good-jwt');
+    expect(other.statusCode).toBe(200);
+    expect(other.body.siteInstance.id).not.toBe(ROW);
+    rowRead.mockResolvedValue({ data: null, error: null });
+    expect((await lookUp('good-jwt')).body.siteInstance.id).not.toBe(ROW);
+    rowRead.mockResolvedValue({ data: null, error: { message: 'timeout' } });
+    expect(await lookUp('good-jwt')).toMatchObject({ statusCode: 503, body: { ok: false, code: 'temporarily-unavailable' } });
   });
 
   it('no token: 401 without asking Supabase', async () => {

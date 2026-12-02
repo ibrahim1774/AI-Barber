@@ -96,13 +96,21 @@ const tokens: Record<string, User | Error> = {
   'tok-other': { id: 'user-x', email: 'x@example.com', emailConfirmed: true },
   'tok-noemail': { id: 'user-phone', email: null, emailConfirmed: true },
   'tok-down': new Error('auth down'),
+  // H71 follow-up: a second account that also shows the payer's email confirmed (H78: a password sign-up is confirmed at once).
+  'tok-jo-second': { id: 'user-jo4', email: EMAIL, emailConfirmed: true },
 };
 const userOf = vi.fn(async (t: string): Promise<User> => {
   const v = tokens[t];
   if (v instanceof Error) throw v;
   return v ?? null;
 });
-const deps: RecoverSiteDeps = { userOf };
+// H71 follow-up: sites.id -> sites.user_id, the server-side read behind an email lookup's instance id.
+let siteRows: Record<string, string> = {};
+const siteRowOwner = vi.fn(async (id: string): Promise<string | null> => {
+  if (siteRows[id] === 'DOWN') throw new Error('db down');
+  return siteRows[id] ?? null;
+});
+const deps: RecoverSiteDeps = { userOf, siteRowOwner };
 
 const recover = async (body: any, headers: Record<string, string> = {}) => { const r = res(); await recoverSite({ method: 'POST', body, headers }, r, deps); return r; };
 const recoverLive = async (body: any, headers: Record<string, string> = {}) => { const r = res(); await recoverHandler({ method: 'POST', body, headers }, r); return r; };
@@ -138,6 +146,8 @@ beforeEach(() => {
   live = new Set();
   fetchMock.mockClear();
   userOf.mockClear();
+  siteRows = {};
+  siteRowOwner.mockClear();
   vi.stubGlobal('fetch', fetchMock);
   process.env.STRIPE_SECRET_KEY = 'sk_test_x';
   process.env.GCS_BUCKET_NAME = 'b';
@@ -264,10 +274,78 @@ describe('api/recover-site with RECOVER_SITE_V2=1: email lookups', () => {
     expect(Object.keys(on.body).filter((k) => CHECKOUT_FIELDS.includes(k))).toEqual([]);
     expect(JSON.stringify(on.body)).not.toContain('"fresh-cuts"');
     expect(userOf).toHaveBeenCalledTimes(1);
+    expect(siteRowOwner).not.toHaveBeenCalled(); // no existingSiteId: nothing to read
     // A pending copy that names the owner's own site row (existingSiteId, a UUID) keeps that id.
+    // H71 follow-up (changed): only because the server reads that row and it is tok-jo's (user_id user-jo).
+    siteRows = { [U]: 'user-jo' };
     putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app', existingSiteId: U }));
     process.env.RECOVER_SITE_V2 = '1';
     expect((await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' })).body.siteInstance.id).toBe(U);
+    expect(siteRowOwner.mock.calls).toEqual([[U]]);
+  });
+
+  describe('H71 follow-up: the existing sites row id goes only to the account that owns that row', () => {
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    beforeEach(() => {
+      list = [legacy()];
+      live = new Set(['https://fresh-cuts.vercel.app']);
+      putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app', existingSiteId: U }));
+    });
+
+    it('the row\'s owner gets its id back (the upsert updates that row, no second row)', async () => {
+      siteRows = { [U]: 'user-jo' };
+      const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+      expect(r.statusCode).toBe(200);
+      expect(r.body.siteInstance.id).toBe(U);
+      expect(siteRowOwner.mock.calls).toEqual([[U]]);
+    });
+
+    it('another account showing the same confirmed email gets a fresh id, never the row id', async () => {
+      siteRows = { [U]: 'user-jo' };
+      const a = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-second' });
+      const b = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo-second' });
+      expect(a.statusCode).toBe(200);
+      expect(a.body.siteInstance.id).toMatch(UUID_RE);
+      expect(a.body.siteInstance.id).not.toBe(U);
+      expect(b.body.siteInstance.id).not.toBe(a.body.siteInstance.id);
+      expect(JSON.stringify(a.body)).not.toContain(U);
+    });
+
+    it('no such row (deleted, or never written): a fresh id', async () => {
+      const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+      expect(r.statusCode).toBe(200);
+      expect(r.body.siteInstance.id).toMatch(UUID_RE);
+      expect(r.body.siteInstance.id).not.toBe(U);
+      expect(siteRowOwner.mock.calls).toEqual([[U]]);
+    });
+
+    it('the row read fails: the fixed 503, no id at all (a fresh id would give the owner a second row)', async () => {
+      siteRows = { [U]: 'DOWN' };
+      const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+      expect(r).toEqual(expect.objectContaining({ statusCode: 503, body: REFUSAL_DOWN }));
+      expect(JSON.stringify(r.body)).not.toContain(U);
+    });
+
+    it('an existingSiteId that is not a UUID is never read (a fresh id, as before)', async () => {
+      putBackup('fresh-cuts', pendingCopy('fresh-cuts', { deployedUrl: 'https://fresh-cuts.vercel.app', existingSiteId: 'fresh-cuts' }));
+      const r = await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' });
+      expect(r.body.siteInstance.id).toMatch(UUID_RE);
+      expect(siteRowOwner).not.toHaveBeenCalled();
+    });
+
+    it('never read with the switch off, on a session id lookup, or for a site that is not live', async () => {
+      siteRows = { [U]: 'user-x' };
+      delete process.env.RECOVER_SITE_V2;
+      const off = await recover({ email: EMAIL });
+      expect(off.body.siteInstance.id).toBe(U); // as at b2692669
+      process.env.RECOVER_SITE_V2 = '1';
+      byId = { cs_test_legacy1: legacy() };
+      const bySession = await recover({ sessionId: 'cs_test_legacy1' });
+      expect(bySession.body.siteInstance.id).toBe(U); // the receipt id is the proof (unchanged)
+      live = new Set();
+      expect((await recover({ email: EMAIL }, { authorization: 'Bearer tok-jo' })).statusCode).toBe(409);
+      expect(siteRowOwner).not.toHaveBeenCalled();
+    });
   });
 
   it('the signed-in account, paid but never built: the fixed not-published answer, not the replay', async () => {
