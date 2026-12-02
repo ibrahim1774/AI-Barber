@@ -1,4 +1,6 @@
 import { Storage } from '@google-cloud/storage';
+import { liveDeployAuthDeps } from '../lib/deployAuth.js';
+import { emailLookupRefusal, isCheckoutSessionId, isNotASiteId, isSiteCheckoutApp, recoverSiteV2On, type RecoverUserOf } from '../lib/recoverSiteV2.js';
 
 // /recover endpoint — finds a customer's already-deployed site when
 // the post-payment flow failed to surface it.
@@ -34,6 +36,11 @@ import { Storage } from '@google-cloud/storage';
 // built, say so and return the pending payload + session id. /recover
 // replays them through the normal post-Stripe deploy path, which is
 // the one code path that can actually build the site.
+//
+// H71 (2026-12-01 review), RECOVER_SITE_V2=1 (off when unset): an email lookup needs the signed-in account
+// whose confirmed email is that email (Authorization: Bearer), refused before any Stripe or storage call;
+// and only paid site checkouts are used (metadata.app 'aibarber', subscription mode, naming a real site).
+// See lib/recoverSiteV2.ts. With the switch off the header is never read and nothing below changes.
 
 interface RecoverBody {
   email?: string;
@@ -77,7 +84,34 @@ async function fetchPage(url: string): Promise<string | null> {
 // else does — it is the marker for "this URL is a site WE built".
 const OURS_MARKER = 'name="published-at"';
 
+// The siteId a session names, derived as the lookup below derives it (client_reference_id first).
+const sessionSiteId = (s: any): string =>
+  slugify(
+    (typeof s?.client_reference_id === 'string' && s.client_reference_id) ||
+    (s?.metadata && typeof s.metadata.siteId === 'string' && s.metadata.siteId) ||
+    '',
+  );
+
+/** RECOVER_SITE_V2: a legacy site checkout (subscription, tagged 'aibarber') that names a real site. */
+const isSiteCheckout = (s: any): boolean => {
+  if (!isSiteCheckoutApp(s) || s?.mode !== 'subscription') return false;
+  const id = sessionSiteId(s);
+  return !!id && !isNotASiteId(id);
+};
+
+export interface RecoverSiteDeps {
+  /** Token -> user (null for a bad token; throws on an outage). Read only with RECOVER_SITE_V2=1, for an email lookup. */
+  userOf: RecoverUserOf;
+}
+
+let liveAuth: ReturnType<typeof liveDeployAuthDeps> | undefined;
+const liveDeps: RecoverSiteDeps = { userOf: (token) => (liveAuth ??= liveDeployAuthDeps()).userOf(token) };
+
 export default async function handler(req: any, res: any) {
+  return recoverSite(req, res, liveDeps);
+}
+
+export async function recoverSite(req: any, res: any, deps: RecoverSiteDeps) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'OPTIONS,POST');
@@ -104,10 +138,20 @@ export default async function handler(req: any, res: any) {
     return res.status(400).json({ ok: false, error: 'Provide either email or sessionId' });
   }
 
+  const v2 = recoverSiteV2On();
+  if (v2 && !sessionId) {
+    // An email alone proves nothing: only its signed-in, confirmed owner may look it up.
+    const refusal = await emailLookupRefusal(req.headers?.authorization, email, deps.userOf);
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+  }
+
   try {
     // 1. Resolve the Stripe session.
     let session: any = null;
     if (sessionId) {
+      if (v2 && !isCheckoutSessionId(sessionId)) {
+        return res.status(404).json({ ok: false, error: 'Stripe session not found' });
+      }
       const resp = await fetch(
         `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
         { headers: { Authorization: `Bearer ${stripeSecretKey}` } },
@@ -116,6 +160,10 @@ export default async function handler(req: any, res: any) {
         return res.status(404).json({ ok: false, error: 'Stripe session not found' });
       }
       session = await resp.json();
+      // Another product's checkout (the web app names the account id), a funnel or a one-off payment: not a site to recover.
+      if (v2 && !isSiteCheckout(session)) {
+        return res.status(404).json({ ok: false, error: 'Stripe session not found' });
+      }
     } else if (email) {
       // Search the most recent paid sessions for this email. The
       // Search API supports `customer_email` queries. We sort by
@@ -161,7 +209,7 @@ export default async function handler(req: any, res: any) {
         }
       }
       const paid = sessions
-        .filter(s => s.payment_status === 'paid')
+        .filter(s => s.payment_status === 'paid' && (!v2 || isSiteCheckout(s)))
         .sort((a, b) => (b.created || 0) - (a.created || 0));
       if (paid.length === 0) {
         return res.status(404).json({ ok: false, error: 'No paid Stripe sessions found for that email' });

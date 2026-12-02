@@ -1122,7 +1122,8 @@ const App: React.FC = () => {
       try {
         const resp = await fetch('/api/recover-site', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          // The session proves the email (RECOVER_SITE_V2 refuses an email lookup without it).
+          headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
           body: JSON.stringify({ email: authedUser.email }),
         });
         if (resp.ok) {

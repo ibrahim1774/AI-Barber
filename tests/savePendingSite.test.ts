@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const store = new Map<string, string>();
 const deleted: string[] = [];
@@ -183,5 +183,41 @@ describe('api/save-pending-site: the shop logo', () => {
     // A failed check lets the save through.
     const bad = { ...d(0), longNameClash: async () => { throw new Error('gcs'); } };
     expect((await call({ method: 'POST', body }, bad)).statusCode).toBe(200);
+  });
+});
+
+describe('api/save-pending-site: ids that are not a site (H71, RECOVER_SITE_V2)', () => {
+  const U = '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b';
+  const notSites = [U, U.toUpperCase(), 'custom-design-request', 'pre-publish', 'primebarber-landing', 'Custom Design Request', 'pending-sites', 'ios_drafts', 'admin-republish-runs'];
+  afterEach(() => { delete process.env.RECOVER_SITE_V2; });
+
+  it('switch on: an account-id (UUID), funnel or bucket-folder id is refused 400 for POST and DELETE, before any lookup; nothing stored or deleted', async () => {
+    process.env.RECOVER_SITE_V2 = '1';
+    for (const siteId of notSites) {
+      const d = deps();
+      const post = await call({ method: 'POST', body: { siteId, data: { siteId, siteData: { shopName: 'X' }, imageUrlMap: {} } } }, d);
+      expect(post).toMatchObject({ statusCode: 400, body: { ok: false, error: 'Invalid siteId' } });
+      const del = await call({ method: 'DELETE', body: { siteId } }, d);
+      expect(del).toMatchObject({ statusCode: 400, body: { ok: false, error: 'Invalid siteId' } });
+      expect(d.isAppSlug).not.toHaveBeenCalled();
+      expect(d.isPublished).not.toHaveBeenCalled();
+    }
+    expect(store.size).toBe(0);
+    expect(deleted).toEqual([]);
+  });
+
+  it('switch on: an ordinary shop slug (even one that contains a funnel word) saves as before', async () => {
+    process.env.RECOVER_SITE_V2 = '1';
+    for (const siteId of ['fresh-cuts', 'pre-publish-cuts', 'jos-cuts-ab12']) {
+      expect(await call({ method: 'POST', body: { siteId, data: { siteId, siteData: {} } } })).toMatchObject({ statusCode: 200, body: { ok: true } });
+    }
+    expect([...store.keys()].sort()).toEqual(['pending-sites/fresh-cuts.json', 'pending-sites/jos-cuts-ab12.json', 'pending-sites/pre-publish-cuts.json']);
+  });
+
+  it('switch off: the same ids save as at b2692669', async () => {
+    for (const siteId of [U, 'custom-design-request', 'pre-publish']) {
+      expect(await call({ method: 'POST', body: { siteId, data: { siteId, siteData: {} } } })).toMatchObject({ statusCode: 200, body: { ok: true } });
+    }
+    expect(store.has(`pending-sites/${U}.json`)).toBe(true);
   });
 });

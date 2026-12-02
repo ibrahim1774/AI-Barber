@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Loader2, ArrowRight, Check, AlertCircle, Sparkles } from 'lucide-react';
 import { SiteInstance } from '../types';
+import { authHeaders } from '../services/checkoutClient';
 
 interface RecoverPageProps {
   // Called with the recovered SiteInstance + the customer's email.
@@ -46,9 +47,11 @@ export const RecoverPage: React.FC<RecoverPageProps> = ({ onRecovered }) => {
 
     setBusy(true);
     try {
+      // Signed in? Send the session: with RECOVER_SITE_V2 on, the server answers an email lookup only for
+      // the signed-in account whose confirmed email it is (it shows its own sign-in message otherwise).
       const resp = await fetch('/api/recover-site', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         body: JSON.stringify(payload),
       });
       const data = await resp.json();
