@@ -25,8 +25,11 @@
 //
 // SANDBOX_TAKEOVER=1 (lib/account/sandboxTakeover.ts; off = exactly the above, nothing new is read): the two 'other-apple-id' answers allow a
 // SANDBOX purchase when every other bound purchase of the account (the kind facts' Apple rows, removed ones included) is a Sandbox purchase that
-// is no longer live (the App Store demo account, reviewed with a new Sandbox Apple ID). A Production purchase, or any Production or unknown row,
-// keeps today's answer. Web and mixed refusals never change. No read is added (the facts are already loaded). Not at Move (ios/transfer) or Restore (ios/site): see takeoverAt.
+// is no longer live (the App Store demo account, reviewed with a new Sandbox Apple ID). A Production purchase, or any other Production or unknown
+// purchase of the account (with a site or not), keeps today's answer. So does a shop of the account tied to a purchase that is not Sandbox (linked
+// to the account or not), a purchase that already holds a slug of its own (only a true first bind takes over), and a full page of the account's
+// purchases (APPLE_PURCHASES_PAGE: maybe more). Web and mixed refusals never change. The two added reads (shopPurchases, then purchaseSlug) happen
+// only when every other check allows a takeover; off, nothing new is read. Not at Move (ios/transfer) or Restore (ios/site): see takeoverAt.
 //
 // Two layers:
 //   mayTakePurchase(uid, otid)    pure-ish decision over injected readers. Throws on a read error.
@@ -59,6 +62,16 @@ export interface MayTakeDeps {
   isFree?(uid: string): Promise<boolean>;
   /** The purchase holding a slug. */
   purchaseOfSlug(slug: string): Promise<{ original_transaction_id: string; user_id: string | null } | null>;
+  /**
+   * SANDBOX_TAKEOVER only, asked only when every other check allows a takeover: the purchase's own slug (null = no row). Absent, no row, a
+   * slug, or a failed read: no takeover.
+   */
+  purchaseSlug?(otid: string): Promise<{ site_slug: string | null } | null>;
+  /**
+   * SANDBOX_TAKEOVER only, asked only when every other check allows a takeover: the purchases the account's shops are tied to (ab_shops.ios_otid),
+   * each with its environment (null = no row or unknown). Absent or a failed read: no takeover.
+   */
+  shopPurchases?(uid: string): Promise<{ original_transaction_id: string; environment: string | null }[]>;
   /** GUARD_CARD_FIRST (b) only: the Stripe mode this deployment's key asks (null: no usable key). Stripe is asked only when it equals the purchase's mode. */
   stripeMode?(): StripeMode | null;
   /** GUARD_CARD_FIRST (b) only: does the account have a web row in this Stripe mode (a Checkout session, a Stripe customer, or a price group)? A throw counts as none. */
@@ -77,6 +90,9 @@ export interface MayTakeOptions {
   /** SANDBOX_TAKEOVER=1 (sandboxTakeoverOn). Off or absent: today's decision. */
   sandboxTakeover?: boolean;
 }
+
+/** The page size of the kind facts' Apple purchases (lib/account/kind.ts liveKindDeps applePurchases, limit=50): a full page may hide a row, so it never takes over. */
+export const APPLE_PURCHASES_PAGE = 50;
 
 /** A card plan Stripe shows but this server has not recorded yet (GUARD_CARD_FIRST (b)): counted like a recorded one by readKind. */
 const UNRECORDED_CARD_PLAN: EntitlementFact = { stripe_subscription_id: 'card-first:unrecorded', status: 'active' };
@@ -105,19 +121,33 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   if (reading.kind === 'mixed') return { may: false, reason: 'mixed', kind: 'mixed', slug: webSlug ?? appleSlug, environment, planLive: await planLive() };
   // An unpublished web row (a first publish in flight or failed) is not a web account yet.
   if (reading.kind === 'web' || (row?.holder === 'web' && row.published_once)) return { may: false, reason: 'web-account', kind: reading.kind, slug: webSlug, environment, planLive: await planLive() };
-  // SANDBOX_TAKEOVER: asked only where 'other-apple-id' would be answered. The account's Apple rows, all environments (the filter is the rule's own).
-  const takesOver = (): boolean => opts.sandboxTakeover === true && sandboxTakeoverOf(otid, environment, facts.applePurchases, facts.now) !== null;
+  // SANDBOX_TAKEOVER: asked only where 'other-apple-id' would be answered. The account's Apple rows, all environments (the filter is the rule's own),
+  // never a full page (maybe more). A shop of the account tied to a purchase that is not Sandbox (one not linked to the account included) is never
+  // moved off it. Only a purchase with no slug of its own takes over. Read last, and only then; a failed read means no takeover.
+  let takeover: Promise<boolean> | null = null;
+  const takesOver = (): Promise<boolean> => (takeover ??= (async () => {
+    if (opts.sandboxTakeover !== true || facts.applePurchases.length >= APPLE_PURCHASES_PAGE) return false;
+    if (sandboxTakeoverOf(otid, environment, facts.applePurchases, facts.now) === null || !deps.purchaseSlug || !deps.shopPurchases) return false;
+    try {
+      if ((await deps.shopPurchases(uid)).some((p) => p.original_transaction_id !== otid && p.environment !== 'Sandbox')) return false;
+      const own = await deps.purchaseSlug(otid);
+      return own !== null && own.site_slug === null;
+    } catch (e: any) {
+      console.error('[one-site] sandbox takeover: the purchase could not be read, refused as before:', e?.status ?? e?.message ?? e);
+      return false;
+    }
+  })());
   // The Apple address sits on another purchase.
   if (row?.holder === 'apple') {
     // The purchase holding the slug counts only when it is THIS account's: a stale row (a failed Move hand-over) never refuses the old account.
     let holder: string | null = own.find((p) => p.site_slug === row.slug)?.original_transaction_id ?? null;
     if (!holder) { const p = await deps.purchaseOfSlug(row.slug); if (p && p.user_id === uid) holder = p.original_transaction_id; }
-    if (holder && holder !== otid && !takesOver()) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: row.slug, environment };
+    if (holder && holder !== otid && !(await takesOver())) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: row.slug, environment };
     if (holder) return { may: true };
     // A stale row: fall through to what the account's own purchases say.
   }
   const other = own.find((p) => p.original_transaction_id !== otid);
-  if (other && !takesOver()) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: other.site_slug, environment };
+  if (other && !(await takesOver())) return { may: false, reason: 'other-apple-id', kind: reading.kind, slug: other.site_slug, environment };
   // GUARD_CARD_FIRST (b): every check above allows. A card plan could change that only when none is recorded and the account holds no
   // Apple address (an address on this purchase: Apple wins). readKind decides with the unrecorded plan added.
   if (opts.cardFirst === true && !reading.cardPlan && !reading.holdsAppleAddress && (await paidButUnrecorded(uid, env, deps))) {
@@ -265,6 +295,14 @@ export function liveMayTakeDeps(): MayTakeDeps {
     async purchase(otid) { return (await rest(`ios_purchases?original_transaction_id=eq.${enc(otid)}&select=original_transaction_id,user_id,environment&limit=1`))[0] ?? null; },
     isFree: isFreeOrUnknown, // the same rule as the GET plan check (lib/account/planLive.ts): a missing table or failed read never claims the plan ended
     async purchaseOfSlug(slug) { return (await rest(`ios_purchases?site_slug=eq.${enc(slug)}&select=original_transaction_id,user_id&limit=1`))[0] ?? null; },
+    // SANDBOX_TAKEOVER only (never called with the switch off).
+    async shopPurchases(uid) {
+      const ids = [...new Set((await rest(`ab_shops?owner_id=eq.${enc(uid)}&ios_otid=not.is.null&select=ios_otid&limit=10`)).map((s) => s.ios_otid as string))];
+      if (!ids.length) return [];
+      const ps = await rest(`ios_purchases?original_transaction_id=in.(${ids.map(enc).join(',')})&select=original_transaction_id,environment`);
+      return ids.map((id) => ({ original_transaction_id: id, environment: (ps.find((p) => p.original_transaction_id === id)?.environment as string | undefined) ?? null }));
+    },
+    async purchaseSlug(otid) { const r = (await rest(`ios_purchases?original_transaction_id=eq.${enc(otid)}&select=site_slug&limit=1`))[0]; return r && r.site_slug !== undefined ? { site_slug: r.site_slug } : null; },
     // GUARD_CARD_FIRST only (never called with the switch off).
     stripeMode: liveStripeMode,
     webSignal: (uid, mode) => liveWebSignal(uid, mode),

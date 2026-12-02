@@ -2,8 +2,12 @@
 // account's one site, and every later reviewer (another device, another review round, another Sandbox Apple ID) paid and got "already runs a
 // live website" / "different Apple ID". With the switch on, a NEW Sandbox purchase may take over such an account exactly as a first purchase
 // would, but only when EVERY other bound purchase of the account (removed ones included) is a Sandbox purchase that is no longer live.
-//   - A Production purchase never takes over, and a Production row (bound, live or not) is never displaced: any such row means no takeover.
-//   - A row whose environment is missing or unknown means no takeover.
+//   - A Production purchase never takes over, and a Production row is never displaced: ANY other Production purchase of the account (with a site
+//     or not, live or not; for example a paying one the shop is tied to before it has a site) means no takeover.
+//   - Any other purchase of the account whose environment is missing or unknown means no takeover.
+//   - Only a purchase with no slug of its own takes over (a true first bind; the callers check it): a bound one would keep its own slug while the
+//     account's address row stayed on the old purchase's slug.
+//   - A Sandbox purchase of the account with no site does not stop it (a first purchase is not stopped by one either).
 //   - "No longer live": revoked, or expired at least GRACE_MS ago (lib/ios/lapse.ts isLapsed), from the stored expiry. taken_down_at alone does
 //     NOT count: the owner's "take my website offline" stamps it on a subscription that is still paying (that purchase could publish again), and a
 //     sweep takedown already means expired or revoked.
@@ -32,10 +36,13 @@ export function endedSandbox(row: TakeoverRow, now: number): boolean {
 
 /**
  * The account's other bound purchases (a slug, not `otid`) when the purchase `otid` of environment `env` may take the account over: `env` is
- * 'Sandbox', there is at least one, and every one of them is an ended Sandbox purchase. null otherwise. `rows`: the account's purchases.
+ * 'Sandbox', every other purchase of the account (with a slug or not) is a Sandbox one, there is at least one other bound purchase, and every
+ * bound one has ended. null otherwise. `rows`: ALL the account's purchases (a caller that read a full page passes none: maybe more).
  */
 export function sandboxTakeoverOf<T extends TakeoverRow>(otid: string, env: string | null | undefined, rows: T[], now: number): T[] | null {
   if (env !== 'Sandbox') return null;
-  const others = rows.filter((r) => !!r.site_slug && r.original_transaction_id !== otid);
-  return others.length > 0 && others.every((r) => endedSandbox(r, now)) ? others : null;
+  const others = rows.filter((r) => r.original_transaction_id !== otid);
+  if (others.some((r) => r.environment !== 'Sandbox')) return null;
+  const bound = others.filter((r) => !!r.site_slug);
+  return bound.length > 0 && bound.every((r) => endedSandbox(r, now)) ? bound : null;
 }

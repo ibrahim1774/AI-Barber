@@ -33,7 +33,7 @@ import { sandboxTakeoverOf, sandboxTakeoverOn } from '../account/sandboxTakeover
 import { alertOwner } from '../webApp/emails.js';
 import { webPublishInProgress } from '../account/webInflight.js';
 import { supabaseDomains } from './domainsRepo.js';
-import { BOUND_OF_USER_LIMIT, supabasePurchases, type PurchaseRow, type PurchasesRepo } from './purchases.js';
+import { ALL_OF_USER_LIMIT, supabasePurchases, type PurchaseRow, type PurchasesRepo } from './purchases.js';
 import { createClient } from '@supabase/supabase-js';
 import { chooseSlug, makeIsTaken, urlServes, vercelProjectExists } from './slug.js';
 import { buildImageUrlMap, toPendingSiteData } from './pendingData.js';
@@ -361,14 +361,15 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   // transactionId the app sent (renewals have new transactionIds).
   const otid = tx.originalTransactionId;
   // SANDBOX_TAKEOVER (H84, lib/account/sandboxTakeover.ts): the account's other bound purchases when this SANDBOX purchase may take the account
-  // over (every one of them a Sandbox purchase that has ended), else null. Read at most once, and only where a different-Apple-ID refusal is about
-  // to be answered. Switch off, a Production purchase, no reader, a full page or a failed read: null, so the refusal stands as today.
+  // over (every other purchase of the account a Sandbox one, every bound one ended), else null. Read at most once (ALL the account's purchases,
+  // with a slug or not), and only where a different-Apple-ID refusal is about to be answered. Switch off, a Production purchase, no reader, a full
+  // page or a failed read: null, so the refusal stands as today. Only a purchase with no slug of its own gets here (a true first bind).
   let takeoverRead: Promise<PurchaseRow[] | null> | null = null;
   const takeoverOf = (uid: string): Promise<PurchaseRow[] | null> => (takeoverRead ??= (async () => {
-    if (!(deps.sandboxTakeover ?? sandboxTakeoverOn()) || tx.environment !== 'Sandbox' || !deps.repo.boundOfUser) return null;
+    if (!(deps.sandboxTakeover ?? sandboxTakeoverOn()) || tx.environment !== 'Sandbox' || !deps.repo.allOfUser) return null;
     try {
-      const rows = await deps.repo.boundOfUser(uid);
-      return rows.length >= BOUND_OF_USER_LIMIT ? null : sandboxTakeoverOf(otid, tx.environment, rows, deps.now());
+      const rows = await deps.repo.allOfUser(uid);
+      return rows.length >= ALL_OF_USER_LIMIT ? null : sandboxTakeoverOf(otid, tx.environment, rows, deps.now());
     } catch (e: any) {
       console.error(`[ios/publish] ${otid}: sandbox takeover: the account's purchases could not be read, refused as before:`, e?.message || e);
       return null;
@@ -438,7 +439,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       // One site per account: an account that already holds a different live site cannot take a second.
       if (deps.repo.liveSitesOfUser) {
         const mine = (await deps.repo.liveSitesOfUser(caller)).find((r) => r.original_transaction_id !== otid && r.site_slug);
-        if (mine && (await takeoverOf(caller))) {
+        // Only a purchase with no slug yet takes over: a bound one keeps its own slug, so the account's address row would stay on the old one.
+        if (mine && !row.site_slug && (await takeoverOf(caller))) {
           console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: every other purchase of the account with a site is an ended Sandbox one; this Sandbox purchase takes over`);
         } else if (mine) {
           console.warn(`[ios/publish] ${otid}: account already owns a different site; refused`);

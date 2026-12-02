@@ -8,11 +8,11 @@ import { runIosPublish, runIosSiteLookup, resetDifferentAppleIdAlerts, DIFFERENT
 import { accountPlan, type PlanDeps as AccountPlanDeps } from '../../lib/account/plan.js';
 import type { MaintenanceDeps } from '../../lib/account/maintenance.js';
 import { supabasePurchases } from '../../lib/ios/purchases.js';
-import { checkTie, mayTakePurchase, takeoverAt, type MayTakeDeps, type TieCheck } from '../../lib/account/mayTake.js';
+import { APPLE_PURCHASES_PAGE, checkTie, liveMayTakeDeps, mayTakePurchase, takeoverAt, type MayTakeDeps, type TieCheck } from '../../lib/account/mayTake.js';
 import { refreshPlan, type PlanDeps } from '../../lib/ios/planFlow.js';
 import { setupShop } from '../../lib/bookings/ownerFlow.js';
 import { world as bookingsWorld } from '../bookings/fakeRepo.js';
-import { BOUND_OF_USER_LIMIT, type PurchaseRow } from '../../lib/ios/purchases.js';
+import { ALL_OF_USER_LIMIT, type PurchaseRow } from '../../lib/ios/purchases.js';
 import { endedSandbox, sandboxTakeoverOf, sandboxTakeoverOn } from '../../lib/account/sandboxTakeover.js';
 import { liveSitesDeps, tryReleaseForTakeover, type AddressRow, type GuardMode, type SitesDeps } from '../../lib/account/sites.js';
 import type { VerifiedTx } from '../../lib/ios/appleVerify.js';
@@ -64,6 +64,8 @@ function world(rows: any[], o: { mode: GuardMode; sites?: SitesDeps; takeover?: 
     address: async (uid, env) => (o.sites && o.mode !== 'off' ? o.sites.get(uid, env) : null),
     purchase: async (otid) => (db.row(otid) as any) ?? null,
     purchaseOfSlug: async (slug) => { const p = [...db.rows.values()].find((r) => r.site_slug === slug); return p ? { original_transaction_id: p.original_transaction_id, user_id: p.user_id } : null; },
+    purchaseSlug: async (otid) => { const r = db.row(otid); return r ? { site_slug: (r.site_slug as string | null) ?? null } : null; },
+    shopPurchases: async () => [],
   };
   const report = vi.fn(async () => {});
   const tie = (uid: string, otid: string, where: string) => checkTie(uid, otid, where, { mode: () => o.mode, mayTake: (u, t, m) => mayTakePurchase(u, t, mayDeps, { guard: m, sandboxTakeover: (o.takeover ?? sandboxTakeoverOn()) && takeoverAt(where) }), report });
@@ -133,6 +135,8 @@ describe('mayTakePurchase with SANDBOX_TAKEOVER', () => {
       address: async () => row,
       purchase: async (otid) => (otid === NEW ? { original_transaction_id: NEW, user_id: null, environment: incomingEnv } : (purchases.find((p) => p.original_transaction_id === otid) as any) ?? null),
       purchaseOfSlug: async (slug) => { const p = purchases.find((x) => x.site_slug === slug); return p ? { original_transaction_id: p.original_transaction_id!, user_id: p.user_id ?? null } : null; },
+      purchaseSlug: async (otid) => (otid === NEW ? { site_slug: null } : { site_slug: purchases.find((p) => p.original_transaction_id === otid)?.site_slug ?? null }),
+      shopPurchases: async () => [],
     };
   }
   const old = fact({ original_transaction_id: OLD });
@@ -249,7 +253,7 @@ describe('iOS publish: the demo account with a second Sandbox Apple ID', () => {
       expect(link(prod.db.row(NEW)).site_slug).toBeNull();
       resetDifferentAppleIdAlerts();
       const down = world([oldSandbox()], { mode, sites: sitesFor(mode).deps, takeover: true });
-      down.deps.repo.boundOfUser = async () => { throw new Error('ios_purchases boundOfUser failed: boom'); };
+      down.deps.repo.allOfUser = async () => { throw new Error('ios_purchases allOfUser failed: boom'); };
       expect((await down.run()).status).toBe(409);
       expect(link(down.db.row(NEW)).site_slug).toBeNull();
     }
@@ -259,9 +263,9 @@ describe('iOS publish: the demo account with a second Sandbox Apple ID', () => {
       const f = fakeSites([sandboxRow()]);
       const t = world([oldSandbox()], { mode, sites: f.deps, takeover: true });
       // Every row an ended Sandbox one, the account's own address slug among them: only the full-page guard keeps the publish from going through.
-      const many = [oldSandbox(), ...Array.from({ length: BOUND_OF_USER_LIMIT - 1 }, (_, i) => ({ ...oldSandbox(), original_transaction_id: `O${i}`, site_slug: `s${i}` }))] as any;
-      expect(many).toHaveLength(BOUND_OF_USER_LIMIT);
-      t.deps.repo.boundOfUser = async () => many;
+      const many = [oldSandbox(), ...Array.from({ length: ALL_OF_USER_LIMIT - 1 }, (_, i) => ({ ...oldSandbox(), original_transaction_id: `O${i}`, site_slug: `s${i}` }))] as any;
+      expect(many).toHaveLength(ALL_OF_USER_LIMIT);
+      t.deps.repo.allOfUser = async () => many;
       expect(await t.run()).toEqual({ status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } });
       expect(link(t.db.row(NEW))).toEqual({ user_id: null, site_slug: null });
       expect(f.calls).not.toContain('releaseSandboxApple');
@@ -360,6 +364,8 @@ describe('the other tie points (they ask the same mayTake)', () => {
       address: async () => sandboxRow(),
       purchase: async (otid) => (otid === OLD ? purchases[0] : extra[otid] ?? { original_transaction_id: otid, user_id: null, environment: 'Sandbox' }),
       purchaseOfSlug: async (slug) => (slug === OLD_SLUG ? { original_transaction_id: OLD, user_id: USER } : null),
+      purchaseSlug: async (otid) => ({ site_slug: otid === OLD ? OLD_SLUG : extra[otid]?.site_slug ?? null }),
+      shopPurchases: async () => [{ original_transaction_id: OLD, environment: 'Sandbox' }], // the plan check's shop is tied to the old Sandbox purchase
     };
     return (u, t, w) => checkTie(u, t, w, { mode: () => 'enforce', mayTake: (uu, tt, m) => mayTakePurchase(uu, tt, md, { guard: m, sandboxTakeover: takeover }), report: vi.fn(async () => {}) });
   }
@@ -565,7 +571,239 @@ describe('review round 1', () => {
   });
 });
 
+describe('review round 2', () => {
+  const PROD_LIVE = '1000000777';
+  const X_SLUG = 'ios-test-old-x';
+  /** A live Production purchase linked to the account with no site yet (the shop is tied to it). */
+  const prodLive = (over: Record<string, unknown> = {}) => purchase({ original_transaction_id: PROD_LIVE, environment: 'Production', site_slug: null, expires_at: FUTURE, ...over });
+  /** An old accountless Sandbox purchase that already has a slug and a live site (the accountless compat publish). */
+  const boundX = () => purchase({ original_transaction_id: NEW, user_id: null, site_slug: X_SLUG, published_at: '2026-09-01T00:00:00Z', expires_at: FUTURE });
+
+  /** The real tie over the given rows (the account's facts = its linked rows), at the given guard mode. */
+  function tieOver(uid: string, rows: Record<string, any>, address: AddressRow | null, mode: GuardMode, takeover: boolean, report = vi.fn(async () => {}), shops: () => (string | null)[] = () => []): TieCheck {
+    const md: MayTakeDeps = {
+      kindDeps: { webSites: async () => [], applePurchases: async (u) => Object.values(rows).filter((r) => r.user_id === u), entitlements: async () => [], now: () => NOW },
+      env: () => 'Production',
+      address: async (_u, env) => (address && address.environment === env ? address : null),
+      purchase: async (otid) => (rows[otid] ? { ...rows[otid] } : null),
+      purchaseSlug: async (otid) => (rows[otid] ? { site_slug: rows[otid].site_slug ?? null } : null),
+      shopPurchases: async () => shops().filter((o): o is string => !!o).map((o) => ({ original_transaction_id: o, environment: rows[o]?.environment ?? null })),
+      purchaseOfSlug: async (slug) => { const p = Object.values(rows).find((r: any) => r.site_slug === slug); return p ? { original_transaction_id: p.original_transaction_id, user_id: p.user_id } : null; },
+    };
+    return (u, t, w) => checkTie(u, t, w, { mode: () => mode, mayTake: (uu, tt, m) => mayTakePurchase(uu, tt, md, { guard: m, sandboxTakeover: takeover && takeoverAt(w) }), report });
+  }
+  function planRun(rows: Record<string, any>, shopOtid: string, mode: GuardMode, takeover: boolean) {
+    const shop = { id: '33333333-3333-4333-8333-333333333333', ios_otid: shopOtid as string | null };
+    const report = vi.fn(async () => {});
+    const deps: PlanDeps = {
+      getUser: vi.fn(async () => ({ id: USER, email: null, fullName: null })),
+      shopByOwner: vi.fn(async () => ({ ...shop })),
+      purchase: vi.fn(async (otid: string) => (rows[otid] ? { ...rows[otid] } : null)),
+      verify: vi.fn(async () => txOf('Sandbox')),
+      upsertVerified: vi.fn(async () => ({ ...rows[NEW] })),
+      setShopOtid: vi.fn(async (_id: string, otid: string | null) => { shop.ios_otid = otid; return 'ok' as const; }),
+      setUserIfUnlinked: vi.fn(async (otid: string, uid: string) => { if (rows[otid].user_id) return false; rows[otid].user_id = uid; return true; }),
+      bindingOwner: async () => null,
+      now: () => NOW, tie: tieOver(USER, rows, sandboxRow(), mode, takeover, report, () => [shop.ios_otid]),
+    };
+    return refreshPlan('Bearer x', { transactionId: '2000000555' }, deps).then((r) => ({ status: r.status, shopOtid: shop.ios_otid, newUser: rows[NEW].user_id, reported: report.mock.calls.map((c: any) => c[0].reason) }));
+  }
+
+  it('the rule: any other purchase of the account that is not Sandbox (Production or unknown), with a slug or not, means no takeover', () => {
+    const old = { original_transaction_id: OLD, environment: 'Sandbox', site_slug: OLD_SLUG, revoked_at: null, expires_at: ENDED };
+    expect(sandboxTakeoverOf(NEW, 'Sandbox', [old, { original_transaction_id: PROD_LIVE, environment: 'Production', site_slug: null, revoked_at: null, expires_at: FUTURE }], NOW)).toBeNull();
+    expect(sandboxTakeoverOf(NEW, 'Sandbox', [old, { original_transaction_id: PROD_LIVE, environment: 'Production', site_slug: null, revoked_at: '2026-01-01T00:00:00Z', expires_at: ENDED }], NOW)).toBeNull();
+    expect(sandboxTakeoverOf(NEW, 'Sandbox', [old, { original_transaction_id: 'Z', environment: null, site_slug: null, revoked_at: null, expires_at: FUTURE }], NOW)).toBeNull();
+    // A Sandbox purchase with no site (a first purchase would not be stopped by it either): still a takeover over the ended bound one.
+    expect(sandboxTakeoverOf(NEW, 'Sandbox', [old, { original_transaction_id: 'S', environment: 'Sandbox', site_slug: null, revoked_at: null, expires_at: FUTURE }], NOW)).toEqual([old]);
+  });
+
+  it('mayTake: a live Production purchase linked with no slug (or an ended one) keeps today\'s refusal with the switch on', async () => {
+    for (const p of [prodLive(), prodLive({ expires_at: ENDED, revoked_at: '2026-01-01T00:00:00Z' })]) {
+      const rows: Record<string, any> = { [OLD]: oldSandbox(), [PROD_LIVE]: p, [NEW]: purchase({ original_transaction_id: NEW, user_id: null }) };
+      for (const mode of ['alert', 'enforce'] as const) {
+        const on = await tieOver(USER, rows, sandboxRow(), mode, true)(USER, NEW, 'shop/plan');
+        expect(on).toEqual(await tieOver(USER, rows, sandboxRow(), mode, false)(USER, NEW, 'shop/plan'));
+        if (mode === 'enforce') expect(on).toEqual({ action: 'refuse', reason: 'other-apple-id', slug: OLD_SLUG });
+      }
+    }
+  });
+
+  it('the plan check (ONE_SITE_GUARD=1) leaves the shop on the live Production purchase with the switch on; at alert on equals off', async () => {
+    const rowsOf = () => ({ [OLD]: oldSandbox(), [PROD_LIVE]: prodLive(), [NEW]: purchase({ original_transaction_id: NEW, user_id: null }) });
+    const on = await planRun(rowsOf(), PROD_LIVE, 'enforce', true);
+    expect(on).toEqual({ status: 200, shopOtid: PROD_LIVE, newUser: null, reported: ['other-apple-id'] });
+    expect(await planRun(rowsOf(), PROD_LIVE, 'enforce', false)).toEqual(on);
+    expect(await planRun(rowsOf(), PROD_LIVE, 'alert', true)).toEqual(await planRun(rowsOf(), PROD_LIVE, 'alert', false));
+  });
+
+  it('shop setup on an existing shop tied to a live Production purchase (ONE_SITE_GUARD=1): the switch on links nothing and the shop stays on it', async () => {
+    for (const takeover of [true, false]) {
+      const w = bookingsWorld();
+      const uid = w.state.shops[0].owner_id as string;
+      const prodOtid = w.state.shops[0].ios_otid as string;
+      w.users['new-jwt'] = { id: uid, email: 'k@example.com', fullName: 'King Kong' };
+      w.state.purchases[NEW] = { user_id: null, product_id: PRODUCT, revoked_at: null, taken_down_at: null, site_slug: null } as any;
+      (w.deps.purchases!.verify as any).mockResolvedValue({ originalTransactionId: NEW });
+      const rows: Record<string, any> = {
+        [OLD]: oldSandbox({ user_id: uid }),
+        [prodOtid]: prodLive({ original_transaction_id: prodOtid, user_id: uid }),
+        [NEW]: purchase({ original_transaction_id: NEW, user_id: null }),
+      };
+      w.deps.tie = tieOver(uid, rows, { ...sandboxRow(), user_id: uid }, 'enforce', takeover, vi.fn(async () => {}), () => [w.state.shops[0].ios_otid ?? null]);
+      const r = await setupShop('Bearer new-jwt', { siteId: '33333333-3333-4333-8333-333333333333', name: 'Kings Cuts', timezone: 'America/Chicago', address: '9 Elm', phone: '555-0100', transactionId: '2000000555', services: [{ name: 'Haircut', priceCents: 3500, durationMin: 30 }] }, w.deps);
+      expect(r.status).toBe(200);
+      expect(w.state.shops[0].ios_otid).toBe(prodOtid);
+      expect(w.state.purchases[NEW].user_id).toBeNull();
+    }
+  });
+
+  it('publish: a live Production purchase linked with no slug keeps today\'s answer with the switch on, at every guard mode', async () => {
+    for (const mode of MODES) {
+      const out: unknown[] = [];
+      for (const takeover of [false, true]) {
+        resetDifferentAppleIdAlerts();
+        const s = sitesFor(mode);
+        const t = world([oldSandbox(), prodLive()], { mode, sites: s.deps, takeover });
+        out.push({ r: await t.run(), link: link(t.db.row(NEW)), rows: s.rows?.map((x) => x.slug) ?? null });
+      }
+      expect(out[1]).toEqual(out[0]);
+      expect(out[1]).toMatchObject({ r: { status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } }, link: { user_id: null, site_slug: null } });
+    }
+  });
+
+  it('publish: an unlinked purchase that already has a slug never takes over (the address row would stay on the old slug); on equals off', async () => {
+    for (const mode of ['alert', 'enforce'] as const) {
+      const out: unknown[] = [];
+      for (const takeover of [false, true]) {
+        resetDifferentAppleIdAlerts();
+        const f = fakeSites([sandboxRow()]);
+        const t = world([oldSandbox(), boundX()], { mode, sites: f.deps, takeover, over: { bindingOwner: async () => null } });
+        out.push({ r: await t.run(), link: link(t.db.row(NEW)), rows: f.rows.map((x) => x.slug) });
+      }
+      expect(out[1]).toEqual(out[0]);
+      expect(out[1]).toEqual({ r: { status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } }, link: { user_id: null, site_slug: X_SLUG }, rows: [OLD_SLUG] });
+    }
+  });
+
+  it('the plan check: an unlinked purchase that already has a slug never takes over (ONE_SITE_GUARD=1: the shop stays, nothing linked)', async () => {
+    const rowsOf = () => ({ [OLD]: oldSandbox(), [NEW]: boundX() });
+    const on = await planRun(rowsOf(), OLD, 'enforce', true);
+    expect(on).toEqual({ status: 200, shopOtid: OLD, newUser: null, reported: ['other-apple-id'] });
+    expect(await planRun(rowsOf(), OLD, 'enforce', false)).toEqual(on);
+    expect(await planRun(rowsOf(), OLD, 'alert', true)).toEqual(await planRun(rowsOf(), OLD, 'alert', false));
+  });
+
+  it('mayTake: the purchase\'s own slug is read only for a takeover; no reader, no row or a failed read means no takeover', async () => {
+    const rows: Record<string, any> = { [OLD]: oldSandbox(), [NEW]: purchase({ original_transaction_id: NEW, user_id: null }) };
+    const base: MayTakeDeps = {
+      kindDeps: { webSites: async () => [], applePurchases: async () => [rows[OLD]], entitlements: async () => [], now: () => NOW },
+      env: () => 'Production', address: async () => sandboxRow(), purchase: async (otid) => rows[otid] ?? null,
+      purchaseOfSlug: async () => ({ original_transaction_id: OLD, user_id: USER }),
+      shopPurchases: async () => [],
+    };
+    const off = await mayTakePurchase(USER, NEW, base);
+    expect(off).toMatchObject({ may: false, reason: 'other-apple-id' });
+    const slugRead = vi.fn(async () => ({ site_slug: null }));
+    expect(await mayTakePurchase(USER, NEW, { ...base, purchaseSlug: slugRead })).toEqual(off);
+    expect(slugRead).not.toHaveBeenCalled(); // switch off: nothing new is read
+    expect(await mayTakePurchase(USER, NEW, { ...base, purchaseSlug: slugRead }, { sandboxTakeover: true })).toEqual({ may: true });
+    expect(slugRead).toHaveBeenCalledWith(NEW);
+    for (const purchaseSlug of [undefined, async () => null, async () => { throw new Error('boom'); }, async () => ({ site_slug: X_SLUG })]) {
+      expect(await mayTakePurchase(USER, NEW, { ...base, purchaseSlug: purchaseSlug as any }, { sandboxTakeover: true })).toEqual(off);
+    }
+  });
+
+  it('a shop tied to a Production purchase NOT linked to the account: the plan check (ONE_SITE_GUARD=1) and shop setup leave the shop on it; at alert on equals off', async () => {
+    const rowsOf = () => ({ [OLD]: oldSandbox(), [PROD_LIVE]: prodLive({ user_id: null }), [NEW]: purchase({ original_transaction_id: NEW, user_id: null }) });
+    const on = await planRun(rowsOf(), PROD_LIVE, 'enforce', true);
+    expect(on).toEqual({ status: 200, shopOtid: PROD_LIVE, newUser: null, reported: ['other-apple-id'] });
+    expect(await planRun(rowsOf(), PROD_LIVE, 'enforce', false)).toEqual(on);
+    expect(await planRun(rowsOf(), PROD_LIVE, 'alert', true)).toEqual(await planRun(rowsOf(), PROD_LIVE, 'alert', false));
+    for (const takeover of [true, false]) {
+      const w = bookingsWorld();
+      const uid = w.state.shops[0].owner_id as string;
+      const prodOtid = w.state.shops[0].ios_otid as string;
+      w.state.purchases[prodOtid].user_id = null;
+      w.users['new-jwt'] = { id: uid, email: 'k@example.com', fullName: 'King Kong' };
+      w.state.purchases[NEW] = { user_id: null, product_id: PRODUCT, revoked_at: null, taken_down_at: null, site_slug: null } as any;
+      (w.deps.purchases!.verify as any).mockResolvedValue({ originalTransactionId: NEW });
+      const rows: Record<string, any> = { [OLD]: oldSandbox({ user_id: uid }), [prodOtid]: prodLive({ original_transaction_id: prodOtid, user_id: null }), [NEW]: purchase({ original_transaction_id: NEW, user_id: null }) };
+      w.deps.tie = tieOver(uid, rows, { ...sandboxRow(), user_id: uid }, 'enforce', takeover, vi.fn(async () => {}), () => [w.state.shops[0].ios_otid ?? null]);
+      const r = await setupShop('Bearer new-jwt', { siteId: '33333333-3333-4333-8333-333333333333', name: 'Kings Cuts', timezone: 'America/Chicago', address: '9 Elm', phone: '555-0100', transactionId: '2000000555', services: [{ name: 'Haircut', priceCents: 3500, durationMin: 30 }] }, w.deps);
+      expect(r.status).toBe(200);
+      expect(w.state.shops[0].ios_otid).toBe(prodOtid);
+      expect(w.state.purchases[NEW].user_id).toBeNull();
+    }
+  });
+
+  it('mayTake: the shop link is read only for a takeover; a shop on a Sandbox purchase (or on this one) allows it; Production, unknown, no reader or a failed read does not', async () => {
+    const rows: Record<string, any> = { [OLD]: oldSandbox(), [NEW]: purchase({ original_transaction_id: NEW, user_id: null }) };
+    const base: MayTakeDeps = {
+      kindDeps: { webSites: async () => [], applePurchases: async () => [rows[OLD]], entitlements: async () => [], now: () => NOW },
+      env: () => 'Production', address: async () => sandboxRow(), purchase: async (otid) => rows[otid] ?? null,
+      purchaseOfSlug: async () => ({ original_transaction_id: OLD, user_id: USER }), purchaseSlug: async () => ({ site_slug: null }),
+    };
+    const off = await mayTakePurchase(USER, NEW, base);
+    const shopRead = vi.fn(async () => [{ original_transaction_id: OLD, environment: 'Sandbox' }]);
+    expect(await mayTakePurchase(USER, NEW, { ...base, shopPurchases: shopRead })).toEqual(off);
+    expect(shopRead).not.toHaveBeenCalled(); // switch off: nothing new is read
+    expect(await mayTakePurchase(USER, NEW, { ...base, shopPurchases: shopRead }, { sandboxTakeover: true })).toEqual({ may: true });
+    expect(shopRead).toHaveBeenCalledWith(USER);
+    expect(await mayTakePurchase(USER, NEW, { ...base, shopPurchases: async () => [{ original_transaction_id: NEW, environment: null }] }, { sandboxTakeover: true })).toEqual({ may: true });
+    for (const shopPurchases of [undefined, async () => [{ original_transaction_id: PROD_LIVE, environment: 'Production' }], async () => [{ original_transaction_id: 'GONE', environment: null }], async () => { throw new Error('boom'); }]) {
+      expect(await mayTakePurchase(USER, NEW, { ...base, shopPurchases: shopPurchases as any }, { sandboxTakeover: true })).toEqual(off);
+    }
+  });
+
+  it('mayTake: a full page of the account\'s purchases (maybe more) never takes over', async () => {
+    const many = [oldSandbox(), ...Array.from({ length: APPLE_PURCHASES_PAGE - 1 }, (_, i) => oldSandbox({ original_transaction_id: `O${i}`, site_slug: `s${i}` }))];
+    const deps = (ps: any[]): MayTakeDeps => ({
+      kindDeps: { webSites: async () => [], applePurchases: async () => ps, entitlements: async () => [], now: () => NOW },
+      env: () => 'Production', address: async () => sandboxRow(), purchase: async (otid) => (otid === NEW ? purchase({ original_transaction_id: NEW, user_id: null }) : null) as any,
+      purchaseSlug: async () => ({ site_slug: null }),
+      purchaseOfSlug: async () => ({ original_transaction_id: OLD, user_id: USER }),
+      shopPurchases: async () => [],
+    });
+    expect(many).toHaveLength(APPLE_PURCHASES_PAGE);
+    expect(await mayTakePurchase(USER, NEW, deps(many), { sandboxTakeover: true })).toEqual(await mayTakePurchase(USER, NEW, deps(many)));
+    expect(await mayTakePurchase(USER, NEW, deps(many), { sandboxTakeover: true })).toMatchObject({ may: false, reason: 'other-apple-id', slug: OLD_SLUG });
+    expect(await mayTakePurchase(USER, NEW, deps(many.slice(0, -1)), { sandboxTakeover: true })).toEqual({ may: true });
+    // The page size is the live reader's (source pin on lib/account/kind.ts).
+    const kindSrc = readFileSync(new URL('../../lib/account/kind.ts', import.meta.url), 'utf8');
+    expect(kindSrc).toMatch(new RegExp(`applePurchases: \\(uid\\) => rest\\(\`ios_purchases\\?user_id=eq\\.\\$\\{enc\\(uid\\)\\}&select=[a-z_,]+&limit=${APPLE_PURCHASES_PAGE}\`\\)`));
+  });
+});
+
 describe('the live readers (wire)', () => {
+  it('mayTake purchaseSlug: one GET of the purchase\'s site_slug; no row = null', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://sb.test'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
+    const urls: string[] = [];
+    let body = '[{"site_slug":"ios-test-x"}]';
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { urls.push(url); return new Response(body, { status: 200 }); }));
+    expect(await liveMayTakeDeps().purchaseSlug!(NEW)).toEqual({ site_slug: 'ios-test-x' });
+    body = '[]';
+    expect(await liveMayTakeDeps().purchaseSlug!(NEW)).toBeNull();
+    const u = new URL(urls[0]);
+    expect(u.pathname).toBe('/rest/v1/ios_purchases');
+    expect([...u.searchParams.entries()].sort()).toEqual([['limit', '1'], ['original_transaction_id', `eq.${NEW}`], ['select', 'site_slug']]);
+  });
+  it('mayTake shopPurchases: the account\'s shop links, then their environments (a missing purchase = null); no shop = one read', async () => {
+    vi.stubEnv('SUPABASE_URL', 'https://sb.test'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
+    const urls: string[] = [];
+    let shops = `[{"ios_otid":"${PROD_OLD}"},{"ios_otid":"9"}]`;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { urls.push(url); return new Response(url.includes('/ab_shops') ? shops : `[{"original_transaction_id":"${PROD_OLD}","environment":"Production"}]`, { status: 200 }); }));
+    expect(await liveMayTakeDeps().shopPurchases!(USER)).toEqual([{ original_transaction_id: PROD_OLD, environment: 'Production' }, { original_transaction_id: '9', environment: null }]);
+    const [a, b] = urls.map((x) => new URL(x));
+    expect(a.pathname).toBe('/rest/v1/ab_shops');
+    expect([...a.searchParams.entries()].sort()).toEqual([['ios_otid', 'not.is.null'], ['limit', '10'], ['owner_id', `eq.${USER}`], ['select', 'ios_otid']]);
+    expect(b.pathname).toBe('/rest/v1/ios_purchases');
+    expect([...b.searchParams.entries()].sort()).toEqual([['original_transaction_id', `in.(${PROD_OLD},9)`], ['select', 'original_transaction_id,environment']]);
+    shops = '[]';
+    urls.length = 0;
+    expect(await liveMayTakeDeps().shopPurchases!(USER)).toEqual([]);
+    expect(urls).toHaveLength(1);
+  });
   it('releaseSandboxApple sends ONE DELETE filtered to the account, environment Sandbox, holder apple and the slug', async () => {
     vi.stubEnv('SUPABASE_URL', 'https://sb.test'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
     const calls: { url: string; method: string }[] = [];
@@ -577,7 +815,7 @@ describe('the live readers (wire)', () => {
     expect(u.pathname).toBe('/rest/v1/account_sites');
     expect([...u.searchParams.entries()].sort()).toEqual([['environment', 'eq.Sandbox'], ['holder', 'eq.apple'], ['slug', 'eq.ios-test-a b'], ['user_id', `eq.${USER}`]]);
   });
-  it('boundOfUser: the account\'s purchases with a slug, removed or not, at most BOUND_OF_USER_LIMIT', async () => {
+  it('allOfUser: the account\'s purchases, with a slug or not, removed or not, at most ALL_OF_USER_LIMIT', async () => {
     const rows = [
       purchase({ original_transaction_id: 'A', site_slug: 'a' }),
       purchase({ original_transaction_id: 'B', site_slug: 'b', removed_at: '2026-01-01T00:00:00Z', environment: 'Production' }),
@@ -585,8 +823,9 @@ describe('the live readers (wire)', () => {
       purchase({ original_transaction_id: 'D', site_slug: 'd', user_id: 'someone-else' }),
     ];
     const repo = supabasePurchases(fakePurchasesDb(rows).client);
-    expect((await repo.boundOfUser!(USER)).map((r: PurchaseRow) => r.original_transaction_id).sort()).toEqual(['A', 'B']);
-    const many = Array.from({ length: BOUND_OF_USER_LIMIT + 5 }, (_, i) => purchase({ original_transaction_id: `M${i}`, site_slug: `m${i}` }));
-    expect(await supabasePurchases(fakePurchasesDb(many).client).boundOfUser!(USER)).toHaveLength(BOUND_OF_USER_LIMIT);
+    // Review round 2: the rows with no slug are read too (C), so a Production purchase with no site yet stops a takeover.
+    expect((await repo.allOfUser!(USER)).map((r: PurchaseRow) => r.original_transaction_id).sort()).toEqual(['A', 'B', 'C']);
+    const many = Array.from({ length: ALL_OF_USER_LIMIT + 5 }, (_, i) => purchase({ original_transaction_id: `M${i}`, site_slug: i % 2 ? `m${i}` : null }));
+    expect(await supabasePurchases(fakePurchasesDb(many).client).allOfUser!(USER)).toHaveLength(ALL_OF_USER_LIMIT);
   });
 });
