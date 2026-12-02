@@ -6,8 +6,9 @@
 //   200 adds outcome { cardPlanCanceled, appleSubscriptionActive }. Optional body { transactionId }: a signed-out purchase's site that Apple confirms goes down with the account. A publish in progress: 409.
 // TAKE OFFLINE (api/ios/take-offline.ts): body { transactionId?, expect? }. kind web, or mixed with no transaction: the web site goes offline, content and phone kept, live address forgotten.
 //   apple / neither / mixed with a transaction (or a web account whose transaction Apple confirms is bound to a site it may remove): today's Apple flow, its own checks (400/404/403) before confirm-purge. expect 'keep' when the action would purge: 409 confirm-purge, nothing done.
-//   200 adds outcome { site, contentKept, otherSiteLive, domainDetached, domainReattachesOnPublish }: the site had a custom domain which the call detached (it stays paid and the owner's);
-//   a publish brings it back by itself for an Apple site always, for a web site only with SAFE_TAKE_OFFLINE=1 (else the owner adds the same name again in Settings, free).
+//   200 adds outcome { site, contentKept, otherSiteLive, domainDetached, domainReattachesOnPublish }: the site had a custom domain which the call detached;
+//   a later publish lifts the owner's removal for an Apple site always (the domain stays paid and the owner's, and comes back), for a web site only with SAFE_TAKE_OFFLINE=1.
+//   A web site's domain has no free way to be added again, and none in the app; what really happens to it is in docs/one-account-app-contract.md 6b (the two custom domain rows).
 import { safeTakeOfflineOn } from '../ios/removeSite.js';
 import { sweepWatches } from '../ios/lapse.js';
 import { supabaseDomains } from '../ios/domainsRepo.js';
@@ -64,9 +65,11 @@ export async function webSlugsOf(uid: string): Promise<string[]> {
 
 /**
  * What a take offline does to the site's custom domain, told BEFORE the action (THROWS on a failed read: nothing is done yet).
- *  - domainDetached: the site has a custom domain row (not failed, not transferred); a take offline detaches it from the project (it stays paid and stays the owner's).
- *  - domainReattachesOnPublish: publishing again brings the domain back by itself. Apple sites: always (the publish lifts the owner-removed mark). Web sites: only with SAFE_TAKE_OFFLINE=1;
- *    otherwise the domain stays detached and the owner re-adds the same name in Settings (it is their own detached row, so no purchase is needed).
+ *  - domainDetached: the site has a custom domain row (not failed, not transferred); a take offline detaches it from the project. An Apple site's domain stays paid and stays the
+ *    owner's. A web site's connected domain keeps billing, and a web order still waiting to be set up is closed and refunded by the sweep (the field is true for it too).
+ *  - domainReattachesOnPublish: a later publish lifts the owner-removed mark. Apple sites: always. Web sites: only with SAFE_TAKE_OFFLINE=1, and then the sweep puts back only a
+ *    connected name bought through the server's Vercel team. Otherwise a web site's domain stays detached: there is no free way to add it again (the web only sells the name again;
+ *    the app's domain claim needs App Store purchases). Facts and wording rules: docs/one-account-app-contract.md 6b.
  */
 export async function domainFacts(slugs: string[], site: 'web' | 'apple'): Promise<{ domainDetached: boolean; domainReattachesOnPublish: boolean }> {
   const repo = supabaseDomains();

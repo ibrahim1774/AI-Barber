@@ -58,9 +58,14 @@ function world() {
     tick: (ms: number) => { now += ms; },
     /** The barber paid for the domain (hosted Checkout return or one-click): the order waits to be set up by hand. */
     order: (id = 'sub_m1') => claimDomainSubscription(structuredClone(subs[id]), { domain: DOMAIN, slug: SLUG, subscriptionId: id }, false, claimDeps),
-    /** The order was set up by hand and marked live: the domain is CONNECTED (state manual_live, linked_at set). */
-    connect: async () => {
-      reg.seed(DOMAIN, 1, false);
+    /**
+     * The order was set up by hand and marked live: the domain is CONNECTED (state manual_live, linked_at set).
+     * `outside`: the name was bought at another registrar, not through the server's Vercel team (the order mail allows it, and Mark live
+     * does not check the registration). The registrar then knows no registration of ours, and the name reads as taken.
+     */
+    connect: async (outside = false) => {
+      if (outside) reg.takeByStranger(DOMAIN);
+      else reg.seed(DOMAIN, 1, false);
       await reg.api.addProjectDomain(projectFor(SLUG), DOMAIN); await reg.api.addProjectDomain(projectFor(SLUG), `www.${DOMAIN}`, DOMAIN);
       const t = signDomainAction(fm.deps.linkSecret, { a: 'live', k: FIRST, d: DOMAIN, s: SLUG, exp: now + 30 * DAY });
       expect((await runDomainAction(t, env)).status).toBe(200);
@@ -195,6 +200,58 @@ describe('a web take offline and a domain that is already CONNECTED (manual_live
   });
 });
 
+// Review round 2. The connected rows above hold only for a name bought through the server's Vercel team (connect() seeds it there).
+// The order mail also allows another registrar, and Mark live does not check where the name is registered.
+describe('a connected domain whose name was NOT bought through the server\'s Vercel team (another registrar)', () => {
+  it('Mark live accepts it: the domain is connected (manual_live) although the registrar knows no registration of ours', async () => {
+    const w = world();
+    await w.order(); await w.connect(true);
+    expect(w.row()).toMatchObject({ state: 'manual_live' });
+    expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+    expect(await w.reg.api.owned(DOMAIN)).toBeNull();
+    expect(await w.reg.api.lookup(DOMAIN)).toBeNull();
+  });
+
+  it('SAFE_TAKE_OFFLINE off: no way back on the web at all. The server refuses to sell the name again (409), publishing again changes nothing, and the subscription keeps billing', async () => {
+    const w = world();
+    await w.order(); await w.connect(true);
+    await w.takeOffline();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    expect(w.onProject()).toEqual([]);
+
+    await w.sweep(); await w.sweep();
+    await w.publishAgain(false);
+    await w.sweep(); await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, refunded_at: null });
+    expect(w.onProject()).toEqual([]);
+
+    // Unlike a name on the Vercel team (domainSaleRefusal null in the test above), this one cannot be bought back.
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(w.reg.api.buy).not.toHaveBeenCalled();
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.subs.sub_m1.status).toBe('active');
+  });
+
+  it('SAFE_TAKE_OFFLINE=1: publishing again does NOT bring it back. The sweep finds no registration, the row goes to failed (registration-expired), nothing is attached, cancelled or refunded, and the barber gets no email', async () => {
+    const w = world();
+    await w.order(); await w.connect(true);
+    await w.takeOffline();
+    await w.sweep();
+    const mailsBefore = w.fm.toCustomer().length;
+
+    await w.publishAgain(true);
+    for (let i = 0; i < 6; i++) await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired', refunded_at: null });
+    expect(w.onProject()).toEqual([]);
+    expect(w.reg.api.buy).not.toHaveBeenCalled();
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.subs.sub_m1.status).toBe('active'); // still billing
+    expect(w.fm.toCustomer()).toHaveLength(mailsBefore);
+    // And the name still cannot be bought back on the web.
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+  });
+});
+
 // The words. A doc-only fix can only be pinned by reading the doc: these fail on the round-0 text of 6b and pass on the corrected one.
 describe('docs/one-account-app-contract.md 6b states those facts', () => {
   const doc = readFileSync(new URL('../../docs/one-account-app-contract.md', import.meta.url), 'utf8');
@@ -212,7 +269,47 @@ describe('docs/one-account-app-contract.md 6b states those facts', () => {
     expect(sec).not.toMatch(/adds the same name again/);
     expect(sec).not.toMatch(/domain needing to be added again/);
     expect(sec).toMatch(/Never tell the owner the domain can be added again for free/);
-    expect(sec).toMatch(/overrides 6a/); // 6a still carries the old "that is free" sentence for a web site
+    expect(sec).toMatch(/overrides 6a/);
+  });
+
+  // Review round 2: 6a is the section the app is told to use. Its custom domain bullet must not say what this table calls false.
+  it('6a (the routes the app uses) no longer says a web site\'s detached domain is added again in Settings for free, and points to this table', () => {
+    const a = doc.slice(doc.indexOf('\n## 6. '), doc.indexOf('\n## 6b.'));
+    expect(a.length).toBeGreaterThan(1000);
+    const bullets = a.split('\n').filter((l) => l.startsWith('- Custom domain: '));
+    expect(bullets).toHaveLength(1);
+    const [b] = bullets;
+    expect(b).toMatch(/domainDetached/);
+    expect(b).toMatch(/domainReattachesOnPublish/);
+    expect(b).not.toMatch(/that is free/);
+    expect(b).not.toMatch(/adds the same name again in Settings/);
+    expect(b).not.toMatch(/no new purchase/);
+    expect(b).toMatch(/6b/);
+    expect(b).toMatch(/Never tell the owner of a web site to connect the domain again in Settings/);
+    expect(b).toMatch(/\/api\/ios\/domain\/claim/); // why Settings cannot do it: that route needs App Store purchases
+    expect(a).not.toMatch(/must be reconnected by the barber/); // the last bullet of the take-offline list said this
+    expect(sec).not.toMatch(/6a still says/); // 6b no longer has to correct 6a
+  });
+
+  it('the connected row says it holds only for a name bought through the server\'s Vercel team, and what happens to any other name', () => {
+    const [off, on, native] = cells(rowsOf('Custom domain that is already connected')[0]);
+    // Switch off: the web refuses to sell such a name again, so there is no way back at all.
+    expect(off).toMatch(/not bought through the server's Vercel team/);
+    expect(off).toMatch(/409/);
+    expect(off).toMatch(/no way back/);
+    // Switch on: the sweep puts back only a name bought through the team; any other is not put back and keeps billing.
+    expect(on).toMatch(/only (for|when|if) /);
+    expect(on).toMatch(/bought through the server's Vercel team/);
+    expect(on).toMatch(/is NOT put back/);
+    expect(on).toMatch(/`failed`/);
+    expect(on).toMatch(/keeps billing/);
+    expect(native).toMatch(/does not say whether the name will really come back/);
+  });
+
+  it('the wording rules no longer allow "publishing again brings the domain back" as a promise', () => {
+    expect(sec).not.toMatch(/Say that publishing again brings the domain back only when/);
+    expect(sec).toMatch(/Never promise that publishing again brings the domain back/);
+    expect(sec).not.toMatch(/a connected domain comes back by itself some minutes after the next publish\. In every column/);
   });
 
   it('splits the domain into two rows: already connected, and paid but not set up yet', () => {
