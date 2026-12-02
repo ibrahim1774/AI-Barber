@@ -22,6 +22,7 @@ import type { DeployAuthResult } from './deployAuth.js';
 import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
+import { domainKeepOnOfflineOn, isKeptStripeRow, type DomainRow } from './ios/domainsRepo.js';
 import {
   WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -583,11 +584,32 @@ export function domainPortalForm(customer: string, returnUrl: string, subscripti
   }).toString();
 }
 
-/** The site's website-bought domain row: the one holding the site, else the most recent. */
+/**
+ * The site's website-bought domain row: the one holding the site, else (DOMAIN_KEEP_ON_OFFLINE=1) a kept domain its owner took offline,
+ * else the most recent. The kept one wins over a newer failed or refunded row, so its status, renewal and portal stay reachable.
+ */
 export async function webRowFor(slug: string, deps: Pick<PanelDeps, 'flow'>) {
   const rows = (await deps.flow.repo.all()).filter((r) => r.site_slug === slug && r.source === 'stripe');
   const holding = rows.find((r) => !['failed', 'detached', 'transferred'].includes(r.state));
-  return holding ?? rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
+  const byRecent = (a: DomainRow, b: DomainRow) => b.updated_at.localeCompare(a.updated_at);
+  const kept = domainKeepOnOfflineOn() ? rows.filter(isKeptStripeRow).sort(byRecent)[0] : undefined;
+  return holding ?? kept ?? rows.sort(byRecent)[0] ?? null;
+}
+
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1: a 'disconnected' answer's canTurnOffRenewal, read from Stripe NOW (the row's auto_renew can lag an
+ * out-of-band change by up to 12 hours). A failed read keeps the row's value. Only the one domain subscription is read.
+ */
+async function liveCanTurnOffRenewal(row: DomainRow, deps: Pick<PanelDeps, 'getSubscription'>, fallback: boolean | undefined): Promise<boolean | undefined> {
+  try {
+    const sub = await deps.getSubscription(row.original_transaction_id.replace(/^stripe:/, ''));
+    if (!sub) return false;
+    const active = sub.status === 'active' || sub.status === 'trialing';
+    return active && sub.cancel_at_period_end !== true && sub.cancel_at == null;
+  } catch (e: any) {
+    console.error('[web-domain] status: subscription read for a disconnected domain failed (row value kept):', e?.message || e);
+    return fallback;
+  }
 }
 
 /** { siteId } + the owner's bearer → the domain status for the dashboard (or state 'none'). */
@@ -595,7 +617,9 @@ export async function webDomainPanelStatus(body: any, authorization: unknown, de
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
   const row = await webRowFor(auth.target, deps);
-  return { status: 200, body: { ...(row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row)), ...(row?.refunded_at ? { refunded: true } : {}) } };
+  const st = row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row);
+  if (row && st.state === 'disconnected') st.canTurnOffRenewal = await liveCanTurnOffRenewal(row, deps, st.canTurnOffRenewal);
+  return { status: 200, body: { ...st, ...(row?.refunded_at ? { refunded: true } : {}) } };
 }
 
 /**
@@ -628,7 +652,10 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
   const row = await webRowFor(auth.target, deps);
-  if (!row || row.refunded_at || ['failed', 'detached', 'transferred'].includes(row.state)) return { status: 404, body: { error: 'no-domain-subscription' } };
+  // DOMAIN_KEEP_ON_OFFLINE=1: renewal can be turned OFF on a domain its owner took offline (kept, still billing). Turning it back on waits
+  // for the domain to be connected again.
+  const keptOff = (r: DomainRow) => action === 'cancel-renewal' && domainKeepOnOfflineOn() && isKeptStripeRow(r);
+  if (!row || row.refunded_at || (['failed', 'detached', 'transferred'].includes(row.state) && !keptOff(row))) return { status: 404, body: { error: 'no-domain-subscription' } };
   const subId = row.original_transaction_id.replace(/^stripe:/, '');
   if (!subId) return { status: 404, body: { error: 'no-domain-subscription' } };
   const sub = await deps.getSubscription(subId);
@@ -658,14 +685,14 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
     if (cancel) marks['renewal-off-customer'] = new Date(now()).toISOString(); // the customer's own choice: a new plan never turns it back on
     else { delete marks['renewal-off-customer']; delete marks['renewal-off-plan-ended']; delete marks['plan-ended-mail']; }
     const patch: Partial<typeof row> = { auto_renew: want, alerts_sent: marks };
-    if (r.state === 'live' || r.state === 'manual_live') patch.auto_renew_synced = false;
+    if (r.state === 'live' || r.state === 'manual_live' || keptOff(r)) patch.auto_renew_synced = false;
     return patch;
   };
   let updated = await deps.flow.repo.update(row.original_transaction_id, [row.state], patchFor(row));
   if (!updated) {
     // The row moved under us (a state change): Stripe is already right, so write the markers on the CURRENT row and report its real state.
     const fresh = await deps.flow.repo.get(row.original_transaction_id);
-    if (fresh && !['failed', 'detached', 'transferred'].includes(fresh.state)) updated = await deps.flow.repo.update(fresh.original_transaction_id, [fresh.state], patchFor(fresh)) ?? await deps.flow.repo.update(fresh.original_transaction_id, null, patchFor(fresh));
+    if (fresh && (!['failed', 'detached', 'transferred'].includes(fresh.state) || keptOff(fresh))) updated = await deps.flow.repo.update(fresh.original_transaction_id, [fresh.state], patchFor(fresh)) ?? await deps.flow.repo.update(fresh.original_transaction_id, null, patchFor(fresh));
     if (!updated) {
       console.error(`[web-domain] ${action}: the row changed state and the renewal marker was not stored (${row.original_transaction_id})`);
       updated = fresh ?? row;

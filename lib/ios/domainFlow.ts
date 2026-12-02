@@ -40,7 +40,8 @@ import { GRACE_MS } from './lapse.js';
 import { withTimeout } from './timeout.js';
 import { candidateDomains, eligiblePrice, isComDomain, normalizeLabel } from './domainNames.js';
 import {
-  ATTACHED_STATES, DomainConflict, OWNED_STATES, OWNER_REMOVED, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, SITE_HOLDING_STATES,
+  domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow, type DomainSource, type DomainState, type DomainsRepo,
 } from './domainsRepo.js';
 import type { DomainNotification } from './notifications.js';
@@ -267,7 +268,7 @@ export function desiredAutoRenew(state: DomainState, s: PayerStatus): boolean {
 
 export interface DomainStatusBody {
   domain: string | null;
-  /** registering | linking | live | cancelled-until:<ISO> | failed:<reason> | expired | transferred | none */
+  /** registering | linking | live | cancelled-until:<ISO> | failed:<reason> | expired | transferred | none (| disconnected: DOMAIN_KEEP_ON_OFFLINE=1) */
   state: string;
   url?: string;
   paidUntil?: string | null;
@@ -275,33 +276,62 @@ export interface DomainStatusBody {
   sandbox?: true;
   /** Set on failed:*: the slot is unused, claim another (or the same) name without paying again. */
   canRetry?: boolean;
+  /** 'disconnected' only (DOMAIN_KEEP_ON_OFFLINE=1): true when publishing the site again puts the domain back at no charge. */
+  canReconnect?: boolean;
+  /** 'disconnected' only (DOMAIN_KEEP_ON_OFFLINE=1): true when the subscription still renews, so "turn off renewal" (cancel-renewal) applies. */
+  canTurnOffRenewal?: boolean;
   vercel?: { verified: boolean | null; dnsOk: boolean | null; ssl: 'ready' | 'pending' | null };
 }
 
-export function publicState(row: DomainRow): string {
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1 only: the public state of a detached row the owner keeps, or null (then 'expired' as before).
+ * A kept website domain still paid: 'disconnected' while the site is offline, 'linking' once a publish lifted the mark (being put back).
+ */
+function keptDetachedState(row: DomainRow, now: number): string | null {
+  if (!domainKeepOnOfflineOn() || row.state !== 'detached') return null;
+  if (isKeptStripeRow(row) && rowStillPaid(row, now)) return row.failure_reason === OWNER_REPUBLISHED ? 'linking' : 'disconnected';
+  return null;
+}
+
+export function publicState(row: DomainRow, now: number = Date.now()): string {
   switch (row.state) {
     case 'reserved': case 'buying': case 'ordered': return 'registering';
     case 'bought': case 'attached': return 'linking';
     case 'live': return row.auto_renew || !row.paid_until ? 'live' : `cancelled-until:${new Date(row.paid_until).toISOString()}`;
-    case 'detaching': case 'unlinking': case 'detached': return 'expired';
+    case 'detaching': case 'unlinking': case 'detached': return keptDetachedState(row, now) ?? 'expired';
     case 'failed': return `failed:${row.failure_reason || 'unknown'}`;
     case 'transferred': return 'transferred';
     default: return 'unknown';
   }
 }
 
-export function statusBody(row: DomainRow | null): DomainStatusBody {
+export function statusBody(row: DomainRow | null, now: number = Date.now()): DomainStatusBody {
   if (!row) return { domain: null, state: 'none' };
   const b: DomainStatusBody = {
     domain: row.domain,
-    state: publicState(row),
+    state: publicState(row, now),
     paidUntil: row.paid_until ? new Date(row.paid_until).toISOString() : null,
     autoRenew: row.auto_renew,
   };
   if (row.state === 'live') b.url = `https://${row.domain}`;
   if (row.simulated) b.sandbox = true;
   if (row.state === 'failed') b.canRetry = true;
+  if (b.state === 'disconnected') {
+    // A publish lifts the mark (liftOwnerRemoved) and the domain sweep re-attaches a registration the machine bought.
+    b.canReconnect = !!row.vercel_bought_at;
+    b.canTurnOffRenewal = row.auto_renew === true;
+  }
   return b;
+}
+
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1 only: the Vercel auto-renew a kept detached row wants, or null (the state rule applies). A kept website domain
+ * mirrors its Stripe subscription (renewing while paid and set to renew), so the registration is not lost while the site is offline.
+ */
+function keptAutoRenew(row: DomainRow, s: PayerStatus): boolean | null {
+  if (!domainKeepOnOfflineOn() || row.state !== 'detached') return null;
+  if (isKeptStripeRow(row)) return s.active && s.autoRenew === true;
+  return null;
 }
 
 // ─── payer refresh ───
@@ -318,7 +348,7 @@ export async function refreshFromPayer(row: DomainRow, s: PayerStatus, deps: Pic
     // Apple's renewal status unknown while the subscription is active: keep the current setting
     // (never a fresh change either way) and flag it for the admin.
     const unknown = s.active && s.autoRenew == null && !STOPPED.includes(row.state);
-    const want = unknown ? row.auto_renew : desiredAutoRenew(row.state, s);
+    const want = keptAutoRenew(row, s) ?? (unknown ? row.auto_renew : desiredAutoRenew(row.state, s));
     const patch: Partial<DomainRow> = {
       payer_checked_at: iso(deps.now()),
       revoked_at: s.revoked ? (row.revoked_at ?? iso(deps.now())) : null,
@@ -617,6 +647,9 @@ export async function syncAutoRenew(row: DomainRow, deps: DomainFlowDeps): Promi
   const markSynced = async (extra: Partial<DomainRow> = {}) =>
     (await deps.repo.update(row.original_transaction_id, OWNED_STATES, { auto_renew_synced: true, ...extra }, { auto_renew: row.auto_renew })) ?? row;
   if (row.simulated) return row.auto_renew_synced ? row : markSynced();
+  // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain (detached by a take offline) is managed by hand, like manual_live: the
+  // column only mirrors Stripe, and Vercel is never written (it may be registered elsewhere, or renewed by hand).
+  if (domainKeepOnOfflineOn() && handSetUp(row)) return row.auto_renew_synced ? row : markSynced();
   try {
     const v = registrar(deps);
     const owned = await v.owned(row.domain);
@@ -1025,7 +1058,8 @@ export async function runDomainStatus(transactionIdRaw: unknown, deps: DomainFlo
 }
 
 export async function statusWithProbe(row: DomainRow | null, deps: DomainFlowDeps): Promise<DomainStatusBody> {
-  const body = statusBody(row);
+  // The web panel passes a flow without now() (lib/webDomains.ts PanelDeps): the wall clock then.
+  const body = statusBody(row, typeof deps.now === 'function' ? deps.now() : Date.now());
   if (row && !row.simulated && (row.state === 'live' || row.state === 'attached') && deps.vercel) body.vercel = await probe(row, deps);
   return body;
 }

@@ -1,7 +1,7 @@
 // In-memory ios_domains with the 012 constraints: primary key on the otid, the domain unique
 // among non-failed, non-simulated rows, the site slug unique among SITE_HOLDING_STATES rows.
 import {
-  ATTACHED_STATES, DomainConflict, OWNER_REMOVED, OWNED_STATES, RESUMABLE_STATES, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, OWNER_REMOVED, OWNER_REPUBLISHED, OWNED_STATES, RESUMABLE_STATES, SITE_HOLDING_STATES,
   type DomainRow, type DomainsRepo,
 } from '../../lib/ios/domainsRepo.js';
 
@@ -116,6 +116,14 @@ export function fakeDomainsRepo(seed: DomainRow[] = [], clock: () => number = Da
     },
     async clearOwnerRemoved(slug) {
       for (const [k, r] of rows) if (r.site_slug === slug && r.state === 'detached' && r.failure_reason === OWNER_REMOVED) rows.set(k, { ...r, failure_reason: null });
+    },
+    // Same filter as the SQL in lib/ios/domainsRepo.ts liftOwnerRemoved.
+    async liftOwnerRemoved(slug) {
+      for (const [k, r] of rows) {
+        if (r.site_slug === slug && r.state === 'detached' && r.failure_reason === OWNER_REMOVED && r.source === 'stripe' && r.refunded_at == null && r.vercel_bought_at != null) {
+          rows.set(k, { ...r, failure_reason: OWNER_REPUBLISHED, updated_at: stamp() });
+        }
+      }
     },
     async payerStale(limit, before) {
       return [...rows.values()].filter((r) => OWNED_STATES.includes(r.state) && (!r.payer_checked_at || Date.parse(r.payer_checked_at) < before))

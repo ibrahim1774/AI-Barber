@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DomainRow } from '../ios/domainsRepo.js';
 import type { DomainsRepo } from '../ios/domainsRepo.js';
+import { domainKeepOnOfflineOn, isKeptStripeRow } from '../ios/domainsRepo.js';
 import { envMatchesKey } from './domainManual.js';
 import { textMail } from './domainEmails.js';
 import { replyToAddress, type Mail } from './emails.js';
@@ -16,6 +17,8 @@ export const OFF_PLAN_ENDED = 'renewal-off-plan-ended';
 export const PLAN_ENDED_MAIL = 'plan-ended-mail';
 
 const DONE_STATES = ['failed', 'detached', 'transferred'];
+/** Not done: an open state, or (DOMAIN_KEEP_ON_OFFLINE=1) a detached domain its owner took offline and keeps, which still bills. */
+const actsOn = (r: DomainRow) => !DONE_STATES.includes(r.state) || (domainKeepOnOfflineOn() && isKeptStripeRow(r));
 
 export interface PlanEndDeps {
   repo: Pick<DomainsRepo, 'all' | 'get' | 'update'> & Partial<Pick<DomainsRepo, 'mergeAlert'>>;
@@ -46,7 +49,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const periodEndMs = (sub: any) => Number(sub?.current_period_end ?? sub?.items?.data?.[0]?.current_period_end ?? 0) * 1000;
 
 async function rowsOf(slug: string, deps: PlanEndDeps): Promise<DomainRow[]> {
-  return (await deps.repo.all()).filter((r) => r.site_slug === slug && r.source === 'stripe' && !DONE_STATES.includes(r.state) && !r.refunded_at && envMatchesKey(r, deps.mode));
+  return (await deps.repo.all()).filter((r) => r.site_slug === slug && r.source === 'stripe' && actsOn(r) && !r.refunded_at && envMatchesKey(r, deps.mode));
 }
 
 /** Add markers without overwriting another writer's keys (merge-only when the repo can), and remove some (read-modify-write). */
@@ -179,7 +182,7 @@ export async function sweepDomainRenewal(deps: DomainRenewalSweepDeps, limit = 5
   const out = { checked: 0, ended: [] as string[] };
   try {
     const rows = (await deps.repo.all())
-      .filter((r) => r.source === 'stripe' && !DONE_STATES.includes(r.state) && !r.refunded_at && envMatchesKey(r, deps.mode)
+      .filter((r) => r.source === 'stripe' && actsOn(r) && !r.refunded_at && envMatchesKey(r, deps.mode)
         && !r.alerts_sent?.[OFF_BY_CUSTOMER] && !(r.alerts_sent?.[OFF_PLAN_ENDED] && r.alerts_sent?.[PLAN_ENDED_MAIL]))
       .slice(0, scanMax);
     // The budget counts rows ACTED ON, not rows looked at: healthy and legacy rows are skipped for free and never starve newer ones.

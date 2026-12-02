@@ -11,7 +11,7 @@
 //   A web site's domain has no free way to be added again, and none in the app; what really happens to it is in docs/one-account-app-contract.md 6b (the two custom domain rows).
 import { safeTakeOfflineOn } from '../ios/removeSite.js';
 import { sweepWatches } from '../ios/lapse.js';
-import { supabaseDomains } from '../ios/domainsRepo.js';
+import { ATTACHED_STATES, domainKeepOnOfflineOn, isKeptStripeRow, supabaseDomains, type DomainRow, type DomainsRepo } from '../ios/domainsRepo.js';
 import { sbRest } from '../webApp/webAppServer.js';
 import type { AccountKind } from './kind.js';
 
@@ -74,11 +74,27 @@ export async function webSlugsOf(uid: string): Promise<string[]> {
  *    connected name bought through the server's Vercel team. Otherwise a web site's domain stays detached: there is no free way to add it again (the web only sells the name again;
  *    the app's domain claim needs App Store purchases). Facts and wording rules: docs/one-account-app-contract.md 6b.
  */
-export async function domainFacts(slugs: string[], site: 'web' | 'apple'): Promise<{ domainDetached: boolean; domainReattachesOnPublish: boolean }> {
-  const repo = supabaseDomains();
+export async function domainFacts(slugs: string[], site: 'web' | 'apple', repo: Pick<DomainsRepo, 'forSite'> = supabaseDomains()): Promise<{ domainDetached: boolean; domainReattachesOnPublish: boolean }> {
   let has = false;
-  for (const slug of slugs) if ((await repo.forSite(slug)).some((r) => r.state !== 'failed' && r.state !== 'transferred')) has = true;
-  return { domainDetached: has, domainReattachesOnPublish: has && (site === 'apple' || safeTakeOfflineOn()) };
+  let kept = false;
+  for (const slug of slugs) {
+    const rows = (await repo.forSite(slug)).filter((r) => r.state !== 'failed' && r.state !== 'transferred');
+    if (rows.length) has = true;
+    if (rows.some(keptThroughOffline)) kept = true;
+  }
+  // DOMAIN_KEEP_ON_OFFLINE=1, web site: a publish puts back exactly the domains the take offline keeps (docs 6f), whatever SAFE_TAKE_OFFLINE says.
+  const webReattaches = domainKeepOnOfflineOn() ? kept : safeTakeOfflineOn();
+  return { domainDetached: has, domainReattachesOnPublish: has && (site === 'apple' || webReattaches) };
+}
+
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1: a website domain that a web take offline keeps and a later web publish puts back (read BEFORE the action): connected
+ * now and bought by the domain machine, or kept already by an earlier take offline. Not refunded.
+ */
+function keptThroughOffline(r: DomainRow): boolean {
+  if (r.source !== 'stripe' || r.refunded_at) return false;
+  if (r.state === 'detached') return isKeptStripeRow(r) && !!r.vercel_bought_at;
+  return ATTACHED_STATES.includes(r.state) && !!r.vercel_bought_at;
 }
 
 export type Expect = 'keep' | 'purge' | undefined;
