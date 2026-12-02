@@ -107,6 +107,27 @@ describe.each([['unset', undefined], ['0', '0'], ['true', 'true']])('switch off 
   it('no owner list at all → the interim rules, as before', async () => {
     expect((await authorizeDeploy(as('b-jwt'), deps(undefined, { projects: ['old-shop'] }))).ok).toBe(true);
   });
+
+  it('a rename by the old address\'s only `sites` claimant, no owner rows → ok; the old address\'s row is not read and nothing is written', async () => {
+    const store = memStore();
+    const d = deps(store, { projects: ['old-shop'], claims: { [url('old-shop')]: [A] } });
+    expect(await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('old-shop') }), d))
+      .toEqual({ ok: true, target: 'new-name', row: null, actor: 'web-user', userId: A, user: users['a-jwt'] });
+    expect(store.get).toHaveBeenCalledTimes(1);
+    expect(store.get).toHaveBeenCalledWith('new-name');
+    expect(store.insertIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it('a paid checkout naming a live slug with no owner row → ok, as before; a failed live check → ok (no owner recorded)', async () => {
+    const proof: CheckoutProof = { paid: true, status: 'complete', mode: 'subscription', siteId: 'old-shop', app: 'aibarber', created: Math.floor(NOW / 1000) - 60 };
+    const d = deps(memStore(), { projects: ['old-shop'], sessions: { [SESSION]: proof } });
+    expect(await authorizeDeploy({ siteId: 'old-shop', checkoutSessionId: SESSION }, d))
+      .toMatchObject({ ok: true, actor: 'checkout', checkout: { firstPublish: false } });
+    const failing = deps(memStore(), { sessions: { [SESSION]: proof } });
+    failing.projectExists.mockRejectedValueOnce(new Error('vercel down'));
+    expect(await authorizeDeploy({ siteId: 'old-shop', checkoutSessionId: SESSION }, failing))
+      .toMatchObject({ ok: true, actor: 'checkout', checkout: { firstPublish: false } });
+  });
 });
 
 describe('switch on (LEGACY_DEPLOY_OWNER_ROWS=1)', () => {
@@ -161,21 +182,128 @@ describe('switch on (LEGACY_DEPLOY_OWNER_ROWS=1)', () => {
       .toEqual({ ok: false, status: 403, error: 'new-site-needs-checkout' });
   });
 
-  it('rename (pinned): the new project is still created, but the next publish to it is refused until it has an owner row', async () => {
-    const store = memStore();
-    const world: World = { projects: ['old-shop'], claims: { [url('old-shop')]: [A] } };
-    const first = await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('old-shop') }), deps(store, world));
-    expect(first).toMatchObject({ ok: true, target: 'new-name', actor: 'web-user', userId: A });
-    // The project now exists; the editor's address is the new one; the account's `sites` row claims it.
-    const after: World = { projects: ['old-shop', 'new-name'], claims: { [url('old-shop')]: [A], [url('new-name')]: [A] } };
-    expect(await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('new-name') }), deps(store, after)))
-      .toEqual(notSet('existing-project', { slug: 'new-name' }));
-    // Once the admin sets the owner of the new address, the owner publishes again.
-    store.rows.set('new-name', owned('new-name', A));
-    expect((await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('new-name') }), deps(store, after))).ok).toBe(true);
+  describe('rename (a new project from the editor\'s old address)', () => {
+    const renameWorld: World = { projects: ['old-shop'], claims: { [url('old-shop')]: [A] } };
+    const rename = (token = 'a-jwt') => as(token, 'new-name', { deployedUrl: url('old-shop') });
+
+    it('the caller holds the old address\'s owner row → allowed, and the new address gets the same owner before the deploy; the next publish is the owner\'s', async () => {
+      const store = memStore([{ ...owned('old-shop', A), owner_email: 'barber@example.com', source: 'checkout', checkout_session_id: SESSION }]);
+      expect(await authorizeDeploy(rename(), deps(store, renameWorld)))
+        .toEqual({ ok: true, target: 'new-name', row: null, actor: 'web-user', userId: A, user: users['a-jwt'] });
+      // Same owner and provenance, no checkout session (it would disturb the pay-first one-site-per-session check).
+      expect(store.rows.get('new-name')).toEqual({
+        slug: 'new-name', user_id: A, claim_email: null, owner_email: 'barber@example.com', source: 'checkout', checkout_session_id: null,
+      });
+      expect(store.rows.get('old-shop')).toMatchObject({ user_id: A, checkout_session_id: SESSION });
+      // The project now exists and the editor's address is the new one: the owner row lets the owner in.
+      const after: World = { projects: ['old-shop', 'new-name'], claims: { [url('old-shop')]: [A], [url('new-name')]: [A] } };
+      expect((await authorizeDeploy(as('a-jwt', 'new-name', { deployedUrl: url('new-name') }), deps(store, after))).ok).toBe(true);
+    });
+
+    it('an old address published by the web app (webapp: row) keeps its kind on the new row, so the account\'s legacy mark does not change', async () => {
+      const store = memStore([{ ...owned('old-shop', A), owner_email: 'barber@example.com', source: 'checkout', checkout_session_id: 'webapp:sub_123' }]);
+      expect((await authorizeDeploy(rename(), deps(store, renameWorld))).ok).toBe(true);
+      expect(store.rows.get('new-name')).toMatchObject({ user_id: A, checkout_session_id: 'webapp:sub_123' });
+    });
+
+    it('the caller\'s confirmed email is the old address\'s unclaimed checkout email → claimed, then allowed', async () => {
+      const store = memStore([unclaimed('old-shop', 'barber@example.com')]);
+      expect(await authorizeDeploy(rename(), deps(store, renameWorld))).toMatchObject({ ok: true, target: 'new-name', userId: A });
+      expect(store.rows.get('old-shop')).toMatchObject({ user_id: A });
+      expect(store.rows.get('new-name')).toMatchObject({ user_id: A, owner_email: 'barber@example.com', checkout_session_id: null });
+    });
+
+    it('the old address has no owner row (an unbackfilled legacy site, a PrimeHub project the caller claims in `sites`) → 403 owner-not-set, nothing written, alert names the old address', async () => {
+      const store = memStore();
+      const d = deps(store, renameWorld);
+      expect(await authorizeDeploy(rename(), d)).toEqual(notSet('rename', { slug: 'new-name', hint: 'old-shop' }));
+      expect(store.insertIfAbsent).not.toHaveBeenCalled();
+      expect(store.rows.size).toBe(0);
+      // A row nobody can claim yet (claim email of another address) is not the caller's either.
+      const pending = memStore([unclaimed('old-shop', 'paid-with@example.com')]);
+      expect(await authorizeDeploy(rename(), deps(pending, renameWorld))).toEqual(notSet('rename', { slug: 'new-name', hint: 'old-shop' }));
+      expect(pending.rows.has('new-name')).toBe(false);
+      // No owner list at all: nothing can prove it.
+      expect(await authorizeDeploy(rename(), deps(undefined, renameWorld))).toEqual(notSet('rename', { slug: 'new-name', hint: 'old-shop' }));
+    });
+
+    it('the old address is another account\'s → 403 not-authorized, nothing written, no alert', async () => {
+      const store = memStore([owned('old-shop', B)]);
+      expect(await authorizeDeploy(rename(), deps(store, renameWorld))).toEqual({ ok: false, status: 403, error: 'not-authorized' });
+      expect(store.rows.has('new-name')).toBe(false);
+    });
+
+    it('the new address got another row first (a checkout email not yet live) → 403 not-authorized', async () => {
+      const store = memStore([owned('old-shop', A)]);
+      // The webhook records a pending claim on 'new-name' between the owner check and the write.
+      (store.insertIfAbsent as any).mockImplementationOnce(async () => { store.rows.set('new-name', unclaimed('new-name', 'paid-with@example.com')); return false; });
+      expect(await authorizeDeploy(rename(), deps(store, renameWorld))).toEqual({ ok: false, status: 403, error: 'not-authorized' });
+      expect(store.rows.get('new-name')).toMatchObject({ user_id: null, claim_email: 'paid-with@example.com' });
+    });
+
+    it('the owner row write failing → 503, never a project without an owner row', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const store = memStore([owned('old-shop', A)]);
+      (store.insertIfAbsent as any).mockRejectedValueOnce(new Error('db down'));
+      expect(await authorizeDeploy(rename(), deps(store, renameWorld))).toEqual({ ok: false, status: 503, error: 'temporarily-unavailable' });
+    });
+
+    it('unchanged: a caller who is not the only `sites` claimant of the old address → 403 new-site-needs-checkout', async () => {
+      const store = memStore([owned('old-shop', A)]);
+      const shared = deps(store, { projects: ['old-shop'], claims: { [url('old-shop')]: [A, B] } });
+      expect(await authorizeDeploy(rename(), shared)).toEqual({ ok: false, status: 403, error: 'new-site-needs-checkout' });
+      expect(store.rows.has('new-name')).toBe(false);
+    });
   });
 
-  it('the admin, an app site\'s owner and a paid checkout are not affected', async () => {
+  describe('a paid checkout', () => {
+    const proof = (over: Partial<CheckoutProof> = {}): CheckoutProof => ({
+      paid: true, status: 'complete', mode: 'subscription', siteId: 'old-shop', app: 'aibarber', created: Math.floor(NOW / 1000) - 60, email: 'payer@example.com', ...over,
+    });
+    const checkout = (extra: Record<string, unknown> = {}) => ({ siteId: 'old-shop', checkoutSessionId: SESSION, ...extra });
+
+    it('a brand-new slug (no project, no stamp), empty owner list → still deploys as the first publish', async () => {
+      const d = deps(memStore(), { projects: [], sessions: { [SESSION]: proof() } });
+      expect(await authorizeDeploy(checkout(), d)).toMatchObject({ ok: true, actor: 'checkout', checkout: { sessionId: SESSION, firstPublish: true } });
+    });
+
+    it('a live slug with no owner row (a PrimeHub project, an unbackfilled legacy site) → 403 owner-not-set with an alert, signed out or in', async () => {
+      const d = deps(memStore(), { projects: ['old-shop'], sessions: { [SESSION]: proof() } });
+      expect(await authorizeDeploy(checkout(), d)).toEqual({
+        ok: false, status: 403, error: 'owner-not-set',
+        ownerAlert: { slug: 'old-shop', userId: null, email: null, rule: 'paid-checkout', hint: null, checkout: { sessionId: SESSION, payerEmail: 'payer@example.com' } },
+      });
+      // Signed in as well: the same answer, with the account in the alert.
+      expect(await authorizeDeploy(checkout({ authorization: 'Bearer a-jwt' }), d)).toEqual({
+        ok: false, status: 403, error: 'owner-not-set',
+        ownerAlert: { slug: 'old-shop', userId: A, email: 'barber@example.com', rule: 'paid-checkout', hint: null, checkout: { sessionId: SESSION, payerEmail: 'payer@example.com' } },
+      });
+      // Stamped but no project (or both): live all the same.
+      const stamped = deps(memStore(), { projects: [], stamps: { 'old-shop': url('old-shop') }, sessions: { [SESSION]: proof() } });
+      expect(await authorizeDeploy(checkout(), stamped)).toMatchObject({ ok: false, status: 403, error: 'owner-not-set' });
+      // No owner list at all: nothing can prove it.
+      expect(await authorizeDeploy(checkout(), deps(undefined, { projects: ['old-shop'], sessions: { [SESSION]: proof() } })))
+        .toMatchObject({ ok: false, status: 403, error: 'owner-not-set' });
+    });
+
+    it('kept: the buyer\'s own replay (the row carries this session) and the owner\'s re-checkout paid with the owner\'s email', async () => {
+      const replay = deps(memStore([unclaimed('old-shop', 'payer@example.com')]), { projects: ['old-shop'], sessions: { [SESSION]: proof() } });
+      expect(await authorizeDeploy(checkout(), replay)).toMatchObject({ ok: true, actor: 'checkout', checkout: { firstPublish: false } });
+      const earlier = new Date(NOW - 3600_000).toISOString();
+      const recheckout = deps(memStore([{ ...owned('old-shop', A), owner_email: 'payer@example.com', checkout_session_id: 'cs_live_older000000', created_at: earlier }]),
+        { projects: ['old-shop'], sessions: { [SESSION]: proof() } });
+      expect(await authorizeDeploy(checkout(), recheckout)).toMatchObject({ ok: true, actor: 'checkout' });
+    });
+
+    it('the live check failing with no owner row → 503 (it cannot tell a first publish from a takeover)', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const d = deps(memStore(), { sessions: { [SESSION]: proof() } });
+      d.projectExists.mockRejectedValueOnce(new Error('vercel down'));
+      expect(await authorizeDeploy(checkout(), d)).toEqual({ ok: false, status: 503, error: 'temporarily-unavailable' });
+    });
+  });
+
+  it('the admin and an app site\'s owner are not affected', async () => {
     const store = memStore();
     expect(await authorizeDeploy(as('admin-jwt'), deps(store, { projects: ['old-shop'] }))).toMatchObject({ ok: true, actor: 'admin' });
     const appRow: PurchaseRow = {
@@ -183,11 +311,6 @@ describe('switch on (LEGACY_DEPLOY_OWNER_ROWS=1)', () => {
       expires_at: null, revoked_at: null, last_notification: null, published_at: null, taken_down_at: null, lapse_checked_at: null,
     };
     expect(await authorizeDeploy(as('a-jwt'), deps(store, { rows: { 'old-shop': appRow } }))).toMatchObject({ ok: true, actor: 'app-owner' });
-    // Pinned gap (open question): a fresh paid checkout naming an existing project with no owner row still
-    // deploys (the Stripe webhook may have created the project a moment before the buyer's own deploy).
-    const proof: CheckoutProof = { paid: true, status: 'complete', mode: 'subscription', siteId: 'old-shop', app: 'aibarber', created: Math.floor(NOW / 1000) - 60 };
-    expect(await authorizeDeploy({ siteId: 'old-shop', checkoutSessionId: SESSION }, deps(store, { projects: ['old-shop'], sessions: { [SESSION]: proof } })))
-      .toMatchObject({ ok: true, actor: 'checkout', checkout: { firstPublish: false } });
     expect(CHECKOUT_PROOF_MAX_AGE_MS).toBeGreaterThan(0);
   });
 
@@ -222,6 +345,54 @@ describe('the owner alert', () => {
     expect(text).toContain('older-name');
     expect(`${subject}\n${text}`).not.toMatch(/—|–/);
     expect(deployOwnerAlertMail({ ...alert, rule: 'own-sites-row', email: null }).lines.join('\n')).toMatch(/own sites row[\s\S]*email: \(unknown\)|email: \(unknown\)[\s\S]*own sites row/);
+  });
+
+  it('warns that a refused publish is not proof of ownership, before the command, and only offers the command for a confirmed payer', () => {
+    const { lines } = deployOwnerAlertMail(alert);
+    const warn = lines.findIndex((l) => /A refused publish is not proof of ownership\. Check the Stripe checkout email for this site and its Vercel project/.test(l));
+    const cmd = lines.findIndex((l) => l.includes('set-web-owner'));
+    expect(warn).toBeGreaterThanOrEqual(0);
+    expect(cmd).toBeGreaterThan(warn);
+    expect(lines[cmd]).toMatch(/^If you have confirmed who paid/);
+  });
+
+  it('a refused rename: the command names the OLD address (the new one gets its row on the next publish)', () => {
+    const text = deployOwnerAlertMail({ ...alert, slug: 'new-name', rule: 'rename', hint: 'old-shop' }).lines.join('\n');
+    expect(text).toContain('site: new-name (https://new-name.vercel.app)');
+    expect(text).toContain('node scripts/admin-sites.mjs set-web-owner old-shop <their email>');
+    expect(text).not.toContain('set-web-owner new-name');
+    expect(text).toMatch(/rename from old-shop/);
+    expect(text).not.toMatch(/—|–/);
+  });
+
+  it('a refused paid checkout: the session and who paid, signed out, and what to do when the payer does not own the site', () => {
+    const text = deployOwnerAlertMail({ ...alert, userId: null, email: null, rule: 'paid-checkout', checkout: { sessionId: SESSION, payerEmail: 'payer@example.com' } }).lines.join('\n');
+    expect(text).toContain('account: (not signed in)');
+    expect(text).toContain(`checkout: ${SESSION}, paid by payer@example.com`);
+    expect(text).toMatch(/refund/i);
+    expect(text).not.toMatch(/there is nothing to do/);
+    expect(text).not.toMatch(/—|–/);
+  });
+
+  it('a refused rename: one alert per OLD address and account, whatever new name is asked for (no mail flood)', async () => {
+    const send = vi.fn(async () => {});
+    const fire = makeDeployOwnerAlerter(send, { now: () => NOW });
+    const renamed: DeployOwnerAlert = { ...alert, slug: 'free-host-1', rule: 'rename', hint: 'old-shop' };
+    expect(await fire(renamed)).toBe(true);
+    expect(await fire({ ...renamed, slug: 'free-host-2' })).toBe(false);
+    expect(await fire({ ...renamed, slug: 'free-host-3' })).toBe(false);
+    expect(await fire({ ...renamed, userId: B })).toBe(true);
+    expect(await fire({ ...renamed, hint: 'other-old' })).toBe(true);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it('signed out: one alert per site and checkout session', async () => {
+    const send = vi.fn(async () => {});
+    const fire = makeDeployOwnerAlerter(send, { now: () => NOW });
+    const paid: DeployOwnerAlert = { ...alert, userId: null, email: null, rule: 'paid-checkout', checkout: { sessionId: SESSION, payerEmail: null } };
+    expect(await fire(paid)).toBe(true);
+    expect(await fire(paid)).toBe(false);
+    expect(await fire({ ...paid, checkout: { sessionId: 'cs_live_other0000000000', payerEmail: null } })).toBe(true);
   });
 
   it('sends once per site and account per window; another account or site, or a later window, sends again', async () => {
@@ -302,6 +473,20 @@ describe('/api/deploy-site with the switch on', () => {
     const r2 = res();
     await deploySite(req, r2, handlerDeps(memStore()));
     expect(r2.statusCode).toBe(403);
+  });
+
+  it('a paid checkout on a live slug with no owner row: 403 owner-not-set, nothing deployed, the owner alerted with the session', async () => {
+    vi.stubEnv('LEGACY_DEPLOY_OWNER_ROWS', '1');
+    const alert = vi.fn(async (_a: DeployOwnerAlert) => true);
+    const d = handlerDeps(memStore(), alert);
+    d.auth.checkoutSession = async () => ({ paid: true, status: 'complete', mode: 'subscription', siteId: 'old-shop', app: 'aibarber', created: Math.floor(NOW / 1000) - 60, email: 'payer@example.com' });
+    d.auth.storedStamp = async () => null;
+    const r = res();
+    await deploySite({ method: 'POST', body: { siteId: 'old-shop', html: '<h1>x</h1>', checkoutSessionId: SESSION }, headers: {} }, r, d);
+    expect(r.statusCode).toBe(403);
+    expect(r.body).toEqual({ ok: false, error: OWNER_NOT_SET });
+    expect(d.deployed).toEqual([]);
+    expect(alert).toHaveBeenCalledWith({ slug: 'old-shop', userId: null, email: null, rule: 'paid-checkout', hint: null, checkout: { sessionId: SESSION, payerEmail: 'payer@example.com' } });
   });
 
   it('other refusals send no alert', async () => {

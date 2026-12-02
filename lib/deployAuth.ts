@@ -35,7 +35,9 @@
 //   by a confirmed, exactly matching checkout email). Only a site with no owner yet falls back
 //   to the `sites`-claim rule above. With LEGACY_DEPLOY_OWNER_ROWS=1 (H76, lib/legacyDeployOwner.ts)
 //   a slug with no owner row at all is refused (403 owner-not-set) instead of let in by the
-//   own-`sites`-row or existing-project rule.
+//   own-`sites`-row or existing-project rule, a paid checkout naming a live slug with no owner
+//   row is refused the same way, and a rename needs the caller to hold the old address's owner
+//   row (the new address gets the same owner before the deploy).
 //
 // Every lookup fails closed (503): an outage must not turn into an unauthenticated deploy.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -46,7 +48,7 @@ import { supabasePurchases, type PurchaseRow } from './ios/purchases.js';
 import { withTimeout } from './ios/timeout.js';
 import { normEmail, supabaseSiteOwners, webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
 import { isPayFirstPlan } from './payFirst.js';
-import { OWNER_NOT_SET, ownerRowMissing, type DeployOwnerAlert } from './legacyDeployOwner.js';
+import { legacyDeployOwnerRowsOn, OWNER_NOT_SET, ownerRowMissing, renameOwnerRow, type DeployOwnerAlert } from './legacyDeployOwner.js';
 
 export const CHECKOUT_PROOF_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -237,10 +239,12 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
     const payFirstRename = valid && proofSlug !== shopSlug && isPayFirstPlan(proof!.plan);
     if (valid && (proofSlug === shopSlug || payFirstRename)) {
       let firstPublish = false;
+      let liveUnknown = false;
       try {
         const [stamp, exists] = await withTimeout(Promise.all([deps.storedStamp(shopSlug), deps.projectExists(shopSlug)]), ms, 'first-publish check');
         firstPublish = !stamp && !exists;
       } catch (e: any) {
+        liveUnknown = true;
         console.warn(`[Deploy Site] ${shopSlug}: first-publish check failed; no owner will be recorded:`, e?.message || e);
       }
       // Review fix round 1 (finding 2): a checkout is never proof against the owner list. With an
@@ -249,9 +253,11 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
       // lapse); any other session falls through to the signed-in rules below.
       const liveRename = 'pay-first rename to a slug that is already live';
       let blocked: string | null = payFirstRename && !firstPublish && !deps.siteOwners ? liveRename : null;
+      let noOwnerRow = !deps.siteOwners;
       if (deps.siteOwners && !blocked) {
         try {
           const row = await withTimeout(deps.siteOwners.get(shopSlug), ms, 'site owner lookup');
+          noOwnerRow = !row;
           const paidAs = normEmail(proof!.email);
           // N1: the email is the payer's own typing, so it only counts for a checkout opened AFTER
           // the owner row existed (an older one could have been paid with the owner's public email).
@@ -271,6 +277,21 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
           console.error(`[Deploy Site] ${shopSlug}: owner lookup failed (refusing):`, e?.message || e);
           return unavailable;
         }
+      }
+      // H76 (LEGACY_DEPLOY_OWNER_ROWS=1): a checkout never takes over a live slug (stamp or project)
+      // with no owner row, such as a PrimeHub project. A real first publish is not live yet, and the
+      // buyer's later deploys pass on the owner row the checkout recorded. A failed live check cannot
+      // tell the two apart: 503.
+      if (!blocked && noOwnerRow && !firstPublish && legacyDeployOwnerRowsOn()) {
+        if (liveUnknown) {
+          console.error(`[Deploy Site] ${shopSlug}: live check failed and no site_owners row (LEGACY_DEPLOY_OWNER_ROWS); refusing checkout ${sessionId}`);
+          return unavailable;
+        }
+        console.warn(`[Deploy Site] ${shopSlug}: live, no site_owners row (LEGACY_DEPLOY_OWNER_ROWS); refusing checkout ${sessionId}`);
+        return {
+          ok: false, status: 403, error: OWNER_NOT_SET,
+          ownerAlert: { slug: shopSlug, userId: user?.id ?? null, email: user?.email ?? null, rule: 'paid-checkout', hint: null, checkout: { sessionId, payerEmail: proof!.email ?? null } },
+        };
       }
       if (!blocked) {
         if (payFirstRename) console.log(`[Deploy Site] ${shopSlug}: pay-first site named at the details step (checkout placeholder ${proofSlug})`);
@@ -355,6 +376,19 @@ async function authorizeWebUser(
         'rename lookup',
       );
       if (oldExists && oldClaimants.length === 1 && oldClaimants[0] === user.id) {
+        // H76 (LEGACY_DEPLOY_OWNER_ROWS=1): the caller must also hold the old address's owner row,
+        // and the new address gets the same owner before the deploy (lib/legacyDeployOwner.ts).
+        if (legacyDeployOwnerRowsOn()) {
+          const renamed = await renameOwnerRow(label, shopSlug, user, deps.siteOwners, deps.now, ms);
+          if (renamed === 'not-owner') {
+            console.warn(`[Deploy Site] ${shopSlug}: rename of ${label} refused, another account holds an owner row (site_owners); refusing ${user.id}`);
+            return deny(403, 'not-authorized');
+          }
+          if (renamed === 'no-owner') {
+            console.warn(`[Deploy Site] ${shopSlug}: rename of ${label}, which has no owner row the caller holds (LEGACY_DEPLOY_OWNER_ROWS); refusing ${user.id}`);
+            return { ok: false, status: 403, error: OWNER_NOT_SET, ownerAlert: { slug: shopSlug, userId: user.id, email: user.email ?? null, rule: 'rename', hint: label } };
+          }
+        }
         console.log(`[Deploy Site] ${shopSlug}: new project for a rename of ${label} by ${user.id}`);
         return ok;
       }
