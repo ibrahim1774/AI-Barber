@@ -37,6 +37,7 @@ import {
 export type PlanSource = 'apple' | 'stripe' | 'free';
 export type SiteHolder = 'apple' | 'web';
 import { siteModeFromKind, type SiteMode } from './siteMode.js';
+import { endedSandbox, sandboxTakeoverOn } from './sandboxTakeover.js';
 export type { SiteMode };
 
 export interface AccountSite { slug: string; url: string; holder: SiteHolder }
@@ -84,6 +85,8 @@ export interface PlanFacts extends KindFacts {
   mode: 'live' | 'test';
   free: boolean;
   legacy: boolean;
+  /** Set ONLY when SANDBOX_TAKEOVER=1 (loadPlanFacts). Off: undefined, and the answer is exactly as before. */
+  sandboxTakeover?: boolean;
 }
 
 const ms = (s: string | null | undefined): number => Date.parse(s ?? '') || 0;
@@ -109,12 +112,18 @@ function pickCard(rows: EntitlementFact[], isLive: (r: EntitlementFact) => boole
   return newestBy(real, (r) => ms(r.created_at) || ms(r.updated_at));
 }
 
-/** The address a purchase or site row holds, preferring one not removed, then published, then newest. */
-function pickAddress<T extends { removed_at?: string | null; published_at?: string | null }>(rows: T[], slugOf: (r: T) => string | null): T | null {
+/**
+ * The address a purchase or site row holds, preferring one not removed, then published, then the first row. `better` (optional) breaks a tie
+ * of equal rank: r replaces b only when better(r, b). Absent: the first row of equal rank is kept, as always.
+ */
+function pickAddress<T extends { removed_at?: string | null; published_at?: string | null }>(rows: T[], slugOf: (r: T) => string | null, better?: (r: T, b: T) => boolean): T | null {
   const withSlug = rows.filter((r) => !!slugOf(r));
   const rank = (r: T) => (r.removed_at ? 0 : 2) + (r.published_at ? 1 : 0);
-  return withSlug.reduce<T | null>((b, r) => (b && rank(b) >= rank(r) ? b : r), null);
+  return withSlug.reduce<T | null>((b, r) => (b && (rank(b) > rank(r) || (rank(b) === rank(r) && !better?.(r, b))) ? b : r), null);
 }
+
+/** SANDBOX_TAKEOVER: after a takeover the ended Sandbox purchase and the new one both hold a slug; of two equal ones, the one not ended holds the address. */
+const takeoverBetter = (now: number) => (r: ApplePurchaseFact, b: ApplePurchaseFact): boolean => r.environment === 'Sandbox' && endedSandbox(b, now) && !endedSandbox(r, now);
 
 const stripeTier = (r: EntitlementFact, free: boolean): Tier | null => {
   if (!r.tier || !r.billing_interval) return null;
@@ -162,7 +171,7 @@ export function planFromFacts(f: PlanFacts): AccountPlan {
   const appleRetry = source === 'apple' && apple?.last_notification === 'DID_FAIL_TO_RENEW';
   const paymentProblem = source === 'stripe' ? card?.status === 'past_due' : appleGrace || appleRetry;
 
-  const holder = pickAddress(countedApplePurchases(f.applePurchases, f.env), (p) => p.site_slug); // DECISION reading
+  const holder = pickAddress(countedApplePurchases(f.applePurchases, f.env), (p) => p.site_slug, f.sandboxTakeover === true ? takeoverBetter(now) : undefined); // DECISION reading
   const webRow = pickAddress(f.webSites.filter((s) => !!s.published_at), (s) => s.slug);
   const appleSite: AccountSite | null = holder?.site_slug ? { slug: holder.site_slug, url: siteUrlOf(holder.site_slug), holder: 'apple' } : null;
   const webSite: AccountSite | null = webRow ? { slug: webRow.slug, url: siteUrlOf(webRow.slug), holder: 'web' } : null;
@@ -185,7 +194,7 @@ export const appleGrants = (p: ApplePurchaseFact, ent: 'hosting' | 'bookings' | 
 export async function loadPlanFacts(uid: string, env: KindEnv, deps: PlanDeps, procEnv: Record<string, string | undefined> = process.env): Promise<PlanFacts> {
   // The Free read below is the only price-group read of a plan answer: kind loading gets it from there (no second read).
   const [base, free, legacy] = await Promise.all([loadKindFacts(uid, env, { ...deps, isFree: undefined }, procEnv), deps.isFree(uid), deps.legacyOwner(uid)]);
-  return { ...base, ...(freeIsWebOn(procEnv) ? { freeIsWeb: free } : {}), mode: stripeModeOf(env), free, legacy };
+  return { ...base, ...(freeIsWebOn(procEnv) ? { freeIsWeb: free } : {}), ...(sandboxTakeoverOn(procEnv) ? { sandboxTakeover: true } : {}), mode: stripeModeOf(env), free, legacy };
 }
 
 /** The account's plan answer. `env` defaults to this deployment's Stripe mode (live = Production). */

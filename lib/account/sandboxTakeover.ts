@@ -4,8 +4,9 @@
 // would, but only when EVERY other bound purchase of the account (removed ones included) is a Sandbox purchase that is no longer live.
 //   - A Production purchase never takes over, and a Production row (bound, live or not) is never displaced: any such row means no takeover.
 //   - A row whose environment is missing or unknown means no takeover.
-//   - "No longer live": revoked, taken down by the sweep, or expired at least GRACE_MS ago (lib/ios/lapse.ts isLapsed). The stored expiry is used as
-//     well as taken_down_at because a bound, published row stays "live" for the gates until the sweep stamps it.
+//   - "No longer live": revoked, or expired at least GRACE_MS ago (lib/ios/lapse.ts isLapsed), from the stored expiry. taken_down_at alone does
+//     NOT count: the owner's "take my website offline" stamps it on a subscription that is still paying (that purchase could publish again), and a
+//     sweep takedown already means expired or revoked.
 //   - Nothing on the old purchase is written: it keeps its account link and its slug (a bound slug is permanent). The new purchase binds a slug of
 //     its own, and the account's Sandbox address row (account_sites, holder apple) is moved to it.
 // Off: nothing here is called and nothing new is read or written.
@@ -23,10 +24,9 @@ export interface TakeoverRow {
   taken_down_at?: string | null;
 }
 
-/** A Sandbox purchase that is no longer live (revoked, taken down, or expired at least GRACE_MS ago). Any other environment: false. */
+/** A Sandbox purchase that is no longer live (revoked, or expired at least GRACE_MS ago; taken_down_at alone is not). Any other environment: false. */
 export function endedSandbox(row: TakeoverRow, now: number): boolean {
   if (row.environment !== 'Sandbox') return false;
-  if (row.revoked_at != null || row.taken_down_at != null) return true;
   return isLapsed({ expires_at: row.expires_at ?? null, revoked_at: row.revoked_at ?? null }, now);
 }
 

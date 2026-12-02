@@ -26,7 +26,7 @@
 // SANDBOX_TAKEOVER=1 (lib/account/sandboxTakeover.ts; off = exactly the above, nothing new is read): the two 'other-apple-id' answers allow a
 // SANDBOX purchase when every other bound purchase of the account (the kind facts' Apple rows, removed ones included) is a Sandbox purchase that
 // is no longer live (the App Store demo account, reviewed with a new Sandbox Apple ID). A Production purchase, or any Production or unknown row,
-// keeps today's answer. Web and mixed refusals never change. No read is added (the facts are already loaded). Not at Move (ios/transfer): see takeoverAt.
+// keeps today's answer. Web and mixed refusals never change. No read is added (the facts are already loaded). Not at Move (ios/transfer) or Restore (ios/site): see takeoverAt.
 //
 // Two layers:
 //   mayTakePurchase(uid, otid)    pure-ish decision over injected readers. Throws on a read error.
@@ -276,8 +276,11 @@ export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
   return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn() }), report: (info) => reportBlocked(info) };
 }
 
-/** SANDBOX_TAKEOVER applies at every tie point except Move (ios/transfer link and move): a Move is not a first purchase. */
-export const takeoverAt = (where: string): boolean => !/^ios\/transfer/.test(where);
+/**
+ * SANDBOX_TAKEOVER applies at every tie point except Move (ios/transfer link and move) and Restore (ios/site): neither is a first purchase, and
+ * neither moves the account's address row, which would stay on the old purchase's slug.
+ */
+export const takeoverAt = (where: string): boolean => !/^ios\/(transfer|site)\b/.test(where);
 
 /** The dep flows take: (uid, otid, where) -> decision. Live wiring. */
 export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));

@@ -4,7 +4,9 @@
 // already holds a site on a different purchase (the liveSitesOfUser 409), at most once per account per hour.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runIosPublish, resetDifferentAppleIdAlerts, DIFFERENT_APPLE_ID_ALERT_MS, type PublishDeps } from '../../lib/ios/publishFlow.js';
+import { runIosPublish, runIosSiteLookup, resetDifferentAppleIdAlerts, DIFFERENT_APPLE_ID_ALERT_BUDGET_MS, DIFFERENT_APPLE_ID_ALERT_MS, type PublishDeps } from '../../lib/ios/publishFlow.js';
+import { accountPlan, type PlanDeps as AccountPlanDeps } from '../../lib/account/plan.js';
+import type { MaintenanceDeps } from '../../lib/account/maintenance.js';
 import { supabasePurchases } from '../../lib/ios/purchases.js';
 import { checkTie, mayTakePurchase, takeoverAt, type MayTakeDeps, type TieCheck } from '../../lib/account/mayTake.js';
 import { refreshPlan, type PlanDeps } from '../../lib/ios/planFlow.js';
@@ -64,7 +66,7 @@ function world(rows: any[], o: { mode: GuardMode; sites?: SitesDeps; takeover?: 
     purchaseOfSlug: async (slug) => { const p = [...db.rows.values()].find((r) => r.site_slug === slug); return p ? { original_transaction_id: p.original_transaction_id, user_id: p.user_id } : null; },
   };
   const report = vi.fn(async () => {});
-  const tie = (uid: string, otid: string, where: string) => checkTie(uid, otid, where, { mode: () => o.mode, mayTake: (u, t, m) => mayTakePurchase(u, t, mayDeps, { guard: m, sandboxTakeover: o.takeover ?? sandboxTakeoverOn() }), report });
+  const tie = (uid: string, otid: string, where: string) => checkTie(uid, otid, where, { mode: () => o.mode, mayTake: (u, t, m) => mayTakePurchase(u, t, mayDeps, { guard: m, sandboxTakeover: (o.takeover ?? sandboxTakeoverOn()) && takeoverAt(where) }), report });
   const deps: PublishDeps = {
     verify: vi.fn(async () => txOf(o.env ?? 'Sandbox')), repo,
     isTaken: vi.fn(async (slug: string) => [...db.rows.values()].some((r) => r.site_slug === slug)),
@@ -95,9 +97,11 @@ describe('the rule (lib/account/sandboxTakeover.ts)', () => {
     expect(sandboxTakeoverOn({ SANDBOX_TAKEOVER: '1' })).toBe(true);
     for (const v of [undefined, '', '0', 'true', 'yes', ' 1']) expect(sandboxTakeoverOn({ SANDBOX_TAKEOVER: v })).toBe(false);
   });
-  it('ended = a Sandbox purchase that is revoked, taken down, or expired over an hour ago; a Production row is never "ended" here', () => {
+  it('ended = a Sandbox purchase that is revoked or expired over an hour ago (taken down alone is not); a Production row is never "ended" here', () => {
     expect(endedSandbox({ environment: 'Sandbox', revoked_at: '2026-01-01T00:00:00Z', expires_at: FUTURE }, NOW)).toBe(true);
-    expect(endedSandbox({ environment: 'Sandbox', revoked_at: null, taken_down_at: '2026-01-01T00:00:00Z', expires_at: FUTURE }, NOW)).toBe(true);
+    // review round 1: the owner's "take my website offline" stamps taken_down_at on a subscription that is still paying: not ended
+    expect(endedSandbox({ environment: 'Sandbox', revoked_at: null, taken_down_at: '2026-01-01T00:00:00Z', expires_at: FUTURE }, NOW)).toBe(false);
+    expect(endedSandbox({ environment: 'Sandbox', revoked_at: null, taken_down_at: '2026-01-01T00:00:00Z', expires_at: ENDED }, NOW)).toBe(true);
     expect(endedSandbox({ environment: 'Sandbox', revoked_at: null, expires_at: ENDED }, NOW)).toBe(true);
     expect(endedSandbox({ environment: 'Sandbox', revoked_at: null, expires_at: new Date(NOW - 30 * 60_000).toISOString() }, NOW)).toBe(false);
     expect(endedSandbox({ environment: 'Sandbox', revoked_at: null, expires_at: FUTURE }, NOW)).toBe(false);
@@ -141,9 +145,10 @@ describe('mayTakePurchase with SANDBOX_TAKEOVER', () => {
   });
   it('on: a Sandbox purchase may take an account whose only other bound purchase is an ended Sandbox one (row or no row)', async () => {
     for (const r of [row, null]) expect(await mayTakePurchase(UID, NEW, mdeps([old], r, 'Sandbox'), { sandboxTakeover: true })).toEqual({ may: true });
-    // revoked or taken down count as ended too, whatever the expiry
+    // revoked counts as ended too, whatever the expiry
     expect(await mayTakePurchase(UID, NEW, mdeps([{ ...old, expires_at: FUTURE, revoked_at: '2026-01-01T00:00:00Z' }], row, 'Sandbox'), { sandboxTakeover: true })).toEqual({ may: true });
-    expect(await mayTakePurchase(UID, NEW, mdeps([{ ...old, expires_at: FUTURE, taken_down_at: '2026-01-01T00:00:00Z' }], row, 'Sandbox'), { sandboxTakeover: true })).toEqual({ may: true });
+    // review round 1: taken down (offline) while the subscription still pays is NOT ended: today's refusal
+    expect(await mayTakePurchase(UID, NEW, mdeps([{ ...old, expires_at: FUTURE, taken_down_at: '2026-01-01T00:00:00Z' }], row, 'Sandbox'), { sandboxTakeover: true })).toMatchObject({ may: false, reason: 'other-apple-id', slug: OLD_SLUG });
   });
   it('on: still refused when the old Sandbox purchase is live, when any Production row is bound, for a Production purchase, and for an unknown environment', async () => {
     const on = { sandboxTakeover: true };
@@ -249,11 +254,19 @@ describe('iOS publish: the demo account with a second Sandbox Apple ID', () => {
       expect(link(down.db.row(NEW)).site_slug).toBeNull();
     }
   });
-  it('a full page of bound purchases (maybe more) never takes over', async () => {
-    const t = world([oldSandbox()], { mode: 'enforce', sites: fakeSites([sandboxRow()]).deps, takeover: true });
-    const many = Array.from({ length: 100 }, (_, i) => ({ ...oldSandbox(), original_transaction_id: `O${i}`, site_slug: `s${i}` })) as any;
-    t.deps.repo.boundOfUser = async () => many;
-    expect((await t.run()).status).toBe(409);
+  it('a full page of bound purchases (maybe more) never takes over, at alert and at 1', async () => {
+    for (const mode of ['alert', 'enforce'] as const) {
+      const f = fakeSites([sandboxRow()]);
+      const t = world([oldSandbox()], { mode, sites: f.deps, takeover: true });
+      // Every row an ended Sandbox one, the account's own address slug among them: only the full-page guard keeps the publish from going through.
+      const many = [oldSandbox(), ...Array.from({ length: BOUND_OF_USER_LIMIT - 1 }, (_, i) => ({ ...oldSandbox(), original_transaction_id: `O${i}`, site_slug: `s${i}` }))] as any;
+      expect(many).toHaveLength(BOUND_OF_USER_LIMIT);
+      t.deps.repo.boundOfUser = async () => many;
+      expect(await t.run()).toEqual({ status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } });
+      expect(link(t.db.row(NEW))).toEqual({ user_id: null, site_slug: null });
+      expect(f.calls).not.toContain('releaseSandboxApple');
+      expect(f.rows).toEqual([expect.objectContaining(sandboxRow())]);
+    }
   });
   it('a purchase ALREADY linked to the account (the plan check or shop setup took it over first): the address step moves the Sandbox row at alert and 1; off: today\'s refusal at 1', async () => {
     for (const mode of ['alert', 'enforce'] as const) {
@@ -386,13 +399,169 @@ describe('the other tie points (they ask the same mayTake)', () => {
       expect(w.state.purchases[NEW].user_id).toBe(takeover ? USER : null);
     }
   });
-  it('Move (ios/transfer link and move) never takes over; every other tie point does', () => {
+  it('Move (ios/transfer link and move) and Restore (ios/site) never take over; every other tie point does', () => {
     expect(takeoverAt('ios/transfer link')).toBe(false);
     expect(takeoverAt('ios/transfer move')).toBe(false);
+    expect(takeoverAt('ios/site')).toBe(false); // Restore (review round 1)
     for (const w of ['ios/publish', 'shop/plan', 'shop/plan (no shop)', 'shop/setup', 'bookings/live link']) expect(takeoverAt(w)).toBe(true);
     const src = readFileSync(new URL('../../lib/account/mayTake.ts', import.meta.url), 'utf8');
     expect(src).toContain('export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));');
     expect(src).toContain("sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn()");
+  });
+});
+
+describe('review round 1', () => {
+  it('Restore (ios/site) never takes over: an old accountless Sandbox purchase with a slug is not linked (404 no-site at 1), the same answer as with the switch off', async () => {
+    const X_SLUG = 'ios-test-old-x';
+    for (const mode of ['alert', 'enforce'] as const) {
+      const answers: unknown[] = [];
+      for (const takeover of [false, true]) {
+        const f = fakeSites([sandboxRow()]);
+        const x = purchase({ original_transaction_id: NEW, user_id: null, site_slug: X_SLUG, published_at: '2026-09-01T00:00:00Z', expires_at: ENDED });
+        const t = world([oldSandbox(), x], { mode, sites: f.deps, takeover, over: { bindingOwner: async () => null } });
+        const r = await runIosSiteLookup('2000000555', t.deps, { authorization: 'Bearer tok' });
+        answers.push({ r, link: link(t.db.row(NEW)), rows: f.rows.map((row) => row.slug) });
+        if (mode === 'enforce') {
+          expect(r).toEqual({ status: 404, body: { error: 'no-site' } });
+          expect(link(t.db.row(NEW))).toEqual({ user_id: null, site_slug: X_SLUG });
+        }
+        expect(f.rows.map((row) => row.slug)).toEqual([OLD_SLUG]);
+      }
+      expect(answers[1]).toEqual(answers[0]);
+    }
+  });
+
+  it('a Sandbox purchase its owner took offline while it still pays (removed + taken down, expiry ahead) is not ended: the same answer as with the switch off, the address row stays', async () => {
+    for (const mode of ['alert', 'enforce'] as const) {
+      const out: any[] = [];
+      for (const takeover of [false, true]) {
+        resetDifferentAppleIdAlerts();
+        vi.mocked(reportBlocked).mockClear();
+        const f = fakeSites([sandboxRow()]);
+        const offline = oldSandbox({ expires_at: FUTURE, removed_at: '2026-11-01T00:00:00Z', taken_down_at: '2026-11-01T00:00:00Z' });
+        const t = world([offline], { mode, sites: f.deps, takeover });
+        const r: any = await t.run();
+        expect(f.calls).not.toContain('releaseSandboxApple');
+        out.push({ status: r.status, error: r.body?.error, reason: r.body?.reason, link: link(t.db.row(NEW)).user_id, rows: f.rows.map((row) => `${row.slug}:${row.published_once}`) });
+      }
+      expect(out[1]).toEqual(out[0]);
+      if (mode === 'enforce') expect(out[1]).toMatchObject({ status: 409, error: 'account-has-site', reason: 'other-apple-id', link: null });
+    }
+  });
+
+  /** A shared maintenance_runs fake with the live claim's rule (insert, or last_run_at strictly older than the cut-off). */
+  function claimStore() {
+    const runs = new Map<string, string>();
+    const deps: MaintenanceDeps = {
+      claim: vi.fn(async (name: string, nowIso: string, olderThanIso: string) => {
+        const last = runs.get(name);
+        if (last === undefined || last < olderThanIso) { runs.set(name, nowIso); return true; }
+        return false;
+      }),
+      release: vi.fn(async (name: string, nowIso: string) => { if (runs.get(name) === nowIso) runs.set(name, new Date(0).toISOString()); }),
+    };
+    return { runs, deps };
+  }
+
+  it('the hourly alert limit holds across server instances (a durable claim): a cold instance does not alert again within the hour', async () => {
+    let now = NOW;
+    const store = claimStore();
+    const t = world([oldSandbox()], { mode: 'off', sites: throwingSites(), over: { now: () => now, alertClaim: store.deps } });
+    expect(await t.run()).toEqual({ status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } });
+    expect(t.alert).toHaveBeenCalledTimes(1);
+    expect(store.deps.claim).toHaveBeenCalledWith(`different-apple-id-alert:${USER}`, new Date(NOW).toISOString(), new Date(NOW - DIFFERENT_APPLE_ID_ALERT_MS + 1).toISOString());
+    resetDifferentAppleIdAlerts(); // another (cold) instance
+    now = NOW + DIFFERENT_APPLE_ID_ALERT_MS - 1;
+    expect(await t.run()).toEqual({ status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } });
+    expect(t.alert).toHaveBeenCalledTimes(1);
+    resetDifferentAppleIdAlerts();
+    now = NOW + DIFFERENT_APPLE_ID_ALERT_MS;
+    expect((await t.run()).status).toBe(409);
+    expect(t.alert).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed send gives the durable claim back (the next refusal, on any instance, alerts); a missing table or a failed claim falls back to the in-memory limit', async () => {
+    const store = claimStore();
+    const t = world([oldSandbox()], { mode: 'off', sites: throwingSites(), over: { alertClaim: store.deps } });
+    t.alert.mockRejectedValueOnce(new Error('resend down'));
+    expect(await t.run()).toEqual({ status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } });
+    expect(store.deps.release).toHaveBeenCalledWith(`different-apple-id-alert:${USER}`, new Date(NOW).toISOString());
+    resetDifferentAppleIdAlerts();
+    expect((await t.run()).status).toBe(409);
+    expect(t.alert).toHaveBeenCalledTimes(2);
+    for (const err of [Object.assign(new Error('supabase 404'), { status: 404 }), Object.assign(new Error('supabase 500'), { status: 500 })]) {
+      resetDifferentAppleIdAlerts();
+      const u = world([oldSandbox()], { mode: 'off', sites: throwingSites(), over: { alertClaim: { claim: vi.fn(async () => { throw err; }) } } });
+      expect((await u.run()).status).toBe(409);
+      expect((await u.run()).status).toBe(409);
+      expect(u.alert).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it(`the alert never holds the 409 longer than ${DIFFERENT_APPLE_ID_ALERT_BUDGET_MS} ms (a stalled claim, email lookup or send), and a timed-out alert keeps its claim`, async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const never = () => new Promise<never>(() => {});
+      for (const stall of ['claim', 'emailOf', 'alert'] as const) {
+        resetDifferentAppleIdAlerts();
+        const store = claimStore();
+        const claim = stall === 'claim' ? vi.fn(never) : store.deps.claim;
+        const t = world([oldSandbox()], { mode: 'off', sites: throwingSites(), over: { alertClaim: { ...store.deps, claim } } });
+        if (stall === 'emailOf') (t.deps.emailOf as any).mockImplementation(never);
+        if (stall === 'alert') t.alert.mockImplementation(never);
+        let answer: unknown = 'pending';
+        const p = t.run().then((r) => { answer = r; });
+        await vi.advanceTimersByTimeAsync(DIFFERENT_APPLE_ID_ALERT_BUDGET_MS - 1);
+        expect(answer).toBe('pending');
+        await vi.advanceTimersByTimeAsync(1);
+        await p;
+        expect(answer).toEqual({ status: 409, body: { error: 'account-has-site', slug: OLD_SLUG } });
+        if (stall !== 'claim') {
+          // The claim stays: another instance within the hour does not alert.
+          resetDifferentAppleIdAlerts();
+          const u = world([oldSandbox()], { mode: 'off', sites: throwingSites(), over: { alertClaim: store.deps } });
+          expect((await u.run()).status).toBe(409);
+          expect(u.alert).not.toHaveBeenCalled();
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the live wiring claims through maintenance_runs (source pin)', () => {
+    const src = readFileSync(new URL('../../lib/ios/publishFlow.ts', import.meta.url), 'utf8');
+    const live = src.slice(src.indexOf('export function liveDeps'), src.indexOf('export async function liveUserOf'));
+    expect(live).toContain('alertClaim: liveMaintenanceDeps(),');
+  });
+
+  describe('the plan answer after a takeover (Sandbox-mode deployment)', () => {
+    const NEW_SLUG = `${OLD_SLUG}-2`;
+    const fact = (over: Partial<ApplePurchaseFact>): ApplePurchaseFact => ({ product_id: PRODUCT, environment: 'Sandbox', expires_at: FUTURE, revoked_at: null, taken_down_at: null, site_slug: null, published_at: '2026-10-01T00:00:00Z', removed_at: null, user_id: USER, ...over });
+    const ended = fact({ original_transaction_id: OLD, site_slug: OLD_SLUG, expires_at: ENDED });
+    const live = fact({ original_transaction_id: NEW, site_slug: NEW_SLUG });
+    const deps = (rows: ApplePurchaseFact[]): AccountPlanDeps => ({ webSites: async () => [], applePurchases: async () => rows, entitlements: async () => [], now: () => NOW, isFree: async () => false, legacyOwner: async () => false });
+    it('switch on: the live Sandbox purchase holds the address whatever the row order; off: today\'s answer (the first row)', async () => {
+      expect((await accountPlan(USER, 'Sandbox', deps([ended, live]))).site?.slug).toBe(OLD_SLUG);
+      vi.stubEnv('SANDBOX_TAKEOVER', '1');
+      for (const rows of [[ended, live], [live, ended]]) {
+        const p = await accountPlan(USER, 'Sandbox', deps(rows));
+        expect(p.site).toMatchObject({ slug: NEW_SLUG, holder: 'apple' });
+        expect(p.holderPurchaseEnded).toBe(false);
+      }
+    });
+    it('switch on changes nothing on Production rows or a Production deployment', async () => {
+      const prodEnded = { ...ended, environment: 'Production' };
+      const prodLive = { ...live, environment: 'Production' };
+      const answers = async () => Promise.all([
+        accountPlan(USER, 'Sandbox', deps([prodEnded, prodLive])), accountPlan(USER, 'Production', deps([prodEnded, prodLive])),
+        accountPlan(USER, 'Production', deps([ended, live])), accountPlan(USER, 'Sandbox', deps([prodEnded, live])),
+      ]);
+      const off = await answers();
+      vi.stubEnv('SANDBOX_TAKEOVER', '1');
+      expect(await answers()).toEqual(off);
+      expect(off[0].site?.slug).toBe(OLD_SLUG);
+    });
   });
 });
 

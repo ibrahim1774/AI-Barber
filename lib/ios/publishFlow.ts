@@ -26,7 +26,8 @@ import {
 } from '../publishSite.js';
 import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from './appleVerify.js';
 import { liveTie, type TieCheck } from '../account/mayTake.js';
-import { guardMode, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
+import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
+import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
 import { reportBlocked } from '../account/blocked.js';
 import { sandboxTakeoverOf, sandboxTakeoverOn } from '../account/sandboxTakeover.js';
 import { alertOwner } from '../webApp/emails.js';
@@ -154,27 +155,61 @@ export interface PublishDeps {
    * purchase (a different Apple ID), at most once per account per hour. Absent: no alert. Never changes the answer.
    */
   alert?(subject: string, lines: string[]): Promise<void>;
+  /**
+   * The alert's hourly claim across server instances (lib/account/maintenance.ts liveMaintenanceDeps: a maintenance_runs row named
+   * `different-apple-id-alert:<account>`, claimed with a conditional update). Absent, a missing table or a failed claim: the in-memory limit only.
+   */
+  alertClaim?: MaintenanceDeps;
   now(): number;
 }
 
-/** The different-Apple-ID alert: at most one per account per hour. In memory (per function instance): a cold instance may alert again. */
+/** The different-Apple-ID alert: at most one per account per hour, across instances (alertClaim), with an in-memory limit in front of it. */
 export const DIFFERENT_APPLE_ID_ALERT_MS = 3600_000;
+/** The alert never holds the 409 longer than this (claim, email lookup and send together); past it the answer goes out and the claim stays. */
+export const DIFFERENT_APPLE_ID_ALERT_BUDGET_MS = 3000;
 const lastDifferentAppleIdAlert = new Map<string, number>();
 /** Tests only. */
 export const resetDifferentAppleIdAlerts = () => lastDifferentAppleIdAlert.clear();
 
-/** Best effort, never throws: tell the owner a paid purchase was refused because the account's site sits on another purchase. */
-async function alertDifferentAppleId(deps: Pick<PublishDeps, 'alert' | 'emailOf' | 'now'>, uid: string, otid: string, environment: string, held: PurchaseRow): Promise<void> {
+type AlertDeps = Pick<PublishDeps, 'alert' | 'alertClaim' | 'emailOf' | 'now'>;
+
+/** Best effort, never throws, never takes longer than DIFFERENT_APPLE_ID_ALERT_BUDGET_MS: the answer it precedes never changes. */
+async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow): Promise<void> {
   if (!deps.alert) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<void>((resolve) => { timer = setTimeout(() => { console.error(`[ios/publish] different-Apple-ID alert: no answer within ${DIFFERENT_APPLE_ID_ALERT_BUDGET_MS} ms, the 409 goes out (the claim stays)`); resolve(); }, DIFFERENT_APPLE_ID_ALERT_BUDGET_MS); });
+  try {
+    await Promise.race([sendDifferentAppleIdAlert(deps, uid, otid, environment, held), budget]);
+  } catch (e: any) {
+    console.error('[ios/publish] different-Apple-ID alert failed:', e?.message || e);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow): Promise<void> {
   const now = deps.now();
   const last = lastDifferentAppleIdAlert.get(uid);
   if (last !== undefined && now - last < DIFFERENT_APPLE_ID_ALERT_MS) return;
   if (lastDifferentAppleIdAlert.size > 2000) lastDifferentAppleIdAlert.clear();
   lastDifferentAppleIdAlert.set(uid, now);
+  // The durable claim: one instance per account per hour. "Older than" is now - 1 hour + 1 ms, so the window matches the in-memory one exactly.
+  const claimName = `different-apple-id-alert:${uid}`;
+  const nowIso = new Date(now).toISOString();
+  let claimed = false;
+  if (deps.alertClaim) {
+    try {
+      if (!(await deps.alertClaim.claim(claimName, nowIso, new Date(now - DIFFERENT_APPLE_ID_ALERT_MS + 1).toISOString()))) return; // alerted within the hour
+      claimed = true;
+    } catch (e: any) {
+      // Missing table (migration 041) or a failed claim: the in-memory limit alone.
+      if (!tableMissing(e)) console.error('[ios/publish] different-Apple-ID alert: claim failed, in-memory limit only:', e?.status ?? e?.message ?? e);
+    }
+  }
   let email = '(unknown)';
   try { email = (await deps.emailOf?.(uid))?.trim() || '(unknown)'; } catch { /* alert without it */ }
   try {
-    await deps.alert('Prime Barber: Apple purchase refused, the account has a site on a different Apple ID', [
+    await deps.alert!('Prime Barber: Apple purchase refused, the account has a site on a different Apple ID', [
       'where: ios/publish', `account: ${uid}`, `account email: ${email}`, `new purchase: ${otid} (${environment})`,
       `account's site: ${held.site_slug} on purchase ${held.original_transaction_id} (${held.environment})`,
       'answer: 409 account-has-site. Nothing was linked or published, and the barber is not emailed.',
@@ -182,8 +217,9 @@ async function alertDifferentAppleId(deps: Pick<PublishDeps, 'alert' | 'emailOf'
       'At most one of these alerts per account per hour.',
     ]);
   } catch (e: any) {
-    // Not sent: the next refusal may try again.
+    // Not sent: give both claims back, so the next refusal may try again.
     if (lastDifferentAppleIdAlert.get(uid) === now) lastDifferentAppleIdAlert.delete(uid);
+    if (claimed) await deps.alertClaim!.release?.(claimName, nowIso).catch(() => {});
     console.error('[ios/publish] different-Apple-ID alert failed:', e?.message || e);
   }
 }
@@ -796,6 +832,7 @@ export function liveDeps(): PublishDeps {
     bindingOwner: liveBindingOwner,
     tie: liveTie,
     alert: alertOwner,
+    alertClaim: liveMaintenanceDeps(),
     clearDomainRemoval: (slug) => supabaseDomains().clearOwnerRemoved(slug),
     now: () => Date.now(),
   };
