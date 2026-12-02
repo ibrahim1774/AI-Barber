@@ -332,8 +332,10 @@ describe('makeVerifier productionUnverifiable (H176: APPLE_APP_ID missing)', () 
     expect(await code(v401('t1'))).toBe('apple-unavailable');
   });
   it('a Sandbox decode not-found also ends in apple-unavailable', async () => {
-    const { verify } = build({ Sandbox: 200 }, true, async () => { throw new VerifyFailure('not-found'); });
+    // Production would answer 404 if asked, so only the decode-not-found handling can turn this into apple-unavailable.
+    const { lookup, verify } = build({ Production: 404, Sandbox: 200 }, true, async () => { throw new VerifyFailure('not-found'); });
     expect(await code(verify('t1'))).toBe('apple-unavailable');
+    expect(lookup.mock.calls.map((c) => c[0])).toEqual(['Sandbox']);
   });
   it('other Sandbox answers are unchanged: bad-bundle, bad-product', async () => {
     expect(await code(build({ Sandbox: 200 }, true, async () => payload({ bundleId: 'other' })).verify('t1'))).toBe('bad-bundle');
