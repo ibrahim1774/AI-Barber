@@ -62,6 +62,9 @@ export function deployErrorMessage(status: number, data: { error?: unknown } | n
   if (status === 403 && data?.error === 'checkout-not-valid') {
     return "We couldn't confirm the payment for this site. Your payment is safe; please contact support and we'll finish publishing.";
   }
+  if (status === 403 && data?.error === 'owner-not-set') {
+    return "We need to confirm this site is yours before it can be published. Please contact support and we'll sort it out.";
+  }
   if (status === 403 && data?.error === 'new-site-needs-checkout') {
     return "This would publish a new site address. If you renamed your shop, please contact support and we'll move your site for you.";
   }

@@ -33,7 +33,9 @@
 //   The server-only owner list (013 site_owners, lib/siteOwners.ts) now decides first: a web
 //   site with an owner row is the owner's only (403 for anyone else; an unclaimed row is claimed
 //   by a confirmed, exactly matching checkout email). Only a site with no owner yet falls back
-//   to the `sites`-claim rule above.
+//   to the `sites`-claim rule above. With LEGACY_DEPLOY_OWNER_ROWS=1 (H76, lib/legacyDeployOwner.ts)
+//   a slug with no owner row at all is refused (403 owner-not-set) instead of let in by the
+//   own-`sites`-row or existing-project rule.
 //
 // Every lookup fails closed (503): an outage must not turn into an unauthenticated deploy.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -44,6 +46,7 @@ import { supabasePurchases, type PurchaseRow } from './ios/purchases.js';
 import { withTimeout } from './ios/timeout.js';
 import { normEmail, supabaseSiteOwners, webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
 import { isPayFirstPlan } from './payFirst.js';
+import { OWNER_NOT_SET, ownerRowMissing, type DeployOwnerAlert } from './legacyDeployOwner.js';
 
 export const CHECKOUT_PROOF_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -123,6 +126,8 @@ export interface DeployAuthResult {
    * hand it to whoever paid (they could claim it and lock the real owner out).
    */
   checkout?: { sessionId: string; email: string | null; firstPublish: boolean; renamedFrom?: string };
+  /** Set with error 'owner-not-set' (LEGACY_DEPLOY_OWNER_ROWS, lib/legacyDeployOwner.ts): the handler alerts the owner. Never sent to the client. */
+  ownerAlert?: DeployOwnerAlert;
 }
 
 const VERCEL_APP = '.vercel.app';
@@ -295,6 +300,16 @@ async function authorizeWebUser(
   ms: number,
 ): Promise<DeployAuthResult> {
   const ok: DeployAuthResult = { ok: true, target: shopSlug, row: null, actor: 'web-user', userId: user.id, user };
+  // H76 (LEGACY_DEPLOY_OWNER_ROWS=1, lib/legacyDeployOwner.ts): the two interim accepts below need a
+  // site_owners row for the slug. Switch off: `ok` exactly as before, and nothing extra is read.
+  const okUnlessNoOwnerRow = async (rule: DeployOwnerAlert['rule']): Promise<DeployAuthResult> => {
+    if (!(await ownerRowMissing(shopSlug, deps.siteOwners, ms))) return ok;
+    console.warn(`[Deploy Site] ${shopSlug}: no site_owners row (LEGACY_DEPLOY_OWNER_ROWS); refusing ${user.id} (${rule})`);
+    return {
+      ok: false, status: 403, error: OWNER_NOT_SET,
+      ownerAlert: { slug: shopSlug, userId: user.id, email: user.email ?? null, rule, hint: label && label !== shopSlug ? label : null },
+    };
+  };
   try {
     // The owner list first (013): an owned site is its owner's only; an unowned one (no row, or
     // a row the caller can't claim) keeps the interim rule below.
@@ -322,11 +337,11 @@ async function authorizeWebUser(
     }
     // Published (the server stamped the stored copy): only an account that claims it.
     if (rawStamp) {
-      if (mine) return ok;
+      if (mine) return await okUnlessNoOwnerRow('own-sites-row');
       console.warn(`[Deploy Site] ${shopSlug}: published site no account of the caller claims; refusing ${user.id}`);
       return deny(403, 'not-authorized');
     }
-    if (await withTimeout(deps.projectExists(shopSlug), ms, 'vercel project lookup')) return ok;
+    if (await withTimeout(deps.projectExists(shopSlug), ms, 'vercel project lookup')) return await okUnlessNoOwnerRow('existing-project');
 
     // A brand-new Vercel project. Sites are created through checkout (or by the admin); the one
     // signed-in flow that creates one is the editor renaming a shop (the slug follows the shop
