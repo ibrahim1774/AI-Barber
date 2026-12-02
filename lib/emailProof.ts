@@ -63,6 +63,26 @@ export function emailCountsForClaim(
   return !(emailProofForClaimOn(env) && u.emailProven === false);
 }
 
+// H78 (2026-12-01 review): the mark above covers only accounts the server makes. Every password sign-up made by the
+// clients (supabase.auth.signUp, web and app) is confirmed at once with no email sent while Supabase "Confirm email" is
+// off, carries no mark, and so still counts as proof under EMAIL_PROOF_FOR_CLAIM: whoever registers a waiting checkout
+// email (or a deleted owner's email, which the 013 trigger keeps claimable) claims that site on their first sign-in.
+//
+// CLAIM_NEEDS_EMAIL_PROOF=1 (off when unset; independent of EMAIL_PROOF_FOR_CLAIM): a site_owners row waiting for an
+// email is claimed by a sign-in (lib/siteOwners.ts canClaim) only when the account carries the owner's hand proof,
+// app_metadata.email_proven === true (contract section 2c). Every other rule that reads a confirmed email (the admin's
+// set-web-owner and grant-free, the backfill, the /recover email lookup) is unchanged: set-web-owner after checking who
+// paid is the way to give such a site its owner. The signed-in buyer's own first checkout deploy is ownership by payment,
+// not a claim by email: with RECOVER_SITE_V2=1 it also takes the row that same checkout's webhook wrote first
+// (lib/siteOwners.ts recordCheckoutOwner). Off: nothing reads the field and every answer is as before.
+
+export const claimNeedsEmailProofOn = (env: Record<string, string | undefined> = process.env): boolean => env.CLAIM_NEEDS_EMAIL_PROOF === '1';
+
+/** The owner's hand proof of the address: app_metadata.email_proven === true (set by hand, contract section 2c). */
+export function emailHandProvenOf(u: AuthUserForProof | null | undefined): boolean {
+  return u?.app_metadata?.email_proven === true;
+}
+
 /** The switch is on and this confirmed account has not proven its email (the refusal callers word on their own). */
 export const emailProofMissing = (
   u: { emailConfirmed?: boolean; emailProven?: boolean } | null | undefined,

@@ -16,9 +16,11 @@
 // marked app_metadata.email_proven=false; with EMAIL_PROOF_FOR_CLAIM=1 they never claim by email
 // until the address is proven (lib/emailProof.ts emailCountsForClaim). With RECOVER_SITE_V2=1 also
 // on, a new site such an account pays for at a web checkout is still its own (recordCheckoutOwner).
+// H78: client password sign-ups carry no mark; with CLAIM_NEEDS_EMAIL_PROOF=1 no sign-in claims a
+// waiting row by email without the owner's hand proof (canClaim; lib/emailProof.ts).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { slugify } from './publishSite.js';
-import { checkoutSessionProvesPayer, emailCountsForClaim, emailProofForClaimOn, emailProofMissing, emailProvenOf } from './emailProof.js';
+import { checkoutSessionProvesPayer, claimNeedsEmailProofOn, emailCountsForClaim, emailProofForClaimOn, emailProofMissing, emailProvenOf } from './emailProof.js';
 
 export type OwnerSource = 'checkout' | 'admin' | 'backfill';
 
@@ -42,6 +44,8 @@ export interface OwnerUser {
   emailConfirmed?: boolean;
   /** H27: false only for an account the server created without proof of the address that has not proven it since (lib/emailProof.ts). */
   emailProven?: boolean;
+  /** H78: app_metadata.email_proven === true (the owner's hand proof). Read only with CLAIM_NEEDS_EMAIL_PROOF=1; absent counts as false. */
+  emailHandProven?: boolean;
 }
 
 export interface SiteOwnerStore {
@@ -63,9 +67,13 @@ export const normEmail = (e: unknown): string | null => {
   return v && v.length <= 320 && /^[^\s@]+@[^\s@]+$/.test(v) ? v : null;
 };
 
-/** The caller may claim by email: confirmed (and, with EMAIL_PROOF_FOR_CLAIM=1, not an unproven server-made account), and exactly the stored claim email. */
+/**
+ * The caller may claim by email: confirmed (and, with EMAIL_PROOF_FOR_CLAIM=1, not an unproven server-made account), and exactly the stored claim email.
+ * H78 (CLAIM_NEEDS_EMAIL_PROOF=1, lib/emailProof.ts): also the owner's hand proof (emailHandProven), since a password sign-up is confirmed with no email sent.
+ */
 export const canClaim = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, user: OwnerUser): boolean =>
-  !row.user_id && !!row.claim_email && emailCountsForClaim(user) && normEmail(user.email) === row.claim_email;
+  !row.user_id && !!row.claim_email && emailCountsForClaim(user) && normEmail(user.email) === row.claim_email
+  && (!claimNeedsEmailProofOn() || user.emailHandProven === true);
 
 export type OwnerVerdict =
   /** The caller owns it (an owner row with their id, or they just claimed it by email). */
@@ -116,6 +124,10 @@ export async function webOwnerDecision(slug: string, user: OwnerUser, store: Sit
  * of a paid site that is not live yet to anyone who knows the checkout email, so an unproven account
  * that registered the victim's address could present it. Then the round-1 rule stands: an unproven
  * buyer is not the owner and its email waits for proof, like any claim by email.
+ *
+ * H78 (CLAIM_NEEDS_EMAIL_PROOF=1): no sign-in claims a row by email without the owner's hand proof, so
+ * every buyer, not only a marked one, takes this session's own waiting row here (same payment rule, so
+ * only with RECOVER_SITE_V2=1; with it off the row waits for set-web-owner).
  */
 export async function recordCheckoutOwner(
   slug: string,
@@ -140,12 +152,14 @@ export async function recordCheckoutOwner(
   };
   if (!row.user_id && !row.claim_email) return null; // nothing to record (no email on the session)
   if (await store.insertIfAbsent(row)) return row;
-  if (byPayment && userMatches && input.sessionId && emailProofMissing(u)) {
+  // H78: with CLAIM_NEEDS_EMAIL_PROOF=1 no account claims the webhook's row by email at its next call without hand
+  // proof, so the buyer takes it here, on the same payment rule (RECOVER_SITE_V2=1, this session's own row only).
+  if (byPayment && userMatches && input.sessionId && (emailProofMissing(u) || claimNeedsEmailProofOn())) {
     const existing = await store.get(s);
     if (existing && !existing.user_id && existing.claim_email === email && existing.checkout_session_id === input.sessionId) {
       const at = new Date(now()).toISOString();
       if (await store.claim(s, u!.id, email!, at)) {
-        console.log(`[SiteOwners] ${s}: claimed by ${u!.id} at its own checkout deploy (email not proven)`);
+        console.log(`[SiteOwners] ${s}: claimed by ${u!.id} at its own checkout deploy (${emailProofMissing(u) ? 'email not proven' : 'claims by email need proof'})`);
         return { ...existing, user_id: u!.id, claim_email: null, owner_email: email, claimed_at: at };
       }
     }

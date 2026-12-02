@@ -57,7 +57,7 @@ import { supabasePurchases, type PurchaseRow } from './ios/purchases.js';
 import { withTimeout } from './ios/timeout.js';
 import { normEmail, supabaseSiteOwners, webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
 import { isPayFirstPlan } from './payFirst.js';
-import { emailProvenOf } from './emailProof.js';
+import { claimNeedsEmailProofOn, emailHandProvenOf, emailProvenOf } from './emailProof.js';
 import { legacyDeployOwnerRowsOn, OWNER_NOT_SET, ownerRowMissing, renameOwnerRow, type DeployOwnerAlert } from './legacyDeployOwner.js';
 import { isWebAppSlug, legacyDeployRefuseWebAppOn, WEB_APP_SITE } from './legacyDeployWebApp.js';
 import { isDeniedOwnProject } from './ownProjectDeny.js';
@@ -73,6 +73,8 @@ export interface DeployUser {
   emailConfirmed?: boolean;
   /** H27: false only for an account the server created without proof of the address that has not proven it since (lib/emailProof.ts). */
   emailProven?: boolean;
+  /** H78: app_metadata.email_proven === true. The live userOf sets it only with CLAIM_NEEDS_EMAIL_PROOF=1 (lib/emailProof.ts). */
+  emailHandProven?: boolean;
 }
 
 export interface CheckoutProof {
@@ -540,8 +542,12 @@ export function liveDeployAuthDeps(): DeployAuthDeps {
         if (typeof status === 'number' && status >= 400 && status < 500) return null;
         throw new Error(`auth.getUser failed: ${error.message}`);
       }
+      // H78: emailHandProven is added only with CLAIM_NEEDS_EMAIL_PROOF=1, so with it off the caller is exactly as before.
       return data?.user
-        ? { id: data.user.id, email: data.user.email?.toLowerCase() ?? null, emailConfirmed: !!data.user.email_confirmed_at, emailProven: emailProvenOf(data.user as any) }
+        ? {
+          id: data.user.id, email: data.user.email?.toLowerCase() ?? null, emailConfirmed: !!data.user.email_confirmed_at, emailProven: emailProvenOf(data.user as any),
+          ...(claimNeedsEmailProofOn() ? { emailHandProven: emailHandProvenOf(data.user as any) } : {}),
+        }
         : null;
     },
     findBySlug: (slug) => (repo ??= supabasePurchases(db())).findBySlug(slug),
