@@ -2,7 +2,8 @@
 // before any intent row or lease exists. Off: nothing new is read.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ ios: [] as any[], sites: [] as any[], ent: [] as any[], calls: [] as string[], failIos: false, prepared: 0, ran: 0, group: 'base', signedIn: true, phone: '' }));
+const PLAN_READ = vi.hoisted(() => 'status=in.(active,trialing,past_due)');
+const h = vi.hoisted(() => ({ ios: [] as any[], sites: [] as any[], ent: [] as any[], calls: [] as string[], failIos: false, failPlan: false, failGroup: false, prepared: 0, ran: 0, group: 'base', signedIn: true, phone: '' }));
 vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
   ...(await orig<any>()),
   webAppEntitlementsOn: () => true, authOutage: () => false,
@@ -11,8 +12,10 @@ vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({
     h.calls.push(`${init.method ?? 'GET'} ${path}`);
     if (path.startsWith('ios_purchases?')) { if (h.failIos) throw new Error('down'); return h.ios; }
     if (path.startsWith('web_app_sites?')) return h.sites;
+    // The route's own plan read (the kind reading asks the same table with another query, which keeps working).
+    if (path.startsWith('web_app_entitlements?') && path.includes(PLAN_READ) && h.failPlan) throw new Error('down');
     if (path.startsWith('web_app_entitlements?')) return h.ent.length ? [h.ent[0]] : [];
-    if (path.startsWith('web_app_price_groups?')) return [{ price_group: h.group }];
+    if (path.startsWith('web_app_price_groups?')) { if (h.failGroup) throw new Error('down'); return [{ price_group: h.group }]; }
     if (path.startsWith('customer_contacts?')) return h.phone ? [{ phone_e164: h.phone }] : [];
     if (path.startsWith('web_app_publish_intents?')) return [{ status: 'live', result: { body: { ok: true } } }];
     return [];
@@ -39,7 +42,7 @@ beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('WEB_APP_RELIABILITY', '1'); vi.stubEnv('WEB_APP_CHECKOUT', '1'); vi.stubEnv('WEB_APP_ENTITLEMENTS', '1');
   vi.stubEnv('SUPABASE_URL', 'https://sb.test'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
-  Object.assign(h, { ios: [], sites: [], ent: [], calls: [], failIos: false, prepared: 0, ran: 0, group: 'base', signedIn: true, phone: '' });
+  Object.assign(h, { ios: [], sites: [], ent: [], calls: [], failIos: false, failPlan: false, failGroup: false, prepared: 0, ran: 0, group: 'base', signedIn: true, phone: '' });
   // The saved-phone lookup falls back to the auth admin API: answer "no such user" locally, never the network.
   vi.stubGlobal('fetch', vi.fn(async () => ({ status: 404, json: async () => null })));
 });
@@ -82,6 +85,8 @@ describe('drafted publish endpoint and the view-only guard', () => {
 // A8: an Apple account with NO web plan used to get 402 subscription-inactive, because the plan check ran before the view-only check.
 const nothingStarted = () => { expect(h.prepared).toBe(0); expect(h.ran).toBe(0); expect(h.calls.some((c) => c.includes('web_app_publish_intents'))).toBe(false); };
 const readApple = () => h.calls.some((c) => c.startsWith('GET ios_purchases?'));
+const readPlan = () => h.calls.some((c) => c.startsWith('GET web_app_entitlements?') && c.includes(PLAN_READ));
+const readGroup = () => h.calls.some((c) => c.startsWith('GET web_app_price_groups?'));
 describe('drafted publish endpoint: an Apple account with no web plan (A8)', () => {
   for (const guard of ['alert', '1']) {
     describe(`ONE_SITE_GUARD=${guard}`, () => {
@@ -120,6 +125,32 @@ describe('drafted publish endpoint: an Apple account with no web plan (A8)', () 
         expect(r.code).toBe(402); expect(r.body).toEqual({ error: 'subscription-inactive' });
         expect(readApple()).toBe(false);
         nothingStarted();
+      });
+      // An Apple account is answered before the web plan is looked at, so a web read that is down never turns its answer into 503.
+      it('switch on: the price group read is down: still 403 app-store-account, and neither the plan nor the price group is read', async () => {
+        vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+        h.ios = [apple()]; h.failGroup = true;
+        const r = await post();
+        expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'app-store-account' });
+        expect(readApple()).toBe(true); expect(readPlan()).toBe(false); expect(readGroup()).toBe(false);
+        nothingStarted();
+      });
+      it('switch on: the plan read is down: still 403 app-store-account, and the plan is never read', async () => {
+        vi.stubEnv('WEB_APPLE_VIEW_ONLY', '1');
+        h.ios = [apple()]; h.failPlan = true;
+        const r = await post();
+        expect(r.code).toBe(403); expect(r.body).toEqual({ error: 'app-store-account' });
+        expect(readApple()).toBe(true); expect(readPlan()).toBe(false); expect(readGroup()).toBe(false);
+        nothingStarted();
+      });
+      it('switch off: the same Apple account with the price group read down gets 503 as before, and its kind is never read', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        h.ios = [apple()]; h.failGroup = true;
+        const r = await post();
+        expect(r.code).toBe(503); expect(r.body).toEqual({ error: 'temporarily-unavailable' });
+        expect(readApple()).toBe(false); expect(readGroup()).toBe(true);
+        nothingStarted();
+        err.mockRestore();
       });
     });
   }
