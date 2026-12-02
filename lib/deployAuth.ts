@@ -278,10 +278,11 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
           return unavailable;
         }
       }
-      // H76 (LEGACY_DEPLOY_OWNER_ROWS=1): a checkout never takes over a live slug (stamp or project)
-      // with no owner row, such as a PrimeHub project. A real first publish is not live yet, and the
-      // buyer's later deploys pass on the owner row the checkout recorded. A failed live check cannot
-      // tell the two apart: 503.
+      // H76 (LEGACY_DEPLOY_OWNER_ROWS=1): this route never lets a checkout take over a live slug (stamp
+      // or project) with no owner row, such as a PrimeHub project. A real first publish is not live
+      // yet, and the buyer's later deploys pass on the owner row the checkout recorded. A failed live
+      // check cannot tell the two apart: 503. The checkout's own server publish (Stripe webhook,
+      // sweeper: lib/publishSite.ts) does not come through here (lib/legacyDeployOwner.ts).
       if (!blocked && noOwnerRow && !firstPublish && legacyDeployOwnerRowsOn()) {
         if (liveUnknown) {
           console.error(`[Deploy Site] ${shopSlug}: live check failed and no site_owners row (LEGACY_DEPLOY_OWNER_ROWS); refusing checkout ${sessionId}`);

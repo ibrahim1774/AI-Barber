@@ -241,6 +241,38 @@ describe('switch on (LEGACY_DEPLOY_OWNER_ROWS=1)', () => {
       expect(store.rows.get('new-name')).toMatchObject({ user_id: null, claim_email: 'paid-with@example.com' });
     });
 
+    it('the new address got the CALLER\'s own row first (two publishes from the same editor at once) → allowed, that row left as it is', async () => {
+      const store = memStore([{ ...owned('old-shop', A), owner_email: 'barber@example.com' }]);
+      const first: SiteOwnerRow = { slug: 'new-name', user_id: A, claim_email: null, owner_email: 'barber@example.com', source: 'backfill', checkout_session_id: null };
+      // The other publish wrote the new address's row between this one's owner check and its write.
+      (store.insertIfAbsent as any).mockImplementationOnce(async () => { store.rows.set('new-name', { ...first }); return false; });
+      expect(await authorizeDeploy(rename(), deps(store, renameWorld)))
+        .toEqual({ ok: true, target: 'new-name', row: null, actor: 'web-user', userId: A, user: users['a-jwt'] });
+      expect(store.rows.get('new-name')).toEqual(first);
+      expect(store.upsert).not.toHaveBeenCalled();
+    });
+
+    it('the old address\'s row changed hands between the owner check and the re-read → 403 not-authorized, nothing written', async () => {
+      const store = memStore([owned('old-shop', A)]);
+      const get = store.get as any;
+      const real = get.getMockImplementation();
+      let oldReads = 0;
+      // The owner check sees the caller's row; the re-read sees another account's.
+      get.mockImplementation(async (s: string) => (s === 'old-shop' && ++oldReads > 1 ? owned('old-shop', B) : real(s)));
+      expect(await authorizeDeploy(rename(), deps(store, renameWorld))).toEqual({ ok: false, status: 403, error: 'not-authorized' });
+      expect(oldReads).toBe(2);
+      expect(store.insertIfAbsent).not.toHaveBeenCalled();
+      expect(store.rows.has('new-name')).toBe(false);
+    });
+
+    it('an owned old row with no owner email, and a caller with no email → 403 owner-not-set, nothing written (a row needs an owner email)', async () => {
+      const store = memStore([{ ...owned('old-shop', A), owner_email: null }]);
+      const d = { ...deps(store, renameWorld), userOf: vi.fn(async () => ({ id: A, email: null, emailConfirmed: false })) };
+      expect(await authorizeDeploy(rename(), d)).toEqual(notSet('rename', { slug: 'new-name', hint: 'old-shop', email: null }));
+      expect(store.insertIfAbsent).not.toHaveBeenCalled();
+      expect(store.rows.has('new-name')).toBe(false);
+    });
+
     it('the owner row write failing → 503, never a project without an owner row', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const store = memStore([owned('old-shop', A)]);
@@ -374,6 +406,24 @@ describe('the owner alert', () => {
     expect(text).not.toMatch(/—|–/);
   });
 
+  it('a refused paid checkout never says nothing was published: the Stripe webhook and the sweeper still publish the stored copy, so the operator checks the live site', () => {
+    const lines = deployOwnerAlertMail({ ...alert, userId: null, email: null, rule: 'paid-checkout', checkout: { sessionId: SESSION, payerEmail: 'payer@example.com' } }).lines;
+    const text = lines.join('\n');
+    expect(text).not.toMatch(/nothing was published/i);
+    expect(text).toMatch(/Stripe webhook[\s\S]*sweeper[\s\S]*still publish the payer's stored copy/);
+    expect(text).toMatch(/check the live site/i);
+    const refund = lines.find((l) => /refund/i.test(l))!;
+    expect(refund).toMatch(/check the live site/i);
+    expect(refund).not.toMatch(/nothing was published/i);
+    // Every other rule: this request was refused; no alert claims more than that.
+    for (const rule of ['own-sites-row', 'existing-project', 'rename'] as const) {
+      const other = deployOwnerAlertMail({ ...alert, rule, hint: rule === 'rename' ? 'old-shop' : null }).lines.join('\n');
+      expect(other).not.toMatch(/nothing was published/i);
+      expect(other).toContain('so this publish was refused');
+      expect(other).not.toMatch(/webhook/i);
+    }
+  });
+
   it('a refused rename: one alert per OLD address and account, whatever new name is asked for (no mail flood)', async () => {
     const send = vi.fn(async () => {});
     const fire = makeDeployOwnerAlerter(send, { now: () => NOW });
@@ -420,6 +470,38 @@ describe('the owner alert', () => {
     expect(await syncThrow(alert)).toBe(false);
     const hanging = makeDeployOwnerAlerter(() => new Promise<void>(() => {}), { now: () => NOW, timeoutMs: 20 });
     expect(await hanging(alert)).toBe(false);
+  });
+
+  it('an overall cap per instance: many accounts × many un-owned sites send at most 10 alerts an hour plus one summary; the rest are logged', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let t = NOW;
+    const send = vi.fn(async (_s: string, _l: string[]) => {});
+    const fire = makeDeployOwnerAlerter(send, { now: () => t });
+    const slugs = Array.from({ length: 13 }, (_, i) => `primehub-${i}`);
+    let mailed = 0;
+    for (const userId of [A, B, 'c-account']) for (const slug of slugs) if (await fire({ ...alert, slug, userId })) mailed++;
+    expect(mailed).toBe(10);
+    expect(send).toHaveBeenCalledTimes(11);
+    const [subject, lines] = send.mock.calls[10];
+    expect(subject).toBe('Site publish refusals: owner alerts paused for the rest of the hour');
+    expect(lines.join('\n')).toMatch(/More than 10 publishes were refused/);
+    expect(lines.join('\n')).toMatch(/owner alert not mailed/);
+    expect(`${subject}\n${lines.join('\n')}`).not.toMatch(/—|–/);
+    // One log line per refusal that was not mailed.
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('owner alert not mailed'))).toHaveLength(39 - 10);
+    // Not mailed is not remembered: once the hour is over the same refusal is mailed.
+    t += 3600 * 1000;
+    expect(await fire({ ...alert, slug: 'primehub-12', userId: 'c-account' })).toBe(true);
+    expect(send).toHaveBeenCalledTimes(12);
+  });
+
+  it('the cap counts attempts: a mail outage does not turn every refusal into a send', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failing = vi.fn(async () => { throw new Error('mail down'); });
+    const fire = makeDeployOwnerAlerter(failing, { now: () => NOW, maxPerHour: 3 });
+    for (let i = 0; i < 20; i++) expect(await fire({ ...alert, slug: `s${i}` })).toBe(false);
+    expect(failing).toHaveBeenCalledTimes(4); // 3 alerts and the one summary
   });
 
   it('keeps at most maxKeys entries (oldest dropped)', async () => {

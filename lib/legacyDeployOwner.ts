@@ -14,9 +14,15 @@
 //   - 'rename': a new project for the editor's old address, accepted on the caller's `sites` row
 //     for that old address. Switch on, the caller must hold the OLD address's site_owners row
 //     (renameOwnerRow), and the new address gets the same owner before anything is deployed.
-// Each refusal is 403 'owner-not-set' (nothing is deployed) and the owner is alerted
+// Each refusal is 403 'owner-not-set' (this request deploys nothing) and the owner is alerted
 // (api/deploy-site.ts), so a real customer can be given an owner row by hand
 // (scripts/admin-sites.mjs set-web-owner) after checking who paid.
+//
+// The switch covers /api/deploy-site only. A paid checkout's own server publish (the Stripe
+// webhook after 90 s, api/publish-sweeper.ts for 48 h: lib/publishSite.ts) has no owner check: it
+// deploys the stored copy (api/save-pending-site.ts needs no sign-in) to any slug whose live page
+// does not answer with our published-at marker within 8 s, PrimeHub projects included. So a
+// refused paid checkout may still be published by the webhook; the alert says so.
 //
 // Not changed by the switch: the owner list's own answer (owner, or 403 for anyone else), the
 // admin, app (iOS) slugs, a checkout's first publish of a slug that is not live, the buyer's own
@@ -82,12 +88,16 @@ export function deployOwnerAlertMail(a: DeployOwnerAlert): { subject: string; li
       ...(a.rule === 'rename'
         ? [`It is a rename from ${fixSlug}: the account does not hold that address's site_owners row, so no new address was made.`]
         : a.hint ? [`The editor's last address was ${a.hint}. If the shop was renamed, the new address needs its own owner row.`] : []),
-      'LEGACY_DEPLOY_OWNER_ROWS is on and this site has no site_owners row, so nothing was published.',
+      'LEGACY_DEPLOY_OWNER_ROWS is on and this site has no site_owners row, so this publish was refused.',
+      // The switch covers /api/deploy-site only. The checkout's own server publish (lib/publishSite.ts) has no owner check.
+      ...(a.rule === 'paid-checkout'
+        ? ['The Stripe webhook (about 90 seconds after payment) and the publish sweeper (for 48 hours) do not go through this check: they still publish the payer\'s stored copy unless the live page already answers as one of our sites. Check the live site now: it may already show the payer\'s page.']
+        : []),
       'A refused publish is not proof of ownership. Check the Stripe checkout email for this site and its Vercel project before you set an owner.',
       `If you have confirmed who paid for ${fixSlug}: node scripts/admin-sites.mjs set-web-owner ${fixSlug} <their email>`
         + (a.rule === 'rename' ? ', then ask them to publish again.' : ''),
       a.rule === 'paid-checkout'
-        ? 'If the payer does not own this site (for example a PrimeHub site in the same Vercel team), nothing was published: refund the payment.'
+        ? 'If the payer does not own this site (for example a PrimeHub site in the same Vercel team): refund the payment, and check the live site, because the webhook may have replaced it with the payer\'s copy.'
         : 'If it does not (for example a PrimeHub site in the same Vercel team), there is nothing to do.',
     ],
   };
@@ -135,22 +145,46 @@ export async function renameOwnerRow(
 const ALERT_WINDOW_MS = 6 * 3600 * 1000;
 const ALERT_TIMEOUT_MS = 4000;
 const ALERT_MAX_KEYS = 500;
+const ALERT_MAX_PER_HOUR = 10;
+const HOUR_MS = 3600 * 1000;
+
+/** The one mail sent when the hourly cap is reached (operator only). */
+export function deployOwnerAlertsPausedMail(maxPerHour: number): { subject: string; lines: string[] } {
+  return {
+    subject: 'Site publish refusals: owner alerts paused for the rest of the hour',
+    lines: [
+      `More than ${maxPerHour} publishes were refused for a missing site_owners row within one hour on one server, so the rest of this hour's refusals are not mailed.`,
+      'Each one is still logged: search the server logs for "owner alert not mailed".',
+      'This many can mean someone is trying many sites, or LEGACY_DEPLOY_OWNER_ROWS went on before the owner backfill was applied.',
+    ],
+  };
+}
 
 /**
  * Sends the alert at most once per site and account (a rename: per old address and account; signed
  * out: per site and checkout session) per window on this instance: any signed-in
- * account can cause a refusal, and the mail quota is shared with customer mail. Never throws, and
- * waits at most `timeoutMs`. A failed or timed-out send is forgotten, so a later refusal tries again.
+ * account can cause a refusal, and the mail quota is shared with customer mail. On top of that, at
+ * most `maxPerHour` alerts are attempted per hour on this instance in all, then one "paused" mail;
+ * each further refusal that hour is only logged and is not remembered (a later one is mailed once
+ * the hour is over). A warm instance therefore sends at most maxPerHour + 1 mails an hour; a cold
+ * instance starts afresh. Never throws, and waits at most `timeoutMs` per mail. A failed or
+ * timed-out send still counts toward the cap, and its key is forgotten, so a later refusal tries again.
  */
 export function makeDeployOwnerAlerter(
   send: (subject: string, lines: string[]) => Promise<void>,
-  opts: { now?: () => number; windowMs?: number; timeoutMs?: number; maxKeys?: number } = {},
+  opts: { now?: () => number; windowMs?: number; timeoutMs?: number; maxKeys?: number; maxPerHour?: number } = {},
 ): (a: DeployOwnerAlert) => Promise<boolean> {
   const now = opts.now ?? Date.now;
   const windowMs = opts.windowMs ?? ALERT_WINDOW_MS;
   const timeoutMs = opts.timeoutMs ?? ALERT_TIMEOUT_MS;
   const maxKeys = opts.maxKeys ?? ALERT_MAX_KEYS;
+  const maxPerHour = opts.maxPerHour ?? ALERT_MAX_PER_HOUR;
   const sent = new Map<string, number>();
+  let hourStart = -Infinity;
+  let hourCount = 0;
+  let pausedSent = false;
+  const mail = async (subject: string, lines: string[]) =>
+    withTimeout(Promise.resolve().then(() => send(subject, lines)), timeoutMs, 'deploy owner alert');
   return async (a) => {
     // A refused rename is keyed on the OLD address (the one to fix): the new name is the caller's
     // choice, so keying on it would let one account send a mail per name asked for.
@@ -159,12 +193,24 @@ export function makeDeployOwnerAlerter(
     const t = now();
     const last = sent.get(key);
     if (last !== undefined && t - last < windowMs) return false;
+    // The overall cap: the per-key window alone lets K accounts × N un-owned projects send K × N mails.
+    if (t - hourStart >= HOUR_MS) { hourStart = t; hourCount = 0; pausedSent = false; }
+    if (hourCount >= maxPerHour) {
+      console.warn(`[Deploy Site] ${a.slug}: owner alert not mailed (over ${maxPerHour} this hour on this instance): rule ${a.rule}, account ${a.userId ?? '(not signed in)'}${a.checkout ? `, checkout ${a.checkout.sessionId}` : ''}${a.hint ? `, hint ${a.hint}` : ''}`);
+      if (!pausedSent) {
+        pausedSent = true;
+        const { subject, lines } = deployOwnerAlertsPausedMail(maxPerHour);
+        await mail(subject, lines).catch((e: any) => console.error('[Deploy Site] owner alerts paused mail failed (ignored):', e?.message || e));
+      }
+      return false;
+    }
+    hourCount++;
     sent.delete(key);
     sent.set(key, t);
     while (sent.size > maxKeys) sent.delete(sent.keys().next().value as string);
     try {
       const { subject, lines } = deployOwnerAlertMail(a);
-      await withTimeout(Promise.resolve().then(() => send(subject, lines)), timeoutMs, 'deploy owner alert');
+      await mail(subject, lines);
       return true;
     } catch (e: any) {
       sent.delete(key);
