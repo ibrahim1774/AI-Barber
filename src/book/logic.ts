@@ -421,11 +421,18 @@ export type ErrLike = { status: number; code: string; field?: string; serverMess
 export const RATE_LIMITED_FALLBACK = 'Too many bookings right now. Please try again in a few minutes.';
 /** H152: the same start is held for this phone's unfinished card payment (no email was sent, so don't point at one). */
 export const UNPAID_HOLD_DUPLICATE = "That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.";
+/** H152 round 2: the hold is this customer's card payment from a few seconds ago; the server takes a retry after `sec`. */
+export function unpaidHoldJustStarted(sec: number): string {
+  const n = Math.max(1, Math.ceil(sec));
+  return `You just started a card payment for that time. Please try again in ${n} second${n === 1 ? '' : 's'}.`;
+}
 
 /** Plain-words message for a failed booking create, or null when the caller has special handling (paused, slot-taken). */
 export function bookingErrorMessage(e: ErrLike, opts: { cardOnly?: boolean } = {}): string {
   if (e.status === 429 || e.code === 'rate-limited') return e.serverMessage?.trim() || RATE_LIMITED_FALLBACK;
   if (e.status === 409 && e.code === 'duplicate') {
+    const wait = e.body?.retryAfterSec;
+    if (e.body?.unpaid === true && typeof wait === 'number' && Number.isFinite(wait) && wait > 0) return unpaidHoldJustStarted(wait);
     return e.body?.unpaid === true ? UNPAID_HOLD_DUPLICATE : 'You already have a booking at that time. Check your email for the manage link.';
   }
   if (e.status === 409) return 'Sorry, that time was just taken.';

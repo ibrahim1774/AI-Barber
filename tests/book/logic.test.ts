@@ -179,6 +179,21 @@ describe('friendly API errors', () => {
     expect(m).not.toMatch(/email/i);
     expect(bookingErrorMessage(new ApiError(409, 'duplicate', { error: 'duplicate', unpaid: true }))).toBe(m);
   });
+  it('H152 round 2: a hold too young to release says when to try again, never 30 minutes', () => {
+    const young = (retryAfterSec: unknown) =>
+      bookingErrorMessage(new ApiError(409, 'duplicate', { error: 'duplicate', unpaid: true, retryAfterSec }));
+    expect(young(20)).toBe('You just started a card payment for that time. Please try again in 20 seconds.');
+    expect(young(1)).toBe('You just started a card payment for that time. Please try again in 1 second.');
+    expect(young(2.2)).toBe('You just started a card payment for that time. Please try again in 3 seconds.');
+    expect(young(20)).not.toMatch(/minute|email/i);
+    // No usable wait: the round 1 words.
+    for (const bad of [0, -5, '20', null, undefined, Number.NaN]) {
+      expect(young(bad)).toBe("That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.");
+    }
+    // retryAfterSec without unpaid (never sent today) is a plain duplicate.
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate', retryAfterSec: 20 } }))
+      .toBe('You already have a booking at that time. Check your email for the manage link.');
+  });
   it('reschedule 409 variants', () => {
     expect(rescheduleErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time.');
     expect(rescheduleErrorMessage({ status: 409, code: 'appointment-changed' })).toBe('This booking was just changed. Reload to see the latest.');

@@ -47,8 +47,21 @@ describe('BOOK_RESCHEDULE_OWN_SLOT=1', () => {
     expect(mine).toContain('2026-11-03T18:30:00.000Z');
     expect(mine).toContain('2026-11-03T19:30:00.000Z');
     expect(mine.length).toBeGreaterThan(plain.length);
+    // Round 2: a real move, so the row must change (a no-op that answered 200 for every same-barber move would pass a
+    // status-only check). The reminder was sent for the old time, so it is cleared; the shop is told once.
+    w.state.appointments[0].reminder_sent_at = '2026-11-02T11:00:00.000Z';
+    w.notified.length = 0;
     const r = await postManage({ token: appt.manage_token, action: 'reschedule', start: '2026-11-03T18:30:00.000Z', memberId: w.ids.mike }, w.deps);
     expect(r.status).toBe(200);
+    expect((r.body as any).appointment).toMatchObject({ id: appt.id, start: '2026-11-03T18:30:00.000Z' });
+    expect(w.state.appointments).toHaveLength(1);
+    expect(w.state.appointments[0]).toMatchObject({
+      start_at: '2026-11-03T18:30:00.000Z',
+      end_at: '2026-11-03T19:30:00.000Z',
+      member_id: w.ids.mike,
+      reminder_sent_at: null,
+    });
+    expect(w.notified).toEqual([{ kind: 'booking_rescheduled', appointmentId: appt.id, by: 'customer' }]);
   });
 
   it("another customer's booking still blocks", async () => {

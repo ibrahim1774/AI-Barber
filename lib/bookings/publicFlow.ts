@@ -452,13 +452,20 @@ export const HOLD_RETRY_GRACE_MS = 30_000;
  * H152 (BOOK_RETRY_OWN_HOLD=1), with no side effects. `rows`: this customer's (same phone) live rows at the start being
  * booked. Returns them when every one is their own unpaid card hold (same email too) with a Checkout session and at
  * least HOLD_RETRY_GRACE_MS old; else the 409 to answer: plain `duplicate` for a real booking, and `duplicate` with
- * `unpaid: true` for an unpaid card hold that cannot be released here.
+ * `unpaid: true` for an unpaid card hold that cannot be released here. When the grace is the only thing in the way, that
+ * 409 also carries `retryAfterSec` (whole seconds, at least 1, review round 2), so the page asks for a short wait instead
+ * of pointing at the 30-minute expiry.
  */
 function releasableHolds(rows: AppointmentRow[], email: string, nowMs: number): AppointmentRow[] | FlowResult {
   if (!rows.every((a) => a.status === 'booked' && isUnpaidCardHold(a))) return err(409, 'duplicate');
   const sameEmail = (a: AppointmentRow) => (a.customer_email ?? '').trim().toLowerCase() === email.toLowerCase();
   const fresh = (a: AppointmentRow) => nowMs - Date.parse(a.created_at ?? '') < HOLD_RETRY_GRACE_MS;
-  if (!rows.every((a) => !!a.stripe_checkout_session_id && sameEmail(a) && !fresh(a))) return err(409, 'duplicate', { unpaid: true });
+  if (!rows.every((a) => !!a.stripe_checkout_session_id && sameEmail(a))) return err(409, 'duplicate', { unpaid: true });
+  const young = rows.filter(fresh);
+  if (young.length > 0) {
+    const waitMs = Math.max(...young.map((a) => Date.parse(a.created_at!) + HOLD_RETRY_GRACE_MS - nowMs));
+    return err(409, 'duplicate', { unpaid: true, retryAfterSec: Math.max(1, Math.ceil(waitMs / 1000)) });
+  }
   return rows;
 }
 
