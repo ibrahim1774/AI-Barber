@@ -149,6 +149,36 @@ export function failedPaymentEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
   return { subject, html, text, replyTo: replyToAddress() };
 }
 
+/** TAKEDOWN_EMAIL (=== '1', default off): the "your website is offline" letters (lib/webApp/takedownMail.ts, lib/ios/emailFlows.ts onIosTakedown). Read per call. */
+export const takedownEmailOn = (env: Record<string, string | undefined> = process.env): boolean => env.TAKEDOWN_EMAIL === '1';
+
+/**
+ * TAKEDOWN_EMAIL (lib/webApp/takedownMail.ts): the lapse sweep took the site offline because the plan was not paid. Same plain, light
+ * layout as failedPaymentEmail: ONE link (our sign-in page), the site address as text, the same footer and Reply-To.
+ * PROPOSED wording, not yet approved by the owner: the switch stays off until it is.
+ */
+export function webOfflineEmail(i: { firstName?: string | null; siteUrl?: string | null; /** Stripe left the plan 'unpaid' (not cancelled): a new checkout is refused, so the way back is the open invoice. */ unpaid?: boolean }, origin = APP_ORIGIN()): Mail {
+  const href = signInLink(origin);
+  const first = firstOf(i.firstName);
+  const subject = first ? `${first}, your website is offline` : 'Your website is offline';
+  const headline = 'Your website is offline';
+  // 'unpaid': the subscription still exists and checkout answers already_subscribed, so "choose a plan" would be wrong: the real path (H6).
+  const lead = i.unpaid
+    ? "We couldn't renew your Prime Barber plan, so your website is offline. Your website is saved. To bring it back, sign in, open Settings, then Manage subscription to check your details."
+    : "We couldn't renew your Prime Barber plan, so it has ended and your website is offline. Your website is saved. To bring it back, sign in and choose a plan.";
+  const rows: Array<[string, string]> = i.siteUrl ? [['Site', i.siteUrl.replace(/^https?:\/\//, '')]] : [];
+  const footer = 'You are getting this because you have a Prime Barber plan. Questions? Reply to this email.';
+  const factRows = rows.map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#555;font-size:14px;vertical-align:top">${esc(k)}</td><td style="padding:4px 0;color:#111;font-size:14px">${esc(v)}</td></tr>`).join('');
+  const html = `<!doctype html><html><body style="margin:0;padding:16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#111">
+<p style="margin:0 0 12px;font-size:16px;font-weight:600">${esc(headline)}</p>
+<p style="margin:0 0 12px;font-size:15px;line-height:22px">${esc(lead)}</p>
+${factRows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">${factRows}</table>\n` : ''}<p style="margin:0 0 16px;font-size:15px"><a href="${esc(href)}" style="color:#0b57d0">Sign in to Prime Barber</a></p>
+<p style="margin:0;font-size:12px;line-height:18px;color:#666">${esc(footer)}</p>
+</body></html>`;
+  const text = [headline, '', lead, '', ...(rows.length ? [...rows.map(([k, v]) => `${k}: ${v}`), ''] : []), `Sign in to Prime Barber: ${href}`, '', footer].join('\n');
+  return { subject, html, text, replyTo: replyToAddress(), tags: [{ name: 'kind', value: 'web_offline' }] };
+}
+
 export interface NudgeInput {
   email: string;
   firstName?: string | null;

@@ -57,4 +57,4 @@ on conflict (email) do nothing;
 
 The next sweep sees the address as suppressed and stops that account (`stop_reason='suppressed'`). `/api/web-app/unsubscribe` still works for anyone holding a signed link and the Resend webhook (`/api/web-app/email-events`) still suppresses hard bounces and complaints automatically.
 
-Money letters (the blocked-purchase letter and the Apple billing letter) read the same list. With `MONEY_MAIL_BOUNCE_ONLY=1` only a `bounce` row stops them; an `unsubscribe` or `complaint` row stops the reminders only. Off (unset): any row stops them, as before. Reminders and the iOS welcome always read the whole list.
+Money letters (the blocked-purchase letter, the Apple billing letter and, with `TAKEDOWN_EMAIL=1`, the two "your website is offline" letters) read the same list. With `MONEY_MAIL_BOUNCE_ONLY=1` only a `bounce` row stops them; an `unsubscribe` or `complaint` row stops the reminders only. Off (unset): any row stops them, as before. Reminders and the iOS welcome always read the whole list.

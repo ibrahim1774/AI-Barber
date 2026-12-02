@@ -5,10 +5,10 @@
 // Sandbox purchases (App Review, TestFlight) never get any of these emails. Logs carry user ids and kinds, never addresses or bodies.
 import { isInternalTestEmail, liveSignupNudgeDeps, resendWhy, type AdminUser } from '../webApp/signupNudges.js';
 import { sbRest } from '../webApp/webAppServer.js';
-import { sendMail, type Mail } from '../webApp/emails.js';
+import { sendMail, takedownEmailOn, type Mail } from '../webApp/emails.js';
 import { isBounced, isSuppressed, moneyMailBounceOnlyOn } from '../webApp/suppressions.js';
 import { isLapsed } from './lapse.js';
-import { iosBillingEmail, iosEmailOn, iosNotLiveEmail, iosWelcomeEmail, type BillingKind } from './emails.js';
+import { iosBillingEmail, iosEmailOn, iosNotLiveEmail, iosOfflineEmail, iosWelcomeEmail, type BillingKind } from './emails.js';
 
 export const HOUR = 3600_000;
 export const NOT_LIVE_DUE_MS: [number, number] = [24 * HOUR, 72 * HOUR];
@@ -232,6 +232,49 @@ export async function onSubscriptionNotice(deps: IosEmailDeps, n: SubscriptionNo
     if (missing(e)) return 'no_table';
     console.error('[ios email] billing failed', key.kind, errTag(e), resendWhy(e));
     // The send failed: give the claim back so a later notice for the same period can still send once.
+    if (claimed) await deps.releaseBilling(key).catch(() => {});
+    return 'error';
+  }
+}
+
+// ---------- 4. "Your website is offline" at the takedown itself (TAKEDOWN_EMAIL) ----------
+
+/** What the iOS sweep knew when it took the site down: the row's purchase and Apple's answer (lib/ios/sweep.ts onTakenDown). */
+export interface TakedownNotice { otid: string; environment: 'Production' | 'Sandbox'; /** Apple status: 3 = billing retry. */ status?: number; revoked: boolean; expiresAt: number | null }
+
+/**
+ * TAKEDOWN_EMAIL (=== '1', default off; read from deps.env). Called by the iOS sweep after the offline deploy of a Production takedown landed.
+ * Only for a failed payment: Apple status 3 (billing retry), not revoked. An expiry on purpose (status 2), a refund, Sandbox: nothing.
+ * Once only, shared with the "plan has ended" letter: it claims that letter's row (otid, 'expired', the period's expiresDate in ms), so
+ * Apple's later EXPIRED (BILLING_RETRY) notice for the same period sends nothing more, and a "plan has ended" letter already sent stops
+ * this one. The same stop checks as the billing letter run before the claim. A failed send gives the claim back. Never throws.
+ */
+export async function onIosTakedown(deps: IosEmailDeps, t: TakedownNotice): Promise<BillingResult> {
+  if (!takedownEmailOn(deps.env)) return 'off';
+  if (t.environment !== 'Production') return 'sandbox';
+  if (t.revoked || t.status !== 3) return 'silent';
+  const key: BillingKey = { otid: t.otid, kind: 'expired', period: t.expiresAt != null ? String(t.expiresAt) : 'na' };
+  let claimed = false;
+  try {
+    const p = await deps.purchase(t.otid);
+    if (!p) return 'no_purchase';
+    if (p.environment !== 'Production') return 'sandbox';
+    if (p.revoked_at) return 'no_purchase';
+    if (p.removed_at) return 'silent'; // the owner removed it: not a payment problem
+    if (!p.user_id) return 'no_user';
+    const user = await deps.adminUser(p.user_id);
+    const email = user?.email?.trim();
+    if (!user || !email) return 'no_user';
+    if (isInternalTestEmail(email) || (await (moneyMailBounceOnlyOn(deps.env) && deps.isBounced ? deps.isBounced(email) : deps.isSuppressed(email)))) return 'suppressed';
+    if (!(await deps.claimBilling(key, p.user_id))) return 'duplicate';
+    claimed = true;
+    const id = await deps.send(email, iosOfflineEmail({ firstName: firstNameOf(user.name) }), `aibarber-ios:offline:${key.otid}:${key.period}`);
+    await deps.markBilling(key, id, new Date(deps.now()).toISOString()).catch(() => {});
+    console.info('[ios email] takedown letter sent');
+    return 'sent';
+  } catch (e: any) {
+    if (missing(e)) return 'no_table';
+    console.error('[ios email] takedown letter failed', errTag(e), resendWhy(e));
     if (claimed) await deps.releaseBilling(key).catch(() => {});
     return 'error';
   }

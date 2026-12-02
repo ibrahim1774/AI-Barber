@@ -9,7 +9,7 @@ import { sbRest, stripeCall } from './webAppServer.js';
 import { isFree } from './priceGroup.js';
 import type { WebSiteRow } from './publishFlow.js';
 import { appStoreStateOf, type AppStoreState } from './appStoreGuard.js';
-import { alertOwner, iosOverlapEmail, overlapV2Email, sendMail, type OverlapV2Letter } from './emails.js';
+import { alertOwner, iosOverlapEmail, overlapV2Email, sendMail, takedownEmailOn, type OverlapV2Letter } from './emails.js';
 import { contactFor } from './dunning.js';
 import { stampedSiteUrl } from '../ios/siteUrlFor.js';
 import { purchaseLive } from '../ios/lapse.js';
@@ -38,6 +38,11 @@ export interface WebSweepDeps {
   planEnded?(row: WebSiteRow): Promise<void>;
   /** Best effort, never throws: a restored (re-subscribed) site's domain renews again where the plan ending turned it off. */
   planResumed?(row: WebSiteRow): Promise<void>;
+  /**
+   * TAKEDOWN_EMAIL=1 only (absent otherwise): called once after the offline deploy of a takedown landed, for the "your website is offline"
+   * letter (lib/webApp/takedownMail.ts, which decides whether one is due). Best effort: a failure is logged and changes nothing.
+   */
+  takenDownMail?(row: WebSiteRow): Promise<unknown>;
   now(): number;
 }
 
@@ -108,6 +113,8 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
         await deps.deployOffline(row.slug);
         console.log(`[Sweeper:web] TAKEN DOWN ${row.slug}: subscription ${status}`);
         out.takenDown.push(row.slug);
+        // Never rejects (even a synchronous throw), so a mail problem can never reach the takedown-failed path below.
+        if (deps.takenDownMail) await Promise.resolve().then(() => deps.takenDownMail!(row)).catch((e: any) => console.error(`[Sweeper:web] takedown mail for ${row.slug}:`, e?.message || e));
       } catch (e: any) {
         if (isIndefiniteDeployError(e)) {
           console.error(`[Sweeper:web] takedown of ${row.slug} has an UNKNOWN outcome; flag kept:`, e?.message || e);
@@ -171,9 +178,20 @@ export async function liveWebSweepDeps(): Promise<WebSweepDeps> {
       const { livePlanEndDeps, onPlanResumed } = await import('./domainPlanEnd.js');
       await onPlanResumed(row.slug, await livePlanEndDeps(env));
     },
+    // TAKEDOWN_EMAIL (=== '1'): the "your website is offline" letter after a takedown, cut off after 15 s. Off: no such step at all.
+    ...(takedownEmailOn() ? {
+      takenDownMail: async (row: WebSiteRow) => {
+        const { liveWebTakedownMailDeps, onWebTakedown } = await import('./takedownMail.js');
+        const { withTimeout } = await import('../ios/timeout.js');
+        return withTimeout(onWebTakedown(liveWebTakedownMailDeps(), row), TAKEDOWN_MAIL_MS, 'takedown mail');
+      },
+    } : {}),
     now: () => Date.now(),
   };
 }
+
+/** Longest the takedown letter may hold one row of the web sweep. */
+export const TAKEDOWN_MAIL_MS = 15_000;
 
 // ---- web subscriber who later bought on iOS: ALERT ONLY, once per subscription ----
 export interface OverlapRow {

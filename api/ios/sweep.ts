@@ -13,7 +13,10 @@ import { lazyDefaultVerifier } from '../../lib/ios/appleVerify.js';
 import { makeStripPending, sweepIos } from '../../lib/ios/sweep.js';
 import { findShopForSite } from '../../lib/siteSubpages.js';
 import { iosEmailOn } from '../../lib/ios/emails.js';
-import { liveIosEmailDeps, sweepIosNotLive } from '../../lib/ios/emailFlows.js';
+import { liveIosEmailDeps, onIosTakedown, sweepIosNotLive } from '../../lib/ios/emailFlows.js';
+import { takedownEmailOn } from '../../lib/webApp/emails.js';
+import type { PurchaseRow } from '../../lib/ios/purchases.js';
+import type { VerifiedTx } from '../../lib/ios/appleVerify.js';
 
 export const config = { maxDuration: 300 };
 
@@ -39,6 +42,12 @@ export default async function handler(req: any, res: any) {
       verify: lazyDefaultVerifier(),
       // A restore drops Book/Shop links the current plan doesn't cover (Phase 4 tiers).
       stripPending: makeStripPending({ readPending: readPendingSite, writePending: writePendingSite, readPendingVersioned }),
+      // TAKEDOWN_EMAIL (=== '1'): the "your website is offline" letter for a failed Apple renewal, right after the takedown. Off: no such step.
+      ...(takedownEmailOn() ? {
+        onTakenDown: (row: PurchaseRow, tx: VerifiedTx) => onIosTakedown(liveIosEmailDeps(undefined, undefined, { requestTimeoutMs: 4_000 }), {
+          otid: row.original_transaction_id, environment: tx.environment, status: tx.status, revoked: tx.revoked, expiresAt: tx.expiresAt,
+        }),
+      } : {}),
     });
     // "Your website isn't live yet" emails: after the takedown sweep, so they can never delay or prevent it. Its own bounded step: raced against
     // a 60 s timer, per-request timeouts on every call, never throws, and absent from the answer (and from every code path) while
