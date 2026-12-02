@@ -28,7 +28,7 @@ import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from '.
 import { liveShopPurchases, liveTie, type TieCheck } from '../account/mayTake.js';
 import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
-import { reportBlocked } from '../account/blocked.js';
+import { reportBlocked, type BlockReason } from '../account/blocked.js';
 import { sandboxTakeoverCheck, sandboxTakeoverOn, type TakeoverRuleRefusal } from '../account/sandboxTakeover.js';
 import { alertOwner } from '../webApp/emails.js';
 import { webPublishInProgress } from '../account/webInflight.js';
@@ -110,6 +110,15 @@ export function accountlessPublishAllowed(): boolean {
  * is still carried, so a stale second phone stays refused. Off: today's rules.
  */
 export const removedRepublishFreshOn = (): boolean => process.env.REMOVED_REPUBLISH_FRESH === '1';
+
+/**
+ * SECOND_APPLE_ID_ADVICE=1 (H12, default off): the old one-site refusal (the account already holds a live site on another purchase, so a second
+ * Apple ID's purchase is refused before the guard is reached) asks the one-site guard too, at ONE_SITE_GUARD=1 only. A guard refusal is recorded,
+ * alerted and emailed under the guard's own rules (checkTie / reportBlocked: the letter only for a Production purchase, never for mixed), and the
+ * 409 gains the guard's `reason`, the caller's OWN `accountEmail` (Production only) and `planLive` (web-account / mixed). `slug` stays the old
+ * answer's. Off, the guard at alert or off, no tie dep, or a guard that allows, cannot decide or throws: today's body, and the guard is not asked.
+ */
+export const secondAppleIdAdviceOn = (): boolean => process.env.SECOND_APPLE_ID_ADVICE === '1';
 
 export interface PublishDeps {
   /** Overrides the IOS_ALLOW_ACCOUNTLESS_PUBLISH env var (tests). */
@@ -212,13 +221,21 @@ const TAKEOVER_NO: { [K in TakeoverNo['refused']]: (r: Extract<TakeoverNo, { ref
 };
 const takeoverNoText = (r: TakeoverNo): string => (TAKEOVER_NO[r.refused] as (x: TakeoverNo) => string)(r);
 
+/** The alert's "answer:" line. `guardReason`: the one-site guard refused too (SECOND_APPLE_ID_ADVICE), so it recorded the refusal and, under its own rules, emails the barber. */
+function differentAppleIdAnswerLine(environment: string, guardReason?: BlockReason): string {
+  if (!guardReason) return 'answer: 409 account-has-site. Nothing was linked or published, and the barber is not emailed.';
+  const emailed = environment === 'Production' && guardReason !== 'mixed';
+  return `answer: 409 account-has-site, reason ${guardReason} (SECOND_APPLE_ID_ADVICE). Nothing was linked or published. The one-site guard recorded the refusal`
+    + (emailed ? ' and sends the barber its one email about this purchase.' : '; the barber is not emailed.');
+}
+
 /** Best effort, never throws, never takes longer than DIFFERENT_APPLE_ID_ALERT_BUDGET_MS: the answer it precedes never changes. */
-async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string): Promise<void> {
+async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string, guardReason?: BlockReason): Promise<void> {
   if (!deps.alert) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<void>((resolve) => { timer = setTimeout(() => { console.error(`[ios/publish] different-Apple-ID alert: no answer within ${DIFFERENT_APPLE_ID_ALERT_BUDGET_MS} ms, the 409 goes out (the claim stays)`); resolve(); }, DIFFERENT_APPLE_ID_ALERT_BUDGET_MS); });
   try {
-    await Promise.race([sendDifferentAppleIdAlert(deps, uid, otid, environment, held, takeover), budget]);
+    await Promise.race([sendDifferentAppleIdAlert(deps, uid, otid, environment, held, takeover, guardReason), budget]);
   } catch (e: any) {
     console.error('[ios/publish] different-Apple-ID alert failed:', e?.message || e);
   } finally {
@@ -226,7 +243,7 @@ async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string,
   }
 }
 
-async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string): Promise<void> {
+async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string, guardReason?: BlockReason): Promise<void> {
   const now = deps.now();
   const last = lastDifferentAppleIdAlert.get(uid);
   if (last !== undefined && now - last < DIFFERENT_APPLE_ID_ALERT_MS) return;
@@ -251,7 +268,7 @@ async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: str
     await deps.alert!('Prime Barber: Apple purchase refused, the account has a site on a different Apple ID', [
       'where: ios/publish', `account: ${uid}`, `account email: ${email}`, `new purchase: ${otid} (${environment})`,
       `account's site: ${held.site_slug} on purchase ${held.original_transaction_id} (${held.environment})`,
-      'answer: 409 account-has-site. Nothing was linked or published, and the barber is not emailed.',
+      differentAppleIdAnswerLine(environment, guardReason),
       ...(environment === 'Sandbox' ? [SANDBOX_TAKEOVER_RULE, `takeover: ${takeover}`] : []),
       'At most one of these alerts per account per hour.',
     ]);
@@ -497,8 +514,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
           console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: every other purchase of the account with a site is an ended Sandbox one; this Sandbox purchase takes over`);
         } else if (mine) {
           console.warn(`[ios/publish] ${otid}: account already owns a different site; refused`);
-          await alertDifferentAppleId(deps, caller, otid, tx.environment, mine, takeoverNoText(takeover as TakeoverNo));
-          return { status: 409, body: { error: 'account-has-site', slug: mine.site_slug as string } };
+          const advice = await secondAppleIdAdvice(deps, caller, otid, tx.environment);
+          await alertDifferentAppleId(deps, caller, otid, tx.environment, mine, takeoverNoText(takeover as TakeoverNo), advice.reason);
+          return { status: 409, body: { error: 'account-has-site', slug: mine.site_slug as string, ...advice } };
         }
       }
       // ONE_SITE_GUARD: a web or mixed account, or an account whose address sits on another purchase, never takes this purchase. Asked after
@@ -749,6 +767,24 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   } catch (e) {
     console.error(`[ios/publish] ${otid}: unexpected error:`, (e as Error)?.message || e);
     return unavailable;
+  }
+}
+
+/**
+ * SECOND_APPLE_ID_ADVICE (H12, see secondAppleIdAdviceOn): the guard's refusal fields for the old one-site 409, or {} (today's body). Asked only
+ * with the switch on and ONE_SITE_GUARD=1 (at alert the guard would record "tied as before", which is false here). Never throws, never a 503.
+ */
+async function secondAppleIdAdvice(
+  deps: Pick<PublishDeps, 'tie' | 'emailOf' | 'guardMode'>, caller: string, otid: string, environment: string,
+): Promise<{ reason?: BlockReason; accountEmail?: string; planLive?: boolean }> {
+  if (!secondAppleIdAdviceOn() || !deps.tie || (deps.guardMode ? deps.guardMode() : guardMode()) !== 'enforce') return {};
+  try {
+    const t = await deps.tie(caller, otid, 'ios/publish');
+    if (t.action !== 'refuse') return {};
+    return { reason: t.reason, ...(await ownEmail(deps, caller, environment)), ...(t.planLive !== undefined ? { planLive: t.planLive } : {}) };
+  } catch (e: any) {
+    console.error(`[ios/publish] ${otid}: SECOND_APPLE_ID_ADVICE: the one-site guard could not be asked, today's answer:`, e?.message || e);
+    return {};
   }
 }
 
