@@ -110,6 +110,27 @@ describe('a web take offline and a domain order that is paid but NOT set up yet 
   }
 });
 
+describe('the refund of a waiting order does not depend on when the payer was last asked', () => {
+  // The cron runs the state machine's sweep first; its refresh pass also visits detached rows whose payer check is old or missing.
+  for (const [name, before] of [
+    ['never asked (the take offline lands before any sweep)', async (_w: ReturnType<typeof world>) => {}],
+    ['asked 13 hours ago', async (w: ReturnType<typeof world>) => { await w.sweep(); w.tick(13 * 3600_000); }],
+  ] as const) {
+    it(`${name}: still one cancel and full refund by the next sweep`, async () => {
+      const w = world();
+      await w.order();
+      await before(w);
+      await w.takeOffline();
+      await w.sweep();
+      expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+      expect(w.cancelAndRefund).toHaveBeenCalledWith('sub_m1');
+      expect(w.row().refunded_at).toBeTruthy();
+      await w.sweep(); await w.sweep();
+      expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+    });
+  }
+});
+
 describe('a web take offline and a domain that is already CONNECTED (manual_live)', () => {
   it('SAFE_TAKE_OFFLINE off: detached and left detached. Not cancelled, not refunded, still billing; publishing again does not bring it back', async () => {
     const w = world();
