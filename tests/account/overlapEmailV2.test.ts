@@ -128,6 +128,8 @@ type Opts = {
   ownerErr?: boolean;
   /** release rejects and leaves the row claimed (the same Supabase outage as a failed read). */
   releaseErr?: boolean;
+  /** Review round 4: wire the customerContact reader (absent by default, as before round 4): 'ok' Sam, 'none' no address, 'throw' the read fails. */
+  contact?: 'ok' | 'none' | 'throw';
 };
 function deps(o: Opts = {}) {
   const claimed = new Set<string>();
@@ -147,6 +149,7 @@ function deps(o: Opts = {}) {
     accountFacts: vi.fn(async () => ({ email: 'sam@x.co', appleSubs: ['A1'], hasSite: true, ledgerAlerted: !!o.ledger })),
   };
   if (o.link !== 'absent') d.shopHasIosLink = vi.fn(async () => { if (o.link === 'throw') throw new Error('db'); return !!o.link; });
+  if (o.contact) d.customerContact = vi.fn(async () => { if (o.contact === 'throw') throw new TypeError('fetch failed'); return { email: o.contact === 'none' ? null : 'sam@example.com', firstName: 'Sam' }; });
   if (o.facts !== 'absent') d.overlapV2Facts = vi.fn(async () => { if (o.facts === 'throw') throw new Error('db'); return o.facts ?? (o.holder ? factsA() : factsB()); });
   return d; // any: the vi.fn mocks stay reachable (d.alert.mock...); the sweep takes it as IosOverlapDeps
 }
@@ -728,5 +731,216 @@ describe('liveIosOverlapDeps over the wire', () => {
     const lb = overlapV2Email('web-holder', { firstName: 'Sam' });
     expect(customerMails(world.outbox)).toEqual([{ from: lb.from, to: ['sam@example.com'], subject: lb.subject, html: lb.html, text: lb.text, reply_to: lb.replyTo }]);
     expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
+  });
+});
+
+// ---------------- review round 4: nothing but the send sits between the claim and the letter ----------------
+// A claimed row is never a candidate again. So with OVERLAP_EMAIL_V2=1 the customer's address and name are read BEFORE the claim (a failed read
+// takes no claim), and after the claim the only call before a release is the Resend send. The two letters are sent with an Idempotency-Key fixed
+// per subscription and letter, so a send whose answer was lost (released, then retried) is never delivered twice.
+const SAM = { email: 'sam@example.com', firstName: 'Sam' };
+describe('sweep: the customer contact is read before the claim (OVERLAP_EMAIL_V2)', () => {
+  const cases: Array<[string, Opts, 'apple-holder' | 'web-holder']> = [['(a)', { holder: true }, 'apple-holder'], ['(b)', { link: true }, 'web-holder']];
+  for (const [name, o, letter] of cases) {
+    it(`${name}: the contact is read before the claim and handed to the send`, async () => {
+      on(); const d = deps({ ...o, contact: 'ok' });
+      const r = await sweepIosOverlap(d);
+      expect(r.notified).toEqual(['sub_1']);
+      expect(d.customerContact).toHaveBeenCalledTimes(1);
+      expect(d.customerContact.mock.invocationCallOrder[0]).toBeLessThan(d.claim.mock.invocationCallOrder[0]);
+      expect(opts(d)).toEqual({ byHolder: false, overlapV2: letter, contact: SAM });
+    });
+    it(`${name}: the contact read fails: nothing is claimed or sent (a release that would fail too cannot strand the row); the next run sends once`, async () => {
+      on(); const d = deps({ ...o, contact: 'throw', releaseErr: true });
+      const r = await sweepIosOverlap(d);
+      expect(r).toEqual({ checked: 1, notified: [], lookupFailed: 1, mailFailed: [], noEmail: [], ownerOnly: [] });
+      expect(d.claim).not.toHaveBeenCalled(); expect(d.release).not.toHaveBeenCalled();
+      expect(d.mailCustomer).not.toHaveBeenCalled(); expect(d.mailOwner).not.toHaveBeenCalled(); expect(d.alert).not.toHaveBeenCalled();
+      d.customerContact.mockImplementation(async () => SAM);
+      const r2 = await sweepIosOverlap(d);
+      expect(r2.notified).toEqual(['sub_1']);
+      expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+      const r3 = await sweepIosOverlap(d);
+      expect(r3.checked).toBe(0); expect(d.mailCustomer).toHaveBeenCalledTimes(1);
+    });
+  }
+  it('(a) no email address: the send says so and today\'s alert goes, as before', async () => {
+    const ref = await today({ holder: true });
+    on(); const d = deps({ holder: true, contact: 'none', mail: 'none' });
+    const r = await sweepIosOverlap(d);
+    expect(d.alert.mock.calls).toEqual(ref.d.alert.mock.calls);
+    expect(r.ownerOnly).toEqual(['sub_1']);
+  });
+  it('switch off, or no letter fits: the contact reader is never called (today\'s calls)', async () => {
+    for (const o of [{ holder: true }, { link: true }, { link: false }, { holder: true, row: { tier: 'store' } }] as Opts[]) {
+      vi.unstubAllEnvs(); env();
+      const off = deps({ ...o, contact: 'ok' }); await sweepIosOverlap(off);
+      expect(off.customerContact).not.toHaveBeenCalled();
+      if (off.mailCustomer.mock.calls.length) expect(opts(off).contact).toBeUndefined();
+    }
+    for (const o of [{ holder: true, row: { tier: 'store' } }, { link: true, facts: factsB({ liveWebSite: false }) }, { link: false }] as Opts[]) {
+      vi.unstubAllEnvs(); on();
+      const d = deps({ ...o, contact: 'ok' }); await sweepIosOverlap(d);
+      expect(d.customerContact).not.toHaveBeenCalled();
+    }
+  });
+});
+
+/** Wraps fakeWorld's fetch: `sbDown()` true makes every Supabase request throw at the network level (a 503 does not show the bug: contactFor
+ * falls back to Stripe on a non-OK answer). Resend honours the Idempotency-Key (one delivery per key, a repeat gets the first answer back);
+ * `resend(key, body)` may return 'lost' (delivered, the answer never arrives), 'down' (not delivered, fetch throws) or a Response. */
+function outage(world: { outbox: any[]; calls: string[] }, o: { sbDown: (u: string, init: any) => boolean; resend?: (key: string, body: any) => 'lost' | 'down' | Response | undefined }) {
+  const inner = globalThis.fetch; const keys = new Map<string, string>(); const sent: { key: string; to: string }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init: any = {}) => {
+    const u = decodeURIComponent(String(input));
+    if (u.startsWith('https://sb.test') && o.sbDown(u, init)) { world.calls.push(`DOWN ${init.method ?? 'GET'} ${u}`); throw new TypeError('fetch failed'); }
+    if (u.startsWith('https://api.resend.com')) {
+      const key = init.headers['Idempotency-Key']; const body = JSON.parse(init.body);
+      const r = o.resend?.(key, body);
+      if (r === 'down') { world.calls.push(`DOWN POST resend ${body.to[0]}`); throw new TypeError('fetch failed'); }
+      if (r instanceof Response) return r;
+      if (keys.has(key)) return new Response(JSON.stringify({ id: keys.get(key) }), { status: 200 });
+      world.calls.push(`POST resend ${body.to[0]}`);
+      const res = await inner(input, init); const id = (await res.clone().json()).id; keys.set(key, id); sent.push({ key, to: body.to[0] });
+      if (r === 'lost') throw new TypeError('fetch failed');
+      return res;
+    }
+    return inner(input, init);
+  }));
+  return { sent };
+}
+const isClaim = (u: string, init: any) => init.method === 'PATCH' && u.includes('/rest/v1/web_app_entitlements?') && u.includes('ios_overlap_notified_at=is.null') && !!JSON.parse(init.body ?? '{}').ios_overlap_notified_at;
+const claimCall = (c: string) => c.startsWith('PATCH /rest/v1/web_app_entitlements?') && c.includes('ios_overlap_notified_at=is.null');
+const authCall = (c: string) => c.includes('/auth/v1/admin/users/');
+
+describe('liveIosOverlapDeps over the wire: Supabase unreachable around the claim (review round 4)', () => {
+  const worlds: Array<['(a)' | '(b)', () => any, 'apple-holder' | 'web-holder', (o: any[]) => string[]]> = [
+    ['(a)', appleWorld, 'apple-holder', (o) => o.filter((m) => m.to[0] === 'owner@example.com').map((m) => m.subject)],
+    ['(b)', webWorld, 'web-holder', (o) => o.filter((m) => m.to[0] === 'owner@example.com').map((m) => m.subject)],
+  ];
+  for (const [name, world, letter, ownerSubjects] of worlds) {
+    const letterMail = () => { const m = overlapV2Email(letter, { firstName: 'Sam' }); return { from: m.from, to: ['sam@example.com'], subject: m.subject, html: m.html, text: m.text, reply_to: m.replyTo }; };
+
+    it(`${name}: Supabase goes down right after the claim (the release would fail too): the letter still goes, once, with its owner alert`, async () => {
+      wire(); env({ OVERLAP_EMAIL_V2: '1' });
+      const w = world(); const fw = fakeWorld(w, USERS); let down = false;
+      const inner = globalThis.fetch;
+      vi.stubGlobal('fetch', vi.fn(async (input: string, init: any = {}) => {
+        const u = decodeURIComponent(String(input));
+        if (down && u.startsWith('https://sb.test')) { fw.calls.push(`DOWN ${init.method ?? 'GET'} ${u}`); throw new TypeError('fetch failed'); }
+        const res = await inner(input, init);
+        if (isClaim(u, init)) down = true;
+        return res;
+      }));
+      const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r1.notified).toEqual(['sub_1']); expect(r1.mailFailed).toEqual([]);
+      expect(customerMails(fw.outbox)).toEqual([letterMail()]);
+      expect(ownerSubjects(fw.outbox)).toHaveLength(1);
+      // Nothing between the claim and the letter's send can fail the send. In (a) there is no call at all; in (b) only the owner alert's
+      // account facts (today's read, best effort: a failure sends the alert without them and never touches the letter).
+      const iClaim = fw.calls.findIndex(claimCall);
+      const iSend = fw.calls.findIndex((c) => c.startsWith('POST /emails'));
+      expect(iClaim).toBeGreaterThanOrEqual(0); expect(iSend).toBeGreaterThan(iClaim);
+      expect(fw.calls.slice(iClaim + 1, iSend)).toEqual(name === '(a)' ? [] : ['DOWN GET https://sb.test/rest/v1/ios_purchases?user_id=eq.u1&select=original_transaction_id,product_id,environment,expires_at,revoked_at,taken_down_at&limit=20']);
+      expect(fw.calls.findIndex(authCall)).toBeLessThan(iClaim);
+      down = false;
+      const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r2.checked).toBe(0);
+      expect(customerMails(fw.outbox)).toHaveLength(1);
+    });
+
+    it(`${name}: Supabase goes down at the contact read and stays down for the run: no claim, nothing sent; back up, the letter goes once`, async () => {
+      wire(); env({ OVERLAP_EMAIL_V2: '1' });
+      const w = world(); const fw = fakeWorld(w, USERS); let down = false; let up = false;
+      outage(fw, { sbDown: (u) => { if (!up && authCall(u)) down = true; return down && !up; } });
+      const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r1).toEqual({ checked: 1, notified: [], lookupFailed: 1, mailFailed: [], noEmail: [], ownerOnly: [] });
+      expect(fw.outbox).toEqual([]);
+      expect(w.web_app_entitlements[0].ios_overlap_notified_at).toBeNull();
+      expect(fw.calls.some(claimCall)).toBe(false);
+      up = true;
+      const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r2.notified).toEqual(['sub_1']);
+      expect(customerMails(fw.outbox)).toEqual([letterMail()]);
+      expect(ownerSubjects(fw.outbox)).toHaveLength(1);
+      const r3 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r3.checked).toBe(0); expect(fw.outbox).toHaveLength(2);
+    });
+
+    it(`${name}: Resend cannot be reached for the letter: the claim is released and the next run sends it once`, async () => {
+      wire(); env({ OVERLAP_EMAIL_V2: '1' });
+      const w = world(); const fw = fakeWorld(w, USERS); let resendDown = true;
+      const o = outage(fw, { sbDown: () => false, resend: () => (resendDown ? 'down' : undefined) });
+      const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r1.mailFailed).toEqual(['sub_1']); expect(fw.outbox).toEqual([]);
+      expect(w.web_app_entitlements[0].ios_overlap_notified_at).toBeNull();
+      resendDown = false;
+      const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r2.notified).toEqual(['sub_1']);
+      expect(customerMails(fw.outbox)).toEqual([letterMail()]);
+      expect(o.sent.filter((s) => s.to === 'sam@example.com').map((s) => s.key)).toEqual([`ios-overlap-v2-${letter}-sub_1`]);
+    });
+
+    it(`${name}: the letter was delivered but its answer was lost: released, and the retry is never delivered twice (same Idempotency-Key)`, async () => {
+      wire(); env({ OVERLAP_EMAIL_V2: '1' });
+      const w = world(); const fw = fakeWorld(w, USERS); let first = true;
+      const o = outage(fw, { sbDown: () => false, resend: (_k, body) => (body.to[0] === 'sam@example.com' && first ? (first = false, 'lost') : undefined) });
+      const r1 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r1.mailFailed).toEqual(['sub_1']);
+      expect(w.web_app_entitlements[0].ios_overlap_notified_at).toBeNull();
+      const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r2.notified).toEqual(['sub_1']);
+      expect(customerMails(fw.outbox)).toEqual([letterMail()]);
+      expect(o.sent.filter((s) => s.to === 'sam@example.com')).toHaveLength(1);
+      expect(ownerSubjects(fw.outbox)).toHaveLength(1);
+      expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
+    });
+
+    it(`${name}: the retry gets Resend's "invalid_idempotent_request" (an earlier attempt with this key was taken): counted as sent, nothing delivered twice`, async () => {
+      wire(); env({ OVERLAP_EMAIL_V2: '1' });
+      const w = world(); const fw = fakeWorld(w, USERS); let n = 0;
+      outage(fw, { sbDown: () => false, resend: (_k, body) => {
+        if (body.to[0] !== 'sam@example.com') return undefined;
+        n++;
+        return n === 1 ? 'lost' : new Response(JSON.stringify({ name: 'invalid_idempotent_request', message: 'same key, different body' }), { status: 409 });
+      } });
+      await sweepIosOverlap(liveIosOverlapDeps('live'));
+      const r2 = await sweepIosOverlap(liveIosOverlapDeps('live'));
+      expect(r2.notified).toEqual(['sub_1']); expect(r2.mailFailed).toEqual([]);
+      expect(customerMails(fw.outbox)).toHaveLength(1);
+      expect(w.web_app_entitlements[0].ios_overlap_notified_at).not.toBeNull();
+    });
+  }
+
+  it('switch OFF: today\'s order (the old letter reads the contact after the claim), a fresh random Idempotency-Key, and the Apple account never read', async () => {
+    wire(); env();
+    const w = webWorld(); const fw = fakeWorld(w, USERS);
+    const o = outage(fw, { sbDown: () => false });
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    const iClaim = fw.calls.findIndex(claimCall);
+    expect(iClaim).toBeGreaterThanOrEqual(0);
+    expect(fw.calls.findIndex(authCall)).toBeGreaterThan(iClaim);
+    expect(customerMails(fw.outbox).map((m) => m.subject)).toEqual([iosOverlapEmail({ email: 'sam@example.com', firstName: 'Sam', siteUrl: null, tier: 'bookings' }).subject]);
+    const key = o.sent.find((s) => s.to === 'sam@example.com')!.key;
+    expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+
+    const a = fakeWorld(appleWorld(), USERS); outage(a, { sbDown: () => false });
+    await sweepIosOverlap(liveIosOverlapDeps('live'));
+    expect(a.calls.some(authCall)).toBe(false);
+    expect(customerMails(a.outbox)).toEqual([]);
+  });
+  it('mailCustomer without a letter ignores a contact (only the two letters carry one); with a letter it sends to that contact without reading Supabase', async () => {
+    wire(); const fw = fakeWorld({}, USERS);
+    const row = { stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', site_slug: null };
+    expect(await liveIosOverlapDeps('live').mailCustomer(row, { byHolder: false, overlapV2: 'apple-holder', contact: { email: 'other@example.com', firstName: 'Al' } })).toBe(true);
+    expect(fw.calls.some(authCall)).toBe(false);
+    const m = overlapV2Email('apple-holder', { firstName: 'Al' });
+    expect(fw.outbox).toEqual([{ from: m.from, to: ['other@example.com'], subject: m.subject, html: m.html, text: m.text, reply_to: m.replyTo }]);
+    expect(await liveIosOverlapDeps('live').mailCustomer(row, { byHolder: false, overlapV2: 'apple-holder', contact: { email: null, firstName: null } })).toBe(false);
+    expect(fw.outbox).toHaveLength(1);
+  });
+  it('customerContact reads the account\'s contact (contactFor)', async () => {
+    wire(); fakeWorld({}, USERS);
+    expect(await liveIosOverlapDeps('live').customerContact!({ stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', user_id: 'u1', tier: 'bookings', site_slug: null })).toEqual(SAM);
   });
 });

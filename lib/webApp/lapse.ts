@@ -230,6 +230,7 @@ export function webHolderLetterFits(f: OverlapV2Facts, cardTier: string): boolea
     && f.shops.some((s) => s.iosOtid === one.otid) && f.shops.every((s) => s.iosOtid == null || s.iosOtid === one.otid)
     && keepsAtLeast(cardTier, one.tier);
 }
+export interface CustomerContact { email: string | null; firstName: string | null }
 export interface IosOverlapDeps {
   /** Entitled rows in this mode that were never notified; least recently checked first (never-checked first); at most `limit`. */
   candidates(limit: number): Promise<OverlapRow[]>;
@@ -242,8 +243,12 @@ export interface IosOverlapDeps {
   /**
    * Email the customer. False = the account has no email address. Throws on a send failure. `opts.byHolder`: the sweep decided the new "cancel the app subscription"
    * wording is safe for this account (see sweepIosOverlap); false or absent: today's email. `opts.overlapV2` (OVERLAP_EMAIL_V2 only): send that letter instead.
+   * `opts.contact` (only with `overlapV2`): the address and name the sweep read before the claim; the send then reads nothing (only the mail call is left
+   * after the claim). The two letters go with an Idempotency-Key fixed per subscription and letter, so a retried send is never delivered twice.
    */
-  mailCustomer(row: OverlapRow, opts?: { byHolder: boolean; overlapV2?: OverlapV2Letter }): Promise<boolean>;
+  mailCustomer(row: OverlapRow, opts?: { byHolder: boolean; overlapV2?: OverlapV2Letter; contact?: CustomerContact }): Promise<boolean>;
+  /** OVERLAP_EMAIL_V2 only, read BEFORE the claim for a letter about to go: the customer's address and first name (as mailCustomer reads them). Throws on a lookup error. Absent: mailCustomer reads it. */
+  customerContact?(row: OverlapRow): Promise<CustomerContact>;
   /** OVERLAP_EMAIL_V2 only (never called with the switch off): the facts the two new letters must be true for. Throws on a lookup error. Absent: no new letter. */
   overlapV2Facts?(userId: string): Promise<OverlapV2Facts>;
   /** The shop's ios_otid link (ab_shops.ios_otid set)? A shop that runs on its Apple link must never be told to cancel the Apple subscription. Absent: counts as linked. */
@@ -279,6 +284,9 @@ export interface IosOverlapSummary { checked: number; notified: string[]; lookup
  * A letter that calls one plan useless is never sent when that plan is the higher tier; the owner alert is then the only mail, as today.
  * Neither letter goes to a card plan that is not `active` or that is set to cancel at the end of its period (cancel_at_period_end not false):
  * the customer already cancelled it, so "cancel the web plan" is redundant and "keep your web plan, cancel the App Store one" would end both.
+ * For either letter the customer's address and name are also read before the claim (customerContact): a failed read sends nothing and takes no
+ * claim. After the claim only the send is left; a failed send releases the claim and the next run sends it again with the same Idempotency-Key,
+ * so a send whose answer was lost is not delivered twice.
  */
 export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise<IosOverlapSummary> {
   const out: IosOverlapSummary = { checked: 0, notified: [], lookupFailed: 0, mailFailed: [], noEmail: [], ownerOnly: [] };
@@ -307,12 +315,18 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
           try { letterA = appleHolderLetterFits(await deps.overlapV2Facts(row.user_id), row.tier); }
           catch (e: any) { console.warn('[web-app ios-overlap] letter facts failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
         }
+        // The letter's address and name, also before the claim: read after it, a failed read needs a release that the same outage can fail too.
+        let contactA: CustomerContact | undefined;
+        if (letterA && deps.customerContact) {
+          try { contactA = await deps.customerContact(row); }
+          catch (e: any) { console.warn('[web-app ios-overlap] customer contact failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
+        }
         if (!(await deps.claim(row.stripe_subscription_id).catch(() => false))) continue;
         const lines = [`user: ${row.user_id}`, `web subscription: ${row.stripe_subscription_id} (${row.tier})`, `live Apple purchases: ${live}`];
         if (letterA) {
           // The customer mail first: a failure releases the claim (nothing was sent). After a send the claim is final, so the alert is best effort.
           let sent: boolean;
-          try { sent = await deps.mailCustomer(row, { byHolder: false, overlapV2: 'apple-holder' }); }
+          try { sent = await deps.mailCustomer(row, { byHolder: false, overlapV2: 'apple-holder', ...(contactA ? { contact: contactA } : {}) }); }
           catch (e: any) {
             console.error('[web-app ios-overlap] customer mail failed; releasing the claim:', e?.message || e);
             await deps.release(row.stripe_subscription_id).catch(() => {});
@@ -365,6 +379,11 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
         letterB = fits ? 'send' : 'none';
       }
     }
+    let contactB: CustomerContact | undefined; // letter (b)'s address and name, read before the claim for the same reason
+    if (letterB === 'send' && deps.customerContact) {
+      try { contactB = await deps.customerContact(row); }
+      catch (e: any) { console.warn('[web-app ios-overlap] customer contact failed; skipping:', e?.message || e); out.lookupFailed++; continue; }
+    }
     if (!(await deps.claim(row.stripe_subscription_id).catch(() => false))) continue;
     // The owner alert for the double payer (STRIPE_REFUND_ALERTS): once per account (the claim above), with the account email, both subscription ids and whether a
     // site address exists. Works for a card plan with no site and a live Apple purchase with no slug too. The customer email below is the separate, existing path.
@@ -399,7 +418,7 @@ export async function sweepIosOverlap(deps: IosOverlapDeps, limit = 50): Promise
       continue;
     } else if (state === 'active') {
       try {
-        const sent = await deps.mailCustomer(row, letterB === 'send' ? { byHolder: false, overlapV2: 'web-holder' } : { byHolder });
+        const sent = await deps.mailCustomer(row, letterB === 'send' ? { byHolder: false, overlapV2: 'web-holder', ...(contactB ? { contact: contactB } : {}) } : { byHolder });
         if (sent) { note = 'The customer was emailed; nothing was cancelled or refunded.'; out.notified.push(row.stripe_subscription_id); }
         else { note = 'The customer has NO email address, so nobody was told. Contact them.'; out.noEmail.push(row.stripe_subscription_id); }
       } catch (e: any) {
@@ -431,9 +450,15 @@ export function liveIosOverlapDeps(mode: 'live' | 'test'): IosOverlapDeps {
     claim: async (id) => ((await patch(id, { ios_overlap_notified_at: new Date().toISOString() }, '&ios_overlap_notified_at=is.null')) ?? []).length > 0,
     release: async (id) => { await patch(id, { ios_overlap_notified_at: null }); },
     async mailCustomer(row, opts) {
-      const { email, firstName } = await contactFor(row.user_id, row.stripe_customer_id);
+      const { email, firstName } = (opts?.overlapV2 && opts.contact) || await contactFor(row.user_id, row.stripe_customer_id);
       if (!email) return false;
-      if (opts?.overlapV2) { await sendMail(email, overlapV2Email(opts.overlapV2, { firstName })); return true; }
+      if (opts?.overlapV2) {
+        // A key fixed per subscription and letter: a send whose answer was lost is released and retried, and Resend delivers it once.
+        // "invalid_idempotent_request" means an earlier attempt with this key was taken (same key, other body, e.g. a new name): it went.
+        try { await sendMail(email, overlapV2Email(opts.overlapV2, { firstName }), fetch, `ios-overlap-v2-${opts.overlapV2}-${row.stripe_subscription_id}`); }
+        catch (e: any) { if (!(e?.status === 409 && e?.resendName === 'invalid_idempotent_request')) throw e; }
+        return true;
+      }
       // The address in the letter is the account's OWN sign-in email, never the Stripe customer's (contactFor can fall back to it). Unknown: left out.
       let accountEmail: string | null = null;
       if (opts?.byHolder) {
@@ -443,6 +468,7 @@ export function liveIosOverlapDeps(mode: 'live' | 'test'): IosOverlapDeps {
       await sendMail(email, iosOverlapEmail({ email, firstName, siteUrl: row.site_slug ? await stampedSiteUrl(row.site_slug) : null, tier: row.tier, ...(opts?.byHolder ? { overlapByHolder: true, accountEmail } : {}) }));
       return true;
     },
+    customerContact: (row) => contactFor(row.user_id, row.stripe_customer_id),
     async shopHasIosLink(uid) { return ((await sbRest(`ab_shops?owner_id=eq.${enc(uid)}&ios_otid=not.is.null&select=id&limit=1`)) ?? []).length > 0; },
     async overlapV2Facts(uid) {
       // The kind's own readers (the DECISION reading, as /me viewOnly), Free left out (it never changes 'apple', and a card plan already makes 'web').
