@@ -88,6 +88,14 @@ export const ENDED_MAIL_SENT = 'ended';
  * key is `kept-unpaid:<paid_until>`: once per paid period, so a later period that goes unpaid is told again.
  */
 export const KEPT_UNPAID_ALERT = 'kept-unpaid';
+/**
+ * alerts_sent marker (DOMAIN_KEEP_ON_OFFLINE=1): a KEPT hand-set-up domain was let go (failed, registration-expired) while its subscription
+ * was 'unpaid', because its name's registration on the Vercel team had been expired for over 45 days (lib/ios/domainFlow.ts, settleGone).
+ * The open invoice can still be paid after that: the domain sweep's money pass then tells support once per paid period (alerts_sent
+ * `kept-released-paid:<paid_until>`), since the subscription is active again with no domain and nothing puts the name back.
+ */
+export const KEPT_UNPAID_RELEASED = 'kept-unpaid-released';
+export const KEPT_RELEASED_PAID_ALERT = 'kept-released-paid';
 /** The row's own record says the period is paid: not refunded, not revoked, paid_until in the future (display and cheap filters only). */
 export function rowStillPaid(r: Pick<DomainRow, 'refunded_at' | 'revoked_at' | 'paid_until'>, now: number): boolean {
   return !r.refunded_at && !r.revoked_at && Date.parse(r.paid_until || '') > now;

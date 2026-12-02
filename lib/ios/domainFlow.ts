@@ -40,7 +40,7 @@ import { GRACE_MS } from './lapse.js';
 import { withTimeout } from './timeout.js';
 import { candidateDomains, eligiblePrice, isComDomain, normalizeLabel } from './domainNames.js';
 import {
-  ATTACHED_STATES, DomainConflict, ENDED_MAIL_SENT, KEPT_ENDED, KEPT_UNPAID_ALERT, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, ENDED_MAIL_SENT, KEPT_ENDED, KEPT_RELEASED_PAID_ALERT, KEPT_UNPAID_ALERT, KEPT_UNPAID_RELEASED, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
   domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow, type DomainSource, type DomainState, type DomainsRepo,
 } from './domainsRepo.js';
@@ -1289,8 +1289,20 @@ export async function sweepDomains(
     const end = ms(row.paid_until);
     if (!isKeptStripeRow(row) || !Number.isFinite(end) || deps.now() - end < GONE_AFTER_EXPIRY_MS) return;
     await alertOnce(row, `${KEPT_UNPAID_ALERT}:${row.paid_until}`, `Domain unpaid, name still held: ${row.domain}`,
-      `The subscription for ${row.domain} is unpaid: its renewal was not paid and Stripe stopped retrying. Its paid period ended over 45 days ago, and its owner had taken the site offline, so the name is not on the site. The server's Vercel team does not hold this name (it is registered elsewhere, or no longer on the team), so the server cannot see when the registration runs out, and it keeps the order open for as long as the open invoice can be paid. Nobody pays for the registration now. While the order is open, ${row.domain} cannot be ordered again: a new order for it is refused, or charged and then refunded.\n\n`
-      + `Ask the customer if they want to keep ${row.domain}. If they pay the open invoice, the domain is kept and a publish puts it back on the site. If not, cancel the subscription in Stripe: the sweep then closes the order and the orders inbox is told not to renew the name.\n\n`
+      `The subscription for ${row.domain} is unpaid: its renewal was not paid and Stripe stopped retrying. Its paid period ended over 45 days ago, and its owner had taken the site offline, so the name is not on the site. The server's Vercel team does not hold this name (it is registered elsewhere, or no longer on the team), so the server cannot see when the registration runs out, and it keeps the order open for as long as the open invoice can be paid. The customer is not paying for the domain now; check whether its registrar renews it automatically. While the order is open, ${row.domain} cannot be ordered again: a new order for it is refused, or charged and then refunded.\n\n`
+      + `Ask the customer if they want to keep ${row.domain}. If they pay the open invoice, the domain is kept and the next publish tries to put it back on the site. If not, cancel the subscription in Stripe: the sweep then closes the order and the orders inbox is told not to renew the name.\n\n`
+      + `Domain: ${row.domain}\nSite: ${row.site_slug}\nSubscription: ${row.original_transaction_id.replace(/^stripe:/, '')}\nPaid until: ${row.paid_until}`, deps);
+  }
+
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1: a KEPT hand-set-up domain let go while 'unpaid' (KEPT_UNPAID_RELEASED: its name's registration on the Vercel team
+   * had been expired for over 45 days) whose subscription is active again (the open invoice was paid after all): it is paid with no domain and
+   * nothing puts the name back. Support is told once per paid period, naming the subscription, to settle it with the customer. True when sent.
+   */
+  function alertReleasedPaid(row: DomainRow): Promise<boolean> {
+    return alertOnce(row, `${KEPT_RELEASED_PAID_ALERT}:${row.paid_until}`, `Domain subscription active again, name let go: ${row.domain}`,
+      `The subscription for ${row.domain} is active again, but the server had already let the name go: its owner had taken the site offline, the subscription went unpaid, and the name's registration on the server's Vercel team had been expired for over 45 days, so the order was closed (failed, registration-expired). Nothing puts ${row.domain} back on the site.\n\n`
+      + `Check the subscription in Stripe and settle it with the customer, for example refund the payment and cancel the subscription.\n\n`
       + `Domain: ${row.domain}\nSite: ${row.site_slug}\nSubscription: ${row.original_transaction_id.replace(/^stripe:/, '')}\nPaid until: ${row.paid_until}`, deps);
   }
 
@@ -1301,6 +1313,8 @@ export async function sweepDomains(
    * - detached and the payer ended (N7): nothing left to watch; failed, never re-checked.
    */
   async function settleGone(row: DomainRow, s: PayerStatus): Promise<DomainRow> {
+    /** DOMAIN_KEEP_ON_OFFLINE=1: a kept one let go below while 'unpaid' (its name released on the Vercel team): marked, see KEPT_UNPAID_RELEASED. */
+    let releasedUnpaid = false;
     // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never judged (or written at Vercel) on what the Vercel registration says
     // while its subscription has not really ended: paid, a failed renewal Stripe is still retrying (past_due), or 'unpaid' (Stripe stopped
     // retrying, but paying the open invoice makes it active again). Once it has ended (s.ended) it is retired as before (failed when the
@@ -1325,6 +1339,8 @@ export async function sweepDomains(
           return row;
         }
         if (reg.expiresAt >= deps.now() - GONE_AFTER_EXPIRY_MS) return row;
+        // Let go below, but the open invoice can still be paid: marked, so the money pass tells support if it is (alertReleasedPaid).
+        releasedUnpaid = isKeptStripeRow(row);
       } else if (isKeptStripeRow(row) && !row.alerts_sent?.[KEPT_ENDED]) {
         // A KEPT one that has really ended: marked first, so the web pass tells the orders inbox to stop renewing the name (even when the
         // row is retired below).
@@ -1365,7 +1381,18 @@ export async function sweepDomains(
       })) ?? row;
     }
     if (row.state === 'detached' && !s.active) {
-      return (await deps.repo.update(row.original_transaction_id, ['detached'], { state: 'failed', failure_reason: 'registration-expired', auto_renew: false })) ?? row;
+      const patch: Partial<DomainRow> = { state: 'failed', failure_reason: 'registration-expired', auto_renew: false };
+      if (releasedUnpaid) {
+        // The whole map is written: built from a fresh read, so no other marker is lost. A failed read: the next pass.
+        let marks: Record<string, string>;
+        try {
+          marks = { ...((await deps.repo.get(row.original_transaction_id))?.alerts_sent ?? row.alerts_sent ?? {}) };
+        } catch {
+          return row;
+        }
+        patch.alerts_sent = { ...marks, [KEPT_UNPAID_RELEASED]: iso(deps.now()) };
+      }
+      return (await deps.repo.update(row.original_transaction_id, ['detached'], patch)) ?? row;
     }
     return row;
   }
@@ -1496,6 +1523,13 @@ export async function sweepDomains(
           if (after?.refunded_at) out.refunded.push(after.domain);
           else if (WEB_REFUND_REASONS.has(row.failure_reason || '')) out.alerted.push(row.domain); // still pending: logged each sweep
         });
+        continue;
+      }
+      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain let go while unpaid (KEPT_UNPAID_RELEASED) whose subscription is active again
+      // (a Stripe event recorded the new paid period on the failed row): paid with no domain. Support is told once per paid period.
+      if (domainKeepOnOfflineOn() && cand.state === 'failed' && cand.failure_reason === 'registration-expired' && handSetUp(cand)
+        && cand.alerts_sent?.[KEPT_UNPAID_RELEASED] && rowStillPaid(cand, now)) {
+        if (await alertReleasedPaid(cand)) out.alerted.push(cand.domain);
         continue;
       }
       if (!STALL_STATES.includes(cand.state) || cand.simulated) continue;
