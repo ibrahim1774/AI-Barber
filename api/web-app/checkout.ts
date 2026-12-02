@@ -25,7 +25,8 @@ export default async function handler(req: any, res: any) {
 /**
  * Everything after sign-in. `gone` (WEB_CHECKOUT_FIXES only, H10; always empty with the switch off): Stripe customers this request found
  * deleted in Stripe. They are left out of every lookup and the session, and the request runs once more without them: at most two runs in
- * all (one rerun). A second deleted customer met in the rerun is 502 checkout_failed.
+ * all (one rerun). A second deleted customer met in the rerun is 502 checkout_failed. A deleted customer found only through the
+ * recent-payment lookup (an old paid session) is skipped instead: no forget and no rerun.
  */
 async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<ReturnType<typeof callerFrom>>>, gone: string[]): Promise<any> {
   const { tier, interval, siteSlug, draftId, revision, publish } = req.body ?? {};
@@ -110,7 +111,18 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     let declined = false;
     for (const c of toCheck) {
       // Stripe is the authority on "already paying" (the webhook may not have landed yet).
-      const subs = await stripeCall(`subscriptions?customer=${encodeURIComponent(c)}&status=all&limit=20`, null, 'GET').catch((e: any) => { throw Object.assign(e, { customerAsked: c }); });
+      let subs: any;
+      try { subs = await stripeCall(`subscriptions?customer=${encodeURIComponent(c)}&status=all&limit=20`, null, 'GET'); }
+      catch (e: any) {
+        // WEB_CHECKOUT_FIXES (H10): a customer found only through an old paid session (not the one this checkout uses) that Stripe says no
+        // longer exists has no subscription: skipped, also by the recheck below. Nothing is forgotten and the request does not run again.
+        if (c !== customer && webCheckoutFixesOn() && isMissingCustomer(e)) {
+          console.error(`[web-app checkout] skipped Stripe customer ${c} from an old paid session: Stripe says it was deleted`);
+          toCheck.delete(c);
+          continue;
+        }
+        throw Object.assign(e, { customerAsked: c });
+      }
       const ours: any[] = (subs?.data ?? []).filter((x: any) => x?.metadata?.app === WEB_APP_TAG);
       if (ours.some((x) => isEntitledStatus(String(x.status)) || x.status === 'unpaid' || x.status === 'paused')) return res.status(409).json({ error: 'already_subscribed' });
       // An incomplete subscription is a payment still being confirmed (3DS, slow card) for a while; after an hour it is abandoned

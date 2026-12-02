@@ -906,6 +906,112 @@ describe('H10: Stripe errors are not blamed on the website; a deleted customer i
     vi.restoreAllMocks();
   });
 
+  // Review round 2: a deleted customer reached only through the by-email lookup (an old completed session names it) is skipped at the
+  // "already paying" list: no forget, no rerun. Before, one such customer made every checkout run twice, and two made every checkout 502.
+  const runs = () => sb.calls.filter((c) => c.path.startsWith('web_app_entitlements')).length;
+  const forgetLogged = (log: any) => log.mock.calls.some((c: any[]) => String(c[0]).includes('no longer exists in Stripe'));
+  const deadByEmail = (dead: string[]) => {
+    const h = stripe.handler;
+    stripe.handler = (path: string, body: any, m: string, o: any) => {
+      for (const id of dead) {
+        if (path === `customers/${id}` && m === 'GET') return { id, object: 'customer', deleted: true };
+        if (path.startsWith(`subscriptions?customer=${id}&`)) throw Object.assign(new Error(`No such customer: '${id}'`), { status: 400, code: 'resource_missing', type: 'invalid_request_error', param: 'customer' });
+        if (path === 'checkout/sessions' && m === 'POST' && body?.customer === id) throw Object.assign(new Error(`No such customer: '${id}'`), { status: 400, code: 'resource_missing', type: 'invalid_request_error', param: 'customer' });
+      }
+      if (path.startsWith('checkout/sessions?customer_details')) return { data: dead.map((id) => ({ id: `cs_old_${id}`, status: 'complete', customer: id, metadata: { app: 'aibarber-app', user_id: 'u1' } })) };
+      return h(path, body, m, o);
+    };
+  };
+
+  it('switch on: one deleted customer found by email (stored one deleted at the list) stays forgotten: the next checkout runs once, with no DELETE', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    goneCustomer('list');
+    const h = stripe.handler;
+    stripe.handler = (path: string, body: any, m: string, o: any) => (path === 'customers/cus_gone' && m === 'GET' ? { id: 'cus_gone', object: 'customer', deleted: true } : h(path, body, m, o));
+    expect((await run()).code).toBe(200); // request 1: the stored customer fails at the list, is forgotten, and the rerun opens by email
+    expect(sb.calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    sb.calls = []; stripe.calls = []; log.mockClear();
+    const r2 = await run(); // request 2
+    expect(r2.code).toBe(200);
+    expect(runs()).toBe(1);
+    expect(sb.calls.some((c) => c.path.startsWith('web_app_customers') && (c.method === 'POST' || c.method === 'DELETE'))).toBe(false);
+    expect(forgetLogged(log)).toBe(false);
+    expect(created()).toHaveLength(1); expect(created()[0].body.customer).toBeUndefined(); expect(created()[0].body.customer_email).toBe('owner@example.com');
+    vi.restoreAllMocks();
+  });
+
+  it('switch on: two deleted customers found only by email: every checkout opens by email in one run (was 502 every time)', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.customers = []; sb.ents = [{ stripe_customer_id: 'cus_b', status: 'canceled' }, { stripe_customer_id: 'cus_a', status: 'canceled' }];
+    deadByEmail(['cus_b', 'cus_a']);
+    for (let i = 0; i < 2; i++) {
+      sb.calls = []; stripe.calls = []; log.mockClear();
+      const r = await run();
+      expect(r.code).toBe(200); expect(r.body.url).toMatch(/^https:\/\/stripe\.test\//);
+      expect(runs()).toBe(1);
+      expect(created()).toHaveLength(1); expect(created()[0].body.customer).toBeUndefined(); expect(created()[0].body.customer_email).toBe('owner@example.com');
+      expect(sb.calls.some((c) => c.path.startsWith('web_app_customers') && (c.method === 'POST' || c.method === 'DELETE'))).toBe(false);
+      expect(forgetLogged(log)).toBe(false);
+      expect(stripe.calls.filter((c) => c.path.startsWith('subscriptions?customer=')).map((c) => c.path.split('&')[0])).toEqual(['subscriptions?customer=cus_b', 'subscriptions?customer=cus_a']);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('switch on: stored cus_b and an older cus_a, both deleted and both on old paid sessions: 200 by email, and the next checkout runs once', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.customers = [{ stripe_customer_id: 'cus_b' }]; sb.ents = [{ stripe_customer_id: 'cus_b', status: 'canceled' }, { stripe_customer_id: 'cus_a', status: 'canceled' }];
+    deadByEmail(['cus_b', 'cus_a']);
+    const r1 = await run(); // request 1: the stored cus_b fails at the list, is forgotten, and the rerun skips cus_a
+    expect(r1.code).toBe(200);
+    expect(runs()).toBe(2);
+    expect(sb.calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    expect(created()).toHaveLength(1); expect(created()[0].body.customer_email).toBe('owner@example.com');
+    sb.calls = []; stripe.calls = []; log.mockClear();
+    const r2 = await run(); // request 2
+    expect(r2.code).toBe(200);
+    expect(runs()).toBe(1);
+    expect(sb.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(forgetLogged(log)).toBe(false);
+    expect(created()).toHaveLength(1); expect(created()[0].body.customer).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+
+  it('switch on: a skipped deleted customer is not listed again by the recheck after a declined card (no 503)', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sb.customers = []; sb.ents = [{ stripe_customer_id: 'cus_dead', status: 'canceled' }];
+    const now = Math.floor(Date.now() / 1000);
+    subs = [{ id: 'sub_d', status: 'incomplete', created: now - 60, metadata: { app: 'aibarber-app' }, latest_invoice: { payment_intent: { status: 'requires_payment_method' } } }];
+    const h = stripe.handler;
+    stripe.handler = (path: string, body: any, m: string, o: any) => {
+      if (path === 'customers/cus_dead' && m === 'GET') return { id: 'cus_dead', deleted: true };
+      if (path.startsWith('subscriptions?customer=cus_dead&')) throw Object.assign(new Error("No such customer: 'cus_dead'"), { status: 400, code: 'resource_missing', param: 'customer' });
+      // the by-email lookup finds the dead customer's old session and the live customer whose first card was just declined
+      if (path.startsWith('checkout/sessions?customer_details')) return { data: [
+        { id: 'cs_dead', status: 'complete', customer: 'cus_dead', metadata: { app: 'aibarber-app', user_id: 'u1' } },
+        { id: 'cs_live', status: 'complete', customer: 'cus_live', metadata: { app: 'aibarber-app', user_id: 'u1' } },
+      ] };
+      return h(path, body, m, o);
+    };
+    const r = await run();
+    expect(r.code).toBe(200);
+    expect(runs()).toBe(1);
+    expect(stripe.calls.filter((c) => c.path.startsWith('subscriptions?customer=cus_dead&'))).toHaveLength(1);
+    expect(stripe.calls.filter((c) => c.path.startsWith('subscriptions?customer=cus_live&'))).toHaveLength(2); // the check, then the post-create recheck
+    vi.restoreAllMocks();
+  });
+
+  it('switch off (today): two deleted customers found only by email are still 400 invalid_draft', async () => {
+    sb.customers = []; sb.ents = [{ stripe_customer_id: 'cus_b', status: 'canceled' }, { stripe_customer_id: 'cus_a', status: 'canceled' }];
+    deadByEmail(['cus_b', 'cus_a']);
+    const r = await run();
+    expect(r.code).toBe(400); expect(r.body.error).toBe('invalid_draft');
+    expect(sb.calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
   it('switch on: a deleted customer whose row cannot be removed is not asked again; the rerun opens checkout by email', async () => {
     vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
