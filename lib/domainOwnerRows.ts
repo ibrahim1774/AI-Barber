@@ -15,7 +15,7 @@
 //
 // Switch on, a web slug (no ios_purchases row) passes only when the owner list says the caller is the owner:
 // a site_owners row with their account, or an unclaimed row whose checkout email is the caller's confirmed
-// email (claimed on the way, as everywhere; EMAIL_PROOF_FOR_CLAIM applies). Anything else (no row, a row
+// email (claimed on the way, as everywhere; EMAIL_PROOF_FOR_CLAIM and CLAIM_NEEDS_EMAIL_PROOF apply). Anything else (no row, a row
 // waiting for another email, no owner list) is 403 not-authorized, the same answer a refused caller gets
 // today. Neither `sites` nor the stored copy is read. A failed owner-list read is 503, as before.
 // Unchanged: no sign-in (401), the admin, app (iOS) slugs, DEPLOY_DENY_OWN_PROJECTS, and every caller the

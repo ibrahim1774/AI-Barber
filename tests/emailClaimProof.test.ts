@@ -10,6 +10,7 @@ import { canClaim, recordCheckoutOwner, setWebOwner, webOwnerDecision, type Owne
 import { claimNeedsEmailProofOn, emailHandProvenOf, emailProvenOf } from '../lib/emailProof.js';
 import { authorizeDeploy, authorizeSiteOwner, type DeployAuthDeps } from '../lib/deployAuth.js';
 import { checkoutSlugAllowed } from '../lib/checkoutGuard.js';
+import { deploySite } from '../api/deploy-site.js';
 
 const NOW = 1_800_000_000_000;
 const STRANGER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -221,5 +222,74 @@ describe('lib/deployAuth.ts live userOf adds emailHandProven only while the swit
       vi.doUnmock('@supabase/supabase-js');
       vi.resetModules();
     }
+  });
+});
+
+describe('through the deploy-site handler (api/deploy-site.ts: recordCheckoutOwner runs at a first checkout deploy only)', () => {
+  const NEW = 'new-cuts';
+  const paid = { paid: true, status: 'complete', mode: 'subscription', siteId: NEW, app: 'aibarber', created: Math.floor(NOW / 1000) - 60, email: EMAIL, plan: 'monthly' };
+  const r = () => { const x: any = { statusCode: 0, body: null, setHeader() {}, status(c: number) { this.statusCode = c; return this; }, json(b: unknown) { this.body = b; return this; }, end() { return this; } }; return x; };
+  /** `live`: the slug was already live before this deploy (the webhook or sweeper published it first). */
+  function handlerDeps(store: SiteOwnerStore, live = false) {
+    const buyer = caller({ ...passwordSignup, id: BUYER }, claimNeedsEmailProofOn());
+    return {
+      auth: {
+        userOf: async (t: string) => (t === 'buyer-jwt' ? buyer : null),
+        findBySlug: async () => null,
+        checkoutSession: async (id: string) => (id === SESSION ? paid : null),
+        webClaimants: async () => [],
+        storedStamp: async () => (live ? `https://${NEW}.vercel.app` : null),
+        projectExists: async () => live,
+        siteOwners: store,
+        now: () => NOW,
+      } satisfies DeployAuthDeps,
+      deploy: { deploy: async (i: any) => ({ deploymentUrl: `https://${i.siteId}.vercel.app`, uploadedImages: {} }), writePending: async () => {}, now: () => NOW },
+      limiter: { allow: async () => true },
+    } as any;
+  }
+  const deployReq = { method: 'POST', body: { siteId: NEW, html: '<h1/>', checkoutSessionId: SESSION }, headers: { authorization: 'Bearer buyer-jwt' } };
+  const guardDeps = (store: SiteOwnerStore, d: any) => ({ userOf: d.auth.userOf, siteOwners: store, now: () => NOW });
+
+  it('switch on, RECOVER_SITE_V2=1, the webhook wrote the row first: the signed-in buyer\'s first checkout deploy takes it, and a later checkout for the slug is allowed', async () => {
+    on();
+    vi.stubEnv('RECOVER_SITE_V2', '1');
+    const store = memStore([waiting(NEW)]);
+    const d = handlerDeps(store);
+    const x = r();
+    await deploySite(deployReq, x, d);
+    expect(x.statusCode).toBe(200);
+    expect(store.rows.get(NEW)).toMatchObject({ user_id: BUYER, claim_email: null, owner_email: EMAIL, checkout_session_id: SESSION });
+    expect(await checkoutSlugAllowed(NEW, 'Bearer buyer-jwt', guardDeps(store, d))).toEqual({ ok: true, slug: NEW });
+  });
+  it('switch on, RECOVER_SITE_V2 unset: the deploy goes out but the row waits; a later checkout for the slug is 409 site-owned (set-web-owner fixes it)', async () => {
+    on();
+    const store = memStore([waiting(NEW)]);
+    const d = handlerDeps(store);
+    const x = r();
+    await deploySite(deployReq, x, d);
+    expect(x.statusCode).toBe(200);
+    expect(store.rows.get(NEW)).toMatchObject({ user_id: null, claim_email: EMAIL });
+    expect(await checkoutSlugAllowed(NEW, 'Bearer buyer-jwt', guardDeps(store, d))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+  });
+  it('switch on, RECOVER_SITE_V2=1, the site went live before the buyer\'s deploy (webhook or sweeper publish): no first deploy, so the row waits', async () => {
+    on();
+    vi.stubEnv('RECOVER_SITE_V2', '1');
+    const store = memStore([waiting(NEW)]);
+    const x = r();
+    await deploySite(deployReq, x, handlerDeps(store, true));
+    expect(x.statusCode).toBe(200);
+    expect(store.rows.get(NEW)!.user_id).toBeNull();
+    expect(store.claim).not.toHaveBeenCalled();
+  });
+  it('switch off, RECOVER_SITE_V2=1: as before, the deploy leaves the row waiting and the buyer\'s next call claims it by email', async () => {
+    vi.stubEnv('RECOVER_SITE_V2', '1');
+    const store = memStore([waiting(NEW)]);
+    const d = handlerDeps(store);
+    const x = r();
+    await deploySite(deployReq, x, d);
+    expect(x.statusCode).toBe(200);
+    expect(store.rows.get(NEW)!.user_id).toBeNull();
+    expect(await checkoutSlugAllowed(NEW, 'Bearer buyer-jwt', guardDeps(store, d))).toEqual({ ok: true, slug: NEW });
+    expect(store.rows.get(NEW)!.user_id).toBe(BUYER);
   });
 });
