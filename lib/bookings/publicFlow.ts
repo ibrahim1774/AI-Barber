@@ -62,7 +62,7 @@ import {
   type PaymentStatus,
   type ShopRow,
 } from './repo.js';
-import { finishPaymentOn, retryOwnHoldOn } from './switches.js';
+import { customerLimitsOn, finishPaymentOn, retryOwnHoldOn } from './switches.js';
 
 type Params = Record<string, unknown>;
 
@@ -256,6 +256,11 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
   const rules = publicRules(shop);
   const free = await membersFreeAt(deps.repo, shop, r.members, service.duration_min, startMs, nowMs, rules);
 
+  // H153 (BOOK_CUSTOMER_LIMITS=1): per phone and per email across shops, asked first so a refused customer never uses up
+  // the shop's budget below. Counted only for requests that are about to insert, like the shop cap.
+  if (free.length > 0 && deps.limits?.customerBooking && customerLimitsOn() && !(await deps.limits.customerBooking(phoneKey, email.toLowerCase()))) {
+    return customerRateLimited();
+  }
   // Per-shop cap across all IPs (so rotating IPs can't flood one calendar), counted only for
   // requests that are about to insert.
   if (free.length > 0 && deps.limits && !(await deps.limits.shopBooking(shop.id))) return shopRateLimited();
@@ -435,6 +440,11 @@ async function releaseOwnHolds(deps: FlowDeps, shop: ShopRow, rows: AppointmentR
 const shopRateLimited = (): FlowResult => ({
   ...err(429, 'rate-limited', { message: 'This shop is getting a lot of bookings right now. Please try again in a few minutes.' }),
   headers: { 'Retry-After': '300' },
+});
+
+const customerRateLimited = (): FlowResult => ({
+  ...err(429, 'rate-limited', { message: 'You have made a lot of bookings in the last hour. Please try again later.' }),
+  headers: { 'Retry-After': '3600' },
 });
 
 /**

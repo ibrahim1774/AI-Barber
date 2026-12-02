@@ -33,6 +33,8 @@ export interface FlowDeps {
 export interface FlowLimits {
   /** Count one online booking for the shop; false when over its hourly cap. Never throws. */
   shopBooking(shopId: string): Promise<boolean>;
+  /** H153 (BOOK_CUSTOMER_LIMITS=1): count one online booking for this normalized phone and this email; false when either is over its hourly cap. Never throws. */
+  customerBooking?(phoneKey: string, email: string): Promise<boolean>;
 }
 
 export interface FlowResult {

@@ -7,3 +7,6 @@ export const retryOwnHoldOn = (env: Env = process.env): boolean => env.BOOK_RETR
 
 /** H155: the manage page can send a customer back to their unpaid hold's open Checkout (canPay + action 'pay'). */
 export const finishPaymentOn = (env: Env = process.env): boolean => env.BOOK_FINISH_PAYMENT === '1';
+
+/** H153: at most CUSTOMER_BOOKING_LIMIT online bookings an hour per phone number and per email address, across shops. */
+export const customerLimitsOn = (env: Env = process.env): boolean => env.BOOK_CUSTOMER_LIMITS === '1';

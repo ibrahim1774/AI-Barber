@@ -5,6 +5,7 @@
 // (006: ab_rate_hits + ab_rate_hit()), so they hold across every warm function instance.
 // Reads stay in memory per instance. If the Supabase call fails, the limiter falls back to
 // the in-memory store and logs: it fails open and never 500s a real customer.
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { serviceClient } from './repo.js';
@@ -15,6 +16,9 @@ const WINDOW_MS = 60_000;
 /** Online bookings per shop per hour, across all IPs. */
 export const SHOP_BOOKING_LIMIT = 40;
 export const SHOP_WINDOW_MS = 3_600_000;
+/** H153 (BOOK_CUSTOMER_LIMITS=1): online bookings per phone number, and per email address, per hour across every shop. */
+export const CUSTOMER_BOOKING_LIMIT = 6;
+export const CUSTOMER_WINDOW_MS = 3_600_000;
 const MAX_KEYS = 10_000;
 
 export interface RateLimitStore {
@@ -149,11 +153,25 @@ export const SIGNUP_EMAIL_LIMIT = 4;
 export const signupIpLimiter = makeRateLimiter(sharedStore, Date.now, sharedStore, { read: SIGNUP_IP_LIMIT, write: SIGNUP_IP_LIMIT }, 'signup');
 export const signupEmailLimiter = makeRateLimiter(sharedStore, Date.now, sharedStore, { read: SIGNUP_EMAIL_LIMIT, write: SIGNUP_EMAIL_LIMIT }, 'signupEmail');
 
-/** Per-shop online-booking cap (core FlowLimits.shopBooking). Fails open, never throws. */
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
+/**
+ * Per-shop online-booking cap (core FlowLimits.shopBooking), and H153's per-customer cap (customerBooking: one hit for the
+ * normalized phone and one for the lowercased email, keyed by their sha256 so no number or address is ever a key; false
+ * when either is over). Both fail open and never throw.
+ */
 export function shopBookingLimiter(store: RateLimitStore = sharedStore, now: () => number = Date.now) {
   const safe = withFallback(store);
   return {
     shopBooking: async (shopId: string) => safe.hit(`shop-book:${shopId}`, SHOP_BOOKING_LIMIT, SHOP_WINDOW_MS, now()),
+    customerBooking: async (phoneKey: string, email: string) => {
+      const t = now();
+      const [phoneOk, emailOk] = await Promise.all([
+        safe.hit(`book-phone:${sha256(phoneKey)}`, CUSTOMER_BOOKING_LIMIT, CUSTOMER_WINDOW_MS, t),
+        safe.hit(`book-email:${sha256(email.trim().toLowerCase())}`, CUSTOMER_BOOKING_LIMIT, CUSTOMER_WINDOW_MS, t),
+      ]);
+      return phoneOk && emailOk;
+    },
   };
 }
 
