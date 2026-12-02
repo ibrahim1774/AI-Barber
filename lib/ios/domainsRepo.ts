@@ -157,8 +157,9 @@ export interface DomainsRepo {
   clearOwnerRemoved(slug: string): Promise<void>;
   /**
    * DOMAIN_KEEP_ON_OFFLINE=1 only (the web publish): the owner published a site again after a take offline. Marks this slug's KEPT
-   * website rows (isKeptStripeRow with the owner-removed mark) OWNER_REPUBLISHED, so the domain is put back. Never a refunded row, never
-   * an order that was still waiting to be set up (it is refunded), never an App Store row (the app's publish lifts those, clearOwnerRemoved).
+   * website rows (isKeptStripeRow with the owner-removed mark: bought by the machine, or set up by hand and marked live) OWNER_REPUBLISHED,
+   * so the domain is put back. Never a refunded row, never an order that was still waiting to be set up (it is refunded), never an App
+   * Store row (the app's publish lifts those, clearOwnerRemoved).
    */
   liftOwnerRemoved?(slug: string): Promise<void>;
   /** OWNED rows whose payer was last asked before `before` (or never). Oldest first. */
@@ -324,7 +325,7 @@ export function supabaseDomains(client?: SupabaseClient): DomainsRepo {
     async liftOwnerRemoved(slug) {
       const { error } = await db().from(TABLE).update({ failure_reason: OWNER_REPUBLISHED, updated_at: new Date().toISOString() })
         .eq('site_slug', slug).eq('state', 'detached').eq('failure_reason', OWNER_REMOVED).eq('source', 'stripe')
-        .is('refunded_at', null).not('vercel_bought_at', 'is', null);
+        .is('refunded_at', null).or('vercel_bought_at.not.is.null,linked_at.not.is.null');
       if (error) fail('liftOwnerRemoved', error);
     },
 

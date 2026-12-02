@@ -22,7 +22,7 @@ import type { DeployAuthResult } from './deployAuth.js';
 import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
-import { domainKeepOnOfflineOn, isKeptStripeRow, type DomainRow } from './ios/domainsRepo.js';
+import { domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, type DomainRow } from './ios/domainsRepo.js';
 import {
   WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -122,6 +122,11 @@ export interface CheckoutDeps {
 export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'>, slug: string, domain: string): Promise<WebResult | null> {
   try {
     if (await flow.repo.holdingSite(slug)) return { status: 409, body: { error: 'This site already has a custom domain' } };
+    // DOMAIN_KEEP_ON_OFFLINE=1: a domain kept through a take offline is still this site's and still paid: never sell a second subscription
+    // next to it (publishing again puts it back).
+    if (domainKeepOnOfflineOn() && (await flow.repo.forSite(slug)).some((r) => isKeptStripeRow(r) && rowStillPaid(r, Date.now()))) {
+      return { status: 409, body: { error: 'This site already has a custom domain' } };
+    }
     const pre = await precheckDomain(flow, domain);
     // The same site may buy back its OWN detached name (still registered to us).
     if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };

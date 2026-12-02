@@ -317,8 +317,9 @@ export function statusBody(row: DomainRow | null, now: number = Date.now()): Dom
   if (row.simulated) b.sandbox = true;
   if (row.state === 'failed') b.canRetry = true;
   if (b.state === 'disconnected') {
-    // A publish lifts the mark (liftOwnerRemoved) and the domain sweep re-attaches a registration the machine bought.
-    b.canReconnect = !!row.vercel_bought_at;
+    // A publish lifts the mark (liftOwnerRemoved); the domain sweep then re-attaches a registration the machine bought, and the manual
+    // sweep puts a hand-set-up name back with the Mark live checks (lib/webApp/domainManual.ts).
+    b.canReconnect = true;
     b.canTurnOffRenewal = row.auto_renew === true;
   }
   return b;
@@ -585,6 +586,9 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
       }
 
       case 'detached': {
+        // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never judged by the Vercel registration (it may be registered
+        // elsewhere): the manual sweep puts it back once its owner published again (lib/webApp/domainManual.ts reconnect).
+        if (domainKeepOnOfflineOn() && handSetUp(row)) return { row, next: 'done' };
         // Re-attach only when paid again AND Vercel confirms the registration is still ours.
         let s = ctx.payer;
         if (!s) {
@@ -1171,6 +1175,8 @@ export async function sweepDomains(
    * - detached and the payer ended (N7): nothing left to watch; failed, never re-checked.
    */
   async function settleGone(row: DomainRow, s: PayerStatus): Promise<DomainRow> {
+    // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never failed (or written at Vercel) on what the Vercel registration says.
+    if (domainKeepOnOfflineOn() && handSetUp(row)) return row;
     let gone: boolean;
     try {
       gone = await confirmedGone(row.domain, deps);

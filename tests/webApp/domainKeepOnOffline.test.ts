@@ -32,7 +32,7 @@ function mkSub(over: Record<string, unknown> = {}) {
  * A web site whose $39 domain is CONNECTED. `hand`: set up by hand and marked live (manual_live, the web app's normal path), else bought by
  * the domain machine (live, vercel_bought_at). `outside`: a hand-set-up name registered at another registrar (no registration on the team).
  */
-function world(opts: { hand?: boolean; outside?: boolean } = {}) {
+function world(opts: { hand?: boolean; outside?: boolean; siteLive?: () => Promise<boolean> } = {}) {
   let now = T0;
   const clock = () => now;
   const reg = fakeRegistrar({ now: clock });
@@ -60,7 +60,7 @@ function world(opts: { hand?: boolean; outside?: boolean } = {}) {
     payer: makePayer(async () => { throw new Error('no Apple'); }, getSubscription, clock),
     sitePurchase: async () => null, hooks, now: clock, notifySupport, cancelAndRefund, probeHttps: vi.fn(async () => true),
   } as unknown as DomainFlowDeps;
-  const fm = fakeManual({ getSubscription, isWebAppSite: vi.fn(async () => true) });
+  const fm = fakeManual({ getSubscription, isWebAppSite: vi.fn(async () => true), siteLive: vi.fn(opts.siteLive ?? (async () => true)) });
   const env: ManualEnv = { flow, manual: fm.deps, cancelAndRefund: (id) => cancelAndRefund(id), notifySupport };
   const setRenewal = vi.fn(async (id: string, cancel: boolean) => { subs[id] = { ...subs[id], cancel_at_period_end: cancel }; return { ok: true, status: 200, data: {} }; });
   const panel: PanelDeps = {
@@ -288,7 +288,7 @@ describe('H56: a web publish lifts the kept domain whatever SAFE_TAKE_OFFLINE sa
 });
 
 describe('H56: liftOwnerRemoved', () => {
-  it('fake: lifts only kept website rows the machine bought; never a waiting order, a refunded row, an App Store row, another site', async () => {
+  it('fake: lifts only kept website rows that were connected; never a waiting order, a refunded row, an App Store row, another site', async () => {
     const base = { source: 'stripe' as const, site_slug: SLUG, state: 'detached' as const, failure_reason: OWNER_REMOVED, vercel_bought_at: iso(T0) };
     const repo = fakeDomainsRepo([
       blankRow({ ...base, original_transaction_id: 'stripe:a', domain: 'a.com' }),
@@ -296,9 +296,11 @@ describe('H56: liftOwnerRemoved', () => {
       blankRow({ ...base, original_transaction_id: 'stripe:c', domain: 'c.com', refunded_at: iso(T0) }),
       blankRow({ ...base, original_transaction_id: '123', domain: 'd.com', source: 'apple' }),
       blankRow({ ...base, original_transaction_id: 'stripe:e', domain: 'e.com', site_slug: 'other' }),
+      blankRow({ ...base, original_transaction_id: 'stripe:f', domain: 'f.com', vercel_bought_at: null, linked_at: iso(T0) }), // H22: set up by hand, was live
     ]);
     await repo.liftOwnerRemoved!(SLUG);
     expect(repo.rows.get('stripe:a')!.failure_reason).toBe(OWNER_REPUBLISHED);
+    expect(repo.rows.get('stripe:f')!.failure_reason).toBe(OWNER_REPUBLISHED);
     for (const k of ['stripe:b', 'stripe:c', '123', 'stripe:e']) expect(repo.rows.get(k)!.failure_reason).toBe(OWNER_REMOVED);
   });
 
@@ -311,7 +313,8 @@ describe('H56: liftOwnerRemoved', () => {
     const eqs = calls.filter((c) => c.method === 'eq').map((c) => c.args);
     expect(eqs).toEqual(expect.arrayContaining([['site_slug', SLUG], ['state', 'detached'], ['failure_reason', OWNER_REMOVED], ['source', 'stripe']]));
     expect(calls.filter((c) => c.method === 'is').map((c) => c.args)).toContainEqual(['refunded_at', null]);
-    expect(calls.filter((c) => c.method === 'not').map((c) => c.args)).toContainEqual(['vercel_bought_at', 'is', null]);
+    // H22: bought by the machine, or set up by hand and marked live.
+    expect(calls.filter((c) => c.method === 'or').map((c) => c.args)).toContainEqual(['vercel_bought_at.not.is.null,linked_at.not.is.null']);
   });
 });
 
@@ -320,7 +323,7 @@ describe('H56: a hand-set-up website domain (manual_live) taken offline', () => 
     keepOn();
     const w = world({ hand: true });
     await w.takeOffline();
-    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'disconnected', canTurnOffRenewal: true, canReconnect: false });
+    expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'disconnected', canTurnOffRenewal: true, canReconnect: true }); // H22: a publish puts it back too
     w.tick(13 * 3600_000);
     await w.sweep(); await w.sweep();
     expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: true });
@@ -366,5 +369,161 @@ describe('H56: the app\'s take-offline outcome (domainFacts, read before the act
     expect(await facts([row({ state: 'awaiting_setup' })])).toEqual({ domainDetached: true, domainReattachesOnPublish: false });
     // An App Store site: unchanged (always true when it has a domain).
     expect(await facts([row({ state: 'live', source: 'apple', original_transaction_id: '1' })], 'apple')).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
+  });
+});
+
+describe('H22: a hand-set-up website domain comes back on the next publish, without the Vercel registration check', () => {
+  for (const outside of [false, true]) {
+    it(`switch on, name ${outside ? 'at another registrar' : 'on the Vercel team'}: publish lifts it, the sweep re-adds it, runs the Mark live checks, republishes, manual_live again`, async () => {
+      keepOn();
+      const w = world({ hand: true, outside });
+      await w.takeOffline();
+      await w.sweep();
+      const mailsBefore = w.fm.sent.length;
+      expect(statusBody(w.row(), w.clock())).toMatchObject({ state: 'disconnected', canReconnect: true });
+      await w.repo.liftOwnerRemoved!(SLUG);
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+      expect(statusBody(w.row(), w.clock()).state).toBe('linking');
+      await w.sweep();
+      expect(w.row()).toMatchObject({ state: 'manual_live', failure_reason: null, detached_at: null, refunded_at: null });
+      expect(w.row().linked_at).toBe(iso(w.clock() - 10 * 60_000));
+      expect(w.row().alerts_sent).not.toHaveProperty('seen:reconnect');
+      expect(w.row().alerts_sent).not.toHaveProperty('reconnect-try');
+      expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+      expect(w.reg.projects.get(projectFor(SLUG))!.get(`www.${DOMAIN}`)).toEqual({ redirect: DOMAIN });
+      expect(w.hooks.onDomainLinked).toHaveBeenCalledWith(SLUG, DOMAIN);
+      expect(webStatusBody(w.row())).toMatchObject({ state: 'live', url: `https://${DOMAIN}` });
+      // Never judged by the registration, never written at Vercel, nothing bought, refunded or mailed to the customer.
+      expect(w.reg.api.setAutoRenew).not.toHaveBeenCalled();
+      expect(w.reg.api.buy).not.toHaveBeenCalled();
+      expect(w.cancelAndRefund).not.toHaveBeenCalled();
+      expect(w.fm.sent.length).toBe(mailsBefore);
+      await w.sweep(); await w.sweep();
+      expect(w.row().state).toBe('manual_live');
+      expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it('switch off, SAFE_TAKE_OFFLINE=1, name at another registrar: unchanged (the sweep fails it registration-expired; the old path)', async () => {
+    vi.stubEnv('SAFE_TAKE_OFFLINE', '1');
+    const w = world({ hand: true, outside: true });
+    await w.takeOffline();
+    await w.repo.clearOwnerRemoved(SLUG); // what the web publish does with SAFE_TAKE_OFFLINE=1 and this switch off
+    for (let i = 0; i < 4; i++) await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'failed', failure_reason: 'registration-expired' });
+  });
+
+  it('switch on: while the site is not live again nothing is attached; after 24 hours support is told once', async () => {
+    keepOn();
+    const w = world({ hand: true, siteLive: async () => false });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+    expect(w.onProject()).toEqual([]);
+    expect(w.notifySupport).not.toHaveBeenCalled();
+    w.tick(25 * 3600_000);
+    await w.sweep(); await w.sweep();
+    expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    const [subject, text] = w.notifySupport.mock.calls[0];
+    expect(subject).toBe(`Domain not reconnected after 24 hours: ${DOMAIN}`);
+    expect(text).toContain('Last reason: the site is not live');
+    expect(text).toContain(`Subscription: sub_k1`);
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+  });
+
+  it('switch on: a republish that lands on the offline page takes the name off the project again, and is tried again at most once an hour', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    w.hooks.onDomainLinked.mockResolvedValue('site-offline');
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+    expect(w.onProject()).toEqual([]);
+    await w.sweep(); await w.sweep(); // 20 minutes: no second deploy
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(1);
+    w.hooks.onDomainLinked.mockResolvedValue('republished');
+    w.tick(3600_000);
+    await w.sweep();
+    expect(w.hooks.onDomainLinked).toHaveBeenCalledTimes(2);
+    expect(w.row().state).toBe('manual_live');
+  });
+
+  it('switch on: DNS not ready yet: the name stays on the project, nothing republished, checked again by the next sweep', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    (w.reg.api.domainConfig as any).mockResolvedValue({ misconfigured: true });
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REPUBLISHED });
+    expect(w.onProject()).toEqual([DOMAIN, `www.${DOMAIN}`]);
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+    (w.reg.api.domainConfig as any).mockResolvedValue({ misconfigured: false });
+    await w.sweep();
+    expect(w.row().state).toBe('manual_live');
+  });
+
+  it('switch on: the subscription ended before the reconnect: off the project again, never manual_live', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    w.subs.sub_k1 = mkSub({ status: 'canceled' });
+    await w.sweep();
+    expect(w.row().state).toBe('detached');
+    expect(w.onProject()).toEqual([]);
+    expect(w.hooks.onDomainLinked).not.toHaveBeenCalled();
+  });
+
+  it('switch on: the site was taken offline again before the sweep: the removal re-marks it and nothing is reconnected', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.repo.liftOwnerRemoved!(SLUG);
+    await w.takeOffline();
+    expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED });
+    await w.sweep();
+    expect(w.row().state).toBe('detached');
+    expect(w.onProject()).toEqual([]);
+  });
+
+  it('switch on: the operator gets the usual renewal reminder for a disconnected hand-set-up domain that renews within 30 days', async () => {
+    keepOn();
+    const w = world({ hand: true });
+    await w.takeOffline();
+    await w.sweep();
+    expect(w.fm.toOrders().filter((x) => /^Domain renewal due/.test(x.mail.subject))).toHaveLength(0);
+    w.tick(175 * DAY);
+    w.subs.sub_k1 = mkSub({ current_period_end: (T0 + 200 * DAY) / 1000 });
+    await w.sweep(); await w.sweep();
+    const due = w.fm.toOrders().filter((x) => /^Domain renewal due/.test(x.mail.subject));
+    expect(due).toHaveLength(1);
+    expect(due[0].mail.subject).toBe(`Domain renewal due: ${DOMAIN} renews ${iso(T0 + 200 * DAY).slice(0, 10)}`);
+  });
+});
+
+describe('H22: no second domain subscription next to a kept one', () => {
+  it('switch on: refused (409) while the kept domain is paid; sold again once its period is over. Switch off: the own name is sold again (as before)', async () => {
+    const { domainSaleRefusal } = await import('../../lib/webDomains.js');
+    const w = world();
+    await w.takeOffline();
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN)).toBeNull(); // switch off: own detached name, still registered to us
+    keepOn();
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN)).toEqual({ status: 409, body: { error: 'This site already has a custom domain' } });
+    expect(await domainSaleRefusal(w.flow, SLUG, 'another.com')).toEqual({ status: 409, body: { error: 'This site already has a custom domain' } });
+    await w.repo.update(KEY, null, { paid_until: iso(Date.now() - DAY) });
+    expect(await domainSaleRefusal(w.flow, SLUG, 'another.com')).toBeNull();
+  });
+});
+
+describe('H22: the app\'s take-offline outcome counts a hand-set-up connected domain', () => {
+  it('switch on: manual_live and a kept hand-set-up row reattach on publish', async () => {
+    keepOn();
+    const { domainFacts } = await import('../../lib/account/nativeRoutes.js');
+    const r = (over: Partial<DomainRow>) => blankRow({ original_transaction_id: 'stripe:x', source: 'stripe', site_slug: SLUG, domain: DOMAIN, ...over });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'manual_live', linked_at: iso(T0) })]))).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
+    expect(await domainFacts([SLUG], 'web', fakeDomainsRepo([r({ state: 'detached', failure_reason: OWNER_REMOVED, linked_at: iso(T0) })]))).toEqual({ domainDetached: true, domainReattachesOnPublish: true });
   });
 });

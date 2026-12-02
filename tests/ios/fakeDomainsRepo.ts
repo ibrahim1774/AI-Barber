@@ -120,7 +120,7 @@ export function fakeDomainsRepo(seed: DomainRow[] = [], clock: () => number = Da
     // Same filter as the SQL in lib/ios/domainsRepo.ts liftOwnerRemoved.
     async liftOwnerRemoved(slug) {
       for (const [k, r] of rows) {
-        if (r.site_slug === slug && r.state === 'detached' && r.failure_reason === OWNER_REMOVED && r.source === 'stripe' && r.refunded_at == null && r.vercel_bought_at != null) {
+        if (r.site_slug === slug && r.state === 'detached' && r.failure_reason === OWNER_REMOVED && r.source === 'stripe' && r.refunded_at == null && (r.vercel_bought_at != null || r.linked_at != null)) {
           rows.set(k, { ...r, failure_reason: OWNER_REPUBLISHED, updated_at: stamp() });
         }
       }

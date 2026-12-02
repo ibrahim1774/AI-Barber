@@ -259,7 +259,7 @@ Which domain this is about: a website domain subscription (`$39` a year, Stripe)
 
 **Status** (`POST /api/web-app/domain` with `action: 'status'`, and the body of a `cancel-renewal` answer; field `state`):
 - `disconnected` (new value): a kept domain while the site is offline. It is off the website and its subscription still bills. Two fields appear on this answer only:
-  - `canReconnect: boolean`: true when publishing the site again puts the domain back at no charge, with nothing to buy. False for a name the server's domain system did not buy (set up by hand): a publish does not put such a name back.
+  - `canReconnect: boolean`: true when publishing the site again puts the domain back at no charge, with nothing to buy. Always true on a `disconnected` answer today (a name the server's domain system bought, and a name set up by hand, wherever it is registered); read it anyway, it may be false in a later server.
   - `canTurnOffRenewal: boolean`: true while the subscription still renews, so `cancel-renewal` applies. The `status` action reads Stripe for it; a `cancel-renewal` answer uses the stored value (false right after the call).
   - `domain`, `paidUntil` and `autoRenew` as for every status; `renewalOffReason: 'plan-ended'` when the plan ending turned renewal off (as for a connected domain).
 - `linking` (existing value, new case): the owner published again and the domain is being put back on the website. The domain sweep (every 10 minutes) does it; then `live`.
@@ -273,11 +273,16 @@ Which domain this is about: a website domain subscription (`$39` a year, Stripe)
 - `portal`: as before.
 - The site's plan ending (or the plan-end backstop for a site that is offline with no plan) turns renewal off on a disconnected domain too, with the same letter as for a connected one. A plan that starts again turns it back on only when the plan ending turned it off.
 
-**Publish again**: every successful owner publish of the web site (the browser, or the app in account mode through the drafted publish) marks the kept domain to be put back, whatever `SAFE_TAKE_OFFLINE` says. The status is then `linking`, and the domain sweep puts it back within about 10 minutes, nothing to buy and no new subscription. With this switch on, the older `SAFE_TAKE_OFFLINE` lift never runs.
+**Publish again**: every successful owner publish of the web site (the browser, or the app in account mode through the drafted publish) marks the kept domain to be put back, whatever `SAFE_TAKE_OFFLINE` says. The status is then `linking`, and the domain sweep (every 10 minutes) puts it back, nothing to buy and no new subscription. With this switch on, the older `SAFE_TAKE_OFFLINE` lift never runs.
+- A name the server's domain system bought: re-attached by the next sweep.
+- A name set up by hand (the web app's normal case, wherever the name is registered): the sweep adds it back to the website, runs the same checks as the operator's "Mark live" (subscription active, attached, verified, DNS correct, HTTPS answers), republishes the site on it, and then reports it `live`. It is never judged by where the name is registered. While DNS or the certificate is not ready it stays `linking` and is checked again every 10 minutes (at most one republish an hour); after 24 hours support is emailed. The owner gets no email (they got "is live" when it was first set up).
+- The site must be published and not offline when the sweep runs; a site taken offline again before that keeps the domain `disconnected`.
 
-**The app's take offline** (`POST /api/ios/take-offline`, 6a) for a web site: `outcome.domainReattachesOnPublish` is true when the site has a connected domain that this take offline keeps and that a publish puts back (a name the server's domain system bought), whatever `SAFE_TAKE_OFFLINE` says; false when the only domain is an order still waiting to be set up. `outcome.domainDetached` is unchanged. For an Apple site nothing changes.
+**The app's take offline** (`POST /api/ios/take-offline`, 6a) for a web site: `outcome.domainReattachesOnPublish` is true when the site has a connected domain that this take offline keeps and that a publish puts back (bought by the server's domain system, or set up by hand and live), whatever `SAFE_TAKE_OFFLINE` says; false when the only domain is an order still waiting to be set up. `outcome.domainDetached` is unchanged. For an Apple site nothing changes.
 
-**While disconnected** the server keeps the name registered while the subscription renews, and stops renewing it once the subscription is set to end. Nothing for the clients to do.
+**No second subscription**: while a site has a `disconnected` (or `linking`) domain that is still paid, `POST /api/web-app/domain` `buy` and `checkout` answer 409 `{ error: 'This site already has a custom domain' }` (the answer a site with a connected domain already gets), for any name. Once its paid period is over the site can buy a domain again.
+
+**While disconnected** a name the server's domain system bought keeps renewing at the registrar while the subscription renews, and stops once the subscription is set to end. For a name set up by hand the server writes nothing at the registrar; the operator gets the usual renewal reminder 30 days before the subscription renews. Nothing for the clients to do.
 
 Wording: "Your custom domain is disconnected. You still pay for it. Publish your site again to reconnect it, or turn off renewal." fits `disconnected` with both fields true. Do not say it is expired. Do not offer to buy a domain while the status is `disconnected` or `linking`.
 
