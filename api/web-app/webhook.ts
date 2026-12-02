@@ -25,11 +25,20 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
   const secret = process.env.STRIPE_WEBAPP_WEBHOOK_SECRET;
   const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
-  if (!secret || !mode) return res.status(500).json({ error: 'misconfigured' });
+  if (!secret || !mode) {
+    // Logged so a broken deploy is visible (Stripe only shows the failures in its dashboard). Setting names only, never a value.
+    console.error(`[web-app webhook] misconfigured: ${!secret ? 'STRIPE_WEBAPP_WEBHOOK_SECRET is not set' : 'STRIPE_WEBAPP_SECRET_KEY is missing or not a Stripe secret key'}; answering 500 and nothing is stored`);
+    return res.status(500).json({ error: 'misconfigured' });
+  }
   let event: any;
   try {
     const raw = await readRawBody(req);
-    if (!verifyStripeSignature(raw, req.headers['stripe-signature'] as string, secret)) return res.status(400).json({ error: 'bad_signature' });
+    const sigHeader = req.headers['stripe-signature'] as string;
+    if (!verifyStripeSignature(raw, sigHeader, secret)) {
+      // A wrong STRIPE_WEBAPP_WEBHOOK_SECRET fails every real event here. Logged without the header, the secret or the body.
+      console.error(`[web-app webhook] bad_signature: Stripe-Signature header ${sigHeader ? 'present but it does not match STRIPE_WEBAPP_WEBHOOK_SECRET (wrong signing secret, an old timestamp, or not a Stripe request)' : 'missing (not a Stripe request)'}; answering 400`);
+      return res.status(400).json({ error: 'bad_signature' });
+    }
     event = JSON.parse(raw);
   } catch {
     return res.status(400).json({ error: 'bad_request' });
