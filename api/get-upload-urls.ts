@@ -1,6 +1,8 @@
 import { Storage } from '@google-cloud/storage';
 import { imageFilename, imageFolder } from '../lib/uploadTarget.js';
 import { LOGO_FILE, isLogoContentType, logoFolderFor } from '../lib/logoUrl.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { UPLOAD_LIMITED, allowUpload, isSvgName, sizeCapHeaders, uploadLimitsOn } from '../lib/uploadLimits.js';
 
 // Signed PUT URLs for image uploads (the iOS app): POST { siteId: folder, filenames } -> { urls }.
 // Unauthenticated, and the bucket also holds the server's own JSON, so the folder and names are
@@ -36,7 +38,13 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).end();
 
   try {
-    const { siteId, filenames, contentType: rawType, kind } = req.body || {};
+    // H171: UPLOAD_LIMITS=1 (lib/uploadLimits.ts) limits each address and refuses .svg names; off = as before.
+    const limits = uploadLimitsOn();
+    if (limits && !(await allowUpload('upload-urls', clientIp(req.headers)))) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json(UPLOAD_LIMITED);
+    }
+    const { siteId, filenames, contentType: rawType, kind, sizeCap } = req.body || {};
     const contentType = rawType === undefined || rawType === null ? 'image/jpeg' : rawType;
     if (!isLogoContentType(contentType)) {
       return res.status(400).json({ error: 'Unsupported contentType' });
@@ -50,7 +58,7 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ error: 'Invalid siteId or filenames' });
     }
     const names = filenames.map(imageFilename);
-    if (names.some((n) => !n)) {
+    if (names.some((n) => !n) || (limits && names.some((n) => isSvgName(n as string)))) {
       return res.status(400).json({ error: 'Invalid siteId or filenames' });
     }
     // A logo file is a png or jpeg named for what it is (the signed PUT only accepts that content type).
@@ -92,6 +100,9 @@ export default async function handler(req: any, res: any) {
       return res.status(409).json({ error: 'File already exists' });
     }
 
+    // Only a caller that asks (`sizeCap: true`) gets the size-capped URL and must send `headers` with its PUT
+    // (lib/uploadLimits.ts); every other request is signed exactly as before.
+    const capped = sizeCap === true ? sizeCapHeaders() : null;
     const urls = await Promise.all(names.map(async (name: string) => {
       const file = bucket.file(`${folder}/${name}`);
       const [signedUrl] = await file.getSignedUrl({
@@ -99,6 +110,7 @@ export default async function handler(req: any, res: any) {
         action: 'write',
         expires: Date.now() + 15 * 60 * 1000, // Valid for 15 minutes
         contentType, // image/jpeg unless the client asked for image/png
+        ...(capped ? { extensionHeaders: capped } : {}),
       });
 
       // Construct public URL
@@ -107,7 +119,8 @@ export default async function handler(req: any, res: any) {
       return {
         filename: name,
         signedUrl,
-        publicUrl
+        publicUrl,
+        ...(capped ? { headers: { ...capped } } : {}),
       };
     }));
 
