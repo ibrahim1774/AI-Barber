@@ -3,7 +3,7 @@
 // on, the webhook's live notify writes a pending row (ab_events, kind 'confirm_pending') BEFORE the send and drops it once the customer
 // email was sent or skipped. A row that stays (the send failed, or the function died mid-send) is retried by the /api/book/reminders cron:
 // the customer confirmation email only (never the owner push or the owner email again), and only while the booking is still booked and
-// paid (the order not cancelled and paid), there is an address, and the row is between CONFIRM_MIN_AGE_MS and CONFIRM_MAX_AGE_MS old.
+// paid (the order still new or paid: not cancelled, ready, shipped or done), there is an address, and the row is between CONFIRM_MIN_AGE_MS and CONFIRM_MAX_AGE_MS old.
 // Off: no row is written or read, and the cron step does not run. No migration: ab_events (005) already has kind, payload, dedupe_key.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { EmailResult } from './email.js';
@@ -51,7 +51,7 @@ export async function withPendingConfirm(store: PendingStore, type: ConfirmType,
   if (added) await store.remove(type, id).catch((e: any) => console.error('[confirm retry] pending row not removed (the cron re-checks it):', type, id, e?.message || e));
 }
 
-/** What the cron's send found: 'gone' = nothing to send any more (cancelled, unpaid, no address, already started, not found). */
+/** What the cron's send found: 'gone' = nothing to send any more (cancelled, unpaid, no address, already started, order past paid, not found). */
 export type ConfirmSendResult = 'sent' | 'gone' | 'failed';
 export type ConfirmSender = (p: PendingConfirm, now: number) => Promise<ConfirmSendResult>;
 
@@ -152,7 +152,10 @@ export function liveConfirmSender(db: SupabaseClient): ConfirmSender {
     const ctx = await d.loadContext(p.id);
     if (!ctx) return 'gone';
     const o = ctx.order;
-    if (o.status === 'cancelled' || !o.customer_email || (o.payment_method === 'card' && o.payment_status === 'awaiting')) return 'gone';
+    // Only while the order is still in its first paid state: once the shop marked it ready, shipped or done (that email may already have
+    // gone out, or the customer has it), a late "order confirmed" is wrong. Cancelled is gone too.
+    if (o.status !== 'new' && o.status !== 'paid') return 'gone';
+    if (!o.customer_email || (o.payment_method === 'card' && o.payment_status === 'awaiting')) return 'gone';
     return result(await d.sendEmail(m.orderConfirmationEmail(ctx)));
   };
 }

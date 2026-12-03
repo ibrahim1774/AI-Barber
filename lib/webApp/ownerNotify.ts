@@ -56,10 +56,14 @@ export async function ownerHasWebPlan(ownerId: string, rest: typeof sbRest = sbR
 export type WebPlanLookup = (ownerId: string) => Promise<boolean>;
 
 /**
- * A web-app shop, for any behaviour change keyed on "web shop" (owner emails, Stripe return URL):
- * no iOS link, WEB_APP_ENTITLEMENTS=1, a known Stripe mode, AND the owner has an entitled
- * web_app_entitlements row in that mode. Fails closed: no lookup given, or a lookup error => false.
- * An iOS-linked shop is decided before any lookup, so it never touches the database.
+ * A web-app shop, for any behaviour change keyed on "web shop" (owner emails, Stripe return URL).
+ * GATE_ANY_SOURCE off (isWebShopToday): no iOS link, WEB_APP_ENTITLEMENTS=1, a known Stripe mode, AND the owner has an
+ * entitled web_app_entitlements row in that mode; an iOS-linked shop is decided before any lookup, so it never touches the database,
+ * and no hasWebPlan lookup given => false.
+ * GATE_ANY_SOURCE=1: the account has a live plan from any source (one lookup, for iOS-linked shops too). With
+ * OWNER_EMAIL_APPLE_PUSH_ONLY=1 an iOS-linked shop first reads its tied ios_purchases row: live there means false (push only).
+ * A lookup not given here uses the live one (anyLivePlan, linkedAppleLive).
+ * Fails closed in both: a lookup error => false.
  */
 export async function isWebShop(shop: { owner_id: string; ios_otid?: string | null }, hasWebPlan?: WebPlanLookup, anyLivePlan?: WebPlanLookup, linkedAppleLive?: LinkedAppleLookup): Promise<boolean> {
   // GATE_ANY_SOURCE (default off): the shop's owner emails follow the account's plan, whichever source pays it (Apple, Stripe or Free).

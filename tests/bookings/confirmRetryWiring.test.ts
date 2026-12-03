@@ -122,4 +122,14 @@ describe('liveConfirmSender (cron): the customer confirmation only, re-checked',
     }
     expect(h.sendEmail).toHaveBeenCalledTimes(1);
   });
+  it.each([['ready'], ['shipped'], ['done']])('order already %s: gone, no late "order confirmed" after the order moved on', async (status) => {
+    h.orderCtx = order({ status });
+    expect(await liveConfirmSender({} as any)(P('order'), NOW)).toBe('gone');
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+  it('order still new (paid, status not moved yet): the confirmation is sent', async () => {
+    h.orderCtx = order({ status: 'new' });
+    expect(await liveConfirmSender({} as any)(P('order'), NOW)).toBe('sent');
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
 });

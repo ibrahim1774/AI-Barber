@@ -105,7 +105,8 @@ export default async function handler(req: any, res: any) {
     }
     if (row.status === 'active' || row.status === 'trialing') await resetDunning(row.stripe_subscription_id);
     // Welcome email: once per subscription. The claim (welcome_sent_at is null -> now) is atomic, so two
-    // deliveries can't both send; a failed send releases the claim and 500s so Stripe retries.
+    // deliveries can't both send. A failed send never fails the webhook (no 500): WEB_WELCOME_RETRY off, the claim is
+    // released to null and the next subscription event tries again; WEB_WELCOME_RETRY=1, the row is marked for the lapse cron.
     if (row.status === 'active' || row.status === 'trialing') {
       const claimed = await sbRest(`web_app_entitlements?stripe_subscription_id=eq.${encodeURIComponent(row.stripe_subscription_id)}&welcome_sent_at=is.null`, { method: 'PATCH', body: { welcome_sent_at: new Date().toISOString() }, prefer: 'return=representation' });
       if (claimed?.length) {
@@ -125,8 +126,9 @@ export default async function handler(req: any, res: any) {
           const { email: to, firstName } = await contactFor(row.user_id, row.stripe_customer_id);
           if (to) await sendMail(to, welcomeEmail({ email: to, firstName, siteUrl: await liveSiteUrlFor(row.site_slug, row.user_id, row.environment), tier: row.tier }));
         } catch (e: any) {
-          // Best effort: release the claim so a later event retries, but never fail the webhook over an email
-          // (Stripe would retry for days and could disable the endpoint, stopping entitlement updates).
+          // Best effort. WEB_WELCOME_RETRY off: the claim is released to null, so the next subscription event retries.
+          // WEB_WELCOME_RETRY=1: the row gets WELCOME_FAILED_MARK and the lapse cron retries while the plan is young.
+          // Never fail the webhook over an email (Stripe would retry for days and could disable the endpoint, stopping entitlement updates).
           console.error('[web-app webhook welcome email]', e?.message || e);
           await sbRest(`web_app_entitlements?stripe_subscription_id=eq.${encodeURIComponent(row.stripe_subscription_id)}`, { method: 'PATCH', body: { welcome_sent_at: welcomeRetry ? WELCOME_FAILED_MARK : null } }).catch(() => {});
         }
