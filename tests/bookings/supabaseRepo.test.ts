@@ -105,6 +105,23 @@ describe('supabaseBookingRepo', () => {
     const { client } = fakeClient({ data: { user_id: 'other', deployed_url: 'https://x.vercel.app' }, error: null });
     expect(await supabaseBookingRepo(client).siteDeployedUrl('site', 'me')).toBe('foreign');
   });
+
+  it("H153 round 4: liveOnlineBookingsSince counts this shop's live online bookings made since then (head-only count); errors throw", async () => {
+    const { client, calls } = fakeClient({ data: null, error: null, count: 7 } as any);
+    expect(await supabaseBookingRepo(client).liveOnlineBookingsSince!('shop-1', '2026-11-02T11:00:00.000Z')).toBe(7);
+    expect(calls).toEqual([
+      ['from', ['ab_appointments']],
+      ['select', ['id', { count: 'exact', head: true }]],
+      ['eq', ['shop_id', 'shop-1']],
+      ['eq', ['source', 'online']],
+      ['neq', ['status', 'cancelled']],
+      ['gte', ['created_at', '2026-11-02T11:00:00.000Z']],
+    ]);
+    const none = fakeClient({ data: null, error: null });
+    expect(await supabaseBookingRepo(none.client).liveOnlineBookingsSince!('shop-1', 'x')).toBe(0);
+    const bad = fakeClient({ data: null, error: { code: '42501', message: 'permission denied' } });
+    await expect(supabaseBookingRepo(bad.client).liveOnlineBookingsSince!('shop-1', 'x')).rejects.toThrow('permission denied');
+  });
 });
 
 describe('shop reads and the require_card column (migration 042)', () => {

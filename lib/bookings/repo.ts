@@ -263,6 +263,11 @@ export interface BookingRepo {
   busy(memberIds: string[], fromIso: string, toIso: string): Promise<BusyRow[]>;
   /** Non-cancelled appointments of the shop starting exactly at startIso (duplicate check). */
   appointmentsStartingAt(shopId: string, startIso: string): Promise<AppointmentRow[]>;
+  /**
+   * H153 (BOOK_CUSTOMER_LIMITS=1): how many online bookings of the shop were made at or after sinceIso and are not
+   * cancelled (the shop cap's last-hour count). Optional for older fakes.
+   */
+  liveOnlineBookingsSince?(shopId: string, sinceIso: string): Promise<number>;
   /** status = 'booked' appointments of one member overlapping [fromIso, toIso). */
   bookedOverlapping(memberId: string, fromIso: string, toIso: string): Promise<AppointmentRow[]>;
   /** Non-cancelled appointments of one member starting in [fromIso, toIso) (calendar feed). */
@@ -500,6 +505,12 @@ export function supabaseBookingRepo(client?: SupabaseClient): BookingRepo {
       const { error } = await db().from('ab_push_tokens')
         .upsert({ user_id: userId, expo_token: expoToken, platform }, { onConflict: 'expo_token' });
       if (error) fail('upsertPushToken', error);
+    },
+    async liveOnlineBookingsSince(shopId, sinceIso) {
+      const { count, error } = await db().from('ab_appointments').select('id', { count: 'exact', head: true })
+        .eq('shop_id', shopId).eq('source', 'online').neq('status', 'cancelled').gte('created_at', sinceIso);
+      if (error) fail('liveOnlineBookingsSince', error);
+      return count ?? 0;
     },
     async refundAttempts(baseKey) {
       const { count, error } = await db().from('ab_events').select('id', { count: 'exact', head: true })

@@ -62,6 +62,9 @@ export function fakeRepo(state: State, nowFn: () => number = Date.now): BookingR
         && Date.parse(a.start_at) < Date.parse(to) && Date.parse(a.end_at) > Date.parse(from))),
     appointmentsStartingAt: async (shopId, start) =>
       clone(state.appointments.filter((a) => a.shop_id === shopId && live(a) && Date.parse(a.start_at) === Date.parse(start))),
+    liveOnlineBookingsSince: async (shopId, since) =>
+      state.appointments.filter((a) => a.shop_id === shopId && a.source === 'online' && live(a)
+        && Date.parse(a.created_at!) >= Date.parse(since)).length,
     bookedOverlapping: async (memberId, from, to) =>
       clone(state.appointments.filter((a) => a.status === 'booked' && overlaps(a, { member_id: memberId, start_at: from, end_at: to }))),
     memberAppointments: async (memberId, from, to) =>

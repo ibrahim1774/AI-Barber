@@ -64,6 +64,7 @@ import {
   type PaymentStatus,
   type ShopRow,
 } from './repo.js';
+import { SHOP_BOOKING_LIMIT, SHOP_WINDOW_MS } from './rateLimit.js';
 import { cancelAnswerOn, customerLimitsOn, finishPaymentOn, rescheduleOwnServiceOn, rescheduleOwnSlotOn, retryOwnHoldOn } from './switches.js';
 
 type Params = Record<string, unknown>;
@@ -355,8 +356,10 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
     return customerRateLimited();
   }
   // Per-shop cap across all IPs (so rotating IPs can't flood one calendar), counted only for
-  // requests that are about to insert.
-  if (free.length > 0 && deps.limits && !(await deps.limits.shopBooking(shop.id))) return shopRateLimited();
+  // requests that are about to insert. H153 round 4: a counter that says over is checked against the bookings made.
+  if (free.length > 0 && deps.limits && !(await deps.limits.shopBooking(shop.id)) && !(await shopHasRoom(deps, shop, nowMs))) {
+    return shopRateLimited();
+  }
 
   // H152: release the holds now, right before the insert (Stripe first, then the guarded cancel).
   if (holds.length > 0) {
@@ -595,6 +598,23 @@ async function releaseOwnHolds(deps: FlowDeps, shop: ShopRow, rows: AppointmentR
     }
   }
   return null;
+}
+
+/**
+ * H153 review round 4 (BOOK_CUSTOMER_LIMITS=1): the shop's counter counts every request that reached it in a clock hour,
+ * refused ones too, so once over it shuts every real customer out until the next clock hour. When it says over, the shop
+ * still has room while fewer than SHOP_BOOKING_LIMIT online bookings made in the last SHOP_WINDOW_MS are live (not
+ * cancelled): a booking the owner cancelled, a card hold that lapsed and every refused try stop counting. Only ever lets
+ * more through than the counter alone. Switch off, no repo method, or a failed read: no room (the counter's 429).
+ */
+async function shopHasRoom(deps: FlowDeps, shop: ShopRow, nowMs: number): Promise<boolean> {
+  if (!customerLimitsOn() || !deps.repo.liveOnlineBookingsSince) return false;
+  try {
+    return (await deps.repo.liveOnlineBookingsSince(shop.id, iso(nowMs - SHOP_WINDOW_MS))) < SHOP_BOOKING_LIMIT;
+  } catch (e: any) {
+    console.error(`[bookings] counting the last hour's bookings for shop ${shop.id} failed:`, e?.message || e);
+    return false;
+  }
 }
 
 const shopRateLimited = (): FlowResult => ({
