@@ -78,7 +78,8 @@ export function emailCountsForClaim(
 // already has the hand proof or a payer checked by something other than the email, never on the email match alone.
 // Review round 1: the backfill's rows are unchanged, but its plan lists
 // each owner row that goes to an account without hand proof (lib/siteOwnersBackfill.ts needsPayerCheck), and a
-// checkout the switch alone refuses alerts the operator (lib/claimProofAlert.ts). The signed-in buyer's own first checkout deploy is ownership by payment,
+// checkout the switch alone refuses is logged (lib/checkoutGuard.ts; review round 3: not mailed, and a rename the switch
+// alone refuses sends no H76 owner alert, lib/legacyDeployOwner.ts). The signed-in buyer's own first checkout deploy is ownership by payment,
 // not a claim by email, only with RECOVER_SITE_V2=1: then it also takes the row that same checkout's webhook wrote first
 // (lib/siteOwners.ts recordCheckoutOwner). Review round 2: with RECOVER_SITE_V2 off the session id is no proof of
 // payment, so that deploy makes the buyer the owner only with the hand proof (a webhook-first row is then claimed at the

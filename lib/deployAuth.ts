@@ -433,6 +433,13 @@ async function authorizeWebUser(
             console.warn(`[Deploy Site] ${shopSlug}: rename of ${label} refused, another account holds an owner row (site_owners); refusing ${user.id}`);
             return deny(403, 'not-authorized');
           }
+          if (renamed === 'waits-for-proof') {
+            // H78 review round 3 (CLAIM_NEEDS_EMAIL_PROOF=1): the old address's row waits for the caller's own email and
+            // only the hand proof is missing. The same 403 with no owner alert: its set-web-owner line would hand the site
+            // to whoever registered that email. The remedy is the hand proof (contract 2c); then the rename goes through.
+            console.warn(`[Deploy Site] ${shopSlug}: rename of ${label}: waiting row needs the hand proof: the row waits for ${user.id}'s email, but CLAIM_NEEDS_EMAIL_PROOF needs the owner's hand proof (contract 2c); refusing, not mailed`);
+            return deny(403, OWNER_NOT_SET);
+          }
           if (renamed === 'no-owner') {
             console.warn(`[Deploy Site] ${shopSlug}: rename of ${label}, which has no owner row the caller holds (LEGACY_DEPLOY_OWNER_ROWS); refusing ${user.id}`);
             return { ok: false, status: 403, error: OWNER_NOT_SET, ownerAlert: { slug: shopSlug, userId: user.id, email: user.email ?? null, rule: 'rename', hint: label } };

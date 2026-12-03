@@ -80,7 +80,8 @@ const emailClaimMatches = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, u
 
 /**
  * H78 review round 1: CLAIM_NEEDS_EMAIL_PROOF=1 alone stopped this claim (the caller would claim the row with the
- * switch off). Always false with the switch off. Used only to alert the operator (lib/claimProofAlert.ts).
+ * switch off). Always false with the switch off. Used only for a log line (lib/checkoutGuard.ts) and to refuse a rename
+ * without the H76 owner alert (lib/legacyDeployOwner.ts renameOwnerRow). Review round 3: no mail.
  */
 export const claimWaitsForProof = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, user: OwnerUser): boolean =>
   claimNeedsEmailProofOn() && user.emailHandProven !== true && emailClaimMatches(row, user);

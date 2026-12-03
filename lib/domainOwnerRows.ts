@@ -24,5 +24,7 @@
 // Turn it on only after the owner backfill is applied and every legacy site with a domain has its owner
 // set (docs/one-account-app-contract.md 6f). Until a site has a row its owner holds, its owner cannot see
 // the domain panel, open the billing portal or turn renewal off (the Stripe webhook still finishes a paid
-// domain and renews it), so support has to act for them.
+// domain and renews it), so support has to act for them. Review round 3: while CLAIM_NEEDS_EMAIL_PROOF is on, a row
+// waiting for an email is resolved by the hand-proof steps of contract 2c for the account whose email it waits for
+// (that account then claims it at its next domain call), never by set-web-owner on the email match alone.
 export const domainOwnerRowsOn = (): boolean => process.env.DOMAIN_OWNER_ROWS === '1';

@@ -12,7 +12,6 @@ import { canClaim, claimWaitsForProof, recordCheckoutOwner, setWebOwner, webOwne
 import { claimNeedsEmailProofOn, emailHandProvenOf, emailProvenOf } from '../lib/emailProof.js';
 import { authorizeDeploy, authorizeSiteOwner, type DeployAuthDeps } from '../lib/deployAuth.js';
 import { checkoutSlugAllowed } from '../lib/checkoutGuard.js';
-import { claimProofAlertMail, makeClaimProofAlerter, type ClaimProofAlert } from '../lib/claimProofAlert.js';
 import { backfillAccountOf, planBackfill, toBackfillSession } from '../lib/siteOwnersBackfill.js';
 import { deploySite } from '../api/deploy-site.js';
 
@@ -346,16 +345,16 @@ describe('through the deploy-site handler (api/deploy-site.ts: recordCheckoutOwn
 });
 
 // Review round 1 (finding 1): with the switch on, a real buyer signed in with the email their site's row waits for is
-// refused a new checkout for it (409 site-owned, correct) and nobody was told. The operator is now alerted, only in
-// that case (the switch alone stopped a claim that would have happened), so support can give the account the hand
-// proof (contract 2c), after which it claims the row itself. Review round 2: not set-web-owner, which makes whoever
-// registered the address the owner when it is run on the matching email alone.
-describe('review round 1: the checkout refusal the switch causes alerts the operator', () => {
+// refused a new checkout for it (409 site-owned, correct) and nobody was told. Round 1 mailed the operator. Review round
+// 3: that mail's wording came from neither the brief nor the plan (the rule for new emails), so it is gone. The refusal
+// is logged instead ("waiting row needs the hand proof"), only in that case (the switch alone stopped a claim that would
+// have happened), and the regular query of contract section 8 step 14a finds the row. The remedy stays the hand proof
+// (contract 2c), after which the account claims the row itself.
+describe('review round 1, mail dropped in round 3: the checkout refusal the switch causes is logged, not mailed', () => {
   const users: Record<string, OwnerUser> = {};
-  const guard = (store: SiteOwnerStore, alert?: (a: ClaimProofAlert) => Promise<boolean>) => ({
-    userOf: vi.fn(async (t: string) => users[t] ?? null), siteOwners: store, now: () => NOW, ...(alert ? { claimProofAlert: alert } : {}),
-  });
-  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  const guard = (store: SiteOwnerStore) => ({ userOf: vi.fn(async (t: string) => users[t] ?? null), siteOwners: store, now: () => NOW });
+  const LOG = 'waiting row needs the hand proof';
+  const logged = () => (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => String(c[0]).includes(LOG));
 
   it('claimWaitsForProof: true only when the switch alone stopped the claim', () => {
     const pw = caller(passwordSignup, true);
@@ -370,90 +369,140 @@ describe('review round 1: the checkout refusal the switch causes alerts the oper
     expect(claimWaitsForProof(waiting(), { ...pw, emailProven: false })).toBe(false); // H27 refuses it anyway
   });
 
-  it('switch on: the signed-in buyer of the waiting row still gets 409 site-owned, the row is untouched, and the operator is alerted once', async () => {
+  it('switch on: the signed-in buyer of the waiting row still gets 409 site-owned, the row is untouched, and the refusal is logged once', async () => {
     on();
     users['buyer-jwt'] = caller({ ...passwordSignup, id: BUYER }, true);
     const store = memStore([waiting()]);
-    const alert = vi.fn(async () => true);
-    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer buyer-jwt', guard(store, alert))).toEqual({ ok: false, status: 409, error: 'site-owned' });
-    expect(alert).toHaveBeenCalledTimes(1);
-    expect(alert).toHaveBeenCalledWith({ slug: 'victim-cuts', userId: BUYER, email: EMAIL });
+    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer buyer-jwt', guard(store))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+    expect(logged()).toHaveLength(1);
+    expect(String(logged()[0][0])).toContain(`victim-cuts: ${LOG}`);
+    expect(String(logged()[0][0])).toContain(BUYER);
     expect(store.claim).not.toHaveBeenCalled();
     expect(store.rows.get('victim-cuts')).toEqual(waiting());
   });
 
-  it('switch on: no alert for anyone the switch did not stop (signed out, another email, a hand-proven claim, an owned row)', async () => {
+  it('switch on: nothing logged for anyone the switch did not stop (signed out, another email, a hand-proven claim, an owned row)', async () => {
     on();
-    const alert = vi.fn(async () => true);
     users['other-jwt'] = { id: STRANGER, email: 'other@example.com', emailConfirmed: true, emailProven: true, emailHandProven: false };
     users['proven-jwt'] = caller(handProven, true);
     users['buyer-jwt'] = caller({ ...passwordSignup, id: BUYER }, true);
-    expect(await checkoutSlugAllowed('victim-cuts', undefined, guard(memStore([waiting()]), alert))).toEqual({ ok: false, status: 409, error: 'site-owned' });
-    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer other-jwt', guard(memStore([waiting()]), alert))).toEqual({ ok: false, status: 409, error: 'site-owned' });
-    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer proven-jwt', guard(memStore([waiting()]), alert))).toEqual({ ok: true, slug: 'victim-cuts' });
+    expect(await checkoutSlugAllowed('victim-cuts', undefined, guard(memStore([waiting()])))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer other-jwt', guard(memStore([waiting()])))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer proven-jwt', guard(memStore([waiting()])))).toEqual({ ok: true, slug: 'victim-cuts' });
     const owned = memStore([{ ...waiting(), user_id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', claim_email: null, owner_email: 'x@example.com' }]);
-    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer buyer-jwt', guard(owned, alert))).toEqual({ ok: false, status: 409, error: 'site-owned' });
-    expect(alert).not.toHaveBeenCalled();
+    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer buyer-jwt', guard(owned))).toEqual({ ok: false, status: 409, error: 'site-owned' });
+    expect(logged()).toHaveLength(0);
   });
 
-  it('switch off: nothing new (the buyer claims and checks out, no alert)', async () => {
+  it('switch off: nothing new (the buyer claims and checks out, nothing logged)', async () => {
     users['buyer-jwt'] = caller({ ...passwordSignup, id: BUYER }, false);
     const store = memStore([waiting()]);
+    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer buyer-jwt', guard(store))).toEqual({ ok: true, slug: 'victim-cuts' });
+    expect(logged()).toHaveLength(0);
+  });
+
+  // Review round 3: the operator mail (lib/claimProofAlert.ts) and its golden, limiter and wiring tests are removed. No
+  // mail is sent for this refusal until the owner gives the exact wording.
+  it('no operator mail: the alert module is gone and the live checkout route wires no mailer', () => {
+    const src = (p: string) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+    expect(fs.existsSync(path.join(__dirname, '../lib/claimProofAlert.ts'))).toBe(false);
+    expect(src('api/create-checkout-session.ts')).not.toMatch(/claimProofAlert|ClaimProofAlert|alertOwner/);
+    expect(src('lib/checkoutGuard.ts')).not.toMatch(/claimProofAlert|ClaimProofAlert|alertOwner/);
+  });
+});
+
+// Review round 3 (finding 2): LEGACY_DEPLOY_OWNER_ROWS=1 with CLAIM_NEEDS_EMAIL_PROOF=1. A rename in the old editor from
+// an address whose row waits for the caller's own email was refused (403 owner-not-set, correct) with the H76 owner
+// alert, whose lines say the site has no site_owners row and offer set-web-owner after checking the Stripe checkout
+// email. That email is the caller's own by construction, so following it hands the site to whoever registered the
+// address. When the switch alone stopped the claim, the same 403 now goes out with no alert (a log line only); every
+// other rename refusal alerts exactly as before.
+describe('review round 3: a rename the switch alone stops is refused without the H76 owner alert', () => {
+  const OLD = 'victim-cuts';
+  const NEW_NAME = 'new-name';
+  const url = (s: string) => `https://${s}.vercel.app`;
+  const users: Record<string, OwnerUser> = {};
+  const LOG = 'waiting row needs the hand proof';
+  const logged = () => (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => String(c[0]).includes(LOG));
+  /** The old project exists and the caller's own `sites` row is the only claim on it; the new name has no project. */
+  function deps(store: SiteOwnerStore) {
+    return {
+      userOf: vi.fn(async (t: string) => users[t] ?? null),
+      findBySlug: vi.fn(async () => null),
+      checkoutSession: vi.fn(async () => null),
+      webClaimants: vi.fn(async (urls: string[]) => (urls.includes(url(OLD)) ? [STRANGER] : [])),
+      storedStamp: vi.fn(async () => null),
+      projectExists: vi.fn(async (s: string) => s === OLD),
+      siteOwners: store,
+      now: () => NOW,
+    } satisfies DeployAuthDeps;
+  }
+  const rename = () => ({ siteId: NEW_NAME, deployedUrl: url(OLD), authorization: 'Bearer stranger-jwt' });
+  const res = () => { const x: any = { statusCode: 0, body: null, setHeader() {}, status(c: number) { this.statusCode = c; return this; }, json(b: unknown) { this.body = b; return this; }, end() { return this; } }; return x; };
+  beforeEach(() => { vi.stubEnv('LEGACY_DEPLOY_OWNER_ROWS', '1'); });
+
+  it('switch on, the old row waits for the caller\'s email, no hand proof: 403 owner-not-set with no owner alert, logged, nothing written', async () => {
+    on();
+    users['stranger-jwt'] = caller(passwordSignup, true);
+    const store = memStore([waiting(OLD)]);
+    expect(await authorizeDeploy(rename(), deps(store))).toEqual({ ok: false, status: 403, error: 'owner-not-set' });
+    expect(logged()).toHaveLength(1);
+    expect(String(logged()[0][0])).toContain(`rename of ${OLD}: ${LOG}`);
+    expect(store.claim).not.toHaveBeenCalled();
+    expect(store.insertIfAbsent).not.toHaveBeenCalled();
+    expect(store.rows.get(OLD)).toEqual(waiting(OLD));
+    expect(store.rows.has(NEW_NAME)).toBe(false);
+  });
+
+  it('through the deploy-site handler: the same 403 body, nothing deployed, the owner alert is not called', async () => {
+    on();
+    users['stranger-jwt'] = caller(passwordSignup, true);
+    const store = memStore([waiting(OLD)]);
+    const deployed: string[] = [];
     const alert = vi.fn(async () => true);
-    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer buyer-jwt', guard(store, alert))).toEqual({ ok: true, slug: 'victim-cuts' });
+    const x = res();
+    await deploySite({ method: 'POST', body: { siteId: NEW_NAME, deployedUrl: url(OLD), html: '<h1/>' }, headers: { authorization: 'Bearer stranger-jwt' } }, x, {
+      auth: deps(store),
+      deploy: { deploy: async (i: any) => { deployed.push(i.siteId); return { deploymentUrl: url(i.siteId), uploadedImages: {} }; }, writePending: async () => {}, now: () => NOW },
+      limiter: { allow: async () => true },
+      alert,
+    } as any);
+    expect(x.statusCode).toBe(403);
+    expect(x.body).toEqual({ ok: false, error: 'owner-not-set' });
+    expect(deployed).toEqual([]);
     expect(alert).not.toHaveBeenCalled();
   });
 
-  it('a failing alert never turns the refusal into an open checkout', async () => {
+  it('switch on, hand-proven caller: claims the old row and renames, as before', async () => {
     on();
-    users['buyer-jwt'] = caller({ ...passwordSignup, id: BUYER }, true);
-    const alert = vi.fn(async () => { throw new Error('mail down'); });
-    expect(await checkoutSlugAllowed('victim-cuts', 'Bearer buyer-jwt', guard(memStore([waiting()]), alert))).toEqual({ ok: false, status: 409, error: 'site-owned' });
-    expect(alert).toHaveBeenCalledTimes(1);
+    users['stranger-jwt'] = caller(handProven, true);
+    const store = memStore([waiting(OLD)]);
+    expect(await authorizeDeploy(rename(), deps(store))).toMatchObject({ ok: true, target: NEW_NAME, userId: STRANGER });
+    expect(store.rows.get(OLD)).toMatchObject({ user_id: STRANGER });
+    expect(store.rows.get(NEW_NAME)).toMatchObject({ user_id: STRANGER, owner_email: EMAIL, checkout_session_id: null });
+    expect(logged()).toHaveLength(0);
   });
 
-  // Review round 2 re-pinned the subject and lines 4 and 5: they pointed to set-web-owner, which on the matching email
-  // alone makes whoever registered the address the owner. One remedy now: the hand-proof steps of contract 2c.
-  it('the operator mail (golden): slug, account, email, the waiting row needs the hand proof (a matching email is no proof, so not set-web-owner on it alone)', () => {
-    const mail = claimProofAlertMail({ slug: 'victim-cuts', userId: BUYER, email: EMAIL });
-    expect(mail).toEqual({
-      subject: 'Waiting row needs the hand proof: victim-cuts',
-      lines: [
-        'site: victim-cuts (https://victim-cuts.vercel.app)',
-        `account: ${BUYER}`,
-        `email: ${EMAIL}`,
-        'The waiting row needs the hand proof: CLAIM_NEEDS_EMAIL_PROOF refused this account a new checkout for the site (409 site-owned).',
-        'Its email matching the row is no proof, so do not run set-web-owner for this account on that alone. Follow the hand-proof steps in docs/one-account-app-contract.md section 2c: the account then claims the row at its next call.',
-      ],
-    });
-    for (const s of [mail.subject, ...mail.lines]) {
-      expect(s).not.toMatch(/needs set-web-owner/i);
-      expect(s).not.toMatch(/—/);
-    }
+  it('switch on, unchanged: an old address with no row, or a row waiting for another email, still alerts as before', async () => {
+    on();
+    users['stranger-jwt'] = caller(passwordSignup, true);
+    const alertOf = { ok: false, status: 403, error: 'owner-not-set', ownerAlert: { slug: NEW_NAME, userId: STRANGER, email: EMAIL, rule: 'rename', hint: OLD } };
+    expect(await authorizeDeploy(rename(), deps(memStore()))).toEqual(alertOf);
+    const other = memStore([{ ...waiting(OLD), claim_email: 'paid-with@example.com' }]);
+    expect(await authorizeDeploy(rename(), deps(other))).toEqual(alertOf);
+    expect(logged()).toHaveLength(0);
   });
 
-  it('the alerter mails once per site and account per window, at most maxPerHour an hour, and never throws', async () => {
-    let t = NOW;
-    const send = vi.fn(async (_subject: string, _lines: string[]) => {});
-    const a = makeClaimProofAlerter(send, { now: () => t, maxPerHour: 2 });
-    const x = { slug: 'victim-cuts', userId: BUYER, email: EMAIL };
-    expect(await a(x)).toBe(true);
-    expect(await a(x)).toBe(false); // same site and account, same window
-    expect(await a({ ...x, slug: 'other-cuts' })).toBe(true);
-    expect(await a({ ...x, slug: 'third-cuts' })).toBe(false); // hourly cap
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[0][0]).toBe('Waiting row needs the hand proof: victim-cuts');
-    t += 7 * 3600 * 1000;
-    expect(await a(x)).toBe(true); // a new window and a new hour
-    const failing = makeClaimProofAlerter(vi.fn(async () => { throw new Error('mail down'); }), { now: () => t });
-    expect(await failing(x)).toBe(false);
-    const slow = makeClaimProofAlerter(() => new Promise<void>(() => {}), { now: () => t, timeoutMs: 5 });
-    expect(await slow(x)).toBe(false);
-  });
-
-  it('the live checkout route wires the alerter', () => {
-    const src = fs.readFileSync(path.join(__dirname, '../api/create-checkout-session.ts'), 'utf8');
-    expect(src).toContain('claimProofAlert: makeClaimProofAlerter(alertOwner)');
+  it('switch off: as before, the caller claims the old row by email and renames; the old row is read once only', async () => {
+    users['stranger-jwt'] = caller(passwordSignup, false);
+    const store = memStore([waiting(OLD)]);
+    expect(await authorizeDeploy(rename(), deps(store))).toMatchObject({ ok: true, target: NEW_NAME, userId: STRANGER });
+    expect(store.rows.get(NEW_NAME)).toMatchObject({ user_id: STRANGER });
+    // A row waiting for another email: refused with the alert, and nothing extra is read with the switch off.
+    const other = memStore([{ ...waiting(OLD), claim_email: 'paid-with@example.com' }]);
+    expect(await authorizeDeploy(rename(), deps(other))).toMatchObject({ error: 'owner-not-set', ownerAlert: { rule: 'rename', hint: OLD } });
+    expect((other.get as any).mock.calls.filter((c: unknown[]) => c[0] === OLD)).toHaveLength(1);
+    expect(logged()).toHaveLength(0);
   });
 });
 
@@ -524,15 +573,56 @@ describe('review round 2: one remedy for a waiting row, in the contract, the cod
     expect(comments('lib/emailProof.ts')).not.toContain('set-web-owner after checking who paid');
     expect(comments('lib/siteOwners.ts')).not.toContain('the row waits for set-web-owner');
     expect(comments('lib/siteOwnersBackfill.ts')).not.toContain('would then wait for set-web-owner');
-    expect(read('lib/claimProofAlert.ts')).not.toContain('needs set-web-owner');
+    // Review round 3: lib/claimProofAlert.ts is gone (no mail; checked in the round 1 block above).
   });
 
   it('each place states the one rule', () => {
     expect(c2c).toContain('While the switch is on, a waiting row has one remedy: the hand-proof steps above for the account whose email it waits for');
     expect(c2c).toContain('never run it on the email match alone');
-    expect(c2c).toContain('("Waiting row needs the hand proof: <slug>"');
+    // Review round 3: the refusal is logged, not mailed (the mail's wording was given by neither the brief nor the plan).
+    expect(c2c).toContain('the server logs it ("waiting row needs the hand proof", `lib/checkoutGuard.ts`) and mails nobody');
+    expect(c2c).not.toMatch(/WEB_APP_ALERT_EMAIL|claimProofAlert/);
     expect(s14a).toContain('never run `set-web-owner` on that match alone');
-    expect(s14a).toContain('("Waiting row needs the hand proof", section 2c)');
+    expect(s14a).toContain('is only logged ("waiting row needs the hand proof" in the server logs, section 2c), not mailed');
+    expect(s14a).not.toMatch(/mailed to the operator/);
     expect(comments('lib/emailProof.ts')).toContain('never on the email match alone');
   });
 });
+
+// Review round 3 (findings 1 and 4): round 2's pins read only 2c and 14a. The 6f DOMAIN_OWNER_ROWS paragraph ("support
+// has to act ... until `set-web-owner` gives them a row") and step 15c (its query lists waiting rows, "set their owners
+// by hand first") still sent a waiting row to set-web-owner, which makes whoever registered the address the owner (the
+// billing portal, cancel renewal). Both now state the rule of 2c, and so does the 6f rename text (finding 2).
+describe('review round 3: the 6f custom-domain paragraph, step 15c and the 6f rename text state the same rule', () => {
+  const contract = fs.readFileSync(path.join(__dirname, '../docs/one-account-app-contract.md'), 'utf8');
+  const line = (start: string) => {
+    const i = contract.indexOf(start);
+    expect(i).toBeGreaterThanOrEqual(0);
+    return contract.slice(i, contract.indexOf('\n', i));
+  };
+  const domain6f = line('The custom-domain owner check (switch `DOMAIN_OWNER_ROWS`');
+  const s15c = line('15c. `DOMAIN_OWNER_ROWS=1`');
+  const rename6f = line('- A rename (a new project for the editor\'s old address, the deployedUrl hint)');
+  const alert6f = line('403 `{ "ok": false, "error": "owner-not-set" }`: this request deploys nothing');
+
+  it('the sentences that sent a waiting row to set-web-owner are gone', () => {
+    expect(domain6f).not.toContain('until `set-web-owner` gives them a row');
+    expect(s15c).not.toContain('and set their owners by hand first');
+  });
+
+  it('each one points a waiting row to the hand proof of 2c and never runs set-web-owner on the email match alone', () => {
+    for (const t of [domain6f, s15c]) {
+      expect(t).toContain('the hand-proof steps of section 2c for the account whose email it waits for');
+      expect(t).toContain('claims the row at its next domain call');
+      expect(t).toContain('never run `set-web-owner` on the email match alone');
+      // With the switch off a waiting row still has an instruction (it is claimed by email, as before).
+      expect(t).toContain('with `CLAIM_NEEDS_EMAIL_PROOF` off, the account signed in with that confirmed email claims it at its next domain call');
+    }
+    expect(s15c).toContain('a site with no row (`o.slug is null`)');
+    expect(s15c).toContain('a row waiting for an email (`o.user_id is null`)');
+    expect(rename6f).toContain('With `CLAIM_NEEDS_EMAIL_PROOF` on, when the old address\'s row waits for the caller\'s own email and only the hand proof is missing');
+    expect(rename6f).toContain('no alert is mailed');
+    expect(alert6f).toContain('none for a rename that `CLAIM_NEEDS_EMAIL_PROOF` alone stopped, above)');
+  });
+});
+

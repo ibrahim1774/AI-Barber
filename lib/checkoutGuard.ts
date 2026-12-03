@@ -17,14 +17,15 @@
 //
 // H78 review round 1 (CLAIM_NEEDS_EMAIL_PROOF=1, lib/emailProof.ts): a signed-in caller whose confirmed email is the
 // one the slug's row waits for, but who has no hand proof, still gets 409 site-owned (a matching email is no proof).
-// That may be the real buyer, so the operator is alerted (lib/claimProofAlert.ts; the hand-proof steps, contract 2c).
-// Only when the switch alone stopped the claim; the alert never changes the answer. Switch off: nothing new.
+// That may be the real buyer, so the refusal is logged ("waiting row needs the hand proof"; the hand-proof steps,
+// contract 2c), only when the switch alone stopped the claim. Review round 3: logged only, never mailed (no wording for
+// such a mail was given); the operator finds these rows with the regular query of contract section 8 step 14a. The
+// log never changes the answer. Switch off: nothing new.
 import { ADMIN_EMAIL } from './admin/auth.js';
 import { bearerOf, type DeployUser } from './deployAuth.js';
 import { slugify } from './publishSite.js';
-import { claimWaitsForProof, normEmail, webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
+import { claimWaitsForProof, webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
 import { isDeniedOwnProject } from './ownProjectDeny.js';
-import type { ClaimProofAlert } from './claimProofAlert.js';
 
 /**
  * Fixed siteIds of checkouts that are not a site's own (funnels that create the site later):
@@ -37,8 +38,6 @@ export interface CheckoutGuardDeps {
   userOf(token: string): Promise<DeployUser | null>;
   siteOwners?: SiteOwnerStore;
   now(): number;
-  /** H78 review round 1: the operator alert when CLAIM_NEEDS_EMAIL_PROOF stopped the caller's claim (capped, never throws). Absent: none. */
-  claimProofAlert?: (a: ClaimProofAlert) => Promise<boolean>;
 }
 
 export type CheckoutGuardResult = { ok: true; slug: string } | { ok: false; status: 400 | 409; error: string };
@@ -60,10 +59,8 @@ export async function checkoutSlugAllowed(siteId: unknown, authorization: unknow
     const verdict = user ? await webOwnerDecision(slug, user, deps.siteOwners, deps.now) : null;
     if (verdict === 'owner') return { ok: true, slug };
     console.warn(`[checkout] ${slug} has an owner; refusing a checkout from ${user ? user.id : 'a signed-out caller'}`);
-    if (user && verdict === 'no-owner' && deps.claimProofAlert && claimWaitsForProof(row, user)) {
-      console.warn(`[checkout] ${slug}: the row waits for ${user.id}'s email, but CLAIM_NEEDS_EMAIL_PROOF needs hand proof; alerting the operator`);
-      await deps.claimProofAlert({ slug, userId: user.id, email: normEmail(user.email) })
-        .catch((e: any) => console.error(`[checkout] ${slug}: claim-proof alert failed (ignored):`, e?.message || e));
+    if (user && verdict === 'no-owner' && claimWaitsForProof(row, user)) {
+      console.warn(`[checkout] ${slug}: waiting row needs the hand proof: the row waits for ${user.id}'s email, but CLAIM_NEEDS_EMAIL_PROOF needs the owner's hand proof (contract 2c); not mailed`);
     }
     return { ok: false, status: 409, error: 'site-owned' };
   } catch (e: any) {

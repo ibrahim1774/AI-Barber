@@ -30,11 +30,19 @@
 // not claimed yet (claim email only) is still a row, so it keeps the interim rules
 // (docs/one-account-app-contract.md 6f).
 //
+// H78 review round 3 (CLAIM_NEEDS_EMAIL_PROOF=1, lib/emailProof.ts): a rename whose old address has a row waiting for
+// the caller's own email, refused only because the caller has no hand proof, gets the same 403 'owner-not-set' but no
+// owner alert (a log line only). The alert says the site has no site_owners row and offers set-web-owner after checking
+// the Stripe checkout email, which here is the caller's own email by construction: following it would make whoever
+// registered the address the owner. The remedy is the hand proof (contract 2c), after which the caller claims the row
+// and the rename goes through. Every other refused rename alerts as before.
+//
 // Turn it on ONLY after the owner backfill is applied (with the owner's yes) and every multi-claimant
 // and unmatched site has its owner set by hand (scripts/legacy-owner-report.mjs lists them).
 // Otherwise every legacy customer is locked out.
 import { withTimeout } from './ios/timeout.js';
-import { normEmail, webOwnerDecision, type OwnerUser, type SiteOwnerRow, type SiteOwnerStore } from './siteOwners.js';
+import { claimNeedsEmailProofOn } from './emailProof.js';
+import { claimWaitsForProof, normEmail, webOwnerDecision, type OwnerUser, type SiteOwnerRow, type SiteOwnerStore } from './siteOwners.js';
 
 export const legacyDeployOwnerRowsOn = (): boolean => process.env.LEGACY_DEPLOY_OWNER_ROWS === '1';
 
@@ -111,7 +119,9 @@ export function deployOwnerAlertMail(a: DeployOwnerAlert): { subject: string; li
  * check reads that), except a web-app row's 'webapp:' tag. Answers:
  *   'ok'        the caller owns the old address, and now the new one;
  *   'not-owner' another account holds the old address's row, or got a row on the new one first;
- *   'no-owner'  the old address has no row the caller holds (or there is no owner list).
+ *   'no-owner'  the old address has no row the caller holds (or there is no owner list);
+ *   'waits-for-proof'  only with CLAIM_NEEDS_EMAIL_PROOF=1: the old address's row waits for the caller's own email and
+ *               the switch alone stopped the claim (no hand proof). Refused like 'no-owner', but with no owner alert.
  * Throws on a failed read or write (the caller answers 503).
  */
 export async function renameOwnerRow(
@@ -121,9 +131,14 @@ export async function renameOwnerRow(
   store: SiteOwnerStore | undefined,
   now: () => number,
   ms: number,
-): Promise<'ok' | 'not-owner' | 'no-owner'> {
+): Promise<'ok' | 'not-owner' | 'no-owner' | 'waits-for-proof'> {
   if (!store) return 'no-owner';
   const verdict = await withTimeout(webOwnerDecision(oldSlug, user, store, now), ms, 'old site owner lookup');
+  // H78 review round 3: the extra read happens only with CLAIM_NEEDS_EMAIL_PROOF on (switch off: exactly as before).
+  if (verdict === 'no-owner' && claimNeedsEmailProofOn()) {
+    const waitingRow = await withTimeout(store.get(oldSlug), ms, 'old site owner read');
+    if (waitingRow && claimWaitsForProof(waitingRow, user)) return 'waits-for-proof';
+  }
   if (verdict !== 'owner') return verdict;
   const oldRow = await withTimeout(store.get(oldSlug), ms, 'old site owner read');
   if (!oldRow || oldRow.user_id !== user.id) return 'not-owner';
