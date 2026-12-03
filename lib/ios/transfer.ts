@@ -6,8 +6,7 @@
 //
 // REVISION 2 (2026-10-26): the WHOLE BUSINESS moves; nothing goes offline and nothing is deleted.
 // Order is the contract:
-//   proof of device (Apple-signed JWS, `proof`, signedDate not older than 45 days; with PROOF_AGE_BY_PERIOD=1 a yearly plan's latest
-//   transaction a year plus 45 days) when sent or when IOS_REQUIRE_TRANSFER_PROOF is on
+//   proof of device (Apple-signed JWS, `proof`, signedDate not older than 45 days) when sent or when IOS_REQUIRE_TRANSFER_PROOF is on
 //   verify with Apple (active, not revoked)  ->  decide  ->  [confirm:true only]
 //   0. ownerToken (HMAC of the owner the user saw + otid) must match the CURRENT owner, else 409 purchase-changed
 //   1. the caller already has a live site, or a shop of their own that is not this purchase's:
@@ -28,14 +27,15 @@ import type { MoveIntents } from './moveIntent.js';
 import { hasLiveSite, otherAccountBody, siteUrlOf, type BindingOwner } from './ownership.js';
 import type { TieCheck, TieDecision } from '../account/mayTake.js';
 import { guardMode } from '../account/sites.js';
-import { IOS_PRODUCT_IDS } from './tiers.js';
 
 /**
  * MOVE_BLOCK_BEFORE_CONFIRM=1 (H14, default off): the probe (no `confirm`) of a purchase linked to another account answers 409
  * move-blocked-web-account itself whenever the confirmed call would, instead of 409 confirm-required (the app showed "Move here", then the
  * refusal): GATE_ANY_SOURCE=1 with a web or mixed receiver or giver, or ONE_SITE_GUARD=1 (with a tie dep) with a web or mixed receiver that
- * no account-has-site check answers first (the confirm step's guard refuses exactly those). Read only: the kind (and, for the guard case, the
- * same live-site and shop reads as the confirm step); the guard itself is not asked, since it records. A failed read: confirm-required as today.
+ * no account-has-site check answers first. For that guard case the kind is read first, and only for a web or mixed receiver is the confirm
+ * step's own guard asked (where 'ios/transfer move (probe)'): its web-account or mixed refusal is the answer, and it records and alerts the
+ * refusal as the confirmed call did (never emailed at ios/transfer, the app never sends the confirm after this answer). Any other guard answer,
+ * or a failed read: confirm-required as today (the confirm step decides).
  */
 export const moveBlockBeforeConfirmOn = (): boolean => process.env.MOVE_BLOCK_BEFORE_CONFIRM === '1';
 
@@ -95,16 +95,6 @@ export type TransferResult =
 
 /** StoreKit hands back the JWS signed at purchase/renewal time, so it can be weeks old: 45 days covers a monthly renewal plus slack. */
 export const PROOF_MAX_AGE_MS = 45 * 24 * 60 * 60 * 1000;
-/** PROOF_AGE_BY_PERIOD (H13): a yearly site plan's latest transaction may be signed up to a (leap) year plus the same 45 days ago. */
-export const PROOF_MAX_AGE_YEARLY_MS = (366 + 45) * 24 * 60 * 60 * 1000;
-/**
- * PROOF_AGE_BY_PERIOD=1 (H13, default off): the proof's age limit follows the plan's period. A proof that is Apple's LATEST transaction of the
- * purchase (latestTransactionId, so an old renewal is still refused) for a YEARLY site product may be up to PROOF_MAX_AGE_YEARLY_MS old, so a
- * yearly subscriber can Move more than 45 days after the purchase or renewal. Monthly products, the fallback without latestTransactionId and
- * every other check keep PROOF_MAX_AGE_MS. Off: 45 days for every proof.
- */
-export const proofAgeByPeriodOn = (): boolean => process.env.PROOF_AGE_BY_PERIOD === '1';
-const isYearlySiteProduct = (productId: string | undefined): boolean => !!productId && IOS_PRODUCT_IDS.includes(productId) && productId.endsWith('.yearly');
 const PROOF_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
 const VERIFY_STATUS = { 'not-found': 404, 'bad-bundle': 400, 'bad-product': 400, 'apple-unavailable': 503 } as const;
@@ -181,11 +171,8 @@ export async function runTransfer(input: unknown, deps: TransferDeps, ctx: { aut
         ? x.transactionId === tx.latestTransactionId
         : typeof x.expiresDate === 'number' && x.expiresDate > checkedAt;
       const age = checkedAt - (d.signedDate ?? NaN); // negative = signed in the future
-      // PROOF_AGE_BY_PERIOD (H13): Apple's latest transaction of a yearly site plan gets a yearly window; everything else keeps 45 days.
-      const maxAge = proofAgeByPeriodOn() && !!tx.latestTransactionId && d.transactionId === tx.latestTransactionId && isYearlySiteProduct(d.productId)
-        ? PROOF_MAX_AGE_YEARLY_MS : PROOF_MAX_AGE_MS;
       const ok = d.originalTransactionId === otid && d.bundleId === deps.bundleId
-        && d.environment === tx.environment && latestOk(d) && Number.isFinite(age) && age <= maxAge && age >= -PROOF_FUTURE_SKEW_MS;
+        && d.environment === tx.environment && latestOk(d) && Number.isFinite(age) && age <= PROOF_MAX_AGE_MS && age >= -PROOF_FUTURE_SKEW_MS;
       if (!ok) {
         console.warn(`ios-transfer ${tag} proof rejected`);
         return { status: 403, body: { error: 'proof-invalid' } };
@@ -269,14 +256,20 @@ export async function runTransfer(input: unknown, deps: TransferDeps, ctx: { aut
     };
     // MOVE_BLOCK_BEFORE_CONFIRM (H14): would the confirmed call answer move-blocked-web-account? The confirm step's own order: webBlock (both
     // accounts), then the account-has-site checks (they answer first, so the probe stays confirm-required for them), then the guard, which
-    // refuses a web or mixed receiver at ONE_SITE_GUARD=1. Never throws: a failed read keeps today's confirm-required (the confirm step decides).
+    // refuses a web or mixed receiver at ONE_SITE_GUARD=1. The kind read keeps the guard (which records) from being asked for any other
+    // receiver; for a web or mixed one the guard itself decides, so the probe never refuses a move the confirmed call would allow, and its
+    // refusal is recorded and alerted here as it was at the confirm step. A receiver the kind read does not see as web or mixed (for example an
+    // address row published by the web while the web site row says otherwise) still gets confirm-required, and the confirm step refuses it as today.
+    // Never throws: a failed read keeps today's confirm-required (the confirm step decides).
     const blockedAtProbe = async (ownerId: string): Promise<boolean> => {
       try {
         if ((await webBlock(caller)) || (await webBlock(ownerId))) return true;
         if (!deps.tie || !deps.kindOf || guardMode() !== 'enforce') return false;
         if ((await mine()) || (await ownShop())) return false;
         const k = await deps.kindOf(caller, tx.environment);
-        return k.kind === 'web' || k.kind === 'mixed';
+        if (k.kind !== 'web' && k.kind !== 'mixed') return false;
+        const t = await deps.tie(caller, otid, 'ios/transfer move (probe)');
+        return t.action === 'refuse' && (t.reason === 'web-account' || t.reason === 'mixed');
       } catch (e: any) {
         console.error(`ios-transfer ${tag} MOVE_BLOCK_BEFORE_CONFIRM: a read failed at the probe, confirm-required as today:`, e?.message || e);
         return false;

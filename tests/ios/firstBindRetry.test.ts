@@ -2,7 +2,8 @@
 // taken. The barber's retry then met that row (its own, unbound, under 5 minutes old, so not adopted) and was answered 409 account-has-site
 // reason other-apple-id ("cancel your subscription"), recorded as a blocked purchase, for 5 minutes. FIRST_BIND_RETRY=1: a bind that throws
 // gives the row back (unless the re-read shows the bind landed, or cannot be read), and the account's own fresh unbound Apple row is answered
-// 503 temporarily-unavailable at ONE_SITE_GUARD=1 (a publish still in flight or one that failed moments ago), never recorded. Off: today.
+// 503 temporarily-unavailable at ONE_SITE_GUARD=1 (a publish still in flight or one that failed moments ago), never recorded. A double tap where
+// one request gives the shared row back: the request that goes live takes it again, so the live site keeps its row. Off: today.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { firstBindRetryOn, runIosPublish, type PublishDeps } from '../../lib/ios/publishFlow.js';
 import { supabasePurchases } from '../../lib/ios/purchases.js';
@@ -188,6 +189,125 @@ describe('H15: a retry after a failed slug bind is never told "different Apple I
     const r: any = await old.run();
     expect(r.status).toBe(200);
     expect(old.f!.rows).toMatchObject([{ slug: r.body.siteId, published_once: true }]);
+  });
+
+  // A double tap: two requests for the same purchase both choose the address before either takes it. R1 inserts the row, R2 takes the same
+  // row (created false). R1's bind throws and, as the purchase shows no slug yet, R1 gives the row back; only then does R2 bind and publish.
+  // The site goes live, so its address row must exist (marked published), as it does with the switch off.
+  async function doubleTap(mode: 'alert' | 'enforce', o: { r2DeployFails?: boolean } = {}) {
+    const t = ios(mode, [], [{ ...fresh, user_id: USER }]);
+    const f = t.f!;
+    let arrived = 0;
+    let bothChose!: () => void;
+    const chose = new Promise<void>((r) => { bothChose = r; });
+    let r1Inserted!: () => void;
+    const inserted = new Promise<void>((r) => { r1Inserted = r; });
+    // Both requests see the address free (both reach this gate before either takes it).
+    const held = async (slug: string) => { const h = await f.deps.held(slug); if (++arrived === 2) bothChose(); await chose; return h; };
+    const sites1: SitesDeps = { ...f.deps, held, insert: async (row) => { const ok = await f.deps.insert(row); r1Inserted(); return ok; } };
+    const sites2: SitesDeps = { ...f.deps, held, get: async (uid, env) => { await inserted; return f.deps.get(uid, env); } };
+    const runs: Promise<any>[] = [];
+    const repo1 = Object.assign(Object.create(t.deps.repo), { bindSlug: vi.fn(async () => { throw new Error('ios_purchases bindSlug failed: connection reset'); }) });
+    // R2 binds only once R1 has answered (after its re-read and release).
+    const repo2 = Object.assign(Object.create(t.deps.repo), { bindSlug: vi.fn(async (otid: string, slug: string) => { await Promise.race(runs); return t.deps.repo.bindSlug(otid, slug); }) });
+    const input = { transactionId: '2000000555', siteData: siteData() } as any;
+    runs.push(runIosPublish(input, { ...t.deps, repo: repo1, sites: sites1 }, { authorization: 'Bearer tok' }));
+    // r2DeployFails: R2 binds, then its deploy fails (502) before it marks anything.
+    const publish2: PublishDeps['publish'] = o.r2DeployFails ? vi.fn(async () => ({ ok: false, reason: 'deploy-failed', error: 'boom' }) as any) : t.deps.publish;
+    runs.push(runIosPublish(input, { ...t.deps, repo: repo2, sites: sites2, publish: publish2 }, { authorization: 'Bearer tok' }));
+    const [a, b] = await Promise.all(runs);
+    return { t, a, b, repo1, repo2 };
+  }
+
+  it('switch off, double tap with a failed bind (today): the failed request keeps the shared row, the other publishes and marks it', async () => {
+    for (const mode of ['alert', 'enforce'] as const) {
+      const { t, a, b, repo1, repo2 } = await doubleTap(mode);
+      expect(repo1.bindSlug, mode).toHaveBeenCalledWith(OTID, 'fresh-cuts');
+      expect(repo2.bindSlug, mode).toHaveBeenCalledWith(OTID, 'fresh-cuts');
+      expect(a, mode).toEqual(UNAVAILABLE);
+      expect(b.status, mode).toBe(200);
+      expect(t.db.row(OTID), mode).toMatchObject({ site_slug: 'fresh-cuts' });
+      expect(t.f!.rows, mode).toEqual([expect.objectContaining({ user_id: USER, slug: 'fresh-cuts', holder: 'apple', published_once: true })]);
+    }
+  });
+
+  it('on, double tap with a failed bind: the request that goes live takes the given-back row again and marks it (alert and 1)', async () => {
+    vi.stubEnv('FIRST_BIND_RETRY', '1');
+    for (const mode of ['alert', 'enforce'] as const) {
+      vi.mocked(reportBlocked).mockClear();
+      const { t, a, b } = await doubleTap(mode);
+      expect(a, mode).toEqual(UNAVAILABLE);
+      expect(b.status, mode).toBe(200);
+      expect(b.body.siteId, mode).toBe('fresh-cuts');
+      expect(t.db.row(OTID), mode).toMatchObject({ user_id: USER, site_slug: 'fresh-cuts' });
+      expect(t.db.row(OTID)!.published_at, mode).toBeTruthy();
+      expect(t.f!.rows, mode).toEqual([expect.objectContaining({ user_id: USER, slug: 'fresh-cuts', holder: 'apple', published_once: true })]);
+      expect(reportBlocked).not.toHaveBeenCalled();
+    }
+  });
+
+  it('on, double tap whose live request fails to deploy: the retry of the bound purchase takes the given-back row again and marks it', async () => {
+    vi.stubEnv('FIRST_BIND_RETRY', '1');
+    for (const mode of ['alert', 'enforce'] as const) {
+      vi.mocked(reportBlocked).mockClear();
+      const { t, a, b } = await doubleTap(mode, { r2DeployFails: true });
+      expect(a, mode).toEqual(UNAVAILABLE);
+      expect(b, mode).toEqual({ status: 502, body: { error: 'publish-failed', reason: 'deploy-failed' } });
+      expect(t.db.row(OTID), mode).toMatchObject({ site_slug: 'fresh-cuts', published_at: null });
+      expect(t.f!.rows, mode).toEqual([]);
+      const r: any = await t.run();
+      expect(r.status, mode).toBe(200);
+      expect(r.body.siteId, mode).toBe('fresh-cuts');
+      expect(t.f!.rows, mode).toEqual([expect.objectContaining({ user_id: USER, slug: 'fresh-cuts', holder: 'apple', published_once: true })]);
+      expect(reportBlocked).not.toHaveBeenCalled();
+    }
+  });
+
+  it('switch off, the same: the failed request kept the shared row, so the retry finds and marks it (today)', async () => {
+    for (const mode of ['alert', 'enforce'] as const) {
+      const { t, b } = await doubleTap(mode, { r2DeployFails: true });
+      expect(b.status, mode).toBe(502);
+      expect(t.f!.rows, mode).toEqual([expect.objectContaining({ slug: 'fresh-cuts', published_once: false })]);
+      expect((await t.run()).status, mode).toBe(200);
+      expect(t.f!.rows, mode).toEqual([expect.objectContaining({ slug: 'fresh-cuts', published_once: true })]);
+    }
+  });
+
+  it('on, alert: a publish that goes on past the account\'s web row does not take or report anything new at the end (no extra "mixed" record)', async () => {
+    vi.stubEnv('FIRST_BIND_RETRY', '1');
+    const web: AddressRow = { user_id: USER, environment: 'Production', slug: 'web-cuts', holder: 'web', published_once: true };
+    const t = ios('alert', [web], [{ ...fresh, user_id: USER }]);
+    const r: any = await t.run();
+    expect(r.status).toBe(200);
+    expect(t.f!.rows).toEqual([expect.objectContaining({ slug: 'web-cuts', holder: 'web' })]);
+    expect(vi.mocked(reportBlocked).mock.calls.map((c) => c[0].reason)).toEqual(['web-account']);
+  });
+
+  it('on: the first publish of an already bound purchase on an account whose row is a web row records one "mixed" (two sites); off: nothing', async () => {
+    const web: AddressRow = { user_id: USER, environment: 'Production', slug: 'web-cuts', holder: 'web', published_once: true };
+    const bound = { ...fresh, user_id: USER, site_slug: 'fresh-cuts' };
+    for (const on of [false, true]) {
+      if (on) vi.stubEnv('FIRST_BIND_RETRY', '1');
+      for (const mode of ['alert', 'enforce'] as const) {
+        vi.mocked(reportBlocked).mockClear();
+        const t = ios(mode, [web], [{ ...bound }]);
+        const r: any = await t.run();
+        expect(r.status, `${on} ${mode}`).toBe(200);
+        expect(t.f!.rows, `${on} ${mode}`).toEqual([expect.objectContaining({ slug: 'web-cuts', holder: 'web' })]);
+        expect(vi.mocked(reportBlocked).mock.calls.map((c) => ({ reason: c[0].reason, email: c[0].email, slug: c[0].slug })), `${on} ${mode}`)
+          .toEqual(on ? [{ reason: 'mixed', email: false, slug: 'web-cuts' }] : []);
+      }
+    }
+  });
+
+  it('on: the first publish of an already bound purchase whose row is there marks it and takes nothing new', async () => {
+    vi.stubEnv('FIRST_BIND_RETRY', '1');
+    for (const mode of ['alert', 'enforce'] as const) {
+      const t = ios(mode, [{ ...OWN_FRESH() }], [{ ...fresh, user_id: USER, site_slug: 'fresh-cuts' }]);
+      expect((await t.run()).status, mode).toBe(200);
+      expect(t.f!.rows, mode).toEqual([expect.objectContaining({ slug: 'fresh-cuts', holder: 'apple', published_once: true })]);
+      expect(reportBlocked).not.toHaveBeenCalled();
+    }
   });
 
   it('on, guard off: the address table is never touched and a failed bind is today\'s 503', async () => {

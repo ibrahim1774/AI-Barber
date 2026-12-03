@@ -126,7 +126,9 @@ export const secondAppleIdAdviceOn = (): boolean => process.env.SECOND_APPLE_ID_
  * it); the answer is still 503 temporarily-unavailable. And at ONE_SITE_GUARD=1 the account's OWN Apple row that is unpublished, bound to no
  * purchase and under 5 minutes old (a first publish still in flight, or one that failed moments ago) is answered 503 temporarily-unavailable
  * (the app retries by itself; past 5 minutes the row is adopted) instead of 409 account-has-site reason other-apple-id, and is not recorded as a
- * blocked purchase. Off, the guard off or at alert (where that row never refused): today's behaviour.
+ * blocked purchase. A first publish that went live after its own take succeeded, or of a purchase already bound, takes the row again when
+ * marking it (`ensure`): a concurrent request of the same purchase (a double tap) may have given it back after its own bind threw. The
+ * give-back and the re-take act at alert and 1 alike; the 503 acts only at 1 (at alert that row never refused). Off, or the guard off: today.
  */
 export const firstBindRetryOn = (): boolean => process.env.FIRST_BIND_RETRY === '1';
 
@@ -563,6 +565,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     // ONE_SITE_GUARD (off = nothing below runs and nothing new is read or written). Only a first bind by a signed-in caller takes the
     // account's address row; a bound slug is permanent, so a republish never touches the table (apart from stamping the first publish).
     const mode = deps.guardMode ? deps.guardMode() : guardMode();
+    // FIRST_BIND_RETRY: this request's own take of the account's address row succeeded (in the bind attempt that ended the loop below).
+    let tookOwnRow = false;
     if (row.site_slug) {
       // Bound slug is permanent, whatever the shop is now called.
       slug = row.site_slug;
@@ -583,6 +587,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
         }
         // The account's one address, taken BEFORE the slug is bound to the purchase.
         let created = false;
+        tookOwnRow = false;
         if (caller && mode !== 'off') {
           // FIRST_BIND_RETRY (H15): the slug of the account's own unpublished Apple row that no purchase holds and that is under 5 minutes old.
           let retrySlug: string | null = null;
@@ -624,7 +629,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
             }
           }
           if (took.kind === 'unavailable') return unavailable;
-          if (took.kind === 'ok') created = took.created;
+          if (took.kind === 'ok') { created = took.created; tookOwnRow = true; }
           if (took.kind === 'refused') {
             // A concurrent request for THIS purchase took the row and bound its slug first: publish onto that slug.
             const raced = took.existing?.holder === 'apple' ? await deps.repo.get(otid) : null;
@@ -746,7 +751,12 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     await deps.repo.markPublished(otid, only).catch((e) =>
       console.error(`[ios/publish] ${slug}: live but markPublished failed:`, e?.message || e));
     // ONE_SITE_GUARD: the first publish went live, so the address row now counts as published (never throws; no-op with the guard off).
-    if (caller && !republished) await tryMarkPublishedOnce(caller, tx.environment, slug, mode, deps.sites);
+    // FIRST_BIND_RETRY: a concurrent request of this purchase whose bind threw may have given back the row this request took (a double tap),
+    // so the row is taken again here and marked (`ensure`). That request may also have bound the slug and then failed before this mark (a failed
+    // deploy), so a first publish of an already bound purchase ensures its row too. Not after a take that was refused (the alert-mode publish
+    // that goes on past another address of the account): nothing new is taken or reported there. An ensure that finds the account's row is a
+    // web row records `mixed` (two sites), as the web publish's own ensure does.
+    if (caller && !republished) await tryMarkPublishedOnce(caller, tx.environment, slug, mode, deps.sites, firstBindRetryOn() && (tookOwnRow || wasBound) ? 'apple' : undefined);
 
     // A bound slug was just force-redeployed with real content, so it no longer
     // shows the offline page (the resubscribe path). Cleared on every bound
