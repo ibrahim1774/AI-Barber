@@ -1196,11 +1196,12 @@ describe('H160 (WEB_DOMAIN_FIXES): a real failed renewal, through the webhook an
     w.tick(YEAR + DAY); // the paid year is over; Stripe tried the renewal and the card failed
     w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'past_due', current_period_end: (T0 + 2 * YEAR) / 1000 };
   }
-  const status = async (w: W) => {
+  const status = async (w: W, plan = true) => {
     const { webDomainPanelStatus } = await import('../../lib/webDomains.js');
-    const deps = { authorize, flow: { repo: w.repo }, getSubscription: w.getSubscription, openInvoiceUrl: async () => INVOICE, createPortalSession: vi.fn() } as any;
+    const deps = { authorize, flow: { repo: w.repo }, getSubscription: w.getSubscription, openInvoiceUrl: async () => INVOICE, createPortalSession: vi.fn(), hasActivePlan: async () => plan } as any;
     return (await webDomainPanelStatus({ siteId: SLUG }, 'Bearer owner', deps, w.flow.now)).body as any;
   };
+  const endedMails = (w: W) => w.fm.sent.filter((s) => /^Domain period ended/.test(s.mail.subject));
 
   it('webhook: past_due makes renewal off with a past paid date; on adds paymentFailed and the invoice; paid again: live, no flag', async () => {
     vi.stubEnv('WEB_DOMAIN_FIXES', '1');
@@ -1248,6 +1249,38 @@ describe('H160 (WEB_DOMAIN_FIXES): a real failed renewal, through the webhook an
     else { w.tick(13 * HOUR); await w.sweep(); }
     expect(w.row()).toMatchObject({ state: 'manual_live', auto_renew: false });
   }
+
+  // Review round 2: 'unpaid' is Stripe giving up (no more retries). The sweep already treats it as ended (the operator is told to detach
+  // the name, and Mark ended goes ahead), so the status must not offer a pay link that would bring a detached name back to live.
+  it('sweep: unpaid (Stripe gave up) sends the ended mail and the status has no paymentFailed or pay link; past_due sends no ended mail', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    await liveForAYear(w); // past_due
+    await w.sweep();
+    expect(endedMails(w)).toHaveLength(0);
+    expect(await status(w)).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
+
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'unpaid' }; // the last retry failed
+    w.tick(13 * HOUR);
+    await w.sweep();
+    expect(endedMails(w)).toHaveLength(1);
+    const after = await status(w);
+    expect(after.state).toMatch(/^cancelled-until:/);
+    expect(after).not.toHaveProperty('paymentFailed');
+    expect(after).not.toHaveProperty('payUrl');
+  });
+
+  // Review round 2: the hosting plan lapsed too (same card). The pay link would bill $39 for a site that is offline, which resume-renewal
+  // refuses with plan-required: the status says planRequired instead of giving the link.
+  it('sweep: past_due with no active hosting plan: paymentFailed and planRequired, no pay link', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    await liveForAYear(w);
+    await w.sweep();
+    const s = await status(w, false);
+    expect(s).toMatchObject({ paymentFailed: true, planRequired: true });
+    expect(s).not.toHaveProperty('payUrl');
+  });
 
   for (const via of ['webhook', 'sweep'] as const) {
     it(`${via}: the period moved forward before the charge failed (paid date a year ahead): still paymentFailed and the invoice; off: today's`, async () => {

@@ -11,11 +11,15 @@
 //       order mail as already on the Vercel team. Another site's ended name, or a name someone else registered, is refused as today.
 //       The search (H161) shows the own ended name as taken whether or not it is still registered to us (the row still holds it and
 //       the search does not know the site): the client offers it from the status's domain and calls buy or checkout directly.
-//  H160 a web domain whose yearly renewal payment failed (the Stripe subscription is past_due or unpaid) was shown as "Cancelled, works
-//       until <a past date>" and "Turn renewal back on" always failed. The web domain status (`POST /api/web-app/domain` `status`) now
-//       adds `paymentFailed: true` and, when Stripe has one, `payUrl` (the open renewal invoice's Stripe page, https://invoice.stripe.com
-//       only), for a live hand-set-up web domain whose renewal is off but not by the customer and whose subscription Stripe reports
-//       past_due or unpaid. The paid date is NOT a condition: Stripe moves the period forward about an hour before it charges, so an
+//  H160 a web domain whose yearly renewal payment failed (the Stripe subscription is past_due: Stripe is still retrying the card) was
+//       shown as "Cancelled, works until <a past date>" and "Turn renewal back on" always failed. The web domain status
+//       (`POST /api/web-app/domain` `status`) now adds `paymentFailed: true` and, when Stripe has one, `payUrl` (the open renewal
+//       invoice's Stripe page, https://invoice.stripe.com only), for a live hand-set-up web domain whose renewal is off but not by the
+//       customer and whose subscription Stripe reports past_due. 'unpaid' (Stripe gave up) is NOT reported: the manual sweep already
+//       treats it as ended (the operator is mailed to detach the name, and Mark ended goes ahead), so a pay link would bring a detached
+//       name back to live. When the site has no active hosting plan (or the plan check is not wired), `planRequired: true` replaces
+//       `payUrl`: paying would bill $39 for a site that is offline, the same rule as resume-renewal's 'plan-required'. A plan lookup
+//       error leaves out both. The paid date is NOT a condition: Stripe moves the period forward about an hour before it charges, so an
 //       event or sweep read in that hour leaves paid_until a year ahead when the charge then fails. The state itself is unchanged
 //       (older clients keep reading it; its date can be past or about a year ahead). `resume-renewal` on such a subscription answers 409
 //       'payment-failed' instead of 'not-resumable'. Read-only: no email, no write. A Stripe error leaves the fields out.
@@ -54,22 +58,26 @@ export async function ownEndedName(
 }
 
 const PAY_URL = /^https:\/\/invoice\.stripe\.com\/[^\s]{1,1000}$/;
-const isPaymentFailed = (sub: any) => sub?.status === 'past_due' || sub?.status === 'unpaid';
+/** Stripe is still retrying the renewal (past_due). Not 'unpaid': the manual sweep treats that as ended (inDunning in domainManual.ts). */
+const isPaymentFailed = (sub: any) => sub?.status === 'past_due';
 
 export interface PaymentFailedDeps {
   /** GET the Stripe subscription (null = unknown to Stripe). Throws on an outage. */
   getSubscription(id: string): Promise<any | null>;
   /** The hosted page of the subscription's open invoice, or null. Throws on an outage. Optional: without it no payUrl. */
   openInvoiceUrl?(subscriptionId: string): Promise<string | null>;
+  /** Does the site's owner have an active hosting plan? Asked only before a pay link. Absent = no (planRequired), as for resume-renewal. */
+  hasActivePlan?(siteSlug: string): Promise<boolean>;
 }
 
 /**
- * H160: { paymentFailed: true, payUrl? } for a hand-set-up web domain (manual_live) whose renewal payment failed, else {}. Stripe is asked
+ * H160: { paymentFailed: true, payUrl? | planRequired? } for a hand-set-up web domain (manual_live) whose renewal payment failed (past_due),
+ * else {}. The pay link is offered only when the site has an active hosting plan; without one, planRequired. Stripe is asked
  * only when the row already looks that way: renewal off (not by the customer), not refunded. Whatever paid_until says (see the header:
  * it can already be a year ahead); a plan-ended row's subscription is active with cancel_at_period_end, so it adds nothing. Never throws.
  * `_now` is kept for the caller's signature; the decision does not use the clock.
  */
-export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFailedDeps, _now: number): Promise<{ paymentFailed?: true; payUrl?: string }> {
+export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFailedDeps, _now: number): Promise<{ paymentFailed?: true; payUrl?: string; planRequired?: true }> {
   if (!webDomainFixesOn() || !row || row.source !== 'stripe' || row.state !== 'manual_live' || row.refunded_at || row.auto_renew) return {};
   if (row.alerts_sent?.['renewal-off-customer']) return {};
   const subId = row.original_transaction_id.replace(/^stripe:/, '');
@@ -79,6 +87,15 @@ export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFa
     if (!isPaymentFailed(sub)) return {};
     let payUrl: string | null = null;
     if (deps.openInvoiceUrl) {
+      // Paying with no hosting plan would bill $39 for a site that is offline (resume-renewal answers plan-required): the plan comes first.
+      const plan = deps.hasActivePlan
+        ? await withTimeout(deps.hasActivePlan(row.site_slug), 6_000, 'hosting plan').catch((e: any) => {
+          console.error(`[web-domain] ${row.original_transaction_id}: hosting plan lookup failed (no pay link):`, e?.code || e?.message || e);
+          return null;
+        })
+        : false;
+      if (plan === false) return { paymentFailed: true, planRequired: true };
+      if (plan !== true) return { paymentFailed: true };
       payUrl = await withTimeout(deps.openInvoiceUrl(subId), 6_000, 'open invoice').catch((e: any) => {
         console.error(`[web-domain] ${row.original_transaction_id}: open invoice lookup failed (no pay link):`, e?.code || e?.message || e);
         return null;

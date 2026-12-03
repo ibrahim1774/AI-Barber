@@ -149,9 +149,10 @@ describe('H160: a web domain whose renewal payment failed is reported as such', 
     auto_renew: false, paid_until: PAST, alerts_sent: { 'manual-origin': '2026-11-01T00:00:00.000Z' }, linked_at: '2026-11-02T00:00:00.000Z', ...over,
   });
   const pastDue = { id: 'sub_dom', customer: 'cus_1', status: 'past_due', cancel_at_period_end: false, current_period_end: Math.floor(Date.parse('2028-11-01T00:00:00Z') / 1000) };
-  const deps = (sub: any = pastDue, url: string | null | Error = INVOICE) => ({
+  const deps = (sub: any = pastDue, url: string | null | Error = INVOICE, plan: boolean | Error = true) => ({
     getSubscription: vi.fn(async () => { if (sub instanceof Error) throw sub; return sub; }),
     openInvoiceUrl: vi.fn(async () => { if (url instanceof Error) throw url; return url; }),
+    hasActivePlan: vi.fn(async (_slug: string) => { if (plan instanceof Error) throw plan; return plan; }),
   });
   const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -161,16 +162,41 @@ describe('H160: a web domain whose renewal payment failed is reported as such', 
     const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
     expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({});
     expect(d.getSubscription).not.toHaveBeenCalled();
+    expect(d.hasActivePlan).not.toHaveBeenCalled();
   });
 
-  it('on: past_due or unpaid gives paymentFailed and the open invoice page', async () => {
+  it('on: past_due gives paymentFailed and the open invoice page; unpaid (Stripe gave up: the server treats it as ended) adds nothing', async () => {
     vi.stubEnv('WEB_DOMAIN_FIXES', '1');
     const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
-    for (const status of ['past_due', 'unpaid']) {
-      const d = deps({ ...pastDue, status });
-      expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
-      expect(d.getSubscription).toHaveBeenCalledWith('sub_dom');
-      expect(d.openInvoiceUrl).toHaveBeenCalledWith('sub_dom');
+    let d = deps();
+    expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
+    expect(d.getSubscription).toHaveBeenCalledWith('sub_dom');
+    expect(d.hasActivePlan).toHaveBeenCalledWith('fresh-cuts');
+    expect(d.openInvoiceUrl).toHaveBeenCalledWith('sub_dom');
+    d = deps({ ...pastDue, status: 'unpaid' });
+    expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({});
+    expect(d.hasActivePlan).not.toHaveBeenCalled();
+    expect(d.openInvoiceUrl).not.toHaveBeenCalled();
+  });
+
+  it('on: no active hosting plan (or no plan check wired): planRequired instead of the pay link; a plan lookup error: no link, no claim', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    quiet();
+    const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
+    let d = deps(pastDue, INVOICE, false);
+    expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({ paymentFailed: true, planRequired: true });
+    expect(d.openInvoiceUrl).not.toHaveBeenCalled();
+    const { hasActivePlan: _absent, ...noPlanCheck } = deps();
+    expect(await paymentFailedFields(liveRow(), noPlanCheck, NOW)).toEqual({ paymentFailed: true, planRequired: true });
+    expect(noPlanCheck.openInvoiceUrl).not.toHaveBeenCalled();
+    d = deps(pastDue, INVOICE, new Error('supabase 500'));
+    expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({ paymentFailed: true });
+    expect(d.openInvoiceUrl).not.toHaveBeenCalled();
+    // The plan is not asked when nothing failed
+    for (const sub of [{ ...pastDue, status: 'active' }, { ...pastDue, status: 'canceled' }, { ...pastDue, status: 'unpaid' }, null]) {
+      d = deps(sub);
+      expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({});
+      expect(d.hasActivePlan).not.toHaveBeenCalled();
     }
   });
 
@@ -212,11 +238,11 @@ describe('H160: a web domain whose renewal payment failed is reported as such', 
 
   const authorize = async (siteId: unknown, auth: unknown) =>
     auth === 'Bearer owner' && siteId === 'fresh-cuts' ? { ok: true, target: 'fresh-cuts' } : { ok: false, status: 403 as const, error: 'not-authorized' };
-  const panel = (sub: any = pastDue) => {
+  const panel = (sub: any = pastDue, plan = true) => {
     const repo = fakeDomainsRepo([liveRow()]);
     const setRenewal = vi.fn(async () => ({ ok: true, status: 200, data: {} }));
     const d = deps(sub);
-    return { setRenewal, deps: { authorize, flow: { repo }, getSubscription: d.getSubscription, openInvoiceUrl: d.openInvoiceUrl, createPortalSession: vi.fn(), setRenewal, hasActivePlan: async () => true } as any };
+    return { setRenewal, deps: { authorize, flow: { repo }, getSubscription: d.getSubscription, openInvoiceUrl: d.openInvoiceUrl, createPortalSession: vi.fn(), setRenewal, hasActivePlan: async () => plan } as any };
   };
 
   it('status: off is today\'s body; on keeps the state and adds the two fields', async () => {
@@ -227,6 +253,11 @@ describe('H160: a web domain whose renewal payment failed is reported as such', 
     vi.stubEnv('WEB_DOMAIN_FIXES', '1');
     const on = await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', panel().deps, () => NOW);
     expect(on).toEqual({ status: 200, body: { ...off.body, paymentFailed: true, payUrl: INVOICE } });
+    // no active hosting plan: no pay link, the plan comes first (as resume-renewal's plan-required)
+    const noPlan = await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', panel(pastDue, false).deps, () => NOW);
+    expect(noPlan).toEqual({ status: 200, body: { ...off.body, paymentFailed: true, planRequired: true } });
+    // unpaid (Stripe gave up): today's body
+    expect(await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', panel({ ...pastDue, status: 'unpaid' }).deps, () => NOW)).toEqual(off);
   });
 
   it('resume-renewal: off is 409 not-resumable (today); on is 409 payment-failed; Stripe is never written', async () => {
@@ -240,5 +271,9 @@ describe('H160: a web domain whose renewal payment failed is reported as such', 
     expect(p.setRenewal).not.toHaveBeenCalled();
     // cancel-renewal keeps today's answer
     expect(await webDomainRenewal('cancel-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW)).toEqual({ status: 409, body: { error: 'not-active' } });
+    // unpaid (Stripe gave up) keeps today's not-resumable with the switch on
+    p = panel({ ...pastDue, status: 'unpaid' });
+    expect(await webDomainRenewal('resume-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW)).toEqual({ status: 409, body: { error: 'not-resumable' } });
+    expect(p.setRenewal).not.toHaveBeenCalled();
   });
 });
