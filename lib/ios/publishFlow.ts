@@ -114,7 +114,7 @@ export const removedRepublishFreshOn = (): boolean => process.env.REMOVED_REPUBL
 /**
  * SECOND_APPLE_ID_ADVICE=1 (H12, default off): the old one-site refusal (the account already holds a live site on another purchase, so a second
  * Apple ID's purchase is refused before the guard is reached) asks the one-site guard too, at ONE_SITE_GUARD=1 only. A guard refusal is recorded,
- * alerted and emailed under the guard's own rules (checkTie / reportBlocked: the letter only for a Production purchase, never for mixed), and the
+ * alerted and emailed under the guard's own rules (checkTie / reportBlocked: the letter only for a Production purchase, never for mixed unless BLOCKED_EMAIL_MIXED=1), and the
  * 409 gains the guard's `reason`, the caller's OWN `accountEmail` (Production only) and `planLive` (web-account / mixed). `slug` stays the old
  * answer's. Off, the guard at alert or off, no tie dep, or a guard that allows, cannot decide or throws: today's body, and the guard is not asked.
  * A purchase with its own bound address (an old accountless publish, which may be live) is never asked either: today's body, nothing recorded.

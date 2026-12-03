@@ -1,7 +1,7 @@
 // "May this account take this purchase?" (one-account plan, lane C1, items 4). Every place that ties an Apple purchase to an account or a
 // shop asks first. NO when:
 //   - the account's kind is 'web' (it holds a web address, or pays a card plan and holds no Apple address): reason 'web-account'
-//   - the account's kind is 'mixed' (a web and an Apple address): reason 'mixed' (one alert to the owner, never emailed)
+//   - the account's kind is 'mixed' (a web and an Apple address): reason 'mixed' (one alert to the owner; emailed only with BLOCKED_EMAIL_MIXED=1, blocked.ts)
 //   - the account already holds an Apple address on a DIFFERENT purchase (a different Apple ID): reason 'other-apple-id'. "Holds" is the
 //     address row when the table has one (holder 'apple', its slug on another original_transaction_id; holder 'web' is the first case);
 //     with no row (not backfilled yet) the account's own Apple purchases with a slug decide, so the answer does not wait for the backfill.

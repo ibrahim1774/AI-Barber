@@ -5,6 +5,8 @@
 //   email   once per pair, ONLY when `email` is true (a real refusal: ONE_SITE_GUARD=1 and a Production purchase). Claim `emailed_at`, send
 //           with an idempotency key, on failure release. There is no separate "mark": the claim stamp is the sent time (039 has no resend id column).
 //   alert mode never emails: the purchase WAS tied there, so "the new subscription was not used" would be false.
+//   reason 'mixed' is alerted only, unless BLOCKED_EMAIL_MIXED=1 (H131): then it gets the web-account letter under the same rules, so a web payer
+//   on an old iPhone build (which shows "use a different account") still gets the cancel advice.
 // Claim/send/release follows lib/ios/emailFlows.ts billing (claimBilling / send / markBilling / releaseBilling).
 // Known limit (same as the billing mail): a crash between the claim and the send loses that one email; nothing is ever sent twice.
 // Missing table (migration 039 not applied): no ledger, so no email; the alert goes to the log only.
@@ -56,6 +58,8 @@ export interface BlockedDeps {
 }
 
 const short = (id: string) => id.slice(-4);
+/** H131 BLOCKED_EMAIL_MIXED=1 (read as === '1', default off): a 'mixed' refusal is emailed like 'web-account' (its letter). Off: alert only. */
+export const blockedEmailMixedOn = (env: Record<string, string | undefined> = process.env): boolean => env.BLOCKED_EMAIL_MIXED === '1';
 /** H16: whether the guard was enforcing, for the alert text. Absent `enforcing`: today's reading of `email`. */
 const enforcingOf = (info: BlockedInfo): boolean => info.enforcing ?? info.email;
 const enforcingLine = (info: BlockedInfo): string =>
@@ -108,7 +112,7 @@ export async function reportBlocked(info: BlockedInfo, deps: BlockedDeps = liveB
         console.error('[one-site] alert failed:', e?.message || e);
       }
     }
-    if (!info.email || info.environment !== 'Production' || info.reason === 'mixed') return;
+    if (!info.email || info.environment !== 'Production' || (info.reason === 'mixed' && !blockedEmailMixedOn())) return;
     // Email, once per pair. Every stop condition is checked BEFORE the claim, so a held email can still go out later.
     const user = await deps.adminUser(info.uid);
     const to = user?.email?.trim();
