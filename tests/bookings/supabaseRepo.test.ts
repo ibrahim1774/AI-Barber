@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { supabaseBookingRepo, resetRequireCardProbe, REQUIRE_CARD_MISSING_TTL_MS } from '../../lib/bookings/repo.js';
+import { supabaseBookingRepo, resetRequireCardProbe, REQUIRE_CARD_MISSING_TTL_MS, SHOP_CAP_FILTER, countsTowardShopCap } from '../../lib/bookings/repo.js';
 
 /** Minimal chainable stand-in for supabase-js: every call is recorded, awaiting resolves `result`. */
 function fakeClient(result: { data: unknown; error: unknown }) {
@@ -106,21 +106,76 @@ describe('supabaseBookingRepo', () => {
     expect(await supabaseBookingRepo(client).siteDeployedUrl('site', 'me')).toBe('foreign');
   });
 
-  it("H153 round 4: liveOnlineBookingsSince counts this shop's live online bookings made since then (head-only count); errors throw", async () => {
+  it("H153 round 4: acceptedOnlineBookingsSince counts this shop's online bookings made since then that count toward the cap (head-only count); errors throw", async () => {
     const { client, calls } = fakeClient({ data: null, error: null, count: 7 } as any);
-    expect(await supabaseBookingRepo(client).liveOnlineBookingsSince!('shop-1', '2026-11-02T11:00:00.000Z')).toBe(7);
+    expect(await supabaseBookingRepo(client).acceptedOnlineBookingsSince!('shop-1', '2026-11-02T11:00:00.000Z')).toBe(7);
     expect(calls).toEqual([
       ['from', ['ab_appointments']],
       ['select', ['id', { count: 'exact', head: true }]],
       ['eq', ['shop_id', 'shop-1']],
       ['eq', ['source', 'online']],
-      ['neq', ['status', 'cancelled']],
       ['gte', ['created_at', '2026-11-02T11:00:00.000Z']],
+      ['or', [SHOP_CAP_FILTER]],
     ]);
     const none = fakeClient({ data: null, error: null });
-    expect(await supabaseBookingRepo(none.client).liveOnlineBookingsSince!('shop-1', 'x')).toBe(0);
+    expect(await supabaseBookingRepo(none.client).acceptedOnlineBookingsSince!('shop-1', 'x')).toBe(0);
     const bad = fakeClient({ data: null, error: { code: '42501', message: 'permission denied' } });
-    await expect(supabaseBookingRepo(bad.client).liveOnlineBookingsSince!('shop-1', 'x')).rejects.toThrow('permission denied');
+    await expect(supabaseBookingRepo(bad.client).acceptedOnlineBookingsSince!('shop-1', 'x')).rejects.toThrow('permission denied');
+  });
+
+  // The fake repo counts with countsTowardShopCap; the database with SHOP_CAP_FILTER. Read the filter the way PostgreSQL does
+  // (a comparison with a null column is unknown, and an unknown row is not counted) and check both agree on every kind of row.
+  it('H153: SHOP_CAP_FILTER, read with SQL null rules, counts exactly the rows countsTowardShopCap counts', () => {
+    type V = boolean | null;
+    const split = (t: string) => {
+      const out: string[] = [];
+      let depth = 0, cur = '';
+      for (const ch of t) {
+        if (ch === ',' && depth === 0) { out.push(cur); cur = ''; continue; }
+        if (ch === '(') depth++;
+        if (ch === ')') depth--;
+        cur += ch;
+      }
+      return [...out, cur];
+    };
+    const evalTerm = (t: string, r: Record<string, unknown>): V => {
+      const group = /^(and|or)\((.*)\)$/.exec(t);
+      if (group) {
+        const vs = split(group[2]).map((x) => evalTerm(x, r));
+        if (group[1] === 'and') return vs.includes(false) ? false : vs.includes(null) ? null : true;
+        return vs.includes(true) ? true : vs.includes(null) ? null : false;
+      }
+      const [col, op, val] = t.split('.');
+      const v = r[col];
+      if (op === 'is' && val === 'null') return v === null;
+      if (v === null) return null;
+      if (op === 'eq') return String(v) === val;
+      if (op === 'neq') return String(v) !== val;
+      if (op === 'gt') return Number(v) > Number(val);
+      throw new Error(`unknown filter ${t}`);
+    };
+    const counted = (r: Record<string, unknown>) => evalTerm(`or(${SHOP_CAP_FILTER})`, r) === true;
+    let rows = 0;
+    for (const status of ['booked', 'completed', 'no_show', 'cancelled']) {
+      for (const cancelled_by of [null, 'customer', 'shop']) {
+        for (const payment_method of [null, 'shop', 'venmo', 'card']) {
+          for (const payment_status of ['none', 'awaiting', 'paid', 'deposit_paid', 'refunded']) {
+            for (const amount_paid_cents of [0, 3000]) {
+              const r = { status, cancelled_by, payment_method, payment_status, amount_paid_cents } as any;
+              expect([r, counted(r)]).toEqual([r, countsTowardShopCap(r)]);
+              rows++;
+            }
+          }
+        }
+      }
+    }
+    expect(rows).toBe(480);
+    // the kinds the shop cap is about
+    const base = { status: 'cancelled', payment_method: 'card', amount_paid_cents: 0 } as any;
+    expect(countsTowardShopCap({ ...base, cancelled_by: 'customer', payment_status: 'awaiting' })).toBe(true); // cancelled on the manage page
+    expect(countsTowardShopCap({ ...base, cancelled_by: 'customer', payment_status: 'none' })).toBe(false); // let go, nothing paid
+    expect(countsTowardShopCap({ ...base, cancelled_by: 'shop', payment_status: 'awaiting' })).toBe(false); // the owner cancelled
+    expect(countsTowardShopCap({ ...base, payment_method: 'shop', cancelled_by: 'customer', payment_status: 'none' })).toBe(true);
   });
 });
 

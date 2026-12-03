@@ -4,8 +4,8 @@
 // cap, exactly as before.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
-import { createAppointment } from '../../lib/bookings/publicFlow.js';
-import { CUSTOMER_BOOKING_LIMIT, CUSTOMER_WINDOW_MS, SHOP_BOOKING_LIMIT, SHOP_WINDOW_MS, memoryStore, shopBookingLimiter, type RateLimitStore } from '../../lib/bookings/rateLimit.js';
+import { createAppointment, postManage } from '../../lib/bookings/publicFlow.js';
+import { CUSTOMER_BOOKING_LIMIT, CUSTOMER_WINDOW_MS, SHOP_BOOKING_LIMIT, SHOP_OVERFLOW_LIMIT, SHOP_WINDOW_MS, memoryStore, shopBookingLimiter, type RateLimitStore } from '../../lib/bookings/rateLimit.js';
 import { world } from './fakeRepo.js';
 
 const customer = { name: 'Sam Lee', phone: '(555) 123-4567', email: 'Sam@Example.com ' };
@@ -18,14 +18,19 @@ afterEach(() => vi.unstubAllEnvs());
 function counting() {
   const shop: string[] = [];
   const cust: [string, string][] = [];
+  const over: string[] = []; // review round 1 of round 4: the shop's overflow counter
   let custAllow = true;
   let shopAllow = true;
+  let overAllow = true;
   return {
-    shop, cust,
-    set: (o: { cust?: boolean; shop?: boolean }) => { if (o.cust != null) custAllow = o.cust; if (o.shop != null) shopAllow = o.shop; },
+    shop, cust, over,
+    set: (o: { cust?: boolean; shop?: boolean; over?: boolean }) => {
+      if (o.cust != null) custAllow = o.cust; if (o.shop != null) shopAllow = o.shop; if (o.over != null) overAllow = o.over;
+    },
     limits: {
       shopBooking: async (id: string) => { shop.push(id); return shopAllow; },
       customerBooking: async (phone: string, email: string) => { cust.push([phone, email]); return custAllow; },
+      shopBookingOverflow: async (id: string) => { over.push(id); return overAllow; },
     },
   };
 }
@@ -175,8 +180,8 @@ describe('BOOK_CUSTOMER_LIMITS=1, round 4: the shop cap is decided by the bookin
   const on = () => vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
   const reads = (w: ReturnType<typeof world>) => {
     const calls: [string, string][] = [];
-    const real = w.deps.repo.liveOnlineBookingsSince!.bind(w.deps.repo);
-    w.deps.repo.liveOnlineBookingsSince = async (shopId, sinceIso) => { calls.push([shopId, sinceIso]); return real(shopId, sinceIso); };
+    const real = w.deps.repo.acceptedOnlineBookingsSince!.bind(w.deps.repo);
+    w.deps.repo.acceptedOnlineBookingsSince = async (shopId, sinceIso) => { calls.push([shopId, sinceIso]); return real(shopId, sinceIso); };
     return calls;
   };
 
@@ -206,7 +211,7 @@ describe('BOOK_CUSTOMER_LIMITS=1, round 4: the shop cap is decided by the bookin
     expect(w.notified).toEqual([]);
   });
 
-  it('not counted: cancelled bookings, walk-ins, another shop, and bookings made more than an hour ago', async () => {
+  it('not counted: bookings the owner cancelled, walk-ins, another shop, and bookings made more than an hour ago', async () => {
     on();
     const w = world();
     const c = counting();
@@ -238,20 +243,20 @@ describe('BOOK_CUSTOMER_LIMITS=1, round 4: the shop cap is decided by the bookin
     const c = counting();
     w.deps.limits = c.limits;
     c.set({ shop: false });
-    w.deps.repo.liveOnlineBookingsSince = async () => { throw new Error('db down'); };
+    w.deps.repo.acceptedOnlineBookingsSince = async () => { throw new Error('db down'); };
     expect((await book(w)).status).toBe(429);
     expect(w.state.appointments).toHaveLength(0);
     expect(errLog).toHaveBeenCalled();
     errLog.mockRestore();
   });
 
-  it('a repo without liveOnlineBookingsSince (older wiring) keeps the 429', async () => {
+  it('a repo without acceptedOnlineBookingsSince (older wiring) keeps the 429', async () => {
     on();
     const w = world();
     const c = counting();
     w.deps.limits = c.limits;
     c.set({ shop: false });
-    delete (w.deps.repo as any).liveOnlineBookingsSince;
+    delete (w.deps.repo as any).acceptedOnlineBookingsSince;
     expect((await book(w)).status).toBe(429);
   });
 
@@ -283,5 +288,165 @@ describe('BOOK_CUSTOMER_LIMITS=1, round 4: the shop cap is decided by the bookin
     expect(await run()).toBe(429); // switch off: shut out until the next clock hour
     on();
     expect(await run()).toBe(201);
+  });
+});
+
+// Review round 1 of the round 4 fix (H153, BOOK_CUSTOMER_LIMITS=1). Round 4 counted only the bookings still live, so a
+// booker who cancels each booking at once with the manage link its 201 carried freed the room again, and every loop sent a
+// "You're booked" and a cancellation email to whatever address was typed. And the count was read before the insert, so a
+// burst sent at the same moment all saw room. Now the count keeps every online booking made in the last hour except the
+// ones the owner cancelled and the card holds let go with nothing paid (nobody was told of those), and a second hourly
+// counter, asked only when that count says room, bounds a burst.
+describe('BOOK_CUSTOMER_LIMITS=1, round 4 review: a cancel by the booker still uses up the shop, and a burst is bounded', () => {
+  const on = () => vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
+  const bot = (i: number) => ({ name: `Bot ${i}`, phone: `555200${String(i).padStart(4, '0')}`, email: `bot${i}@example.com` });
+  const tokenOf = (r: { body: unknown }) => String((r.body as any).appointment.manageUrl).split('/').pop()!;
+  const kinds = (w: ReturnType<typeof world>, kind: string) => w.notified.filter((e) => e.kind === kind).length;
+
+  /** The review probe: `n` times, book (a new phone and email each time) and at once cancel with the 201's manage link. */
+  async function bookAndCancel(w: ReturnType<typeof world>, n: number, pay: 'shop' | 'card' = 'shop') {
+    const out = { ok: 0, refused: 0 };
+    for (let i = 0; i < n; i++) {
+      const r = await book(w, { customer: bot(i), pay });
+      if (r.status === 429) { out.refused++; continue; }
+      expect(r.status).toBe(201);
+      out.ok++;
+      expect((await postManage({ token: tokenOf(r), action: 'cancel' }, w.deps)).status).toBe(200);
+    }
+    return out;
+  }
+
+  it('the review probe: 200 times book in shop then cancel with its own manage link, with the real limiter: the shop takes SHOP_BOOKING_LIMIT in the hour, not 200 (switch off: the same)', async () => {
+    const run = async () => {
+      const w = world();
+      w.deps.limits = shopBookingLimiter(memoryStore(), () => 0);
+      const out = await bookAndCancel(w, 200);
+      return { ...out, created: kinds(w, 'booking_created'), cancelled: kinds(w, 'booking_cancelled') };
+    };
+    const off = await run();
+    expect(off).toEqual({ ok: SHOP_BOOKING_LIMIT, refused: 200 - SHOP_BOOKING_LIMIT, created: SHOP_BOOKING_LIMIT, cancelled: SHOP_BOOKING_LIMIT });
+    on();
+    expect(await run()).toEqual(off);
+  });
+
+  it('the same loop with card holds cancelled on the manage page still uses up the shop (that cancel is told to the shop and the customer)', async () => {
+    on();
+    const w = world({ shop: { stripe_account_id: 'acct_1', stripe_charges_enabled: true } });
+    w.deps.limits = shopBookingLimiter(memoryStore(), () => 0);
+    expect(await bookAndCancel(w, SHOP_BOOKING_LIMIT + 5, 'card')).toEqual({ ok: SHOP_BOOKING_LIMIT, refused: 5 });
+    expect(kinds(w, 'booking_cancelled')).toBe(SHOP_BOOKING_LIMIT);
+  });
+
+  it('the review burst: 160 bookings sent at the same moment (a new phone and email each) with the real limiter: at most twice SHOP_BOOKING_LIMIT get in, every other one is the 429 (switch off: SHOP_BOOKING_LIMIT)', async () => {
+    const days = [3, 4, 5, 6, 7];
+    const times = days.flatMap((d) => [14, 15, 16, 17, 18, 19, 20, 21, 22].flatMap((h) => [0, 30].map((m) =>
+      `2026-11-0${d}T${h}:${m === 0 ? '00' : '30'}:00.000Z`)));
+    const run = async () => {
+      const w = world();
+      w.deps.limits = shopBookingLimiter(memoryStore(), () => 0);
+      const rs = await Promise.all(Array.from({ length: 160 }, (_, i) => book(w, { start: times[Math.floor(i / 2)], customer: bot(i) })));
+      const made = rs.filter((r) => r.status === 201).length;
+      expect(rs.every((r) => r.status === 201 || r.status === 429)).toBe(true);
+      expect(w.state.appointments.filter((a) => a.status !== 'cancelled')).toHaveLength(made);
+      expect(kinds(w, 'booking_created')).toBe(made);
+      return made;
+    };
+    expect(await run()).toBe(SHOP_BOOKING_LIMIT);
+    on();
+    const made = await run();
+    expect(made).toBeGreaterThanOrEqual(SHOP_BOOKING_LIMIT);
+    expect(made).toBeLessThanOrEqual(SHOP_BOOKING_LIMIT + SHOP_OVERFLOW_LIMIT);
+  });
+
+  it('what counts: every online booking made in the last hour, cancelled by the booker or not (in shop or a card hold); not a booking the owner cancelled or a card hold let go with nothing paid', async () => {
+    on();
+    const w = world();
+    const c = counting();
+    w.deps.limits = c.limits;
+    c.set({ shop: false });
+    const card = { payment_method: 'card', stripe_checkout_session_id: 'cs_x' };
+    fill(w, 20, 10 * 60_000, { status: 'cancelled', cancelled_by: 'customer' }); // in shop, cancelled with the manage link
+    fill(w, 18, 10 * 60_000, { ...card, payment_status: 'awaiting', status: 'cancelled', cancelled_by: 'customer' }); // hold cancelled on the manage page
+    fill(w, 1, 10 * 60_000, { ...card, payment_status: 'none', amount_paid_cents: 3000, status: 'cancelled', cancelled_by: 'customer' }); // paid after it was let go
+    fill(w, SHOP_BOOKING_LIMIT, 10 * 60_000, { status: 'cancelled', cancelled_by: 'shop' }); // the owner cancelled
+    fill(w, SHOP_BOOKING_LIMIT, 10 * 60_000, { ...card, payment_status: 'awaiting', status: 'cancelled', cancelled_by: 'shop' }); // the owner cancelled a hold
+    fill(w, SHOP_BOOKING_LIMIT, 10 * 60_000, { ...card, payment_status: 'none', status: 'cancelled', cancelled_by: 'customer' }); // let go, nothing paid
+    expect((await book(w)).status).toBe(201); // SHOP_BOOKING_LIMIT - 1 counted
+    expect((await book(w, { start: at(15, 30) })).status).toBe(429); // now SHOP_BOOKING_LIMIT
+    expect(c.over).toEqual([w.ids.shopId]); // asked only for the one the count let through
+  });
+
+  it('the overflow counter is asked only after the count says room, and its "over" is the 429 with nothing made or sent', async () => {
+    on();
+    const w = world();
+    const c = counting();
+    w.deps.limits = c.limits;
+    expect((await book(w)).status).toBe(201); // counter under: neither the count nor the overflow counter is asked
+    expect(c.over).toEqual([]);
+    c.set({ shop: false });
+    fill(w, SHOP_BOOKING_LIMIT);
+    expect((await book(w, { start: at(16) })).status).toBe(429); // count full: not asked
+    expect(c.over).toEqual([]);
+    w.state.appointments = w.state.appointments.slice(0, 1);
+    c.set({ over: false });
+    const made = w.state.appointments.length;
+    const r = await book(w, { start: at(16) });
+    expect(r).toEqual({ status: 429, body: { error: 'rate-limited', message: 'This shop is getting a lot of bookings right now. Please try again in a few minutes.' }, headers: { 'Retry-After': '300' } });
+    expect(c.over).toEqual([w.ids.shopId]);
+    expect(w.state.appointments).toHaveLength(made);
+    expect(w.notified.filter((e) => e.kind === 'booking_created')).toHaveLength(1); // the first booking only
+    c.set({ over: true });
+    expect((await book(w, { start: at(16) })).status).toBe(201);
+    expect(c.over).toEqual([w.ids.shopId, w.ids.shopId]);
+  });
+
+  it('a try no free barber can take with its way to pay (card required) never uses up the overflow counter: after 80 such tries a real card booking still gets in (switch off: refused, as before)', async () => {
+    const run = async () => {
+      const w = world({ shop: { stripe_account_id: 'acct_1', stripe_charges_enabled: true, require_card: true } });
+      w.deps.limits = shopBookingLimiter(memoryStore(), () => 0);
+      const tries: number[] = [];
+      for (let i = 0; i < SHOP_BOOKING_LIMIT + SHOP_OVERFLOW_LIMIT; i++) tries.push((await book(w, { customer: bot(i) })).status);
+      const real = await book(w, { customer: { name: 'Real Person', phone: '5552223333', email: 'real@example.com' }, pay: 'card' });
+      return { tries: [...new Set(tries.slice(SHOP_BOOKING_LIMIT))], first: [...new Set(tries.slice(0, SHOP_BOOKING_LIMIT))], real: real.status };
+    };
+    // switch off: the refused tries filled the shop counter, so the 41st try on and the real booking are the 429, as at b2692669
+    expect(await run()).toEqual({ first: [400], tries: [429], real: 429 });
+    on();
+    expect(await run()).toEqual({ first: [400], tries: [400], real: 201 });
+  });
+
+  it('switch off, or limits with no overflow counter (older wiring): the counter alone decides', async () => {
+    const w = world();
+    const c = counting();
+    w.deps.limits = c.limits;
+    c.set({ shop: false });
+    expect((await book(w)).status).toBe(429);
+    expect(c.over).toEqual([]);
+    on();
+    delete (w.deps.limits as any).shopBookingOverflow;
+    expect((await book(w)).status).toBe(429);
+    expect(w.state.appointments).toHaveLength(0);
+  });
+});
+
+describe('shopBookingOverflow limiter', () => {
+  it('its own key per shop, SHOP_OVERFLOW_LIMIT a clock hour, apart from the shop counter; errors fail open', async () => {
+    let now = 0;
+    const keys: string[] = [];
+    const mem = memoryStore();
+    const spy: RateLimitStore = { hit: (k, l, wnd, n) => { keys.push(`${k}|${l}|${wnd}`); return mem.hit(k, l, wnd, n); } };
+    const lim = shopBookingLimiter(spy, () => now);
+    for (let i = 0; i < SHOP_BOOKING_LIMIT; i++) expect(await lim.shopBooking('s1')).toBe(true);
+    expect(await lim.shopBooking('s1')).toBe(false);
+    for (let i = 0; i < SHOP_OVERFLOW_LIMIT; i++) expect(await lim.shopBookingOverflow('s1')).toBe(true);
+    expect(await lim.shopBookingOverflow('s1')).toBe(false);
+    expect(await lim.shopBookingOverflow('s2')).toBe(true);
+    expect(keys).toContain(`shop-book-over:s1|${SHOP_OVERFLOW_LIMIT}|${SHOP_WINDOW_MS}`);
+    now = SHOP_WINDOW_MS;
+    expect(await lim.shopBookingOverflow('s1')).toBe(true);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = shopBookingLimiter({ hit: async () => { throw new Error('db down'); } }, () => 0);
+    expect(await broken.shopBookingOverflow('s1')).toBe(true);
+    err.mockRestore();
   });
 });

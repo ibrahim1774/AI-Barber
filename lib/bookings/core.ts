@@ -36,6 +36,11 @@ export interface FlowLimits {
   shopBooking(shopId: string): Promise<boolean>;
   /** H153 (BOOK_CUSTOMER_LIMITS=1): count one online booking for this normalized phone and this email; false when either is over its hourly cap. Never throws. */
   customerBooking?(phoneKey: string, email: string): Promise<boolean>;
+  /**
+   * H153 (BOOK_CUSTOMER_LIMITS=1): count one booking the shop's last-hour count let through after shopBooking said over;
+   * false when over its own hourly cap (an atomic bound on a burst that all read that count at once). Never throws.
+   */
+  shopBookingOverflow?(shopId: string): Promise<boolean>;
 }
 
 export interface FlowResult {

@@ -16,6 +16,12 @@ const WINDOW_MS = 60_000;
 /** Online bookings per shop per hour, across all IPs. */
 export const SHOP_BOOKING_LIMIT = 40;
 export const SHOP_WINDOW_MS = 3_600_000;
+/**
+ * H153 (BOOK_CUSTOMER_LIMITS=1): bookings a shop's last-hour count may let through per clock hour once its counter above
+ * says over. The count is read before the insert, so a burst sent at once could all pass it; this atomic counter bounds
+ * that burst (at most SHOP_BOOKING_LIMIT + SHOP_OVERFLOW_LIMIT online bookings reach the insert in a clock hour).
+ */
+export const SHOP_OVERFLOW_LIMIT = SHOP_BOOKING_LIMIT;
 /** H153 (BOOK_CUSTOMER_LIMITS=1): online bookings per phone number, and per email address, per hour across every shop. */
 export const CUSTOMER_BOOKING_LIMIT = 6;
 export const CUSTOMER_WINDOW_MS = 3_600_000;
@@ -158,12 +164,13 @@ const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 /**
  * Per-shop online-booking cap (core FlowLimits.shopBooking), and H153's per-customer cap (customerBooking: one hit for the
  * normalized phone and one for the lowercased email, keyed by their sha256 so no number or address is ever a key; false
- * when either is over). Both fail open and never throw.
+ * when either is over) and the shop's overflow counter (shopBookingOverflow, its own key). All fail open and never throw.
  */
 export function shopBookingLimiter(store: RateLimitStore = sharedStore, now: () => number = Date.now) {
   const safe = withFallback(store);
   return {
     shopBooking: async (shopId: string) => safe.hit(`shop-book:${shopId}`, SHOP_BOOKING_LIMIT, SHOP_WINDOW_MS, now()),
+    shopBookingOverflow: async (shopId: string) => safe.hit(`shop-book-over:${shopId}`, SHOP_OVERFLOW_LIMIT, SHOP_WINDOW_MS, now()),
     customerBooking: async (phoneKey: string, email: string) => {
       const t = now();
       const [phoneOk, emailOk] = await Promise.all([

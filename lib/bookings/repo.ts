@@ -179,6 +179,27 @@ export interface AppointmentRow {
   updated_at?: string;
 }
 
+/**
+ * H153 (BOOK_CUSTOMER_LIMITS=1, review round 4 follow-up): whether an online booking made in the last hour still counts
+ * toward the shop's hourly cap. Every booking made counts, cancelled or not (a booker who cancels with the manage link at
+ * once was still told "You're booked", and the cancel is told again), except the two kinds nobody outside the shop heard
+ * of from the booker: a booking the owner cancelled (cancelled_by 'shop'), and a card hold let go with nothing paid (the
+ * sweep, the expired webhook and an H152 retry write cancelled_by 'customer' + payment_status 'none'; booking_created
+ * waits for the payment). A card hold the booker cancelled on the manage page keeps payment_status 'awaiting' and counts.
+ * SHOP_CAP_FILTER is the same rule for PostgREST (a cancelled row with no cancelled_by is not counted, as here).
+ */
+export function countsTowardShopCap(
+  a: Pick<AppointmentRow, 'status' | 'cancelled_by' | 'payment_method' | 'payment_status' | 'amount_paid_cents'>,
+): boolean {
+  if (a.status !== 'cancelled') return true;
+  if (a.cancelled_by !== 'customer') return false;
+  return !(a.payment_method === 'card' && a.payment_status === 'none' && a.amount_paid_cents === 0);
+}
+
+/** countsTowardShopCap as a PostgREST or-filter (payment_method may be null: a null is "not card", so it counts). */
+export const SHOP_CAP_FILTER =
+  'status.neq.cancelled,and(cancelled_by.eq.customer,or(payment_method.is.null,payment_method.neq.card,payment_status.neq.none,amount_paid_cents.gt.0))';
+
 export type NewAppointment = Pick<
   AppointmentRow,
   | 'shop_id' | 'member_id' | 'service_id' | 'start_at' | 'end_at' | 'service_name' | 'price_cents' | 'duration_min'
@@ -264,10 +285,10 @@ export interface BookingRepo {
   /** Non-cancelled appointments of the shop starting exactly at startIso (duplicate check). */
   appointmentsStartingAt(shopId: string, startIso: string): Promise<AppointmentRow[]>;
   /**
-   * H153 (BOOK_CUSTOMER_LIMITS=1): how many online bookings of the shop were made at or after sinceIso and are not
-   * cancelled (the shop cap's last-hour count). Optional for older fakes.
+   * H153 (BOOK_CUSTOMER_LIMITS=1): how many online bookings of the shop were made at or after sinceIso and still count
+   * toward the shop's hourly cap (countsTowardShopCap; the shop cap's last-hour count). Optional for older fakes.
    */
-  liveOnlineBookingsSince?(shopId: string, sinceIso: string): Promise<number>;
+  acceptedOnlineBookingsSince?(shopId: string, sinceIso: string): Promise<number>;
   /** status = 'booked' appointments of one member overlapping [fromIso, toIso). */
   bookedOverlapping(memberId: string, fromIso: string, toIso: string): Promise<AppointmentRow[]>;
   /** Non-cancelled appointments of one member starting in [fromIso, toIso) (calendar feed). */
@@ -506,10 +527,10 @@ export function supabaseBookingRepo(client?: SupabaseClient): BookingRepo {
         .upsert({ user_id: userId, expo_token: expoToken, platform }, { onConflict: 'expo_token' });
       if (error) fail('upsertPushToken', error);
     },
-    async liveOnlineBookingsSince(shopId, sinceIso) {
+    async acceptedOnlineBookingsSince(shopId, sinceIso) {
       const { count, error } = await db().from('ab_appointments').select('id', { count: 'exact', head: true })
-        .eq('shop_id', shopId).eq('source', 'online').neq('status', 'cancelled').gte('created_at', sinceIso);
-      if (error) fail('liveOnlineBookingsSince', error);
+        .eq('shop_id', shopId).eq('source', 'online').gte('created_at', sinceIso).or(SHOP_CAP_FILTER);
+      if (error) fail('acceptedOnlineBookingsSince', error);
       return count ?? 0;
     },
     async refundAttempts(baseKey) {

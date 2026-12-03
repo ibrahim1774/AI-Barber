@@ -357,7 +357,7 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
   }
   // Per-shop cap across all IPs (so rotating IPs can't flood one calendar), counted only for
   // requests that are about to insert. H153 round 4: a counter that says over is checked against the bookings made.
-  if (free.length > 0 && deps.limits && !(await deps.limits.shopBooking(shop.id)) && !(await shopHasRoom(deps, shop, nowMs))) {
+  if (free.length > 0 && deps.limits && !(await deps.limits.shopBooking(shop.id)) && !(await shopHasRoom(deps, shop, nowMs, fits))) {
     return shopRateLimited();
   }
 
@@ -603,18 +603,29 @@ async function releaseOwnHolds(deps: FlowDeps, shop: ShopRow, rows: AppointmentR
 /**
  * H153 review round 4 (BOOK_CUSTOMER_LIMITS=1): the shop's counter counts every request that reached it in a clock hour,
  * refused ones too, so once over it shuts every real customer out until the next clock hour. When it says over, the shop
- * still has room while fewer than SHOP_BOOKING_LIMIT online bookings made in the last SHOP_WINDOW_MS are live (not
- * cancelled): a booking the owner cancelled, a card hold that lapsed and every refused try stop counting. Only ever lets
- * more through than the counter alone. Switch off, no repo method, or a failed read: no room (the counter's 429).
+ * still has room while fewer than SHOP_BOOKING_LIMIT online bookings made in the last SHOP_WINDOW_MS still count
+ * (repo countsTowardShopCap). Every booking made counts, cancelled or not, so a booker who cancels each booking with its
+ * own manage link frees no room; in that count, only a booking the owner cancelled, a card hold let go with nothing paid,
+ * and a try that made no booking do not count.
+ * That count is read before the insert, so a room answer for a try that can insert (`fits`: a free barber takes this way
+ * to pay) also takes one hit on the shop's overflow counter (limits.shopBookingOverflow, atomic, SHOP_OVERFLOW_LIMIT a
+ * clock hour): a burst that all read the count at once is bounded by it. A try no free barber fits is refused further
+ * down for its way to pay and never inserts, so it takes no overflow hit. The overflow counter is a hard ceiling: tries
+ * that fit yet make no booking (the time taken meanwhile, a Checkout Stripe could not make) and a flood that starts again
+ * after the owner's cleanup do use it up, and then real customers get the 429 until the next clock hour.
+ * Switch off, no repo read or no overflow counter, a failed read, or the overflow counter over: no room (the counter's
+ * 429). The overflow counter is asked only after the count says room.
  */
-async function shopHasRoom(deps: FlowDeps, shop: ShopRow, nowMs: number): Promise<boolean> {
-  if (!customerLimitsOn() || !deps.repo.liveOnlineBookingsSince) return false;
+async function shopHasRoom(deps: FlowDeps, shop: ShopRow, nowMs: number, fits: boolean): Promise<boolean> {
+  if (!customerLimitsOn() || !deps.repo.acceptedOnlineBookingsSince || !deps.limits?.shopBookingOverflow) return false;
   try {
-    return (await deps.repo.liveOnlineBookingsSince(shop.id, iso(nowMs - SHOP_WINDOW_MS))) < SHOP_BOOKING_LIMIT;
+    if ((await deps.repo.acceptedOnlineBookingsSince(shop.id, iso(nowMs - SHOP_WINDOW_MS))) >= SHOP_BOOKING_LIMIT) return false;
   } catch (e: any) {
     console.error(`[bookings] counting the last hour's bookings for shop ${shop.id} failed:`, e?.message || e);
     return false;
   }
+  if (!fits) return true; // refused for its way to pay below; nothing is inserted
+  return deps.limits.shopBookingOverflow(shop.id);
 }
 
 const shopRateLimited = (): FlowResult => ({

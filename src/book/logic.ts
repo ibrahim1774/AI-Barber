@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
-import type { ManageAppointment, ManageResponse, ManualHandles, ManualMethod, Member, Service, Shop } from './types';
+import type { Api } from './api';
+import type { BookedAppointment, ManageAppointment, ManageResponse, ManualHandles, ManualMethod, Member, Service, Shop } from './types';
 
 /* ---------- routing ---------- */
 
@@ -41,6 +42,28 @@ export function rememberHold(store: HoldStore | null, slug: string, start: strin
 export function recallHold(store: HoldStore | null, slug: string, start: string): string | undefined {
   if (!store) return undefined;
   try { return store.getItem(holdKey(slug, start)) || undefined; } catch { return undefined; }
+}
+
+type BookRequest = Parameters<Api['book']>[0];
+
+/**
+ * H152 review round 4 (round 1 of its review): the booking page's whole submit with the hold token, so it is tested. A card
+ * booking sends the manage token of the hold this tab sent to Checkout at this shop and time (recallHold); no other way to
+ * pay ever sends one. A card answer with a Checkout keeps the new hold's token for this tab (rememberHold) and returns
+ * where to go; anything else returns the booking to show. An error from the api is thrown as it came, nothing kept.
+ */
+export async function bookWithHold(
+  api: Pick<Api, 'book'>,
+  store: HoldStore | null,
+  req: Omit<BookRequest, 'holdToken'>,
+): Promise<{ checkoutUrl: string } | { appointment: BookedAppointment }> {
+  const holdToken = req.pay === 'card' ? recallHold(store, req.slug, req.start) : undefined;
+  const r = await api.book({ ...req, ...(holdToken ? { holdToken } : {}) });
+  if (req.pay === 'card' && r.checkoutUrl) {
+    rememberHold(store, req.slug, req.start, r.appointment.manageUrl);
+    return { checkoutUrl: r.checkoutUrl };
+  }
+  return { appointment: r.appointment };
 }
 
 /* ---------- money ---------- */
