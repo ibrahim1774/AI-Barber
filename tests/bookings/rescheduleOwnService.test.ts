@@ -85,6 +85,26 @@ describe.each([['off', false], ['on', true]] as const)('BOOK_RESCHEDULE_OWN_SERV
     expect(m.rescheduleUnavailable).toBe(false);
   });
 
+  // Review round 3: this path sets excludeId itself, so it must keep H154's gate. The booking's own time (and a day whose
+  // only opening is that booking) is offered only when BOOK_RESCHEDULE_OWN_SLOT=1; turning on H46 alone must not turn on H154.
+  it(`service removed: the booking's own time is ${ownSlot ? 'offered' : 'still busy'} (BOOK_RESCHEDULE_OWN_SLOT decides)`, async () => {
+    on();
+    const { w, appt, days } = await setup();
+    removed(w);
+    const s = await getSlots({ slug: 'fresh-cuts', serviceId: w.ids.cut, memberId: w.ids.mike, token: appt.manage_token, date: '2026-11-03' }, w.deps);
+    expect(s.status).toBe(200);
+    const starts = ((s.body as any).slots as { start: string }[]).map((x) => x.start);
+    expect(starts.length).toBeGreaterThan(0);
+    if (ownSlot) expect(starts).toContain(T14);
+    else expect(starts).not.toContain(T14);
+    // Mike works only Tue 2:00-2:30 PM: the own 30-minute booking fills it.
+    w.state.availability = [{ member_id: w.ids.mike, weekday: 1, start_min: 840, end_min: 870, break_start_min: null, break_end_min: null }];
+    const d = await days();
+    expect(d.status).toBe(200);
+    if (ownSlot) expect((d.body as any).days).toHaveProperty('2026-11-03', true);
+    else expect((d.body as any).days).not.toHaveProperty('2026-11-03');
+  });
+
   it('the serviceId sent is not what decides: the booking\'s own service is used', async () => {
     on();
     const { w, slots } = await setup();
