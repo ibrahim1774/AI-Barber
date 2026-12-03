@@ -1182,3 +1182,53 @@ describe('H59 (WEB_DOMAIN_FIXES): a web site can order its own manually ended na
     expect(await domainSaleRefusal(w.flow, 'other-shop', DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
   });
 });
+
+describe('H160 (WEB_DOMAIN_FIXES): a real failed renewal, through the webhook and the sweep, then paid', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const YEAR = 365 * DAY;
+  const authorize = async () => ({ ok: true, target: SLUG });
+  const INVOICE = 'https://invoice.stripe.com/i/acct_1/test_renew';
+
+  async function liveForAYear(w: W) {
+    expect((await w.claim()).status).toBe(202);
+    // the operator's Mark live (its checks are tested above): the row is live by hand
+    await w.repo.update(KEY, ['awaiting_setup'], { state: 'manual_live', linked_at: new Date(T0).toISOString(), payer_checked_at: new Date(T0).toISOString() });
+    w.tick(YEAR + DAY); // the paid year is over; Stripe tried the renewal and the card failed
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'past_due', current_period_end: (T0 + 2 * YEAR) / 1000 };
+  }
+  const status = async (w: W) => {
+    const { webDomainPanelStatus } = await import('../../lib/webDomains.js');
+    const deps = { authorize, flow: { repo: w.repo }, getSubscription: w.getSubscription, openInvoiceUrl: async () => INVOICE, createPortalSession: vi.fn() } as any;
+    return (await webDomainPanelStatus({ siteId: SLUG }, 'Bearer owner', deps, w.flow.now)).body as any;
+  };
+
+  it('webhook: past_due makes renewal off with a past paid date; on adds paymentFailed and the invoice; paid again: live, no flag', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    await liveForAYear(w);
+    await w.event('customer.subscription.updated', w.subs.sub_m1);
+    expect(w.row()).toMatchObject({ state: 'manual_live', auto_renew: false });
+    const failed = await status(w);
+    expect(failed.state).toMatch(/^cancelled-until:/);
+    expect(failed).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
+
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'active' }; // the customer paid the open invoice
+    await w.event('customer.subscription.updated', w.subs.sub_m1);
+    const paid = await status(w);
+    expect(paid).toMatchObject({ state: 'live', autoRenew: true });
+    expect(paid).not.toHaveProperty('paymentFailed');
+  });
+
+  it('sweep: the 12-hour payer refresh reaches the same state; with the switch off the status is today\'s', async () => {
+    const w = world();
+    await liveForAYear(w);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'manual_live', auto_renew: false });
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const off = await status(w);
+    expect(off.state).toMatch(/^cancelled-until:/);
+    expect(off).not.toHaveProperty('paymentFailed');
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    expect(await status(w)).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
+  });
+});
