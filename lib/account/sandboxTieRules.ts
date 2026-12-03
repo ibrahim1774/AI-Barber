@@ -17,3 +17,12 @@ export function sitesCountedFor<T extends { environment?: string | null }>(rows:
   if (!on || purchaseEnv !== 'Production') return rows;
   return rows.filter((r) => r.environment !== 'Sandbox');
 }
+
+/**
+ * H85 SANDBOX_IGNORE_TEST_WEB=1 (read as === '1', default off): on a deployment whose Stripe key is LIVE, a Sandbox purchase's own (Sandbox) reading
+ * no longer sees the account's Stripe TEST-mode web facts (test web_app_sites, test card plans) nor a Sandbox address row held by the web. Those rows
+ * come from the staging web app; the production plan answer never shows them, so they must not refuse a purchase there. A Sandbox address row held
+ * by an Apple purchase still counts (a second Apple ID). A test-key deployment and every Production purchase are unchanged. With SANDBOX_TIE_RULES
+ * also on, a Sandbox purchase on production is judged by the production web facts only.
+ */
+export const sandboxIgnoreTestWebOn = (env: Record<string, string | undefined> = process.env): boolean => env.SANDBOX_IGNORE_TEST_WEB === '1';

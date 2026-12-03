@@ -45,7 +45,7 @@ import { guardMode, tableMissing, type AddressRow, type GuardMode } from './site
 import { reportBlocked, type BlockReason, type BlockedInfo } from './blocked.js';
 import { cardFirstOn, livePaidCardPlan, liveShopTiedTo, liveStripeMode, liveWebSignal } from './cardFirst.js';
 import { sandboxTakeoverOf, sandboxTakeoverOn } from './sandboxTakeover.js';
-import { sandboxTieRulesOn } from './sandboxTieRules.js';
+import { sandboxIgnoreTestWebOn, sandboxTieRulesOn } from './sandboxTieRules.js';
 
 export type MayTake =
   | { may: true }
@@ -95,6 +95,8 @@ export interface MayTakeOptions {
   sandboxTakeover?: boolean;
   /** H3 SANDBOX_TIE_RULES=1 (sandboxTieRulesOn, lib/account/sandboxTieRules.ts): a Sandbox purchase on a live-key deployment is also judged against the account's Production web facts. Off or absent: today's decision. */
   sandboxTieRules?: boolean;
+  /** H85 SANDBOX_IGNORE_TEST_WEB=1 (sandboxIgnoreTestWebOn): on a live-key deployment a Sandbox purchase's reading ignores Stripe test-mode web rows and a Sandbox address row held by the web. Off or absent: today's decision. */
+  sandboxIgnoreTestWeb?: boolean;
 }
 
 /** The page size of the kind facts' Apple purchases (lib/account/kind.ts liveKindDeps applePurchases, limit=50): a full page may hide a row, so it never takes over. */
@@ -103,18 +105,36 @@ export const APPLE_PURCHASES_PAGE = 50;
 /** A card plan Stripe shows but this server has not recorded yet (GUARD_CARD_FIRST (b)): counted like a recorded one by readKind. */
 const UNRECORDED_CARD_PLAN: EntitlementFact = { stripe_subscription_id: 'card-first:unrecorded', status: 'active' };
 
+/**
+ * H85 SANDBOX_IGNORE_TEST_WEB: true when this is a Sandbox purchase on a deployment whose Stripe key is live and the switch is on. A key reader that
+ * is absent, unknown or throws: false (today's reading).
+ */
+function ignoresTestWeb(environment: string | null, deps: MayTakeDeps, opts: MayTakeOptions): boolean {
+  if (opts.sandboxIgnoreTestWeb !== true || environment !== 'Sandbox' || !deps.stripeMode) return false;
+  try { return deps.stripeMode() === 'live'; } catch { return false; }
+}
+/** The kind readers for a decision: Free left out, and with H85 the Stripe test-mode web rows read as none. */
+function decisionKindDeps(deps: MayTakeDeps, ignoreTestWeb: boolean): KindDeps {
+  const kd = withoutFree(deps.kindDeps);
+  return ignoreTestWeb ? { ...kd, webSites: async () => [], entitlements: async () => [] } : kd;
+}
+
 export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDeps = liveMayTakeDeps(), opts: MayTakeOptions = {}): Promise<MayTake> {
   const purchase = await deps.purchase(otid);
-  if (purchase?.user_id === uid) return opts.cardFirst === true && opts.guard === 'enforce' ? linkedOnCardAccount(uid, otid, purchase.environment, deps) : { may: true };
+  if (purchase?.user_id === uid) return opts.cardFirst === true && opts.guard === 'enforce' ? linkedOnCardAccount(uid, otid, purchase.environment, deps, ignoresTestWeb(purchase.environment, deps, opts)) : { may: true };
   const environment = purchase?.environment === 'Production' || purchase?.environment === 'Sandbox' ? purchase.environment : null;
   // The SAME environment tryTake uses for this purchase (tx.environment): a Sandbox purchase is judged against Sandbox rows, a Production one against
-  // Production rows. Web tables map Production -> live, Sandbox -> test inside loadKindFacts. No dependence on the deployment's Stripe key.
+  // Production rows. Web tables map Production -> live, Sandbox -> test inside loadKindFacts. No dependence on the deployment's Stripe key
+  // (except H85 SANDBOX_IGNORE_TEST_WEB and H3 SANDBOX_TIE_RULES, both off by default).
   const env: KindEnv = environment ?? deps.env();
+  const ignoreTestWeb = ignoresTestWeb(environment, deps, opts);
   // Free alone never refuses a purchase: the decision reads the real web facts only (published address, card plan), so isFree is left out here.
   // A Free account with no site ties an Apple purchase exactly as before FREE_IS_WEB (it then becomes an Apple account).
-  const facts = await loadKindFacts(uid, env, withoutFree(deps.kindDeps));
+  const facts = await loadKindFacts(uid, env, decisionKindDeps(deps, ignoreTestWeb));
   const reading = readKind(facts);
-  const row = await deps.address(uid, env);
+  const rawRow = await deps.address(uid, env);
+  // H85: a Sandbox address row held by the web (the staging web app) is not this deployment's; one held by an Apple purchase still counts.
+  const row = ignoreTestWeb && rawRow?.holder === 'web' ? null : rawRow;
   const webSlug = facts.webSites.find((s) => !!s.published_at)?.slug ?? (row?.holder === 'web' && row.published_once ? row.slug : null);
   const own = countedApplePurchases(facts.applePurchases, env).filter((p) => !!p.site_slug);
   const appleSlug = own[0]?.site_slug ?? (row?.holder === 'apple' ? row.slug : null);
@@ -220,11 +240,11 @@ async function paidButUnrecorded(uid: string, env: KindEnv, deps: MayTakeDeps): 
 }
 
 /** GUARD_CARD_FIRST (a), ONE_SITE_GUARD=1: an already-linked purchase on a web account with a live card plan (local rows only). */
-async function linkedOnCardAccount(uid: string, otid: string, purchaseEnv: string | null, deps: MayTakeDeps): Promise<MayTake> {
+async function linkedOnCardAccount(uid: string, otid: string, purchaseEnv: string | null, deps: MayTakeDeps, ignoreTestWeb = false): Promise<MayTake> {
   const environment = purchaseEnv === 'Production' || purchaseEnv === 'Sandbox' ? purchaseEnv : null;
   if (!environment) return { may: true };
   let facts: Awaited<ReturnType<typeof loadKindFacts>>;
-  try { facts = await loadKindFacts(uid, environment, withoutFree(deps.kindDeps)); }
+  try { facts = await loadKindFacts(uid, environment, decisionKindDeps(deps, ignoreTestWeb)); }
   catch (e: any) {
     // Today's answer for a linked purchase: a failed account read gives no caller (an Apple-only one included) a new 503.
     console.error('[one-site] card-first: account unreadable, a linked purchase is allowed as before:', e?.status ?? e?.message ?? e);
@@ -358,7 +378,7 @@ export function liveMayTakeDeps(): MayTakeDeps {
   };
 }
 export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
-  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn(), sandboxTieRules: sandboxTieRulesOn() }), report: (info) => reportBlocked(info) };
+  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn(), sandboxTieRules: sandboxTieRulesOn(), sandboxIgnoreTestWeb: sandboxIgnoreTestWebOn() }), report: (info) => reportBlocked(info) };
 }
 
 /**
