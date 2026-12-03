@@ -469,6 +469,13 @@ async function payFirstMoveAllowed(
   return true;
 }
 
+/** WEB_SAFE_TAKE_OFFLINE only (H134): is this slug a removed WEB site (web_app_sites removed_at set)? Throws when it can't tell. */
+export async function liveWebRemovedCheck(slug: string): Promise<boolean> {
+  const { sbRest } = await import('./webApp/webAppServer.js');
+  const web = await sbRest(`web_app_sites?slug=eq.${encodeURIComponent(slug)}&removed_at=not.is.null&select=slug&limit=1`);
+  return Array.isArray(web) && web.length > 0;
+}
+
 export async function liveRemovedCheck(slug: string): Promise<boolean> {
   const { sbRest } = await import('./webApp/webAppServer.js');
   const q = encodeURIComponent(slug);
@@ -541,9 +548,11 @@ export async function publishSite(
 
   // SAFE_TAKE_OFFLINE keeps the stored copy after "take my website offline", so an old checkout path (webhook, sweeper) or a sweep must
   // never redeploy it. Switch off: no read, no change. A lookup error fails closed (nothing is deployed).
-  if (process.env.SAFE_TAKE_OFFLINE === '1' && !opts.ownerPublish) {
+  // H134: WEB_SAFE_TAKE_OFFLINE=1 (with SAFE_TAKE_OFFLINE off) keeps it for WEB sites only, so only a removed web site is checked then.
+  const webOnlyKeep = process.env.SAFE_TAKE_OFFLINE !== '1' && process.env.WEB_SAFE_TAKE_OFFLINE === '1';
+  if ((process.env.SAFE_TAKE_OFFLINE === '1' || webOnlyKeep) && !opts.ownerPublish) {
     try {
-      if (await (opts.removedCheck ?? liveRemovedCheck)(safe)) return { ok: false, reason: 'site-removed', siteId: safe, error: 'the owner took this site offline' };
+      if (await (opts.removedCheck ?? (webOnlyKeep ? liveWebRemovedCheck : liveRemovedCheck))(safe)) return { ok: false, reason: 'site-removed', siteId: safe, error: 'the owner took this site offline' };
     } catch (e: any) {
       return { ok: false, reason: 'removed-check-failed', siteId: safe, error: `removed-site lookup failed: ${e?.message || e}` };
     }
