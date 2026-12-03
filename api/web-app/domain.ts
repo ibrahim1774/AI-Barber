@@ -18,7 +18,7 @@ import { liveWebDomainDeps } from '../../lib/ios/domainLive.js';
 import { liveVercelDomains, registrantContact } from '../../lib/ios/vercelDomains.js';
 import { supabaseDomains } from '../../lib/ios/domainsRepo.js';
 import { serviceClient } from '../../lib/bookings/repo.js';
-import { APP_ORIGIN, callerFrom, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
+import { APP_ORIGIN, callerFrom, webAppCheckoutOn, webAppCors, authOutage, isAuthUnavailable } from '../../lib/webApp/webAppServer.js';
 import { isFree } from '../../lib/webApp/priceGroup.js';
 
 export const config = { maxDuration: 300 };
@@ -28,6 +28,7 @@ export default async function handler(req: any, res: any) {
   if (!webAppCheckoutOn()) return res.status(404).json({ error: 'not_found' });
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
   res.setHeader('Cache-Control', 'no-store');
+  let buyStarted = false; // H58: set just before the one-click buy runs; an outage before it charged nothing
   try {
     if (!process.env.STRIPE_SECRET_KEY || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(500).json({ error: 'Server configuration error' });
     const body = req.body || {};
@@ -54,7 +55,7 @@ export default async function handler(req: any, res: any) {
     let r: { status: number; body: unknown };
     switch (body.action) {
       case 'card': r = await oneClickCard(body, auth, liveOneClickDeps(authorize)); break;
-      case 'buy': r = await oneClickDomainPurchase(body, auth, liveOneClickDeps(authorize)); break;
+      case 'buy': buyStarted = true; r = await oneClickDomainPurchase(body, auth, liveOneClickDeps(authorize)); break;
       case 'checkout': {
         const key = process.env.STRIPE_SECRET_KEY;
         r = await createDomainCheckout({ domain: body.domain, siteId: body.siteId, app: 'web' }, APP_ORIGIN(), auth, {
@@ -84,6 +85,8 @@ export default async function handler(req: any, res: any) {
     }
     return res.status(r.status).json(r.body);
   } catch (e: any) {
+    // H58: a sign-in outage in the checks before a one-click buy charged nothing: say so (additive), as the buy's own pre-charge 503s do.
+    if (req.body?.action === 'buy' && !buyStarted && isAuthUnavailable(e)) return res.status(503).json({ error: 'temporarily-unavailable', charged: false });
     if (authOutage(res, e)) return;
     console.error('[web-app/domain] error:', e?.message || e);
     return res.status(500).json({ error: 'Internal error' });

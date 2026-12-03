@@ -602,3 +602,73 @@ describe('review B fixes', () => {
     expect(r.body).toMatchObject({ claimedOther: true });
   });
 });
+
+describe('H58: a buy that fails before any charge says so (charged: false), a possible charge never does', () => {
+  const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  it('a sign-in lookup outage (authorize 503), an ownership, card or subscription-list lookup failure: 503 charged false, no charge made', async () => {
+    quiet();
+    const cases: Array<[string, (w: ReturnType<typeof world>) => void]> = [
+      ['authorize', (w) => { w.deps.authorize = vi.fn(async () => ({ ok: false, status: 503 as const, error: 'temporarily-unavailable' })); }],
+      ['ownership', (w) => { w.deps.ownsWebSite = vi.fn(async () => { throw new Error('db down'); }); }],
+      ['plan', (w) => { w.deps.planOf = vi.fn(async () => { throw new Error('db down'); }); }],
+      ['card', (w) => { const base = w.deps.stripe; w.deps.stripe = async (m, p, o) => (m === 'GET' && p.startsWith('/v1/payment_methods/') ? { ok: false, status: 500, data: {} } : base(m, p, o)); }],
+      ['list', (w) => { const base = w.deps.stripe; w.deps.stripe = async (m, p, o) => (m === 'GET' && p.startsWith('/v1/subscriptions?') ? { ok: false, status: 500, data: {} } : base(m, p, o)); }],
+      ['list-throws', (w) => { const base = w.deps.stripe; w.deps.stripe = async (m, p, o) => { if (m === 'GET' && p.startsWith('/v1/subscriptions?')) throw new Error('timeout'); return base(m, p, o); }; }],
+    ];
+    for (const [name, setup] of cases) {
+      const w = world();
+      setup(w);
+      const r = await w.buy();
+      expect(r.status, name).toBe(503);
+      expect(r.body, name).toMatchObject({ charged: false });
+      expect(w.st.posts(), name).toHaveLength(0);
+      expect(w.rows(), name).toHaveLength(0);
+    }
+  });
+
+  it('the name check failing (503 "Could not check the domain right now") and missing config also say charged false', async () => {
+    quiet();
+    const w = world();
+    w.flow.vercel!.availability = vi.fn(async () => { throw new Error('vercel down'); });
+    const r = await w.buy();
+    expect(r).toMatchObject({ status: 503, body: { error: 'Could not check the domain right now', charged: false } });
+    const noContact = world({ flow: { contact: null } });
+    expect((await noContact.buy()).body).toMatchObject({ charged: false });
+  });
+
+  it('an unknown charge outcome (Stripe 5xx twice, a lost answer, a double tap) never says charged false', async () => {
+    quiet();
+    const five = world();
+    five.st.state.createMode = '5xx';
+    const r1 = await five.buy();
+    expect(r1.status).toBe(503);
+    expect(r1.body).not.toHaveProperty('charged');
+    const lost = world();
+    lost.st.state.createMode = 'lost';
+    const r2 = await lost.buy();
+    expect(r2.status).toBe(503);
+    expect(r2.body).not.toHaveProperty('charged');
+    const tap = world();
+    const base = tap.deps.stripe;
+    tap.deps.stripe = async (m, p, o) => (m === 'POST' && p === '/v1/subscriptions' ? { ok: false, status: 409, data: { error: { type: 'idempotency_error' } } } : base(m, p, o));
+    const r3 = await tap.buy();
+    expect(r3.status).toBe(503);
+    expect(r3.body).not.toHaveProperty('charged');
+  });
+
+  it('a paid subscription of an earlier attempt whose claim fails: 503 WITHOUT charged false (money was taken)', async () => {
+    quiet();
+    const w = world();
+    w.st.state.createMode = 'lost'; // Stripe created and charged it, the answer never arrived
+    expect((await w.buy()).status).toBe(503);
+    expect(w.st.subs.size).toBe(1);
+    w.st.state.createMode = 'ok';
+    w.repo.get = vi.fn(async () => { throw new Error('db down'); }); // the orphan check cannot read the row
+    const r = await w.buy();
+    expect(r.status).toBe(503);
+    expect(r.body).not.toHaveProperty('charged');
+    expect(w.st.subs.size).toBe(1); // still no second charge
+    expect(w.st.posts().every((p) => p.idem === w.st.posts()[0].idem)).toBe(true);
+  });
+});
