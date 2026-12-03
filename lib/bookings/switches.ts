@@ -5,14 +5,43 @@ type Env = Record<string, string | undefined>;
 /**
  * H152: a customer back from Stripe Checkout may book the same start again; their own unpaid card hold is released, only
  * once the new booking can go ahead and never in its first HOLD_RETRY_GRACE_MS (publicFlow). A card retry of the same
- * booking gets the hold's own Checkout back while Stripe has it open, and nothing is released (review round 3).
+ * booking that sends the hold's own manage token (holdToken) gets the hold's own Checkout back while Stripe has it open,
+ * and nothing is released (review rounds 3 and 4). Without that token it never gets the hold's manage link or Checkout.
  */
 export const retryOwnHoldOn = (env: Env = process.env): boolean => env.BOOK_RETRY_OWN_HOLD === '1';
 
 /** H155: the manage page can send a customer back to their unpaid hold's open Checkout (canPay + action 'pay'). */
 export const finishPaymentOn = (env: Env = process.env): boolean => env.BOOK_FINISH_PAYMENT === '1';
 
-/** H153: at most CUSTOMER_BOOKING_LIMIT online bookings an hour per phone number and per email address, across shops. */
+/**
+ * H153: the hourly limits of POST /api/book/appointments (publicFlow createAppointment, shopHasRoom).
+ * Switch off: the shop counter alone decides, as at b2692669 (no customer cap, no count read, no overflow hit).
+ * Switch on, in this order:
+ * - Customer cap (FlowLimits.customerBooking), asked only for a try a free barber can take with its way to pay (`fits`),
+ *   after the H152 hold checks (a refusal there, or a hold's own Checkout handed back, counts no limit): one hit on
+ *   'book-phone:' + sha256(normalized phone) and one on 'book-email:' + sha256(lowercased email),
+ *   CUSTOMER_BOOKING_LIMIT (6) each a clock hour, across shops. These count tries, not bookings.
+ *   Either over: 429 {error:'rate-limited', message:'Too many booking tries in the last hour. Please try again later.'},
+ *   Retry-After 3600, and the shop counter is not hit.
+ * - Shop counter (FlowLimits.shopBooking, 'shop-book:' + shop id, SHOP_BOOKING_LIMIT (40) a clock hour), hit by every
+ *   try with a free barber, as before. Under: the try goes ahead and nothing else is read.
+ * - Counter over: repo acceptedOnlineBookingsSince(shop, now - 1 hour) counts the shop's online bookings created in the
+ *   last hour (a sliding hour) that pass repo countsTowardShopCap: every booking made, cancelled or not (the booker's own
+ *   cancel on the manage page too), except a cancelled row whose cancelled_by is not 'customer' (the owner's cancel) and
+ *   a card hold let go with nothing paid (cancelled_by 'customer', card, payment_status 'none', amount_paid_cents 0).
+ *   A count of 40 or more, a failed read, or wiring without that read or without the overflow counter: the shop 429.
+ * - Count under 40: a try no free barber can take with its way to pay takes no hit and gets its 400 further down. Any
+ *   other try takes one hit on the overflow counter (FlowLimits.shopBookingOverflow, 'shop-book-over:' + shop id,
+ *   SHOP_OVERFLOW_LIMIT (40) a clock hour). Over: the shop 429, even with the count under 40. Tries that fit yet make no
+ *   booking use a hit too, and so does a flood that starts again after the owner cancels the first one.
+ * - Shop 429: {error:'rate-limited', message:'This shop is getting a lot of bookings right now. Please try again in a few
+ *   minutes.'}, Retry-After 300, nothing made or sent.
+ * So at most SHOP_BOOKING_LIMIT + SHOP_OVERFLOW_LIMIT (80) tries a shop reach the insert in a clock hour. The shop gate
+ * refuses a try only when the shop counter says over, the case the counter alone (switch off) refuses too; the customer
+ * cap is the one new refusal.
+ * The counters are ab_rate_hit rows in fixed hours from the epoch (clock hours). If Supabase fails they fall back to a
+ * count in that instance's memory (an hour from its first hit), so the bounds then hold per instance only.
+ */
 export const customerLimitsOn = (env: Env = process.env): boolean => env.BOOK_CUSTOMER_LIMITS === '1';
 
 /**

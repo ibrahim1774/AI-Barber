@@ -174,9 +174,10 @@ describe('customerBooking limiter', () => {
 
 // Review round 4 (H153, BOOK_CUSTOMER_LIMITS=1): the shop's hourly counter counts every request that reached it in a clock
 // hour, refused ones too. When it says over, the shop is let through while fewer than SHOP_BOOKING_LIMIT online bookings
-// made in the last hour are still live (not cancelled), so a booking the owner cancelled, a card hold that lapsed and every
-// refused try stop shutting real customers out until the next clock hour. Never more refusals than the counter alone.
-describe('BOOK_CUSTOMER_LIMITS=1, round 4: the shop cap is decided by the bookings made and still live in the last hour', () => {
+// made in the last hour still count (repo countsTowardShopCap, review round 1: a booker's own cancel still counts), so a
+// booking the owner cancelled, a card hold let go with nothing paid and every refused try stop shutting real customers out,
+// up to the overflow counter (review round 1; see switches.ts customerLimitsOn). Never more refusals than the counter alone.
+describe('BOOK_CUSTOMER_LIMITS=1, round 4: the shop cap is decided by the bookings made in the last hour that still count', () => {
   const on = () => vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
   const reads = (w: ReturnType<typeof world>) => {
     const calls: [string, string][] = [];
@@ -426,6 +427,64 @@ describe('BOOK_CUSTOMER_LIMITS=1, round 4 review: a cancel by the booker still u
     delete (w.deps.limits as any).shopBookingOverflow;
     expect((await book(w)).status).toBe(429);
     expect(w.state.appointments).toHaveLength(0);
+  });
+});
+
+// Review round 2 of the round 4 fix: the contract (switches.ts customerLimitsOn) says the shop takes at most
+// SHOP_BOOKING_LIMIT + SHOP_OVERFLOW_LIMIT online bookings in a clock hour, and that once the overflow counter is used up a
+// try gets the shop 429 even when the last-hour count is under SHOP_BOOKING_LIMIT. This walks the reviewer's example
+// with the real limiter and names the gate that refused each try.
+describe('BOOK_CUSTOMER_LIMITS=1, review round 2: the hard ceiling of the shop gate in a clock hour', () => {
+  it('40 bots fill the shop, the owner cancels them, 40 more get in through the overflow counter, the owner cancels them too: the next try is the 429 from the overflow counter with nothing counted, and the next clock hour books again (switch off: 40, then the 429)', async () => {
+    const times = [3, 4, 5, 6, 7].flatMap((d) => [14, 15, 16, 17, 18, 19, 20, 21, 22].flatMap((h) => [0, 30].map((m) =>
+      `2026-11-0${d}T${h}:${m === 0 ? '00' : '30'}:00.000Z`)));
+    const bot = (i: number) => ({ start: times[Math.floor(i / 2)], customer: { name: `Bot ${i}`, phone: `555300${String(i).padStart(4, '0')}`, email: `bot${i}@example.com` } });
+    const real = { start: times[60], customer: { name: 'Real Person', phone: '5552223333', email: 'real@example.com' } }; // no bot books that time
+    const run = async () => {
+      let clock = 0;
+      const mem = memoryStore();
+      const hits: string[] = [];
+      const spy: RateLimitStore = { hit: (k, l, wnd, n) => { const ok = mem.hit(k, l, wnd, n) as boolean; hits.push(`${k.split(':')[0]}:${ok}`); return ok; } };
+      const w = world();
+      w.deps.limits = shopBookingLimiter(spy, () => clock);
+      /** The status of one try and the counter hits it made (customer keys left out). */
+      const tryOne = async (over: Record<string, unknown>) => {
+        const from = hits.length;
+        const status = (await book(w, over)).status;
+        return { status, gates: hits.slice(from).filter((h) => h.startsWith('shop-')) };
+      };
+      const ownerCancelsAll = () => { for (const a of w.state.appointments) Object.assign(a, { status: 'cancelled', cancelled_by: 'shop' }); };
+      const counted = () => w.deps.repo.acceptedOnlineBookingsSince!(w.ids.shopId, new Date(w.deps.now() - SHOP_WINDOW_MS).toISOString());
+      const first: number[] = [];
+      for (let i = 0; i < SHOP_BOOKING_LIMIT; i++) first.push((await tryOne(bot(i))).status);
+      const full = await tryOne(real);
+      ownerCancelsAll();
+      const second: number[] = [];
+      for (let i = SHOP_BOOKING_LIMIT; i < SHOP_BOOKING_LIMIT + SHOP_OVERFLOW_LIMIT; i++) second.push((await tryOne(bot(i))).status);
+      ownerCancelsAll();
+      const countAfter = await counted();
+      const spent = await tryOne(real);
+      const made = w.state.appointments.length;
+      clock = SHOP_WINDOW_MS; // the next clock hour
+      w.setNow(new Date(w.deps.now() + SHOP_WINDOW_MS).toISOString());
+      const next = await tryOne(real);
+      return { first: [...new Set(first)], full, second: [...new Set(second)], countAfter, spent, made, next: next.status };
+    };
+    // switch off (as at b2692669): the counter alone, 40 in the clock hour, then the 429 until the next one
+    expect(await run()).toEqual({
+      first: [201], full: { status: 429, gates: ['shop-book:false'] }, second: [429], countAfter: 0,
+      spent: { status: 429, gates: ['shop-book:false'] }, made: SHOP_BOOKING_LIMIT, next: 201,
+    });
+    vi.stubEnv('BOOK_CUSTOMER_LIMITS', '1');
+    expect(await run()).toEqual({
+      first: [201],
+      full: { status: 429, gates: ['shop-book:false'] }, // the count is full, so the overflow counter is not asked
+      second: [201], // through the overflow counter, the count going from 0 to 39
+      countAfter: 0,
+      spent: { status: 429, gates: ['shop-book:false', 'shop-book-over:false'] }, // nothing counted, the overflow counter used up
+      made: SHOP_BOOKING_LIMIT + SHOP_OVERFLOW_LIMIT,
+      next: 201,
+    });
   });
 });
 
