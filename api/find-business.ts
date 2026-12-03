@@ -1,6 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { runApifyActor } from '../lib/gbp/util.js';
 import { findCandidatesViaPlaces, placesKey } from '../lib/gbp/gbpPlaces.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { SEARCH_LIMITED, allowLookup, allowLookupApify, lookupLimitsOn } from '../lib/lookupLimits.js';
 
 // "Find my business" — first phase of the typed-name flow on the
 // homepage importer. Runs a SEARCH-ONLY pass of the Google Places
@@ -30,6 +32,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // GET = warm-up ping from the importer page.
   if (req.method === 'GET') return res.status(200).json({ ok: true, warm: true });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+  // H75: LOOKUP_LIMITS=1 limits each address (lib/lookupLimits.ts); off = nothing counted.
+  const limited = lookupLimitsOn();
+  if (limited && !(await allowLookup('findBusiness', clientIp(req.headers as any)))) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json(SEARCH_LIMITED);
+  }
 
   const body = (req.body || {}) as { query?: string; near?: string };
   const query = String(body.query || '').trim();
@@ -70,7 +79,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // ── Fallback: the existing Apify path, unchanged ──────────────────
   const apifyToken = process.env.APIFY_TOKEN || '';
-  if (!apifyToken) {
+  // With LOOKUP_LIMITS=1 a used-up daily Apify budget answers exactly as a missing token does.
+  if (!apifyToken || (limited && !(await allowLookupApify()))) {
+    if (apifyToken) console.warn('[find-business] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): manual form');
     return res.status(503).json({
       error: "Business search is temporarily unavailable. Use the manual form below and we'll build your site from what you type.",
     });

@@ -3,6 +3,8 @@ import { scrapeGoogleBusiness, isGbpUrl } from '../lib/gbp/gbp.js';
 import { scrapeViaPlaces, placesKey } from '../lib/gbp/gbpPlaces.js';
 import type { GbpBusiness } from '../lib/gbp/types.js';
 import { ScrapeError } from '../lib/scrapers/types.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { IMPORT_LIMITED, allowLookup, allowLookupApify, lookupLimitsOn } from '../lib/lookupLimits.js';
 
 // Google Business Profile import for the homepage importer.
 //
@@ -74,6 +76,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // so the real request never pays a serverless cold start.
   if (req.method === 'GET') return res.status(200).json({ ok: true, warm: true });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+  // H75: LOOKUP_LIMITS=1 limits each address (lib/lookupLimits.ts); off = nothing counted.
+  const limited = lookupLimitsOn();
+  if (limited && !(await allowLookup('importBusiness', clientIp(req.headers as any)))) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json(IMPORT_LIMITED);
+  }
 
   const url = ((req.body || {}) as { url?: string }).url?.trim() || '';
   if (!url) return res.status(400).json({ error: 'Missing URL' });
@@ -159,7 +168,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // ── Fallback: the existing Apify path, unchanged ──────────────────
   const apifyToken = process.env.APIFY_TOKEN || '';
-  if (!apifyToken) {
+  // With LOOKUP_LIMITS=1 a used-up daily Apify budget answers exactly as a missing token does.
+  if (!apifyToken || (limited && !(await allowLookupApify()))) {
+    if (apifyToken) console.warn('[import-business] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): manual form');
     return res.status(422).json({
       error: "We can't reach Google right now. Use the manual form below and we'll build your site from what you type.",
     });

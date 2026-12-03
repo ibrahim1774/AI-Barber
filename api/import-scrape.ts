@@ -1,11 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { scrapeBookingUrl, scrapeWebsiteUrl, ScrapeError } from '../lib/scrapers/index.js';
+import { detectPlatform, scrapeBookingUrl, scrapeWebsiteUrl, ScrapeError } from '../lib/scrapers/index.js';
 import { createHash } from 'node:crypto';
 import { clientIp, supabaseRateStore, withFallback } from '../lib/bookings/rateLimit.js';
 import { serviceClient } from '../lib/bookings/repo.js';
 import { webAppCors } from '../lib/webApp/webAppServer.js';
 import { logoDataUrlOf } from '../lib/scrapers/logoDataUrl.js';
 import { placesKey, searchPlacesForEnrichment } from '../lib/gbp/gbpPlaces.js';
+import { IMPORT_LIMITED, allowLookup, allowLookupApify, lookupLimitsOn } from '../lib/lookupLimits.js';
 
 // Generic booking-platform scrape endpoint. Replaces api/booksy-scrape.
 // Dispatches to the right adapter based on URL hostname:
@@ -58,13 +59,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Retry-After', '60');
     return res.status(429).json({ error: 'Too many imports. Wait a minute and try again.', code: 'rate_limited' });
   }
+  // H75: LOOKUP_LIMITS=1 (lib/lookupLimits.ts; off = nothing counted, everything as before). Booking links get a
+  // per-address limit of their own, and any import a booking-platform adapter handles (also a website import of a
+  // booking-platform address, which the website budget above never sees) uses Apify only within the daily budget.
+  const limits = lookupLimitsOn();
+  if (limits && !isWebsite && !(await allowLookup('bookingImport', clientIp(req.headers as any)))) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json(IMPORT_LIMITED);
+  }
+  let apifyToken = process.env.APIFY_TOKEN;
+  if (limits && apifyToken && detectPlatform(url).adapter && !(await allowLookupApify())) {
+    console.warn('[Import] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): booking import without Apify');
+    apifyToken = undefined;
+  }
 
   console.log('[Import] Scraping', isWebsite ? '(website)' : '', url);
 
   try {
     const scrape = isWebsite ? scrapeWebsiteUrl : scrapeBookingUrl;
     const { platform, shop } = await scrape(url, {
-      apifyToken: process.env.APIFY_TOKEN,
+      apifyToken,
       apifyTestEventCode: process.env.APIFY_TEST_EVENT_CODE,
       // One Google Places Text Search at most, only for fields the page lacked; absent key = no lookup.
       apifyAllow: isWebsite ? (u) => allowApifyFallback(u) : undefined,
