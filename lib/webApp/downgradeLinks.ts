@@ -5,7 +5,7 @@
 // Decided from state, never from the event: the plan an owner publish would use (liveEntitlementOf: the newest entitled row, with the
 // Free floor) against the stored copy of the account's ONLINE web site. Idempotent: nothing to strip = nothing happens. Order: deploy a
 // stripped copy first, write the strip into the stored copy only after a good deploy, so a failed deploy leaves the links in the stored
-// copy and the next check finds them again. The same rule an owner publish applies
+// copy and the next run (webhook or lapse cron backstop) finds them again. The same rule an owner publish applies
 // (lib/webApp/publishFlow.ts stripLapsedLinks), so links only ever go, never come back: they return with the owner's next publish.
 import type { PendingSite, PublishOutcome } from '../publishSite.js';
 import { grants, stripLapsedLinks } from '../ios/tiers.js';
@@ -84,7 +84,7 @@ export async function stripLinksForPlan(userId: string, deps: LinkStripDeps): Pr
   const { outcome, storedStripped } = await deployStripped(slug, cur, productId, links, deps);
   if (!outcome.ok) {
     const reason = `${outcome.reason ?? 'failed'}${outcome.error ? ` ${outcome.error}` : ''}`;
-    console.error(`[web-app links] ${slug}: redeploy without ${links.join(',')} failed (${reason}); the stored copy keeps them`);
+    console.error(`[web-app links] ${slug}: redeploy without ${links.join(',')} failed (${reason}); the stored copy keeps them, retried by the lapse cron`);
     return { outcome: 'deploy-failed', slug, links, reason };
   }
   console.log(`[web-app links] ${slug}: plan now ${productId}; redeployed without ${links.join(',')}`);
@@ -109,9 +109,53 @@ export async function restoreWithoutLapsedLinks(
   return outcome;
 }
 
+// ---- lapse cron backstop (H99): a strip the webhook could not finish is retried ----
+
+export interface LinkStripSweepDeps extends LinkStripDeps {
+  /** Users with a web_app_entitlements row of this mode updated in the last `sinceMs` (newest first), at most `limit`. */
+  recentUsers(sinceIso: string, limit: number): Promise<string[]>;
+  now(): number;
+}
+
+export interface LinkStripSweepSummary { checked: number; stripped: string[]; failed: string[]; lookupErrors: number; deferred: number }
+
+/** How far back a plan change is re-checked (a day: the webhook's own attempt normally lands within seconds). */
+export const LINK_STRIP_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** The cron's period: the starting account rotates once per run, so one site whose deploy keeps failing never starves the others. */
+const RUN_MS = 10 * 60 * 1000;
+
+/**
+ * Each recently changed account is checked with stripLinksForPlan (a no-op when nothing is left to strip). At most `maxDeploys`
+ * redeploy attempts per run (a deploy can take minutes; the rest wait for the next run, their stored copy still shows the links).
+ * Best effort per account: a failed lookup is counted and the next account is checked. Never throws for one account.
+ */
+export async function sweepDowngradedLinks(deps: LinkStripSweepDeps, opts: { limit?: number; maxDeploys?: number } = {}): Promise<LinkStripSweepSummary> {
+  const limit = opts.limit ?? 50;
+  const maxDeploys = opts.maxDeploys ?? 1;
+  const out: LinkStripSweepSummary = { checked: 0, stripped: [], failed: [], lookupErrors: 0, deferred: 0 };
+  const now = deps.now();
+  const found = [...new Set(await deps.recentUsers(new Date(now - LINK_STRIP_WINDOW_MS).toISOString(), limit))];
+  const start = found.length ? Math.floor(now / RUN_MS) % found.length : 0;
+  const users = [...found.slice(start), ...found.slice(0, start)];
+  let deploys = 0;
+  for (const uid of users) {
+    if (deploys >= maxDeploys) { out.deferred++; continue; }
+    out.checked++;
+    try {
+      const r = await stripLinksForPlan(uid, deps);
+      if (r.outcome === 'stripped') { deploys++; out.stripped.push(r.slug); }
+      else if (r.outcome === 'deploy-failed') { deploys++; out.failed.push(r.slug); }
+    } catch (e: any) {
+      console.error('[web-app links] check failed for one account (retried next run):', e?.message || e);
+      out.lookupErrors++;
+    }
+  }
+  return out;
+}
+
 // ---- live wiring ----
 
-export async function liveLinkStripDeps(mode: 'live' | 'test'): Promise<LinkStripDeps> {
+export async function liveLinkStripDeps(mode: 'live' | 'test'): Promise<LinkStripSweepDeps> {
   const { sbRest } = await import('./webAppServer.js');
   const { liveEntitlementOf, liveWebSites } = await import('./publishFlow.js');
   const { publishSite, readPendingSite, readPendingVersioned, writePendingSite } = await import('../publishSite.js');
@@ -126,5 +170,8 @@ export async function liveLinkStripDeps(mode: 'live' | 'test'): Promise<LinkStri
     readPending: readPendingSite,
     publish: (slug, opts) => publishSite(slug, opts),
     stripStored,
+    recentUsers: async (since, limit) => ((await sbRest(`web_app_entitlements?environment=eq.${mode}&user_id=not.is.null&updated_at=gte.${enc(since)}&select=user_id&order=updated_at.desc&limit=${limit}`)) ?? [])
+      .map((r: any) => r.user_id).filter((u: unknown): u is string => typeof u === 'string' && !!u),
+    now: () => Date.now(),
   };
 }

@@ -217,3 +217,73 @@ describe('liveWebSweepDeps wiring', () => {
     } finally { vi.unstubAllEnvs(); }
   });
 });
+
+describe('sweepDowngradedLinks (H99: the lapse cron backstop)', () => {
+  const sweepDeps = async (o: { users: string[]; perUser?: Record<string, Parameters<typeof fakes>[0] | Error>; now?: number }) => {
+    const { sweepDowngradedLinks } = await import('../../lib/webApp/downgradeLinks.js');
+    const base = fakes();
+    const pick = (uid: string) => o.perUser?.[uid];
+    const deps = {
+      ...base,
+      siteOf: vi.fn(async (uid: string) => { const p = pick(uid); if (p instanceof Error) throw p; return p?.site === undefined ? site({ slug: `site-${uid}`, user_id: uid }) : p.site; }),
+      entitlementOf: vi.fn(async (uid: string) => { const p = pick(uid); return p instanceof Error || p?.ent === undefined ? ent('website') : p.ent; }),
+      readPending: vi.fn(async (slug: string) => { const p = pick(slug.replace('site-', '')); return p instanceof Error || p?.pending === undefined ? copy(WITH_LINKS) : p.pending; }),
+      publish: vi.fn(async (slug: string) => { const p = pick(slug.replace('site-', '')); return !(p instanceof Error) && p?.publishOk === false ? { ok: false as const, siteId: slug, reason: 'deploy-failed' as const } : { ok: true as const, siteId: slug }; }),
+      recentUsers: vi.fn(async () => o.users),
+      now: () => o.now ?? 0,
+    };
+    return { run: (opts?: { maxDeploys?: number }) => sweepDowngradedLinks(deps, opts), deps };
+  };
+  const quiet = () => { const l = vi.spyOn(console, 'log').mockImplementation(() => {}); const e = vi.spyOn(console, 'error').mockImplementation(() => {}); return () => { l.mockRestore(); e.mockRestore(); }; };
+
+  it('asks for accounts whose plan changed in the last day, and redeploys one that still shows uncovered links', async () => {
+    const { run, deps } = await sweepDeps({ users: ['u1'], now: Date.parse('2026-12-02T12:00:00Z') });
+    const restore = quiet();
+    const out = await run();
+    restore();
+    expect(deps.recentUsers).toHaveBeenCalledWith('2026-12-01T12:00:00.000Z', 50);
+    expect(out).toEqual({ checked: 1, stripped: ['site-u1'], failed: [], lookupErrors: 0, deferred: 0 });
+  });
+
+  it('nothing left to strip (the webhook already did it) or a Store plan: checked, nothing deployed', async () => {
+    const { run, deps } = await sweepDeps({ users: ['u1', 'u2'], perUser: { u1: { pending: copy({ shopName: 'x' }) }, u2: { ent: ent('store') } } });
+    const out = await run();
+    expect(out).toEqual({ checked: 2, stripped: [], failed: [], lookupErrors: 0, deferred: 0 });
+    expect(deps.publish).not.toHaveBeenCalled();
+  });
+
+  it('at most one redeploy attempt per run; the rest wait (their stored copy still shows the links)', async () => {
+    const { run, deps } = await sweepDeps({ users: ['u1', 'u2', 'u3'] });
+    const restore = quiet();
+    const out = await run();
+    restore();
+    expect(deps.publish).toHaveBeenCalledTimes(1);
+    expect(out.checked).toBe(1); expect(out.deferred).toBe(2);
+  });
+
+  it('a site whose deploy keeps failing does not starve the others: the starting account rotates every run', async () => {
+    const restore = quiet();
+    const a = await sweepDeps({ users: ['u1', 'u2'], perUser: { u1: { publishOk: false } }, now: 0 });
+    const first = await a.run();
+    const b = await sweepDeps({ users: ['u1', 'u2'], perUser: { u1: { publishOk: false } }, now: 10 * 60 * 1000 });
+    const second = await b.run();
+    restore();
+    expect(first.failed).toEqual(['site-u1']);
+    expect(second.stripped).toEqual(['site-u2']);
+  });
+
+  it('a lookup error for one account is counted (no user id in the answer) and the next account is checked', async () => {
+    const { run } = await sweepDeps({ users: ['u1', 'u2'], perUser: { u1: new Error('db down'), u2: { pending: copy({}) } } });
+    const restore = quiet();
+    const out = await run();
+    restore();
+    expect(out).toEqual({ checked: 2, stripped: [], failed: [], lookupErrors: 1, deferred: 0 });
+    expect(JSON.stringify(out)).not.toContain('u1');
+  });
+
+  it('a taken-down site is never redeployed by the backstop either', async () => {
+    const { run, deps } = await sweepDeps({ users: ['u1'], perUser: { u1: { site: site({ slug: 'site-u1', taken_down_at: '2026-11-01T00:00:00Z' }) } } });
+    await run();
+    expect(deps.publish).not.toHaveBeenCalled();
+  });
+});
