@@ -154,6 +154,9 @@ describe('H3 (b): a Sandbox site never refuses a Production purchase at the one-
       verify: vi.fn(async () => txOf(env)), repo: supabasePurchases(db.client), isTaken: vi.fn(async () => false), writePending: vi.fn(async () => {}),
       publish: vi.fn(async (slug: string) => ({ ok: true, siteId: slug, deployedUrl: `https://${slug}.vercel.app`, alreadyLive: false }) as any),
       readPending: vi.fn(async () => null), userOf: vi.fn(async (t: string) => (t === 'tok' ? { id: USER } : null)), now: () => NOW,
+      // (b) is the one-site check, which runs before the guard: the guard is pinned off so the live address table is never asked, and the
+      // file gives the same answers whatever ONE_SITE_GUARD the shell has.
+      guardMode: () => 'off',
     };
     return runIosPublish({ transactionId: '2000000555', siteData: siteData() } as any, deps, { authorization: 'Bearer tok' });
   }
