@@ -34,6 +34,8 @@ import { appStoreStateOf, type AppStoreState } from './appStoreGuard.js';
 import { guardMode, tryMarkPublishedOnce, tryRelease, tryTake, tryTouch, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { accountKind, kindEnvOf, liveKindDeps, withoutFree, type AccountKind } from '../account/kind.js';
 import { reportBlocked } from '../account/blocked.js';
+import { reusableAddress, reuseDeletedAddressOn, takeReusable, type ReusableAddress, type ReuseDeletedDeps } from './reuseAddress.js';
+import { authFactsOf, userExists } from './userExists.js';
 
 export { webAppEntitlementsOn } from './webAppServer.js';
 
@@ -92,6 +94,8 @@ export interface WebPublishDeps {
   render?(p: Pick<PendingSite, 'siteData' | 'imageUrlMap'>): SiteFile[];
   /** Best effort: remember the slug on the Stripe subscription metadata. */
   rememberSlug?(subscriptionId: string, slug: string): Promise<void>;
+  /** H26 (REUSE_DELETED_ADDRESS=1 only; lib/webApp/reuseAddress.ts): the address of the caller's own deleted account. Never asked with the switch off. */
+  reuseDeleted?: ReuseDeletedDeps;
   now(): number;
 }
 
@@ -266,10 +270,23 @@ export async function runWebPublish(
       }
     } else {
       let bound: string | null = null;
+      // H26 (REUSE_DELETED_ADDRESS=1): a taken address that is the caller's own deleted account's counts as free (reuseAddress.ts). Off: deps.isTaken as before.
+      const reuse = reuseDeletedAddressOn() ? deps.reuseDeleted ?? null : null;
+      const reusable = new Map<string, ReusableAddress>();
+      const me = caller;
+      const isTaken = !reuse ? deps.isTaken : async (s: string) => {
+        if (!(await deps.isTaken(s))) return false;
+        const r = await reusableAddress(s, me, deps.environment, deps, reuse).catch((e: any) => {
+          console.warn(`[web-app/publish] ${s}: reuse check failed (${e?.message || e}); treated as taken`);
+          return null;
+        });
+        if (r) reusable.set(s, r);
+        return !r;
+      };
       for (let attempt = 0; attempt < 2 && !bound; attempt++) {
         let candidate: string;
         try {
-          candidate = await chooseSlug(sd.shopName, deps.environment === 'live' ? 'Production' : 'Sandbox', withAddressTaken(deps.isTaken, mode, deps.siteAddresses));
+          candidate = await chooseSlug(sd.shopName, deps.environment === 'live' ? 'Production' : 'Sandbox', withAddressTaken(isTaken, mode, deps.siteAddresses));
         } catch (e) {
           if ((e as Error)?.message === 'slug-exhausted') return { status: 503, body: { error: 'slug-exhausted' } };
           throw e;
@@ -293,7 +310,11 @@ export async function runWebPublish(
         }
         let inserted = false;
         try {
-          inserted = await deps.sites.insertIfAbsent({ slug: candidate, stripe_subscription_id: ent.stripe_subscription_id, user_id: caller.id, environment: deps.environment });
+          const again = reuse ? reusable.get(candidate) : undefined;
+          inserted = again
+            ? await takeReusable(again, caller, { stripe_subscription_id: ent.stripe_subscription_id, environment: deps.environment }, reuse!, deps.now())
+            : await deps.sites.insertIfAbsent({ slug: candidate, stripe_subscription_id: ent.stripe_subscription_id, user_id: caller.id, environment: deps.environment });
+          if (again && inserted) console.log(`[web-app/publish] ${candidate}: address of a deleted account given back to the same owner`);
         } catch (e) {
           // A concurrent first publish by this same user bound a slug first (one live slug per user and mode,
           // migration 022): use theirs rather than creating a second site on one plan.
@@ -496,7 +517,31 @@ export function liveWebPublishDeps(): WebPublishDeps {
     readPendingVersioned,
     clearDomainRemoval: (slug) => supabaseDomains().clearOwnerRemoved(slug),
     rememberSlug: async (subId, slug) => { if (isFreeSubscriptionId(subId)) return; await stripeCall(`subscriptions/${enc(subId)}`, { 'metadata[site_slug]': slug }); },
+    reuseDeleted: liveReuseDeleted(environment),
     now: () => Date.now(),
+  };
+}
+
+/** H26 live wiring (asked only with REUSE_DELETED_ADDRESS=1). Reads fail by throwing, which the caller treats as "taken". */
+export function liveReuseDeleted(environment: 'live' | 'test'): ReuseDeletedDeps {
+  const owners = supabaseSiteOwners();
+  return {
+    ownerUser: authFactsOf,
+    userGone: async (uid) => !(await userExists(uid)),
+    hasDomain: async (s) => (await supabaseDomains().forSite(s)).length > 0,
+    contentFree: async (s) =>
+      (await readPendingSite(s)) === null &&
+      (await bucket().getFiles({ prefix: `${s}/`, maxResults: 1 }))[0].length === 0 &&
+      !(await supabasePurchases().slugTaken(s)),
+    claimOwner: (s, uid, email, at) => owners.claim(s, uid, email, at),
+    async takeRow(s, fromUserId, to) {
+      if (to.environment !== environment) return false;
+      const r = await sbRest(`web_app_sites?slug=eq.${enc(s)}&user_id=eq.${enc(fromUserId)}&environment=eq.${environment}&removed_at=not.is.null`, {
+        method: 'PATCH', prefer: 'return=representation',
+        body: { user_id: to.user_id, stripe_subscription_id: to.stripe_subscription_id, published_at: null, lapse_checked_at: null, updated_at: new Date().toISOString() },
+      });
+      return Array.isArray(r) && r.length > 0;
+    },
   };
 }
 
