@@ -1231,6 +1231,36 @@ describe('H160 (WEB_DOMAIN_FIXES): a real failed renewal, through the webhook an
     vi.stubEnv('WEB_DOMAIN_FIXES', '1');
     expect(await status(w)).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
   });
+
+  // Stripe moves the period forward and drafts the renewal invoice about an hour before it charges, while the subscription is still
+  // 'active'. If an event (or the sweep) reads it then, paid_until moves a year ahead and stays there when the charge then fails.
+  async function rolledOverThenFailed(w: W, via: 'webhook' | 'sweep') {
+    expect((await w.claim()).status).toBe(202);
+    await w.repo.update(KEY, ['awaiting_setup'], { state: 'manual_live', linked_at: new Date(T0).toISOString(), payer_checked_at: new Date(T0).toISOString() });
+    w.tick(YEAR); // the paid year ends: the new period is drafted, the subscription is still active
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'active', current_period_end: (T0 + 2 * YEAR) / 1000 };
+    if (via === 'webhook') await w.event('customer.subscription.updated', w.subs.sub_m1);
+    else await w.sweep();
+    expect(Date.parse(w.row().paid_until!)).toBe(T0 + 2 * YEAR); // moved forward, and it never moves back
+    w.tick(HOUR); // the charge fails
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'past_due' };
+    if (via === 'webhook') await w.event('customer.subscription.updated', w.subs.sub_m1);
+    else { w.tick(13 * HOUR); await w.sweep(); }
+    expect(w.row()).toMatchObject({ state: 'manual_live', auto_renew: false });
+  }
+
+  for (const via of ['webhook', 'sweep'] as const) {
+    it(`${via}: the period moved forward before the charge failed (paid date a year ahead): still paymentFailed and the invoice; off: today's`, async () => {
+      const w = world();
+      await rolledOverThenFailed(w, via);
+      vi.stubEnv('WEB_DOMAIN_FIXES', '');
+      const off = await status(w);
+      expect(off.state).toBe(`cancelled-until:${new Date(T0 + 2 * YEAR).toISOString()}`);
+      expect(off).not.toHaveProperty('paymentFailed');
+      vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+      expect(await status(w)).toMatchObject({ state: off.state, paymentFailed: true, payUrl: INVOICE });
+    });
+  }
 });
 
 describe('WEB_DOMAIN_FIXES money guards of the H59 hand-over', () => {

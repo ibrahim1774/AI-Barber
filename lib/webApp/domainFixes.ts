@@ -9,11 +9,15 @@
 //       released (Vercel says available), and the manual claim hands the old row over (state failed, 'moved-to-new-subscription', the
 //       same hand-over an own detached name gets) so the new order is not refused and refunded. A name still ours is flagged in the
 //       order mail as already on the Vercel team. Another site's ended name, or a name someone else registered, is refused as today.
+//       The search (H161) shows the own ended name as taken whether or not it is still registered to us (the row still holds it and
+//       the search does not know the site): the client offers it from the status's domain and calls buy or checkout directly.
 //  H160 a web domain whose yearly renewal payment failed (the Stripe subscription is past_due or unpaid) was shown as "Cancelled, works
 //       until <a past date>" and "Turn renewal back on" always failed. The web domain status (`POST /api/web-app/domain` `status`) now
 //       adds `paymentFailed: true` and, when Stripe has one, `payUrl` (the open renewal invoice's Stripe page, https://invoice.stripe.com
-//       only), for a live hand-set-up web domain whose paid year has run out while renewal is off but the customer did not turn it off;
-//       the state itself is unchanged (older clients keep reading it). `resume-renewal` on such a subscription answers 409
+//       only), for a live hand-set-up web domain whose renewal is off but not by the customer and whose subscription Stripe reports
+//       past_due or unpaid. The paid date is NOT a condition: Stripe moves the period forward about an hour before it charges, so an
+//       event or sweep read in that hour leaves paid_until a year ahead when the charge then fails. The state itself is unchanged
+//       (older clients keep reading it; its date can be past or about a year ahead). `resume-renewal` on such a subscription answers 409
 //       'payment-failed' instead of 'not-resumable'. Read-only: no email, no write. A Stripe error leaves the fields out.
 import type { DomainRow, DomainsRepo } from '../ios/domainsRepo.js';
 import type { DomainFlowDeps, SearchResult } from '../ios/domainFlow.js';
@@ -61,13 +65,13 @@ export interface PaymentFailedDeps {
 
 /**
  * H160: { paymentFailed: true, payUrl? } for a hand-set-up web domain (manual_live) whose renewal payment failed, else {}. Stripe is asked
- * only when the row already looks that way: renewal off (not by the customer), the paid year over, not refunded. Never throws.
+ * only when the row already looks that way: renewal off (not by the customer), not refunded. Whatever paid_until says (see the header:
+ * it can already be a year ahead); a plan-ended row's subscription is active with cancel_at_period_end, so it adds nothing. Never throws.
+ * `_now` is kept for the caller's signature; the decision does not use the clock.
  */
-export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFailedDeps, now: number): Promise<{ paymentFailed?: true; payUrl?: string }> {
+export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFailedDeps, _now: number): Promise<{ paymentFailed?: true; payUrl?: string }> {
   if (!webDomainFixesOn() || !row || row.source !== 'stripe' || row.state !== 'manual_live' || row.refunded_at || row.auto_renew) return {};
   if (row.alerts_sent?.['renewal-off-customer']) return {};
-  const paidUntil = Date.parse(row.paid_until || '');
-  if (!Number.isFinite(paidUntil) || paidUntil > now) return {};
   const subId = row.original_transaction_id.replace(/^stripe:/, '');
   if (!subId) return {};
   try {

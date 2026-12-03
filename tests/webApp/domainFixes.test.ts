@@ -103,6 +103,15 @@ describe('H161: the domain search shows a held name as taken', () => {
     expect(row(r, 'freshcuts.com')).toMatchObject({ available: true });
   });
 
+  it('on: a site\'s own manually ended name that was released shows as taken too (the search does not know the site; contract 8j); off: available', async () => {
+    const ended = blankRow({ original_transaction_id: 'stripe:sub_old', source: 'stripe', site_slug: 'fresh-cuts', domain: 'freshcuts.com', state: 'transferred', transferred_by: 'manual-ended', auto_renew: false });
+    const w = world([ended]); // nothing registered at the fake Vercel: the name was released
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    expect(row(await search(w, w.repo), 'freshcuts.com')).toMatchObject({ available: true });
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    expect(row(await search(w, w.repo), 'freshcuts.com')).toEqual({ domain: 'freshcuts.com', available: false, eligible: false });
+  });
+
   it('markHeldTaken never asks about a name Vercel already shows as taken', async () => {
     const byDomain = vi.fn(async () => null);
     await markHeldTaken([{ domain: 'a.com', available: false, eligible: false }, { domain: 'b.com', available: true, eligible: true }], { byDomain }, ON);
@@ -180,13 +189,20 @@ describe('H160: a web domain whose renewal payment failed is reported as such', 
     quiet();
     const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
     const notAsked: any[] = [
-      { auto_renew: true }, { paid_until: '2027-12-01T00:00:00.000Z' }, { paid_until: null }, { state: 'live' }, { state: 'awaiting_setup' },
+      { auto_renew: true }, { state: 'live' }, { state: 'awaiting_setup' },
       { refunded_at: PAST }, { source: 'apple', original_transaction_id: '1000' }, { alerts_sent: { 'renewal-off-customer': PAST } },
     ];
     for (const over of notAsked) {
       const d = deps();
       expect(await paymentFailedFields(liveRow(over), d, NOW)).toEqual({});
       expect(d.getSubscription).not.toHaveBeenCalled();
+    }
+    // The paid date is not a condition (review round 1): Stripe can move the period forward before the charge fails, so a paid date
+    // still ahead, or none, is asked too and a past_due subscription is still reported.
+    for (const over of [{ paid_until: '2027-12-01T00:00:00.000Z' }, { paid_until: '2028-11-01T00:00:00.000Z' }, { paid_until: null }]) {
+      const d = deps();
+      expect(await paymentFailedFields(liveRow(over), d, NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
+      expect(d.getSubscription).toHaveBeenCalledWith('sub_dom');
     }
     expect(await paymentFailedFields(null, deps(), NOW)).toEqual({});
     for (const sub of [{ ...pastDue, status: 'canceled' }, { ...pastDue, status: 'active' }, null, new Error('stripe 500')]) {
