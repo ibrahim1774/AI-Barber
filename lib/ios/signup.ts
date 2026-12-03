@@ -27,6 +27,13 @@ import type { PurchaseRow } from './purchases.js';
 
 export const MAX_SIGNUPS_PER_PURCHASE = 3;
 
+/**
+ * H32 SIGNUP_LIMIT_CODE=1 (read as === '1', default off): the per-purchase cap (MAX_SIGNUPS_PER_PURCHASE per 24 hours) answers
+ * 429 { error: 'signup-limit' }, the code every app build maps to its "Too many accounts have been created with this purchase" text, instead of
+ * the IP / email limiter's 429 rate-limited ("wait a minute"). Off: 429 rate-limited for both, as before.
+ */
+export const signupLimitCodeOn = (env: Record<string, string | undefined> = process.env): boolean => env.SIGNUP_LIMIT_CODE === '1';
+
 export interface SignupInput { transactionId?: unknown; name?: unknown; email?: unknown; phone?: unknown; password?: unknown }
 
 export type SignupResult =
@@ -35,7 +42,7 @@ export type SignupResult =
   | { status: 400; body: { error: 'weak-password'; minLength: number } }
   | { status: 400 | 402 | 404 | 409 | 503; body: { error: string; reason?: string } }
   | { status: 409; body: { error: 'email-exists' } }
-  | { status: 429; body: { error: 'rate-limited' } }
+  | { status: 429; body: { error: 'rate-limited' | 'signup-limit' } }
   | { status: 503; body: { error: 'temporarily-unavailable' } };
 
 export interface SignupDeps {
@@ -126,7 +133,7 @@ export async function runSignup(input: SignupInput | null, ip: string, deps: Sig
   }
 
   try {
-    if (!(await deps.allowForPurchase(otid))) return { status: 429, body: { error: 'rate-limited' } };
+    if (!(await deps.allowForPurchase(otid))) return { status: 429, body: { error: signupLimitCodeOn() ? 'signup-limit' : 'rate-limited' } };
   } catch (e: any) {
     console.error('[ios/signup] purchase cap check failed, refusing (fail closed):', e?.message || e);
     return { status: 503, body: { error: 'temporarily-unavailable' } };

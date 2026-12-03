@@ -12,7 +12,7 @@ import { UNPROVEN_EMAIL_APP_METADATA } from '../../lib/emailProof.js';
 
 // POST { transactionId, name, email, phone, password } -> 200 { ok, email } (then the app signs in with email +
 // password) | 400 bad-request{field} / weak-password | 409 email-exists  (a purchase that already has a site no longer blocks signup: ownership is decided at publish) | 402 subscription-inactive | 404 not-found | 429 | 503.
-// transactionId must verify with Apple, be active and unlinked; max 3 accounts per originalTransactionId per 24h.
+// transactionId must verify with Apple, be active and unlinked; max 3 accounts per originalTransactionId per 24h (429 rate-limited, or 429 signup-limit with SIGNUP_LIMIT_CODE=1, H32).
 // The limiters use the STRICT shared store: when it errors the signup is refused (503), never allowed.
 // Creates the Supabase user already confirmed (admin API, service role), marked app_metadata.email_proven=false (H27). See lib/ios/signup.ts.
 const strictStore = supabaseRateStore(() => serviceClient()); // throws on error (no in-memory fallback): fail closed
