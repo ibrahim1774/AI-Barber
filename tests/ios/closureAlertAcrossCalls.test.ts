@@ -79,6 +79,52 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     expect(e.owed.size).toBe(1); // still recorded as owed: only DELETE_CLOSURE_V2 reads it back
   });
 
+  it('switch off (contract 6a): a card order whose refund the sweep already gave up on, flagged by the capped call 1, is in no later answer and the refund sweep never pays it', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const advance = (ms: number) => { e.clock.now += ms; w.setNow(new Date(e.clock.now).toISOString()); };
+    advance(0);
+    const cardPaid = async (over: Record<string, unknown>) => {
+      const r = await createOrder({
+        slug: 'fresh-cuts', clientKey: randomUUID(), items: [{ productId: w.ids.oil, quantity: 2 }],
+        customer: { name: 'Sam Lee', phone: '5551234567', email: 'sam@example.com' }, fulfilment: 'pickup', pay: 'card', expectedTotalCents: 3000,
+      }, w.deps);
+      expect(r.status).toBe(201);
+      const o = w.state.orders.at(-1)!;
+      Object.assign(o, {
+        status: 'paid', payment_status: 'paid', amount_paid_cents: o.total_cents, stripe_payment_intent_id: `pi_${o.id}`,
+        paid_at: new Date(START).toISOString(), refund_due_cents: o.total_cents, refund_requested_at: new Date(START).toISOString(), ...over,
+      });
+      return o;
+    };
+    const stuck = await cardPaid({ refund_stuck_at: new Date(START).toISOString() });
+    // Control: the same refund still pending (not given up), on an order the closure never opens. The sweep does pay this one.
+    const control = await cardPaid({ status: 'cancelled', cancelled_by: 'customer' });
+    w.notified.length = 0;
+    const b = bookings(4);
+    const report = vi.fn(async () => {});
+    const run = () => closeShopForDeletion(OWNER_USER, {
+      now: e.env.now, env: e.env, shopIdFor: async () => w.ids.shopId, reportOwed: report, owedRecorded: e.owedKeys,
+      lanes: (s, u) => [b, orderLane(w.deps, u, s, queries(w), e.env)],
+    }, { cap: 3 });
+    expect(await run()).toMatchObject({ ok: false, reason: 'more-remaining', ordersCancelled: 1, needsRefund: [`order:${stuck.id}`] });
+    expect(e.owed.get(`order:${stuck.id}`)).toMatchObject({ reason: 'refund-stuck', owed_cents: stuck.total_cents });
+    const c2 = await run();
+    expect(c2).toMatchObject({ ok: true, bookingsCancelled: 1, ordersCancelled: 0, needsRefund: [], notCancelled: [] });
+    expect('needsRefundAll' in c2).toBe(false);
+    expect(report).not.toHaveBeenCalled();
+    advance(5 * 60_000);
+    expect(await retryPendingOrderRefunds(w.deps, e.clock.now)).toEqual({ retried: 1, refunded: 1, failed: 0, stuck: 0 }); // the control only
+    expect(w.order(control.id)).toMatchObject({ amount_refunded_cents: control.total_cents });
+    advance(48 * 3600_000);
+    expect(await retryPendingOrderRefunds(w.deps, e.clock.now)).toEqual({ retried: 0, refunded: 0, failed: 0, stuck: 0 });
+    expect(w.order(stuck.id)).toMatchObject({ status: 'cancelled', amount_refunded_cents: 0, refund_due_cents: stuck.total_cents });
+    expect(e.owed.size).toBe(1); // still owed, recorded, and in no answer: only DELETE_CLOSURE_V2 reads it back
+  });
+
   it('a flag from this call and from earlier calls are combined once each, this call\'s first', async () => {
     vi.stubEnv('DELETE_CLOSURE_V2', '1');
     const report = vi.fn(async () => {});
