@@ -101,6 +101,7 @@ The server decides the Book and Shop buttons from the plan, the shop and the sto
 | 200 `{ siteId, deployedUrl, republished, version, editedBy, editedAt }` | Live | Store the version. |
 | 400 `invalid_booking_fields` | `bookingChoice` is not one of the three | App bug; fix the value. |
 | 400 `invalid_draft`, 400 with `reason: logo-folder` | The saved draft cannot be rendered | Ask the barber to fix it. |
+| 400 `{ error: 'invalid_draft', reason }` (H21, added) | The server checked the saved draft and refuses to publish it: `reason` is `logo-folder` (the logo is not in a draft folder) or `invalid_snapshot` (any other part cannot be rendered). A 400 `invalid_draft` with no `reason` is not a draft refusal (keep today's handling). | Final: the site is not published. Do not retry or show "still being updated"; ask the barber to fix the draft (for `logo-folder`, to choose the logo again). |
 | 401 `unauthorized` | Sign in again | |
 | 402 `subscription-inactive` | No paid or free web plan | Show the plan text; no paywall link for a web payer. |
 | 403 `not-account-mode` | Not in account mode | Go by `siteMode`. |
