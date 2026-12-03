@@ -65,6 +65,14 @@ describe('UPLOAD_LIMITS off (unset): both routes as before', () => {
     expect(saved).toHaveBeenLastCalledWith('fresh-cuts/x.svg', expect.anything(), expect.objectContaining({ contentType: 'image/svg+xml' }));
     for (let i = 0; i < UPLOAD_IP_LIMIT.perMinute + 5; i++) expect((await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: [`${i}-ab12cd.jpg`] }, ip)).code).toBe(200);
     expect((await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: ['a.svg'] }, ip)).code).toBe(200);
+    // Review round 3: requests of 20 names make no per-name count either. Eight from one address (160 names, more than
+    // the 120 a minute the switch would allow) all pass, with 20 URLs each.
+    const ip2 = freshIp();
+    for (let k = 0; k < 8; k++) {
+      const r = await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: Array.from({ length: 20 }, (_, i) => `off-${k}-${i}-ab12cd.jpg`) }, ip2);
+      expect(r.code, `request ${k + 1}`).toBe(200);
+      expect(r.body.urls).toHaveLength(20);
+    }
     expect(hit).not.toHaveBeenCalled();
   });
 });

@@ -6,7 +6,7 @@ import { serviceClient } from '../lib/bookings/repo.js';
 import { webAppCors } from '../lib/webApp/webAppServer.js';
 import { logoDataUrlOf } from '../lib/scrapers/logoDataUrl.js';
 import { placesKey, searchPlacesForEnrichment } from '../lib/gbp/gbpPlaces.js';
-import { APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, IMPORT_LIMITED_DAY_WEBSITE, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
 import { sendLimited } from '../lib/abuseLimits.js';
 
 // Generic booking-platform scrape endpoint. Replaces api/booksy-scrape.
@@ -65,14 +65,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // booking-platform address, which the website budget above never sees) uses Apify only within the daily budget.
   // A website import of a booking-platform address goes to that same adapter, so it counts against the booking
   // limit too (one count per address for both kinds), before the budget is counted. A plain shop site does not.
+  // Over the day limit a website import gets the day sentence with no code (review round 3): the web app shows its
+  // own "Wait a minute" text for code 'rate_limited' there and hides the manual form.
   const limits = lookupLimitsOn();
   const bookingAdapter = limits && !!detectPlatform(url).adapter;
   const refused = limits && (!isWebsite || bookingAdapter) ? await lookupLimit('bookingImport', clientIp(req.headers as any)) : null;
-  if (refused) return sendLimited(res, refused, IMPORT_LIMITED, IMPORT_LIMITED_DAY);
+  if (refused) return sendLimited(res, refused, IMPORT_LIMITED, isWebsite ? IMPORT_LIMITED_DAY_WEBSITE : IMPORT_LIMITED_DAY);
   let apifyToken = process.env.APIFY_TOKEN;
   let apifyWithheld = false;
-  if (limits && apifyToken && bookingAdapter && !(await allowLookupApify('import-scrape'))) {
-    console.warn('[Import] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): booking import without Apify');
+  if (limits && apifyToken && bookingAdapter && !(await allowLookupApify('import-scrape', clientIp(req.headers as any)))) {
+    console.warn('[Import] Apify budget refused (daily cap, or this address used its own allowance): booking import without Apify');
     apifyToken = undefined;
     apifyWithheld = true;
   }

@@ -167,9 +167,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // ── Fallback: the existing Apify path, unchanged ──────────────────
   const apifyToken = process.env.APIFY_TOKEN || '';
-  // With LOOKUP_LIMITS=1 a used-up daily Apify budget answers exactly as a missing token does.
-  if (!apifyToken || (limited && !(await allowLookupApify('import-business')))) {
-    if (apifyToken) console.warn('[import-business] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): manual form');
+  // With LOOKUP_LIMITS=1 a refused unit of the daily Apify budget (the cap, or this address's own allowance) answers
+  // exactly as a missing token does.
+  if (!apifyToken || (limited && !(await allowLookupApify('import-business', clientIp(req.headers as any))))) {
+    if (apifyToken) console.warn('[import-business] Apify budget refused (daily cap, or this address used its own allowance): manual form');
     return res.status(422).json({
       error: "We can't reach Google right now. Use the manual form below and we'll build your site from what you type.",
     });

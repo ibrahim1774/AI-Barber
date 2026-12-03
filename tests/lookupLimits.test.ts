@@ -21,8 +21,8 @@ import placesAutocomplete from '../api/places-autocomplete';
 import importScrape from '../api/import-scrape';
 import { DAY_MS, MINUTE_MS, abuseStore } from '../lib/abuseLimits';
 import {
-  APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, LOOKUP_IP_LIMITS, SEARCH_LIMITED, SEARCH_LIMITED_DAY, lookupApifyDailyCap, lookupLimit,
-  type LookupRoute,
+  APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, IMPORT_LIMITED_DAY_WEBSITE, LOOKUP_IP_LIMITS, SEARCH_LIMITED, SEARCH_LIMITED_DAY, lookupApifyAddressCap,
+  lookupApifyDailyCap, lookupLimit, type LookupRoute,
 } from '../lib/lookupLimits';
 
 let ipSeq = 0;
@@ -78,12 +78,23 @@ describe('LOOKUP_LIMITS off (unset): nothing is counted, every answer as before'
   it('a used-up budget changes nothing: the Apify fallback still runs and the booking adapter still gets the token', async () => {
     vi.stubEnv('APIFY_TOKEN', 'apify-t');
     vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '0');
+    vi.stubEnv('LOOKUP_APIFY_ADDRESS_DAILY_CAP', '0');
+    const hit = vi.spyOn(abuseStore, 'hit');
     const ip = freshIp();
     const r = await post(findBusiness, { query: 'Fade Lab' }, ip);
     expect(r.code).toBe(422); // the (stubbed) Apify run failed: the existing "Couldn't search" answer, not the 503
     expect(fetched.some((u) => /api\.apify\.com/.test(u))).toBe(true);
     await post(importScrape, { url: 'https://booksy.com/en-us/1_fade-lab' }, ip);
     expect(seen.calls.at(-1)!.opts.apifyToken).toBe('apify-t');
+    // Review round 3: import-business too. The (stubbed) Apify run fails, so its existing "took a little too long"
+    // 422, not the manual-form 422 a used-up budget would give.
+    fetched = [];
+    const b = await post(importBusiness, { url: 'Fade Lab, Austin' }, ip);
+    expect(fetched.some((u) => /api\.apify\.com/.test(u))).toBe(true);
+    expect(b.code).toBe(422);
+    expect(b.body).not.toEqual({ error: NO_APIFY_IMPORT });
+    expect(b.body.error).toMatch(/^Google took a little too long to answer for "Fade Lab, Austin"/);
+    expect(hit).not.toHaveBeenCalled();
   });
 });
 
@@ -167,6 +178,14 @@ describe('LOOKUP_LIMITS=1: the daily Apify budget', () => {
     expect(lookupApifyDailyCap()).toBe(25);
     vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', 'lots');
     expect(lookupApifyDailyCap()).toBe(300);
+  });
+  it('review round 3: each address may use 20 units a day; the variable can change it', () => {
+    vi.stubEnv('LOOKUP_APIFY_ADDRESS_DAILY_CAP', '');
+    expect(lookupApifyAddressCap()).toBe(20);
+    vi.stubEnv('LOOKUP_APIFY_ADDRESS_DAILY_CAP', '50');
+    expect(lookupApifyAddressCap()).toBe(50);
+    vi.stubEnv('LOOKUP_APIFY_ADDRESS_DAILY_CAP', 'lots');
+    expect(lookupApifyAddressCap()).toBe(20);
   });
   it('used up: find-business answers exactly as with no token (503, manual form) and Apify is not called', async () => {
     vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '0');
@@ -257,6 +276,10 @@ const retryAfter = (r: any) => Number(r.headers['Retry-After']);
 
 /** Noon UTC: 12 hours left in the shared store's day window, whatever time the tests run. */
 const NOON = Date.UTC(2026, 11, 2, 12, 0, 0);
+/** Review round 3: the day answer of a website import (source 'website'): the day sentence with no code. */
+const WEBSITE_DAY = { error: IMPORT_LIMITED_DAY.error };
+/** Review round 3: units of the daily Apify budget one address may use a day (LOOKUP_APIFY_ADDRESS_DAILY_CAP unset). */
+const APIFY_PER_ADDRESS = 20;
 
 describe('LOOKUP_LIMITS=1: the per-day limits', () => {
   beforeEach(() => {
@@ -314,17 +337,18 @@ describe('LOOKUP_LIMITS=1: the per-day limits', () => {
     expect(over.body).toEqual(IMPORT_LIMITED_DAY);
     expect(over.headers['Retry-After']).toBe('43200');
     // Review round 2: a website import of a booking-platform address from that address is over the same day limit.
+    // Review round 3: its answer carries the day sentence with no code (WEBSITE_DAY below).
     const web = await post(importScrape, { url: 'https://booksy.com/en-us/4_other', source: 'website' }, ip);
     expect(web.code).toBe(429);
-    expect(web.body).toEqual(IMPORT_LIMITED_DAY);
+    expect(web.body).toStrictEqual(WEBSITE_DAY);
     expect(web.headers['Retry-After']).toBe('43200');
     // A plain shop site from that address is not.
     expect((await post(importScrape, { url: 'http://10.0.0.1/', source: 'website' }, ip)).body.code).toBe('blocked_url');
   });
 
-  it('review round 2: one address sending website imports of a booking-platform address (6 a minute) stops at 100 a day, so it can use at most 100 of the daily Apify budget', async () => {
+  it('review round 2: one address sending website imports of a booking-platform address (6 a minute) stops at 100 a day; review round 3: only the first 20 of them use the daily Apify budget', async () => {
     vi.stubEnv('APIFY_TOKEN', 'apify-t');
-    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '100000'); // the budget itself never refuses here: only the per-address limit is tested
+    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '100000'); // the budget itself never refuses here: only the per-address limits are tested
     const hit = vi.spyOn(abuseStore, 'hit');
     const ip = freshIp();
     const { perMinute, perDay } = LOOKUP_IP_LIMITS.bookingImport;
@@ -332,18 +356,98 @@ describe('LOOKUP_LIMITS=1: the per-day limits', () => {
       vi.setSystemTime(NOON + Math.floor(i / perMinute) * MINUTE_MS + i);
       const r = await post(importScrape, { url: 'https://booksy.com/en-us/3_fade-lab', source: 'website' }, ip);
       expect(r.code, `import ${i + 1}`).toBe(200);
-      expect(seen.calls.at(-1)!.opts.apifyToken).toBe('apify-t');
+      // Review round 3: the address's own Apify allowance (20 a day) runs out first; later imports run without Apify.
+      expect(seen.calls.at(-1)!.opts.apifyToken, `import ${i + 1}`).toBe(i < APIFY_PER_ADDRESS ? 'apify-t' : undefined);
     }
     const units = () => hit.mock.calls.filter((c) => c[0] === 'lookup-apify-daily').length;
-    expect(units()).toBe(perDay);
+    expect(units()).toBe(APIFY_PER_ADDRESS);
     vi.setSystemTime(NOON + Math.ceil(perDay / perMinute + 1) * MINUTE_MS); // a fresh minute: only the day limit is in the way
     const before = seen.calls.length;
     const over = await post(importScrape, { url: 'https://booksy.com/en-us/3_fade-lab', source: 'website' }, ip);
     expect(over.code).toBe(429);
-    expect(over.body).toEqual(IMPORT_LIMITED_DAY);
+    expect(over.body).toStrictEqual(WEBSITE_DAY);
     expect(over.headers['Retry-After']).toBe(String(Math.ceil((DAY_MS - (Date.now() % DAY_MS)) / 1000)));
-    expect(units()).toBe(perDay); // the refused import did not use a unit
+    expect(units()).toBe(APIFY_PER_ADDRESS); // the refused import did not use a unit
     expect(seen.calls.length).toBe(before); // and nothing was scraped
+  });
+
+  it('review round 3: a website import refused by the day limit gets the day sentence with no code, so the web app shows it as written and offers the manual form; a booking link and the minute answer keep the code', async () => {
+    const ip = freshIp();
+    await useUpDay('bookingImport', ip);
+    const web = await post(importScrape, { url: 'https://booksy.com/en-us/7_fade-lab', source: 'website' }, ip);
+    expect(web.code).toBe(429);
+    expect(web.body).toStrictEqual({ error: 'Too many imports today. Try again in 24 hours, or type your details in instead.' });
+    expect(web.body).not.toHaveProperty('code');
+    expect(web.headers['Retry-After']).toBe('43200');
+    // The web app (src/lib/api.ts post(), isReadable) shows a 4xx server error as written when it is at most 140
+    // characters, has a space, does not start like "word:" and has no braces or angle brackets.
+    const e = web.body.error as string;
+    expect(e.length).toBeLessThanOrEqual(140);
+    expect(e).toMatch(/\s/);
+    expect(e).not.toMatch(/^[\w.-]+:/);
+    expect(e).not.toMatch(/[{}<>]/);
+    // A booking link (no source) from that address keeps the coded day answer: the app shows its sentence as written.
+    const booking = await post(importScrape, { url: 'https://booksy.com/en-us/7_fade-lab' }, ip);
+    expect(booking.code).toBe(429);
+    expect(booking.body).toEqual(IMPORT_LIMITED_DAY);
+    // The minute answer of a website import is unchanged ("Wait a minute" is true there).
+    const ip2 = freshIp();
+    for (let i = 0; i < LOOKUP_IP_LIMITS.bookingImport.perMinute; i++) await post(importScrape, { url: 'https://booksy.com/en-us/7_fade-lab' }, ip2);
+    const minute = await post(importScrape, { url: 'https://booksy.com/en-us/7_fade-lab', source: 'website' }, ip2);
+    expect(minute.code).toBe(429);
+    expect(minute.body).toEqual(IMPORT_LIMITED);
+    expect(minute.headers['Retry-After']).toBe('60');
+  });
+
+  it('review round 3: one address uses at most 20 units of the daily Apify budget across find-business, import-business and booking imports; past that each route gives its no-Apify answer, and another address still gets Apify', async () => {
+    vi.stubEnv('APIFY_TOKEN', 'apify-t');
+    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '100000'); // the global budget never refuses here: only the per-address allowance is tested
+    const hit = vi.spyOn(abuseStore, 'hit');
+    const log = vi.spyOn(console, 'log');
+    const units = () => hit.mock.calls.filter((c) => c[0] === 'lookup-apify-daily').length;
+    const apifyRuns = () => fetched.filter((u) => /api\.apify\.com/.test(u)).length;
+    const budgetLines = () => log.mock.calls.map((c) => c.join(' ')).filter((l) => l.startsWith('[Apify budget]'));
+    const ip = freshIp();
+    // 8 + 8 + 4 = 20 units, each route within its minute limit (10, 10 and 6). The stubbed Apify run fails, so the
+    // lookups answer their existing "Apify failed" 422s (not the manual-form answers).
+    for (let i = 0; i < 8; i++) {
+      const r = await post(findBusiness, { query: 'Fade Lab' }, ip);
+      expect(r.code).toBe(422);
+      expect(r.body.error).toMatch(/^Couldn't search for "Fade Lab" right now/);
+    }
+    for (let i = 0; i < 8; i++) {
+      const r = await post(importBusiness, { url: 'Fade Lab, Austin' }, ip);
+      expect(r.code).toBe(422);
+      expect(r.body.error).toMatch(/^Google took a little too long to answer/);
+    }
+    for (let i = 0; i < 4; i++) {
+      expect((await post(importScrape, { url: 'https://booksy.com/en-us/8_fade-lab' }, ip)).code).toBe(200);
+      expect(seen.calls.at(-1)!.opts.apifyToken).toBe('apify-t');
+    }
+    expect(units()).toBe(APIFY_PER_ADDRESS);
+    const ran = apifyRuns();
+    expect(ran).toBe(16);
+    log.mockClear();
+    // The address's allowance is used up: each route answers exactly as with no APIFY_TOKEN, and takes no unit.
+    const f = await post(findBusiness, { query: 'Fade Lab' }, ip);
+    expect(f.code).toBe(503);
+    expect(f.body).toEqual({ error: NO_APIFY_SEARCH });
+    const b = await post(importBusiness, { url: 'Fade Lab, Austin' }, ip);
+    expect(b.code).toBe(422);
+    expect(b.body).toEqual({ error: NO_APIFY_IMPORT });
+    expect((await post(importScrape, { url: 'https://booksy.com/en-us/8_fade-lab' }, ip)).code).toBe(200);
+    expect(seen.calls.at(-1)!.opts.apifyToken).toBeUndefined();
+    expect(units()).toBe(APIFY_PER_ADDRESS);
+    expect(apifyRuns()).toBe(ran);
+    expect(budgetLines()).toEqual([
+      '[Apify budget] find-business: over the address allowance',
+      '[Apify budget] import-business: over the address allowance',
+      '[Apify budget] import-scrape: over the address allowance',
+    ]);
+    // Another address is not affected.
+    expect((await post(findBusiness, { query: 'Fade Lab' }, freshIp())).code).toBe(422);
+    expect(apifyRuns()).toBe(ran + 1);
+    expect(units()).toBe(APIFY_PER_ADDRESS + 1);
   });
 
   it('places-autocomplete: over the day limit, still the never-fails answer and Google is not called', async () => {
@@ -358,7 +462,7 @@ describe('LOOKUP_LIMITS=1: the per-day limits', () => {
   });
 
   it('every new answer is short enough for the app to show as written (at most 140 characters, no dash)', () => {
-    for (const b of [SEARCH_LIMITED_DAY, IMPORT_LIMITED_DAY, APIFY_BUDGET_IMPORT]) {
+    for (const b of [SEARCH_LIMITED_DAY, IMPORT_LIMITED_DAY, IMPORT_LIMITED_DAY_WEBSITE, APIFY_BUDGET_IMPORT]) {
       expect(b.error.length).toBeLessThanOrEqual(140);
       expect(b.error).not.toMatch(/[\u2013\u2014]/);
     }
