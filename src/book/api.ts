@@ -1,4 +1,4 @@
-import type { CreateResponse, ManageResponse, ManualMethod, PayChoice, ShopResponse, Slot } from './types';
+import type { CancelAnswer, CreateResponse, ManageResponse, ManualMethod, PayChoice, ShopResponse, Slot } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, public body: any = {}) {
@@ -40,7 +40,7 @@ export function createApi(fetchImpl: FetchLike = (i, init) => fetch(i, init)) {
       customer: { name: string; phone: string; email: string }; note?: string; pay: PayChoice; method?: ManualMethod;
     }) => post('/api/book/appointments', b) as Promise<CreateResponse>,
     manage: (token: string) => call<ManageResponse>(`/api/book/manage?${q({ token })}`),
-    cancel: (token: string) => post('/api/book/manage', { token, action: 'cancel' }),
+    cancel: (token: string) => post('/api/book/manage', { token, action: 'cancel' }) as Promise<CancelAnswer>,
     reschedule: (token: string, start: string, memberId?: string) =>
       post('/api/book/manage', { token, action: 'reschedule', start, ...(memberId ? { memberId } : {}) }),
     sent: (token: string, method: ManualMethod) => post('/api/book/sent', { token, method }) as Promise<object>,

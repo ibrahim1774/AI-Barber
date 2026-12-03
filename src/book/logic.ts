@@ -381,6 +381,15 @@ export function cancelNote(refundCents: number, amountPaidCents: number): string
   return amountPaidCents > 0 ? 'No payment will be refunded.' : null;
 }
 
+/**
+ * H53: the refund to announce once a cancel went through: the cancel answer's refundedCents (what that cancel refunded),
+ * never the read made before it (the cutoff may have passed in between). An older server without the field: `earlierCents`.
+ */
+export function refundAfterCancel(answer: unknown, earlierCents: number): number {
+  const r = (answer as { refundedCents?: unknown } | null | undefined)?.refundedCents;
+  return typeof r === 'number' && Number.isFinite(r) && r >= 0 ? r : earlierCents;
+}
+
 /** What a cancelled booking says about the customer's money: refunded, or the server's kept sentence, or nothing. The kept rule lives on the server only. */
 export function cancelledMoneyNote(i: { amountRefundedCents: number; keptNote: string | null | undefined }): string | null {
   if (i.amountRefundedCents > 0) return `You were refunded ${formatMoney(i.amountRefundedCents)}.`;

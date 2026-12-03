@@ -74,6 +74,9 @@ export type ManageAppointment = {
   /** Server-computed "your deposit was kept" sentence for a late cancel; absent/null = say nothing. */
   keptNote?: string | null;
 };
+/** POST /api/book/manage { action: 'cancel' }. refundedCents (H53): what this cancel refunded; absent from an older server. */
+export type CancelAnswer = { appointment: ManageAppointment; refundedCents?: number };
+
 export type ManageResponse = {
   appointment: ManageAppointment;
   canCancel: boolean;

@@ -707,14 +707,16 @@ export async function postManage(body: unknown, deps: FlowDeps): Promise<FlowRes
   const { appt, shop } = c;
   const nowMs = deps.now();
 
+  // H53 (additive): refundedCents is what THIS cancel refunded (0 when nothing was: kept after the cutoff, nothing paid, the
+  // refund failed, or it was already cancelled), so the page never announces a refund from its earlier read.
   if (body.action === 'cancel') {
     if (appt.status === 'cancelled') {
-      return ok({ appointment: manageView(appt, await memberName(deps.repo, shop.id, appt.member_id), shop) });
+      return ok({ appointment: manageView(appt, await memberName(deps.repo, shop.id, appt.member_id), shop), refundedCents: 0 });
     }
     if (!canCancel(appt, nowMs)) return err(403, 'too-late');
     const out = await cancelAppointment(deps, shop, appt, 'customer');
     if (out.alreadyFinal && out.appt.status !== 'cancelled') return err(403, 'too-late');
-    return ok({ appointment: manageView(out.appt, await memberName(deps.repo, shop.id, out.appt.member_id), shop) });
+    return ok({ appointment: manageView(out.appt, await memberName(deps.repo, shop.id, out.appt.member_id), shop), refundedCents: out.refundedCents });
   }
 
   // reschedule
