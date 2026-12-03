@@ -44,9 +44,11 @@ export default async function handler(req: any, res: any) {
     const domainRenewal = mode ? await import('../../lib/webApp/domainPlanEnd.js').then(async (m) => m.sweepDomainRenewal(await m.livePlanEndDeps(mode))).catch((e: any) => { console.error('[web-app domain renewal backstop]', e?.message || e); return null; }) : null;
     // Once-a-day account clean-ups (address rows when ONE_SITE_GUARD is on; expired kept copies), throttled by maintenance_runs. The answer keeps today's shape while the guard is off.
     const accountMaintenance = await runAccountMaintenance().catch((e: any) => { console.error('[web-app account maintenance]', e?.message || e); return null; });
-    // WEB_DOWNGRADE_STRIP_LINKS (=== '1', default off; H99): accounts whose plan changed in the last day are re-checked for Book / Shop links
-    // the plan no longer covers (the webhook's own strip failed or was cut short); at most one redeploy per run, and only when this run so far
-    // took under a minute (a redeploy can take minutes, the function stops at 300 s). Best effort. Off: not loaded, no new key in the answer.
+    // WEB_DOWNGRADE_STRIP_LINKS (=== '1', default off; H99): accounts with a plan row updated in the last day (any update, renewals too; every
+    // row of the window is read, up to 1000 accounts) are re-checked for Book / Shop links the plan no longer covers (the webhook's own strip
+    // failed or was cut short); no check starts after 45 s of it, at most one strip per run (plus one more redeploy when the plan went up during
+    // it), and only when this run so far took under a minute (a redeploy can take minutes, the function stops at 300 s). Best effort. Off: not
+    // loaded, no new key in the answer.
     const linkStrip = process.env.WEB_DOWNGRADE_STRIP_LINKS === '1' && mode
       ? (Date.now() - started < LINK_STRIP_START_BEFORE_MS
         ? await import('../../lib/webApp/downgradeLinks.js').then(async (m) => m.sweepDowngradedLinks(await m.liveLinkStripDeps(mode))).catch((e: any) => { console.error('[web-app link strip backstop]', e?.message || e); return null; })

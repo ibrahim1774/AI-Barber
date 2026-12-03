@@ -1,7 +1,7 @@
 // H7 (WEB_DOWNGRADE_STRIP_LINKS): a web plan that no longer covers Bookings or Store redeploys the online site without the Book / Shop
 // links, decided from state (the plan an owner publish uses + the stored copy), deploy first and strip the stored copy only after.
 import { describe, it, expect, vi } from 'vitest';
-import { restoreWithoutLapsedLinks, stripLinksForPlan, type LinkStripDeps } from '../../lib/webApp/downgradeLinks.js';
+import { LINK_STRIP_MAX_USERS, bestEntitledRow, restoreWithoutLapsedLinks, stripLinksForPlan, type LinkStripDeps } from '../../lib/webApp/downgradeLinks.js';
 import type { EntitlementRow } from '../../lib/webApp/stripeCore.js';
 import type { WebSiteRow } from '../../lib/webApp/publishFlow.js';
 import type { PendingSite } from '../../lib/publishSite.js';
@@ -41,8 +41,8 @@ describe('stripLinksForPlan', () => {
     expect(opts.force).toBe(true);
     expect(opts.pending.siteData).toEqual({ shopName: 'Fresh Cuts' });
     expect(opts.pending.version).toBe(3);
-    // A newer copy landing during the deploy gets the same strip.
-    expect(opts.transform(copy({ shopName: 'New', bookingUrl: '/book', shopUrl: '/shop' })).siteData).toEqual({ shopName: 'New' });
+    // A newer copy landing during the deploy (written after the plan was read) is deployed as stored, never through the old plan's strip.
+    expect(opts.transform(copy({ shopName: 'New', bookingUrl: '/book', shopUrl: '/shop' })).siteData).toEqual({ shopName: 'New', bookingUrl: '/book', shopUrl: '/shop' });
     expect(d.stripStored).toHaveBeenCalledWith('fresh-cuts', 'com.ibrahim1774.aibarber.hosting.monthly');
     expect((d.publish as any).mock.invocationCallOrder[0]).toBeLessThan((d.stripStored as any).mock.invocationCallOrder[0]);
   });
@@ -196,6 +196,17 @@ describe('sweepWebApp restore pass with restorePublish (switch on) and without (
     expect(out.restoreFailed).toEqual(['fresh-cuts']);
     expect(deps.clearTakenDown).not.toHaveBeenCalled();
   });
+  it('on: a restorePublish that throws (a plan or stored-copy read failed) keeps the flag (restoreFailed)', async () => {
+    const { sweepWebApp, deps } = await baseDeps();
+    deps.restorePublish = vi.fn(async () => { throw new Error('db down'); });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await sweepWebApp(deps);
+    err.mockRestore();
+    expect(out.restoreFailed).toEqual(['fresh-cuts']);
+    expect(out.restored).toEqual([]);
+    expect(deps.clearTakenDown).not.toHaveBeenCalled();
+    expect(deps.publish).not.toHaveBeenCalled();
+  });
   it('off (no restorePublish): publish(slug, { force: true }) exactly as before', async () => {
     const { sweepWebApp, deps } = await baseDeps();
     await sweepWebApp(deps);
@@ -241,7 +252,8 @@ describe('sweepDowngradedLinks (H99: the lapse cron backstop)', () => {
     const restore = quiet();
     const out = await run();
     restore();
-    expect(deps.recentUsers).toHaveBeenCalledWith('2026-12-01T12:00:00.000Z', 50);
+    expect(deps.recentUsers).toHaveBeenCalledWith('2026-12-01T12:00:00.000Z', LINK_STRIP_MAX_USERS);
+    expect(LINK_STRIP_MAX_USERS).toBe(1000);
     expect(out).toEqual({ checked: 1, stripped: ['site-u1'], failed: [], lookupErrors: 0, deferred: 0 });
   });
 
@@ -285,5 +297,149 @@ describe('sweepDowngradedLinks (H99: the lapse cron backstop)', () => {
     const { run, deps } = await sweepDeps({ users: ['u1'], perUser: { u1: { site: site({ slug: 'site-u1', taken_down_at: '2026-11-01T00:00:00Z' }) } } });
     await run();
     expect(deps.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('H7 review round 1: the plan is read once before a deploy that takes minutes', () => {
+  const quiet = () => { const s = ['log', 'warn', 'error'].map((m) => vi.spyOn(console, m as 'log').mockImplementation(() => {})); return () => s.forEach((x) => x.mockRestore()); };
+  const ok = (slug: string) => ({ ok: true as const, siteId: slug });
+
+  it('the owner switches back to Store and publishes during the strip deploy: the newer copy goes live as stored (with Book and Shop), the stored copy is left alone', async () => {
+    const d = fakes();
+    const ownerCopy = copy({ shopName: 'Fresh Cuts v2', bookingUrl: '/book', shopUrl: '/shop' });
+    let deployedLast: PendingSite | null = null;
+    // publishSite: deploys `pending`, then finds the owner's newer stored copy and redeploys it through `transform`.
+    d.publish = vi.fn(async (slug: string, opts: any) => { deployedLast = opts.pending; deployedLast = opts.transform(ownerCopy); return ok(slug); });
+    (d.entitlementOf as any).mockResolvedValueOnce(ent('website')).mockResolvedValue(ent('store'));
+    const restore = quiet();
+    const r = await stripLinksForPlan('u1', d);
+    restore();
+    expect(deployedLast!.siteData).toEqual({ shopName: 'Fresh Cuts v2', bookingUrl: '/book', shopUrl: '/shop' });
+    expect(d.stripStored).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ outcome: 'stripped', storedStripped: false });
+  });
+
+  it('the plan goes back up to Store during the deploy (no newer copy): the stored copy is not stripped and the links go back on the live site', async () => {
+    const d = fakes();
+    (d.entitlementOf as any).mockResolvedValueOnce(ent('website')).mockResolvedValue(ent('store'));
+    const restore = quiet();
+    const r = await stripLinksForPlan('u1', d);
+    restore();
+    expect(r).toEqual({ outcome: 'plan-changed', slug: 'fresh-cuts', links: ['bookingUrl', 'shopUrl'] });
+    expect(d.stripStored).not.toHaveBeenCalled();
+    expect(d.publish).toHaveBeenCalledTimes(2);
+    const second = (d.publish as any).mock.calls[1][1];
+    expect(second).toMatchObject({ force: true, pending: { siteData: WITH_LINKS } });
+    expect(second.transform(copy({ shopUrl: '/shop' })).siteData).toEqual({ shopUrl: '/shop' });
+  });
+
+  it('the plan goes up to Bookings during the deploy: Book goes back, Shop stays off', async () => {
+    const d = fakes();
+    (d.entitlementOf as any).mockResolvedValueOnce(ent('website')).mockResolvedValue(ent('bookings'));
+    const restore = quiet();
+    const r = await stripLinksForPlan('u1', d);
+    restore();
+    expect(r.outcome).toBe('plan-changed');
+    expect((d.publish as any).mock.calls[1][1].pending.siteData).toEqual({ shopName: 'Fresh Cuts', bookingUrl: '/book' });
+    expect(d.stripStored).not.toHaveBeenCalled();
+  });
+
+  it('the redeploy for the new plan fails, throws or finds no stored copy: still plan-changed, nothing thrown, the stored copy keeps its links', async () => {
+    for (const second of ['fail', 'throw', 'no-copy'] as const) {
+      const d = fakes();
+      (d.entitlementOf as any).mockResolvedValueOnce(ent('website')).mockResolvedValue(ent('store'));
+      if (second === 'no-copy') (d.readPending as any).mockResolvedValueOnce(copy(WITH_LINKS)).mockResolvedValue(null);
+      else (d.publish as any).mockResolvedValueOnce(ok('fresh-cuts')).mockImplementation(async (slug: string) => {
+        if (second === 'throw') throw new Error('vercel down');
+        return { ok: false as const, siteId: slug, reason: 'deploy-failed' as const, error: 'vercel 500' };
+      });
+      const restore = quiet();
+      const r = await stripLinksForPlan('u1', d);
+      restore();
+      expect(r).toEqual({ outcome: 'plan-changed', slug: 'fresh-cuts', links: ['bookingUrl', 'shopUrl'] });
+      expect(d.stripStored).not.toHaveBeenCalled();
+    }
+  });
+
+  it('restore: a plan that went up during the restore deploy keeps the restore good (its first deploy was good)', async () => {
+    const d = { ...fakes(), publishPlain: vi.fn(async (slug: string) => ok(slug)) };
+    (d.entitlementOf as any).mockResolvedValueOnce(ent('website')).mockResolvedValue(ent('store'));
+    (d.publish as any).mockResolvedValueOnce(ok('fresh-cuts')).mockRejectedValue(new Error('vercel down'));
+    const restore = quiet();
+    const o = await restoreWithoutLapsedLinks(site({ taken_down_at: '2026-11-01T00:00:00Z' }), d);
+    restore();
+    expect(o.ok).toBe(true);
+    expect(d.stripStored).not.toHaveBeenCalled();
+  });
+
+  it('the plan read after the deploy fails: the stored copy keeps its links (the next check decides again)', async () => {
+    const d = fakes();
+    (d.entitlementOf as any).mockResolvedValueOnce(ent('website')).mockRejectedValue(new Error('db down'));
+    const restore = quiet();
+    const r = await stripLinksForPlan('u1', d);
+    restore();
+    expect(r).toMatchObject({ outcome: 'stripped', storedStripped: false });
+    expect(d.publish).toHaveBeenCalledTimes(1);
+    expect(d.stripStored).not.toHaveBeenCalled();
+  });
+
+  it('the plan is unchanged after the deploy: the stored copy is stripped as before', async () => {
+    const d = fakes();
+    const restore = quiet();
+    await stripLinksForPlan('u1', d);
+    restore();
+    expect(d.entitlementOf).toHaveBeenCalledTimes(2);
+    expect(d.stripStored).toHaveBeenCalledWith('fresh-cuts', 'com.ibrahim1774.aibarber.hosting.monthly');
+  });
+
+  it('restore: a plan read that fails after a good deploy keeps the restore good, without stripping the stored copy', async () => {
+    const d = { ...fakes(), publishPlain: vi.fn(async (slug: string) => ok(slug)) };
+    (d.entitlementOf as any).mockResolvedValueOnce(ent('website')).mockRejectedValue(new Error('db down'));
+    const restore = quiet();
+    const o = await restoreWithoutLapsedLinks(site({ taken_down_at: '2026-11-01T00:00:00Z' }), d);
+    restore();
+    expect(o.ok).toBe(true);
+    expect(d.stripStored).not.toHaveBeenCalled();
+  });
+});
+
+describe('H7 review round 1: a second, lower plan never removes links the other plan covers', () => {
+  it('bestEntitledRow: the highest entitled tier wins over a newer lower one; ended rows never count', () => {
+    const store = ent('store', { stripe_subscription_id: 'sub_A' });
+    const website = ent('website', { stripe_subscription_id: 'sub_B' });
+    expect(bestEntitledRow([website, store])).toBe(store);
+    expect(bestEntitledRow([website, ent('store', { status: 'canceled' })])).toBe(website);
+    expect(bestEntitledRow([ent('store', { status: 'invalid_price' })])).toBeNull();
+    expect(bestEntitledRow([])).toBeNull();
+    const a = ent('bookings', { stripe_subscription_id: 'new' });
+    expect(bestEntitledRow([a, ent('bookings', { stripe_subscription_id: 'old' })])).toBe(a);
+  });
+});
+
+describe('H99 review round 1: the backstop stops starting checks after its time budget', () => {
+  it('a plan-changed check counts as the run\'s one deploy', async () => {
+    const { sweepDowngradedLinks } = await import('../../lib/webApp/downgradeLinks.js');
+    const base = fakes();
+    let reads = 0;
+    // Each account: Website before its deploy, Store after it (a plan that went up during the deploy).
+    (base.entitlementOf as any).mockImplementation(async () => (reads++ % 2 === 0 ? ent('website') : ent('store')));
+    const deps = { ...base, recentUsers: vi.fn(async () => ['u1', 'u2']), now: () => 0 };
+    const s = ['log', 'warn', 'error'].map((m) => vi.spyOn(console, m as 'log').mockImplementation(() => {}));
+    const out = await sweepDowngradedLinks(deps);
+    s.forEach((x) => x.mockRestore());
+    expect(out).toEqual({ checked: 1, stripped: [], failed: [], lookupErrors: 0, deferred: 1 });
+  });
+
+  it('checks stop once the budget is spent; the rest are deferred', async () => {
+    const { sweepDowngradedLinks } = await import('../../lib/webApp/downgradeLinks.js');
+    let t = 0;
+    const deps = {
+      ...fakes({ pending: copy({ shopName: 'x' }) }),
+      recentUsers: vi.fn(async () => ['u1', 'u2', 'u3', 'u4']),
+      now: () => { const v = t; t += 20_000; return v; },
+    };
+    const out = await sweepDowngradedLinks(deps, { budgetMs: 45_000 });
+    expect(out.checked).toBe(2);
+    expect(out.deferred).toBe(2);
   });
 });

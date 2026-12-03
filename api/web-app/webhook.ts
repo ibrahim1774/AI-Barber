@@ -171,8 +171,8 @@ export default async function handler(req: any, res: any) {
       await withTimeout(step, CARD_FIRST_STEP_TIMEOUT_MS, undefined);
     }
     // WEB_DOWNGRADE_STRIP_LINKS (H7): a plan that no longer covers Bookings or Store (a portal switch down, or a higher plan ending) must not
-    // leave Book / Shop buttons on the live site. Decided from state (the plan an owner publish uses, the stored copy), so any event of the
-    // account may start it; an entitled Store plan covers both and never does. Runs on after the answer (waitUntil); NEVER changes the
+    // leave Book / Shop buttons on the live site. Decided from state (the best plan the account pays for in this mode, the stored copy), so
+    // any event of the account may start it; an entitled Store plan covers both and never does. Runs on after the answer (waitUntil); NEVER changes the
     // response. Off: not loaded, nothing read.
     const linkUser = row.user_id;
     if (process.env.WEB_DOWNGRADE_STRIP_LINKS === '1' && linkUser && !(isEntitledStatus(row.status) && row.tier === 'store')) {

@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  event: 'customer.subscription.updated', status: 'active', price: 'price_web', sb: vi.fn(async (..._a: any[]): Promise<any> => []),
+  event: 'customer.subscription.updated', status: 'active', price: 'price_web', userId: 'u1' as string | undefined, sb: vi.fn(async (..._a: any[]): Promise<any> => []),
   strip: vi.fn(async (..._a: any[]): Promise<any> => ({ outcome: 'stripped' })), depsFor: vi.fn(async (m: string) => ({ mode: m })),
 }));
 vi.mock('../../lib/webApp/downgradeLinks.js', () => ({ downgradeStripOn: () => process.env.WEB_DOWNGRADE_STRIP_LINKS === '1', stripLinksForPlan: h.strip, liveLinkStripDeps: h.depsFor }));
@@ -18,7 +18,7 @@ vi.mock('../../lib/webApp/serverPurchase.js', () => ({ sendServerPurchase: vi.fn
 vi.mock('../../lib/webApp/webAppServer.js', () => ({
   webAppCheckoutOn: () => false, webAppEntitlementsOn: () => true,
   readRawBody: async () => JSON.stringify({ type: h.event, livemode: false, data: { object: { id: 'sub_1', metadata: { app: 'aibarber-app' } } } }),
-  stripeCall: async () => ({ id: 'sub_1', status: h.status, customer: 'cus_1', description: 'x', metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'store' }, items: { data: [{ price: { id: h.price } }] } }),
+  stripeCall: async () => ({ id: 'sub_1', status: h.status, customer: 'cus_1', description: 'x', metadata: { app: 'aibarber-app', ...(h.userId ? { user_id: h.userId } : {}), tier: 'store' }, items: { data: [{ price: { id: h.price } }] } }),
   sbRest: h.sb,
 }));
 
@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_x'); vi.stubEnv('STRIPE_WEBAPP_WEBHOOK_SECRET', 'whsec');
   vi.stubEnv('STRIPE_WEBAPP_PRICE_WEBSITE_MONTH', 'price_web'); vi.stubEnv('STRIPE_WEBAPP_PRICE_STORE_MONTH', 'price_store');
   vi.stubEnv('WEB_DOWNGRADE_STRIP_LINKS', '1');
-  h.event = 'customer.subscription.updated'; h.status = 'active'; h.price = 'price_web';
+  h.event = 'customer.subscription.updated'; h.status = 'active'; h.price = 'price_web'; h.userId = 'u1';
   h.strip.mockClear(); h.depsFor.mockClear(); h.sb.mockClear();
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -57,6 +57,13 @@ describe('webhook: Book / Shop links after a plan change (WEB_DOWNGRADE_STRIP_LI
     h.price = 'price_store';
     expect((await call()).code).toBe(200);
     expect(h.strip).not.toHaveBeenCalled();
+  });
+
+  it('a subscription with no account on it (no metadata.user_id): nothing is started', async () => {
+    h.userId = undefined;
+    expect((await call()).code).toBe(200);
+    expect(h.strip).not.toHaveBeenCalled();
+    expect(h.depsFor).not.toHaveBeenCalled();
   });
 
   it('a failing strip never changes the 200', async () => {
