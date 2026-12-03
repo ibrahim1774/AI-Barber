@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon';
+import { fallbackFirstOn } from './switches.js';
 
 /**
  * Free-slot engine for bookings. Pure: no I/O, no host-time-zone dependence.
@@ -8,7 +9,8 @@ import { DateTime } from 'luxon';
  *   (weekday 0 = Monday ... 6 = Sunday), exactly as stored in `ab_availability`.
  * - Candidate starts are generated on the wall clock: open, open + step, ... A wall time that
  *   does not exist (spring-forward gap) is skipped. An ambiguous wall time (fall-back hour)
- *   is used once, at its first occurrence (the earlier instant, i.e. daylight time).
+ *   is used once, at its first occurrence (the earlier instant, i.e. daylight time); see
+ *   wallToInstant for when that holds (BOOK_FALLBACK_FIRST).
  * - Every fit/overlap check is done on absolute instants (epoch ms), half-open [start, end).
  *   The slot end is start + durationMin of real elapsed time, so on DST days a slot never
  *   runs past close or into a break even though the day is 23 or 25 hours long.
@@ -73,7 +75,9 @@ function calendarDate(date: string): DateTime {
 /**
  * Wall-clock minute `m` (may be 1440 = next local midnight) on `day` in `zone`.
  * Returns the instant, or null when that wall time does not exist (DST gap).
- * Ambiguous wall times resolve to their first occurrence (luxon's behaviour, pinned by tests).
+ * Ambiguous wall times (the repeated fall-back hour): with BOOK_FALLBACK_FIRST=1 always the first occurrence (the
+ * earlier instant). Off, luxon's choice, which depends on the current real time: the first occurrence while the zone is
+ * on daylight time now, the second while it is on standard time (H80).
  */
 function wallToInstant(day: DateTime, m: number, zone: string): number | null {
   const w = day.plus({ minutes: m }); // wall components, carried over midnight if needed
@@ -86,6 +90,7 @@ function wallToInstant(day: DateTime, m: number, zone: string): number | null {
   if (dt.year !== w.year || dt.month !== w.month || dt.day !== w.day || dt.hour !== w.hour || dt.minute !== w.minute) {
     return null;
   }
+  if (fallbackFirstOn()) return Math.min(...dt.getPossibleOffsets().map((p) => p.toMillis()));
   return dt.toMillis();
 }
 

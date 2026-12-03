@@ -91,3 +91,11 @@ export const storeShopChangedOn = (env: Env = process.env): boolean => env.STORE
  * boolean livemode: handled as before.
  */
 export const connectLivemodeCheckOn = (env: Env = process.env): boolean => env.CONNECT_LIVEMODE_CHECK === '1';
+
+/**
+ * H80: a wall time in the repeated hour on the night clocks go back (US: 1:00-2:00 AM) is always its first occurrence
+ * (daylight time), whatever the date the server runs on. Off: luxon picks the offset from the current real time, so the
+ * same shop and day gave daylight-time slots while the server's clock was in daylight time and standard-time slots
+ * (an hour later) once it was in standard time. Times outside that hour are the same either way.
+ */
+export const fallbackFirstOn = (env: Env = process.env): boolean => env.BOOK_FALLBACK_FIRST === '1';
