@@ -278,7 +278,9 @@ export async function checkTie(uid: string, otid: string, where: string, deps: T
   }
   if (d.may === true) return { action: 'allow' };
   // A refused Move or transfer link records and alerts only: the barber is not emailed about it (the Move screen already answers them).
-  await deps.report({ otid, uid, reason: d.reason, slug: d.slug, environment: d.environment, planLive: d.planLive, email: mode === 'enforce' && !/^ios\/transfer/.test(where), where });
+  const email = mode === 'enforce' && !/^ios\/transfer/.test(where);
+  // H16: `enforcing` is passed only where it differs from `email` (a refused Move at '1'), so every other report is exactly as before.
+  await deps.report({ otid, uid, reason: d.reason, slug: d.slug, environment: d.environment, planLive: d.planLive, email, ...(mode === 'enforce' && !email ? { enforcing: true } : {}), where });
   return mode === 'enforce' ? { action: 'refuse', reason: d.reason, slug: d.slug ?? '', ...(d.planLive !== undefined ? { planLive: d.planLive } : {}) } : { action: 'allow' };
 }
 

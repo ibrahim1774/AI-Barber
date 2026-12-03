@@ -30,6 +30,13 @@ export interface BlockedInfo {
   planLive?: boolean;
   /** The guard is enforcing: send the barber email. Alert mode passes false. */
   email: boolean;
+  /**
+   * H16: the guard is enforcing (ONE_SITE_GUARD=1), for the owner alert's wording only. A refusal at '1' that is not emailed (a Move, an address
+   * refusal on publish) passes true here and false in `email`. Absent: read from `email`, exactly as before. Never changes what is recorded or sent.
+   */
+  enforcing?: boolean;
+  /** H16: the alert's "enforcing:" line, when the default ("yes, the purchase was not tied" / "no (alert mode), ...") is not what happened. */
+  outcome?: string;
   /** Where it happened, for the alert text. */
   where: string;
 }
@@ -49,6 +56,10 @@ export interface BlockedDeps {
 }
 
 const short = (id: string) => id.slice(-4);
+/** H16: whether the guard was enforcing, for the alert text. Absent `enforcing`: today's reading of `email`. */
+const enforcingOf = (info: BlockedInfo): boolean => info.enforcing ?? info.email;
+const enforcingLine = (info: BlockedInfo): string =>
+  `enforcing: ${info.outcome ?? (enforcingOf(info) ? 'yes, the purchase was not tied' : 'no (alert mode), the purchase was tied as before')}`;
 
 // The fallback alert used when the ledger is missing or unwritable has no once-only record, so it is limited to one per account per hour. In memory only
 // (per function instance): a cold instance may alert again, which is acceptable for a fallback.
@@ -75,7 +86,7 @@ export async function reportBlocked(info: BlockedInfo, deps: BlockedDeps = liveB
       try {
         await deps.alert('Prime Barber: one-site guard refusal (no blocked_purchases ledger)', [
           `reason: ${info.reason}`, `where: ${info.where}`, `purchase: ${info.otid}`, `user: ${info.uid}`, `environment: ${info.environment ?? '(unknown)'}`,
-          `account address: ${info.slug ?? '(none)'}`, `enforcing: ${info.email ? 'yes' : 'no (alert mode)'}`, 'The ledger could not be used, so no email was sent to the barber.',
+          `account address: ${info.slug ?? '(none)'}`, `enforcing: ${info.outcome ?? (enforcingOf(info) ? 'yes' : 'no (alert mode)')}`, 'The ledger could not be used, so no email was sent to the barber.',
         ]);
       } catch { /* best effort */ }
       return;
@@ -87,10 +98,10 @@ export async function reportBlocked(info: BlockedInfo, deps: BlockedDeps = liveB
       let acctEmail = '(unknown)';
       try { acctEmail = (await deps.adminUser(info.uid))?.email?.trim() || '(unknown)'; } catch { /* alert without it */ }
       try {
-        await deps.alert(info.email ? 'Prime Barber: Apple purchase not tied to a web account' : 'Prime Barber: one-site guard would refuse an Apple purchase (alert mode)', [
+        await deps.alert(info.email ? 'Prime Barber: Apple purchase not tied to a web account' : enforcingOf(info) ? 'Prime Barber: one-site guard report (enforcing, no email to the barber)' : 'Prime Barber: one-site guard would refuse an Apple purchase (alert mode)', [
           `reason: ${info.reason}`, `where: ${info.where}`, `purchase: ${info.otid}`, `user: ${info.uid}`, `environment: ${info.environment ?? '(unknown)'}`,
           `account email: ${acctEmail}`, ...(info.slug ? [] : ['site address: none yet']), ...(info.planLive === false ? ['web plan: ended'] : []),
-          `account address: ${info.slug ?? '(none)'}`, `enforcing: ${info.email ? 'yes, the purchase was not tied' : 'no (alert mode), the purchase was tied as before'}`,
+          `account address: ${info.slug ?? '(none)'}`, enforcingLine(info),
         ]);
       } catch (e: any) {
         await deps.release('alerted_at', info.otid, info.uid, aStamp).catch(() => {});

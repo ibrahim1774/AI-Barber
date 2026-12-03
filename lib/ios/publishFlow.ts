@@ -644,7 +644,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
               return unavailable;
             }
             // The account holds another address (a web site, or one on a different purchase). Recorded and alerted (never emailed: the purchase is already the account's).
-            if (took.existing) await reportBlocked({ otid, uid: caller, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', slug: took.existing.slug, environment: tx.environment, email: false, where: 'ios/publish address' });
+            if (took.existing) await reportBlocked({ otid, uid: caller, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', slug: took.existing.slug, environment: tx.environment, email: false, enforcing: mode === 'enforce', outcome: mode === 'enforce' ? "yes, the publish was refused (409 account-has-site); the purchase is already the account's" : 'no (alert mode), the publish went ahead as before', where: 'ios/publish address' });
             if (mode === 'enforce' && took.existing) return { status: 409, body: { error: 'account-has-site', slug: took.existing.slug, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', ...(await ownEmail(deps, caller, tx.environment)) } };
           }
         }
