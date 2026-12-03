@@ -1,5 +1,7 @@
 import { buildUserData, extractClientIp } from './_buildUserData.js';
 import { priceGroupField } from '../lib/priceGroupField.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { AD_LIMITED, adEventGuardOn, allowAdEvent, verifyPurchase, type VerifiedPurchase } from '../lib/adEventGuard.js';
 
 // Meta CAPI Purchase event. Mirrors the browser-side fbq('track',
 // 'Purchase', ...) with shared event_id so Meta dedupes them.
@@ -22,6 +24,14 @@ export default async function handler(req: any, res: any) {
   }
 
   if (req.method !== 'POST') return res.status(405).end();
+
+  // H174: AD_EVENT_GUARD=1 (lib/adEventGuard.ts) limits each address and sends only a Purchase Stripe confirms, with
+  // Stripe's value, currency and time; off = as before.
+  const guard = adEventGuardOn();
+  if (guard && !(await allowAdEvent('fb-purchase', clientIp(req.headers)))) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json(AD_LIMITED);
+  }
 
   try {
     const {
@@ -56,6 +66,18 @@ export default async function handler(req: any, res: any) {
       return res.status(500).json({ error: 'Server configuration error' });
     }
 
+    let verified: VerifiedPurchase | null = null;
+    if (guard) {
+      const check = await verifyPurchase(eventId);
+      if (check.ok === false) {
+        console.warn(`[FB CAPI] Purchase not sent (${check.reason})`);
+        return res.status(check.status).json({ error: check.error });
+      }
+      verified = check.purchase;
+    }
+    const amount = verified ? verified.value : value;
+    const time = verified ? verified.eventTime : eventTime;
+
     const userData = buildUserData({
       email: customerEmail,
       phone: customerPhone,
@@ -76,16 +98,16 @@ export default async function handler(req: any, res: any) {
     });
 
     const customData: Record<string, any> = {
-      currency: currency || 'USD',
-      value: typeof value === 'number' ? value : 9.0,
+      currency: (verified ? verified.currency : currency) || 'USD',
+      value: typeof amount === 'number' ? amount : 9.0,
     };
     if (content_id) {
       customData.content_ids = [content_id];
       customData.content_type = content_type || 'product';
       if (content_name) customData.content_name = content_name;
-      customData.contents = Array.isArray(contents) && contents.length > 0
+      customData.contents = !verified && Array.isArray(contents) && contents.length > 0
         ? contents
-        : [{ id: content_id, quantity: 1, item_price: typeof value === 'number' ? value : 9 }];
+        : [{ id: content_id, quantity: 1, item_price: typeof amount === 'number' ? amount : 9 }];
     }
 
     const priceGroup = priceGroupField(req.body);
@@ -98,8 +120,8 @@ export default async function handler(req: any, res: any) {
           // Allow callers to backdate event_time (e.g. backfill scripts
           // replaying Stripe Checkout Sessions after a CAPI outage).
           // Meta accepts event_time up to 7 days in the past.
-          event_time: typeof eventTime === 'number' && eventTime > 0
-            ? Math.floor(eventTime)
+          event_time: typeof time === 'number' && time > 0
+            ? Math.floor(time)
             : Math.floor(Date.now() / 1000),
           event_id: eventId || `purchase_${Date.now()}`,
           action_source: 'website',

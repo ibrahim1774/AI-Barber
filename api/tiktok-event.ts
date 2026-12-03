@@ -2,6 +2,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { hashEmail, hashPhone, hashExternalId } from './_hashPii.js';
 import { webAppCors } from '../lib/webApp/webAppServer.js';
 import { priceGroupField } from '../lib/priceGroupField.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { AD_LIMITED, adEventGuardOn, allowAdEvent, verifyPurchase, type VerifiedPurchase } from '../lib/adEventGuard.js';
 
 // TikTok Events API (v1.3). Fires server-side Lead, Purchase,
 // InitiateCheckout, ViewContent, CompleteRegistration events.
@@ -45,6 +47,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (webAppCors(req, res)) return;
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
+  // H174: AD_EVENT_GUARD=1 (lib/adEventGuard.ts) limits each address and sends only a Purchase Stripe confirms, with
+  // Stripe's value, currency and time; off = as before.
+  const guard = adEventGuardOn();
+  if (guard && !(await allowAdEvent('tiktok-event', clientIp(req.headers as any)))) {
+    res.setHeader('Retry-After', '60');
+    return res.status(429).json(AD_LIMITED);
+  }
+
   const ACCESS_TOKEN = process.env.TIKTOK_ACCESS_TOKEN;
   if (!ACCESS_TOKEN) {
     console.error('[TikTok CAPI] Missing TIKTOK_ACCESS_TOKEN env var');
@@ -73,6 +83,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json({ error: 'Unsupported event type' });
   }
 
+  let verified: VerifiedPurchase | null = null;
+  if (guard && event === 'Purchase') {
+    const check = await verifyPurchase(event_id);
+    if (check.ok === false) {
+      console.warn(`[TikTok CAPI] Purchase not sent (${check.reason})`);
+      return res.status(check.status).json({ error: check.error });
+    }
+    verified = check.purchase;
+  }
+  const amount = verified ? verified.value : value;
+  const time = verified ? verified.eventTime : event_time;
+
   const client_ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim()
     || (req.headers['x-real-ip'] as string)
     || req.socket?.remoteAddress
@@ -86,14 +108,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // ViewContent too so it can build product affinity audiences).
   const properties: Record<string, unknown> = {};
   if (event === 'Purchase' || event === 'InitiateCheckout') {
-    properties.currency = (currency || 'USD').toUpperCase();
-    properties.value = value ?? 9.0;
+    properties.currency = ((verified ? verified.currency : currency) || 'USD').toUpperCase();
+    properties.value = amount ?? 9.0;
   }
   if (content_id) {
     properties.content_id = content_id;
     properties.content_type = content_type || 'product';
     if (content_name) properties.content_name = content_name;
-    if (Array.isArray(contents) && contents.length > 0) {
+    if (!verified && Array.isArray(contents) && contents.length > 0) {
       properties.contents = contents;
     } else {
       // Synthesize a single-item contents[] from the scalar fields so
@@ -102,7 +124,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         content_id,
         content_name: content_name || content_id,
         quantity: 1,
-        price: typeof value === 'number' ? value : 0,
+        price: typeof amount === 'number' ? amount : 0,
       }];
     }
   }
@@ -129,8 +151,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       {
         event,
         // Allow callers to backdate event_time for backfill flows.
-        event_time: typeof event_time === 'number' && event_time > 0
-          ? Math.floor(event_time)
+        event_time: typeof time === 'number' && time > 0
+          ? Math.floor(time)
           : Math.floor(Date.now() / 1000),
         event_id,
         user: userObj,
