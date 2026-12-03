@@ -116,6 +116,7 @@ export interface Lane {
    * due left: the closure's later retry or the refund sweep sent the card refund). Its earlier closure_refund_owed record no longer counts and
    * is taken back (a failure to remove it is logged). Positive evidence only: nothing refunded (a manual payment, a paid hold the webhook
    * never recorded), a part left, a row of another shop or no row answers false. Throws when the row cannot be read (the record then counts).
+   * Review round 4: an answer later than OWED_CHECK_TIMEOUT_MS counts as a throw, for this row only.
    */
   refundedSince?(id: string): Promise<boolean>;
 }
@@ -156,47 +157,62 @@ export interface ClosureDeps {
    * earlier one of the same delete (a call that fails never alerts) or an earlier delete that was not finished. Read only when a closure ends
    * ok, for the alert and (review round 2) the answer's needsRefund; review round 3: an earlier record whose row shows the money returned since
    * is left out (Lane.refundedSince). A failure or no answer within OWED_READ_TIMEOUT_MS is logged and both go with this call's list alone.
+   * Review round 4: that limit is for this read only; each row check has its own (OWED_CHECK_TIMEOUT_MS), and a slow one keeps its customer.
    */
   owedRecorded?(shopId: string): Promise<string[]>;
 }
 
-/** H110: how long an ok closure waits for the owed records (and their rows) before it answers and alerts with this call's list alone. */
+/** H110: how long an ok closure waits for the owed records before it answers and alerts with this call's list alone. */
 const OWED_READ_TIMEOUT_MS = 2000;
-
 /**
- * This call's needsRefund plus every owed record saved for the shop, each once (this call's first). Never throws. `all`: the records were
- * read, so the list is everyone still owed (review round 3: an earlier record whose row shows the money returned since is left out; this
- * call's own flags are not checked again).
+ * H110 review round 4: how long each earlier record's row check (Lane.refundedSince) may take. The checks run side by side after the read,
+ * each with its own limit, so they add at most this much. A slower check keeps its own customer listed and touches no other.
  */
-async function owedSoFar(deps: ClosureDeps, shopId: string, mine: string[], lanes: Lane[]): Promise<{ list: string[]; all: boolean }> {
-  if (!deps.owedRecorded) return { list: mine, all: false };
-  const read = deps.owedRecorded;
+const OWED_CHECK_TIMEOUT_MS = 2000;
+
+/** `p`, or a 'timed out' error after `ms`. The timer is always cleared. */
+async function within<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const earlier = await Promise.race([
-      (async () => {
-        const keys = (await read(shopId)).filter((k) => !mine.includes(k));
-        const owed = await Promise.all(keys.map((k) => stillOwed(k, lanes)));
-        return keys.filter((_, i) => owed[i]);
-      })(),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), OWED_READ_TIMEOUT_MS); }),
-    ]);
-    return { list: [...new Set([...mine, ...earlier])], all: true };
-  } catch (e: any) {
-    console.error("[ios/delete-account] reading the owed records failed (this call's list is used alone):", e?.message || e);
-    return { list: mine, all: false };
+    return await Promise.race([p, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), ms); })]);
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 
-/** Review round 3: false only when the key's lane shows the money returned since. No lane or no check, or a failed check (logged): still owed. */
+/**
+ * This call's needsRefund plus every owed record saved for the shop, each once (this call's first). Never throws. `all`: the records were
+ * read, so the list is everyone still owed (review round 3: an earlier record whose row shows the money returned since is left out; this
+ * call's own flags are not checked again).
+ * Review round 4: only the read is inside OWED_READ_TIMEOUT_MS. The row checks come after it, each within OWED_CHECK_TIMEOUT_MS (stillOwed),
+ * so one slow row read can no longer drop the other earlier records from the answer and the alert.
+ */
+async function owedSoFar(deps: ClosureDeps, shopId: string, mine: string[], lanes: Lane[]): Promise<{ list: string[]; all: boolean }> {
+  if (!deps.owedRecorded) return { list: mine, all: false };
+  const read = deps.owedRecorded;
+  let keys: string[];
+  try {
+    keys = (await within(read(shopId), OWED_READ_TIMEOUT_MS)).filter((k) => !mine.includes(k));
+  } catch (e: any) {
+    console.error("[ios/delete-account] reading the owed records failed (this call's list is used alone):", e?.message || e);
+    return { list: mine, all: false };
+  }
+  const owed = await Promise.all(keys.map((k) => stillOwed(k, lanes)));
+  return { list: [...new Set([...mine, ...keys.filter((_, i) => owed[i])])], all: true };
+}
+
+/**
+ * Review round 3: false only when the key's lane shows the money returned since. No lane or no check, or a failed check (logged): still owed.
+ * Review round 4: so is a check with no answer within OWED_CHECK_TIMEOUT_MS (logged). That check is not stopped: if its row did show the money
+ * returned (or the record's removal was what was slow), it may still take the record back after the answer, which then listed that customer
+ * although the money went back. That is the same choice as for a failed check, for one customer; one shared limit dropped every other one.
+ */
 async function stillOwed(key: string, lanes: Lane[]): Promise<boolean> {
   const at = key.indexOf(':');
   const lane = lanes.find((l) => l.label === key.slice(0, at));
   if (!lane?.refundedSince) return true;
   try {
-    return !(await lane.refundedSince(key.slice(at + 1)));
+    return !(await within(lane.refundedSince(key.slice(at + 1)), OWED_CHECK_TIMEOUT_MS));
   } catch (e: any) {
     console.error(`[ios/delete-account] checking ${key} failed (still listed as owed):`, e?.message || e);
     return true;

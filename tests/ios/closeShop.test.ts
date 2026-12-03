@@ -433,6 +433,57 @@ describe('H110 review round 3: a customer refunded since a call recorded them as
     const none = await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', now: () => NOW, lanes: () => [lane] });
     expect('needsRefundAll' in none).toBe(false); // no reader wired: not the whole list either
   });
+
+  it('review round 4: one slow row check keeps only that customer listed; the others stay in the answer and the alert, and the answer is not held', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const report = vi.fn(async () => {});
+    const lane: Lane = {
+      label: 'order', open: async () => [], process: async () => ({ cancelled: false }),
+      refundedSince: (id) => {
+        if (id === 'slow') return new Promise((res) => setTimeout(() => res(true), 2500)); // would say "returned", but too late: still owed
+        if (id === 'hung') return new Promise(() => {}); // never answers
+        return Promise.resolve(id === 'back');
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const pending = closeShopForDeletion('u1', {
+        shopIdFor: async () => 'shop1', now: () => NOW, lanes: () => [lane], reportOwed: report,
+        owedRecorded: async () => ['order:cash1', 'order:cash2', 'order:slow', 'order:back', 'order:hung'],
+      }).then((r) => { settled = true; return r; });
+      await vi.advanceTimersByTimeAsync(2001);
+      expect(settled).toBe(true); // each check waits at most 2 s, side by side
+      expect(await pending).toMatchObject({ ok: true, needsRefund: ['order:cash1', 'order:cash2', 'order:slow', 'order:hung'], needsRefundAll: true });
+    } finally { vi.useRealTimers(); }
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['order:cash1', 'order:cash2', 'order:slow', 'order:hung'] }));
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('checking order:slow failed'), 'timed out');
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('checking order:hung failed'), 'timed out');
+  });
+
+  it('review round 4: a refunded customer whose record cannot be removed (resolveOwed throws) is still left out of the answer and the alert; logged, the record stays', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const earlier = (id: string, over: Record<string, any>) => appt(id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: iso(NOW - H), ...over });
+    const w = world([
+      earlier('done', { payment_method: 'card', payment_status: 'refunded', amount_paid_cents: 3000, amount_refunded_cents: 3000, refund_due_cents: 3000, stripe_payment_intent_id: 'pi_d' }),
+      earlier('venmo', { payment_method: 'venmo', payment_status: 'paid', amount_paid_cents: 2500 }),
+    ]);
+    const e = closureEnv(NOW);
+    for (const id of ['done', 'venmo']) await e.env.recordOwed({ row_kind: 'booking', row_id: id, shop_id: 'shop1', stripe_account_id: 'acct', payment_intent_id: null, owed_cents: 100, reason: 'x' });
+    e.flags.failResolve = true;
+    const report = vi.fn(async () => {});
+    const r = await closeShopForDeletion('u1', ports([bookingLane(w.flow, 'shop1', w.queries, e.env)], 'shop1',
+      { env: e.env, now: e.env.now, owedRecorded: e.owedKeys, reportOwed: report }));
+    expect(r).toMatchObject({ ok: true, needsRefund: ['booking:venmo'], needsRefundAll: true });
+    expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['booking:venmo'] }));
+    expect([...e.owed.keys()].sort()).toEqual(['booking:done', 'booking:venmo']); // could not be removed: it stays
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('removing the owed record of booking done failed'), 'events delete failed');
+  });
 });
 
 describe('the shop is switched off first (finding 3)', () => {

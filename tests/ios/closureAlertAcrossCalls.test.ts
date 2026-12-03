@@ -173,6 +173,19 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     expect(await orderLane(w.deps, OWNER_USER, 'another-shop', queries(w), e.env).refundedSince!(done.id)).toBe(false);
   });
 
+  it('review round 4: orderLane.refundedSince still answers true when the record cannot be removed (resolveOwed throws: logged, the record stays)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const o = await manualPaid(w);
+    Object.assign(o, { payment_method: 'card', stripe_payment_intent_id: `pi_${o.id}`, status: 'cancelled', cancelled_by: 'shop', amount_refunded_cents: 3000, refund_due_cents: 3000, payment_status: 'refunded' });
+    await e.env.recordOwed({ row_kind: 'order', row_id: o.id, shop_id: w.ids.shopId, stripe_account_id: null, payment_intent_id: null, owed_cents: 1, reason: 'x' });
+    e.flags.failResolve = true;
+    expect(await orderLane(w.deps, OWNER_USER, w.ids.shopId, queries(w), e.env).refundedSince!(o.id)).toBe(true);
+    expect([...e.owed.keys()]).toEqual([`order:${o.id}`]);
+    expect(err).toHaveBeenCalledWith(expect.stringContaining(`removing the owed record of order ${o.id} failed`), 'events delete failed');
+  });
+
   it('a failed closure reads nothing and alerts nobody (the call that ends ok does)', async () => {
     vi.stubEnv('DELETE_CLOSURE_V2', '1');
     const report = vi.fn(async () => {});
