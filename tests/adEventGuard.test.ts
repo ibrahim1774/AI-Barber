@@ -85,10 +85,15 @@ const call = async (h: any, body: any, ip = freshIp()) => { const res = mkRes();
 
 let sent: { url: string; body: any }[] = [];
 let stripe: Record<string, { status: number; body: any }> = {};
+/** Every request that reached Stripe, with the key it carried. */
+let stripeCalls: { path: string; auth: string }[] = [];
+/** The two Stripe accounts: the old aibarber.org one (checkout sessions) and the web app's (subscriptions). */
+const STRIPE_ACCOUNT_OF: Record<string, 'legacy' | 'web'> = { 'Bearer sk_test_legacy': 'legacy', 'Bearer sk_test_web': 'web' };
 const created = () => Math.floor(Date.now() / 1000) - 300;
 beforeEach(() => {
   sent = [];
   stripe = {};
+  stripeCalls = [];
   vi.stubEnv('FB_PIXEL_ID', 'px'); vi.stubEnv('FB_ACCESS_TOKEN', 'tok'); vi.stubEnv('TIKTOK_ACCESS_TOKEN', 'tt');
   vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_legacy'); vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_web');
   vi.stubEnv('STRIPE_WEBAPP_PRICE_WEBSITE_MONTH', 'price_web_m');
@@ -96,7 +101,13 @@ beforeEach(() => {
     const url = String(u);
     if (url.startsWith('https://api.stripe.com/')) {
       const path = url.replace('https://api.stripe.com/v1/', '');
-      const hit = stripe[path] ?? { status: 404, body: { error: { message: 'No such object' } } };
+      const auth = String(init?.headers?.Authorization ?? '');
+      stripeCalls.push({ path, auth });
+      // As Stripe answers: a key it does not know is 401; an object that lives in the other account is 404.
+      const account = STRIPE_ACCOUNT_OF[auth];
+      if (!account) return { ok: false, status: 401, json: async () => ({ error: { message: 'Invalid API Key provided' } }) };
+      const owner = path.startsWith('checkout/sessions/') ? 'legacy' : path.startsWith('subscriptions/') ? 'web' : null;
+      const hit = (owner === account ? stripe[path] : undefined) ?? { status: 404, body: { error: { message: 'No such object' } } };
       return { ok: hit.status < 300, status: hit.status, json: async () => hit.body };
     }
     sent.push({ url, body: init?.body ? JSON.parse(init.body) : null });
@@ -172,6 +183,39 @@ describe('AD_EVENT_GUARD=1: Purchase only for a sale Stripe confirms', () => {
     const r = await call(fbPurchase, { eventId: 'cs_live_paid1', eventTime: t0, value: 49, currency: 'USD', clientUserAgent: 'AI-Barber Backfill Script/1.0', content_id: 'aibarber-hosting-yearly' });
     expect(r.code).toBe(200);
     expect(sent[0].body.data[0]).toMatchObject({ event_time: t0, custom_data: { value: 49, currency: 'USD' } });
+  });
+  it('review round 2: a checkout session is read with STRIPE_SECRET_KEY and a subscription with STRIPE_WEBAPP_SECRET_KEY', async () => {
+    const t0 = created();
+    stripe['checkout/sessions/cs_live_paid1'] = { status: 200, body: { id: 'cs_live_paid1', payment_status: 'paid', amount_total: 2900, currency: 'usd', created: t0, metadata: { app: 'aibarber' } } };
+    stripe['subscriptions/sub_Web1'] = { status: 200, body: { id: 'sub_Web1', status: 'active', created: t0, metadata: { app: 'aibarber-app' }, items: { data: [{ price: { id: 'price_web_m' } }] } } };
+    expect((await call(fbPurchase, fakePurchase)).code).toBe(200);
+    expect((await call(fbPurchase, { ...fakePurchase, eventId: 'sub_Web1' })).code).toBe(200);
+    expect((await call(tiktokEvent, fakeTtPurchase)).code).toBe(200);
+    expect((await call(tiktokEvent, { ...fakeTtPurchase, event_id: 'sub_Web1' })).code).toBe(200);
+    expect(stripeCalls).toEqual([
+      { path: 'checkout/sessions/cs_live_paid1', auth: 'Bearer sk_test_legacy' },
+      { path: 'subscriptions/sub_Web1', auth: 'Bearer sk_test_web' },
+      { path: 'checkout/sessions/cs_live_paid1', auth: 'Bearer sk_test_legacy' },
+      { path: 'subscriptions/sub_Web1', auth: 'Bearer sk_test_web' },
+    ]);
+    expect(sent).toHaveLength(4);
+  });
+  it('review round 2: a missing Stripe key is 503 temporarily-unavailable; Stripe is not asked and nothing is sent', async () => {
+    const t0 = created();
+    stripe['checkout/sessions/cs_live_paid1'] = { status: 200, body: { id: 'cs_live_paid1', payment_status: 'paid', amount_total: 2900, currency: 'usd', created: t0, metadata: { app: 'aibarber' } } };
+    stripe['subscriptions/sub_Web1'] = { status: 200, body: { id: 'sub_Web1', status: 'active', created: t0, metadata: { app: 'aibarber-app' }, items: { data: [{ price: { id: 'price_web_m' } }] } } };
+    for (const [missing, purchaseId] of [['STRIPE_SECRET_KEY', 'cs_live_paid1'], ['STRIPE_WEBAPP_SECRET_KEY', 'sub_Web1']] as const) {
+      vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_legacy'); vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_web');
+      vi.stubEnv(missing, undefined);
+      const r = await call(fbPurchase, { ...fakePurchase, eventId: purchaseId });
+      expect(r.code, missing).toBe(503);
+      expect(r.body, missing).toEqual({ error: 'temporarily-unavailable' });
+      const t = await call(tiktokEvent, { ...fakeTtPurchase, event_id: purchaseId });
+      expect(t.code, missing).toBe(503);
+      expect(t.body, missing).toEqual({ error: 'temporarily-unavailable' });
+    }
+    expect(stripeCalls).toEqual([]);
+    expect(sent).toEqual([]);
   });
   it('tiktok-event: events other than Purchase are not checked with Stripe', async () => {
     const r = await call(tiktokEvent, { event: 'InitiateCheckout', event_id: 'checkout_1', value: 19.99, currency: 'USD' });

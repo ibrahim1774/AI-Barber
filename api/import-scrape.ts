@@ -63,12 +63,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // H75: LOOKUP_LIMITS=1 (lib/lookupLimits.ts; off = nothing counted, everything as before). Booking links get a
   // per-address limit of their own, and any import a booking-platform adapter handles (also a website import of a
   // booking-platform address, which the website budget above never sees) uses Apify only within the daily budget.
+  // A website import of a booking-platform address goes to that same adapter, so it counts against the booking
+  // limit too (one count per address for both kinds), before the budget is counted. A plain shop site does not.
   const limits = lookupLimitsOn();
-  const refused = limits && !isWebsite ? await lookupLimit('bookingImport', clientIp(req.headers as any)) : null;
+  const bookingAdapter = limits && !!detectPlatform(url).adapter;
+  const refused = limits && (!isWebsite || bookingAdapter) ? await lookupLimit('bookingImport', clientIp(req.headers as any)) : null;
   if (refused) return sendLimited(res, refused, IMPORT_LIMITED, IMPORT_LIMITED_DAY);
   let apifyToken = process.env.APIFY_TOKEN;
   let apifyWithheld = false;
-  if (limits && apifyToken && detectPlatform(url).adapter && !(await allowLookupApify())) {
+  if (limits && apifyToken && bookingAdapter && !(await allowLookupApify('import-scrape'))) {
     console.warn('[Import] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): booking import without Apify');
     apifyToken = undefined;
     apifyWithheld = true;

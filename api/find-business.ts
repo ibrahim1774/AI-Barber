@@ -79,7 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // ── Fallback: the existing Apify path, unchanged ──────────────────
   const apifyToken = process.env.APIFY_TOKEN || '';
   // With LOOKUP_LIMITS=1 a used-up daily Apify budget answers exactly as a missing token does.
-  if (!apifyToken || (limited && !(await allowLookupApify()))) {
+  if (!apifyToken || (limited && !(await allowLookupApify('find-business')))) {
     if (apifyToken) console.warn('[find-business] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): manual form');
     return res.status(503).json({
       error: "Business search is temporarily unavailable. Use the manual form below and we'll build your site from what you type.",

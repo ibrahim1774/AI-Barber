@@ -239,6 +239,42 @@ describe('UPLOAD_LIMITS=1: day limit and per-name counts on the routes', () => {
     expect(over.headers['Retry-After']).toBe('60');
     expect(signed).not.toHaveBeenCalled();
   });
+  it('review round 2: a request whose first count passes but whose other names go over the minute limit is refused with nothing signed', async () => {
+    const ip = freshIp();
+    // 110 counts this minute: the up-front count of the next request (the 111th) passes, its names 2 to 10 fill the
+    // minute and name 11 is refused, so the refusal comes from the per-name count.
+    expect(await uploadLimit('upload-urls', ip, Date.now(), 110)).toBeNull();
+    const hit = vi.spyOn(abuseStore, 'hit');
+    signed.mockClear();
+    exists.mockClear();
+    const over = await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: Array.from({ length: 20 }, (_, i) => `m-${i}-ab12cd.jpg`) }, ip);
+    expect(over.code).toBe(429);
+    expect(over.body).toEqual(UPLOAD_LIMITED);
+    expect(over.headers['Retry-After']).toBe('60');
+    expect(signed).not.toHaveBeenCalled();
+    expect(exists).not.toHaveBeenCalled();
+    expect(hit.mock.calls.filter((c) => String(c[0]).startsWith('upload-urls:min:'))).toHaveLength(11); // stopped at the first refusal
+  });
+  it('review round 2: the same over the day limit: the day wording and a Retry-After to the end of the UTC day, nothing signed', async () => {
+    const ip = freshIp();
+    // 990 counts today, spread over minutes that have ended: the next request's up-front count (the 991st) passes in a
+    // fresh minute, its names 2 to 10 fill the day and name 11 is refused.
+    const { perMinute } = UPLOAD_IP_LIMIT;
+    const t0 = Date.now() - 12 * MINUTE_MS;
+    for (let n = 0, m = 0; n < 990; m++) {
+      const count = Math.min(perMinute, 990 - n);
+      expect(await uploadLimit('upload-urls', ip, t0 + m * MINUTE_MS, count)).toBeNull();
+      n += count;
+    }
+    signed.mockClear();
+    exists.mockClear();
+    const over = await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: Array.from({ length: 20 }, (_, i) => `d-${i}-ab12cd.jpg`) }, ip);
+    expect(over.code).toBe(429);
+    expect(over.body).toEqual(UPLOAD_LIMITED_DAY);
+    expect(over.headers['Retry-After']).toBe('43200');
+    expect(signed).not.toHaveBeenCalled();
+    expect(exists).not.toHaveBeenCalled();
+  });
   it('a one-name request (every app build) counts once, as before: 120 one-name requests pass', async () => {
     const ip = freshIp();
     const hit = vi.spyOn(abuseStore, 'hit');

@@ -69,6 +69,8 @@ describe('LOOKUP_LIMITS off (unset): nothing is counted, every answer as before'
       expect((await post(importBusiness, { url: 'Fade Lab, Austin' }, ip)).code).toBe(422);
       expect((await post(importScrape, { url: 'https://example.com/not-a-booking-site' }, ip)).code).toBe(422);
     }
+    // A website import of a booking-platform address (review round 2): only the website route's own 6 a minute, as before.
+    for (let i = 0; i < 6; i++) expect((await post(importScrape, { url: 'https://booksy.com/en-us/5_fade-lab', source: 'website' }, ip)).code).toBe(200);
     vi.stubEnv('GOOGLE_PLACES_SERVER_KEY', 'k');
     for (let i = 0; i < 70; i++) expect((await post(placesAutocomplete, { input: 'Fade' }, ip)).body.suggestions).toHaveLength(1);
     expect(hit).not.toHaveBeenCalled();
@@ -131,15 +133,27 @@ describe('LOOKUP_LIMITS=1: per-address limits', () => {
     await post(placesAutocomplete, { input: 'Fa' }, freshIp());
     expect(hit).not.toHaveBeenCalled();
   });
-  it('import-scrape booking links: 6 a minute, then 429; website imports keep only their own limit', async () => {
+  it('import-scrape booking links: 6 a minute, then 429; a website import of a booking-platform address counts as a booking import, a plain shop site keeps only its own limit', async () => {
     const ip = freshIp();
     for (let i = 0; i < LOOKUP_IP_LIMITS.bookingImport.perMinute; i++) expect((await post(importScrape, { url: 'https://example.com/not-a-booking-site' }, ip)).code).toBe(422);
     const over = await post(importScrape, { url: 'https://example.com/not-a-booking-site' }, ip);
     expect(over.code).toBe(429);
     expect(over.body).toEqual(IMPORT_LIMITED);
-    // A website import from the same address is not stopped by the booking limit.
+    // Review round 2: a website import of a booking-platform address goes to the same adapter (and the daily Apify
+    // budget), so the booking limit stops it too, before the budget is counted.
+    const hit = vi.spyOn(abuseStore, 'hit');
     const web = await post(importScrape, { url: 'https://booksy.com/en-us/2_other', source: 'website' }, ip);
-    expect(web.code).toBe(200);
+    expect(web.code).toBe(429);
+    expect(web.body).toEqual(IMPORT_LIMITED);
+    expect(web.headers['Retry-After']).toBe('60');
+    expect(hit.mock.calls.some((c) => c[0] === 'lookup-apify-daily')).toBe(false);
+    // A plain shop site (no booking adapter) is not counted against the booking limit: here the website reader's own
+    // answer for a private address (no network).
+    hit.mockClear();
+    const plain = await post(importScrape, { url: 'http://10.0.0.1/', source: 'website' }, ip);
+    expect(plain.code).toBe(422);
+    expect(plain.body.code).toBe('blocked_url');
+    expect(hit.mock.calls.some((c) => String(c[0]).startsWith('lookup-booking-import:'))).toBe(false);
   });
 });
 
@@ -201,6 +215,29 @@ describe('LOOKUP_LIMITS=1: the daily Apify budget', () => {
     const hit = vi.spyOn(abuseStore, 'hit');
     await post(importScrape, { url: 'https://example.com/not-a-booking-site' }, freshIp());
     expect(hit.mock.calls.some((c) => c[0] === 'lookup-apify-daily')).toBe(false);
+  });
+  it('review round 2: every unit of the budget writes one "[Apify budget]" log line (also a booking import that never runs Apify), and a refused one says so', async () => {
+    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '100000');
+    const log = vi.spyOn(console, 'log');
+    const lines = () => log.mock.calls.map((c) => c.join(' ')).filter((l) => l.startsWith('[Apify budget]'));
+    await post(importScrape, { url: 'https://booksy.com/en-us/3_fade-lab' }, freshIp()); // the stubbed Booksy page never runs Apify
+    await post(importScrape, { url: 'https://booksy.com/en-us/3_fade-lab', source: 'website' }, freshIp());
+    await post(findBusiness, { query: 'Fade Lab' }, freshIp());
+    await post(importBusiness, { url: 'Fade Lab, Austin' }, freshIp());
+    expect(lines()).toEqual([
+      '[Apify budget] import-scrape: unit used',
+      '[Apify budget] import-scrape: unit used',
+      '[Apify budget] find-business: unit used',
+      '[Apify budget] import-business: unit used',
+    ]);
+    log.mockClear();
+    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '0');
+    await post(findBusiness, { query: 'Fade Lab' }, freshIp());
+    await post(importScrape, { url: 'https://booksy.com/en-us/3_fade-lab' }, freshIp());
+    expect(lines()).toEqual(['[Apify budget] find-business: over the cap', '[Apify budget] import-scrape: over the cap']);
+    log.mockClear();
+    await post(importScrape, { url: 'https://example.com/not-a-booking-site' }, freshIp()); // no adapter: no unit, no line
+    expect(lines()).toEqual([]);
   });
 });
 
@@ -276,8 +313,37 @@ describe('LOOKUP_LIMITS=1: the per-day limits', () => {
     expect(over.code).toBe(429);
     expect(over.body).toEqual(IMPORT_LIMITED_DAY);
     expect(over.headers['Retry-After']).toBe('43200');
-    // A website import from that address is not stopped by the booking day limit.
-    expect((await post(importScrape, { url: 'https://booksy.com/en-us/4_other', source: 'website' }, ip)).code).toBe(200);
+    // Review round 2: a website import of a booking-platform address from that address is over the same day limit.
+    const web = await post(importScrape, { url: 'https://booksy.com/en-us/4_other', source: 'website' }, ip);
+    expect(web.code).toBe(429);
+    expect(web.body).toEqual(IMPORT_LIMITED_DAY);
+    expect(web.headers['Retry-After']).toBe('43200');
+    // A plain shop site from that address is not.
+    expect((await post(importScrape, { url: 'http://10.0.0.1/', source: 'website' }, ip)).body.code).toBe('blocked_url');
+  });
+
+  it('review round 2: one address sending website imports of a booking-platform address (6 a minute) stops at 100 a day, so it can use at most 100 of the daily Apify budget', async () => {
+    vi.stubEnv('APIFY_TOKEN', 'apify-t');
+    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '100000'); // the budget itself never refuses here: only the per-address limit is tested
+    const hit = vi.spyOn(abuseStore, 'hit');
+    const ip = freshIp();
+    const { perMinute, perDay } = LOOKUP_IP_LIMITS.bookingImport;
+    for (let i = 0; i < perDay; i++) {
+      vi.setSystemTime(NOON + Math.floor(i / perMinute) * MINUTE_MS + i);
+      const r = await post(importScrape, { url: 'https://booksy.com/en-us/3_fade-lab', source: 'website' }, ip);
+      expect(r.code, `import ${i + 1}`).toBe(200);
+      expect(seen.calls.at(-1)!.opts.apifyToken).toBe('apify-t');
+    }
+    const units = () => hit.mock.calls.filter((c) => c[0] === 'lookup-apify-daily').length;
+    expect(units()).toBe(perDay);
+    vi.setSystemTime(NOON + Math.ceil(perDay / perMinute + 1) * MINUTE_MS); // a fresh minute: only the day limit is in the way
+    const before = seen.calls.length;
+    const over = await post(importScrape, { url: 'https://booksy.com/en-us/3_fade-lab', source: 'website' }, ip);
+    expect(over.code).toBe(429);
+    expect(over.body).toEqual(IMPORT_LIMITED_DAY);
+    expect(over.headers['Retry-After']).toBe(String(Math.ceil((DAY_MS - (Date.now() % DAY_MS)) / 1000)));
+    expect(units()).toBe(perDay); // the refused import did not use a unit
+    expect(seen.calls.length).toBe(before); // and nothing was scraped
   });
 
   it('places-autocomplete: over the day limit, still the never-fails answer and Google is not called', async () => {
