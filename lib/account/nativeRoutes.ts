@@ -13,6 +13,7 @@ import { safeTakeOfflineOn } from '../ios/removeSite.js';
 import { sweepWatches } from '../ios/lapse.js';
 import { supabaseDomains } from '../ios/domainsRepo.js';
 import { sbRest } from '../webApp/webAppServer.js';
+import { webSitesEnvFilter } from '../webApp/sitesByEnv.js';
 import type { AccountKind } from './kind.js';
 
 const enc = encodeURIComponent;
@@ -56,13 +57,14 @@ export async function otherSiteLive(uid: string, tookDown: 'web' | 'apple'): Pro
     const rows: any[] = (await sbRest(`ios_purchases?user_id=eq.${enc(uid)}&site_slug=not.is.null&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=original_transaction_id&limit=1`)) ?? [];
     return rows.length > 0;
   }
-  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1`)) ?? [];
+  // H125: with WEB_SITES_BY_ENV=1 this environment's rows only (throws when the key is unusable); off: '' (as before).
+  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}${webSitesEnvFilter()}&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1`)) ?? [];
   return rows.length > 0;
 }
 
-/** The slugs of the account's web sites (any state). THROWS on a failed read. */
+/** The slugs of the account's web sites (any state; with WEB_SITES_BY_ENV=1 this environment's only, H125). THROWS on a failed read. */
 export async function webSlugsOf(uid: string): Promise<string[]> {
-  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}&select=slug`)) ?? [];
+  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}${webSitesEnvFilter()}&select=slug`)) ?? [];
   return rows.map((r) => String(r.slug)).filter(Boolean);
 }
 

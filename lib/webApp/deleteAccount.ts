@@ -16,6 +16,7 @@ import { sbRest, stripeCall } from './webAppServer.js';
 import { forgetSession, storedSessionId } from './checkoutSessions.js';
 import { emailOfUser } from './userExists.js';
 import { alertOwner } from './emails.js';
+import { webEnvOfSite, webSitesByEnvOn, webSitesEnv } from './sitesByEnv.js';
 
 const WEB = 'web:';
 const enc = encodeURIComponent;
@@ -130,9 +131,10 @@ export async function cancelThenForgetCustomers(userId: string, cancel?: Paramet
  * pass nothing and get today's behaviour.
  */
 export async function removeWebSitesOf(userId: string, opts: { keepContent?: boolean } = {}): Promise<number> {
+  const env = webSitesEnv(); // H125 (WEB_SITES_BY_ENV=1): this deployment's environment only; read (and refused when the key is unusable) before anything is done. Off: null.
   await suspendWork(userId);
   const deps = liveWebDeleteDeps({ keepPhone: !!opts.keepContent, takeOffline: true });
-  const sites = (await deps.listSites(userId)).filter(isWebSite);
+  const sites = (await deps.listSites(userId)).filter(isWebSite).filter((s) => !env || webEnvOfSite(s.environment) === env);
   for (const s of sites) await deps.takeDown(s);
   if (opts.keepContent || safeTakeOfflineOn()) { const rm = liveRemoveDeps(); for (const s of sites) await purgeOffline(s, rm); } // keeps the stored copy
   else for (const s of sites) await deps.purge(s);
@@ -226,16 +228,18 @@ const withClosure = (e: any, r: ClosureResult): any => (e && typeof e === 'objec
 export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: boolean; onCancelled?: (subscriptionIds: string[]) => void; skipStripe?: boolean; takeOffline?: boolean } = {}): DeleteAccountDeps {
   const base = liveDeleteDeps();
   const remove = liveRemoveDeps({ takeOffline: !!opts.takeOffline }); // `takeOffline`: removeWebSitesOf only (H137, TAKE_OFFLINE_KEEPS_PRODUCTS)
-  const stamp = (otid: string, body: Record<string, unknown>) =>
-    sbRest(`web_app_sites?stripe_subscription_id=eq.${enc(otid.slice(WEB.length))}`, { method: 'PATCH', body: { ...body, updated_at: new Date().toISOString() } }).then(() => {});
-  const webRemove: RemoveSiteDeps = {
+  // `env` (H125, WEB_SITES_BY_ENV=1 only): the stamp touches that environment's row only (a Free account's 'free:<uid>' names both). null: as before.
+  const stamp = (otid: string, body: Record<string, unknown>, env: string | null = null) =>
+    sbRest(`web_app_sites?stripe_subscription_id=eq.${enc(otid.slice(WEB.length))}${env ? `&environment=eq.${env}` : ''}`, { method: 'PATCH', body: { ...body, updated_at: new Date().toISOString() } }).then(() => {});
+  const webRemoveIn = (env: string | null): RemoveSiteDeps => ({
     ...remove,
-    markRemoved: (otid, at) => stamp(otid, { removed_at: new Date(at).toISOString(), taken_down_at: new Date(at).toISOString() })
+    markRemoved: (otid, at) => stamp(otid, { removed_at: new Date(at).toISOString(), taken_down_at: new Date(at).toISOString() }, env)
       // Drop the stored mobile number too. Separate and best effort: the columns come with migration 032, and a missing column must never break account deletion.
       // (Not for keepPhone: the keep-content take offline keeps the number.)
-        .then(() => (opts.keepPhone ? undefined : stamp(otid, { contact_phone: null, contact_phone_at: null }).catch(() => {}))),
-    markTakenDown: (otid, at) => stamp(otid, { taken_down_at: new Date(at).toISOString() }),
-  };
+        .then(() => (opts.keepPhone ? undefined : stamp(otid, { contact_phone: null, contact_phone_at: null }, env).catch(() => {}))),
+    markTakenDown: (otid, at) => stamp(otid, { taken_down_at: new Date(at).toISOString() }, env),
+  });
+  const webRemove = webRemoveIn(null);
   return {
     ...base,
     async listSites(userId) {
@@ -255,7 +259,7 @@ export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: b
       await base.deleteUser(userId);
       await sbRest(`web_app_price_groups?user_id=eq.${enc(userId)}`, { method: 'DELETE' }).catch((e: any) => console.error('[web-app delete] price group row left behind:', e?.message || e));
     },
-    takeDown: (s) => (isWebSite(s) ? takeDown(s, webRemove) : base.takeDown(s)),
+    takeDown: (s) => (isWebSite(s) ? takeDown(s, webSitesByEnvOn() ? webRemoveIn(webEnvOfSite(s.environment)) : webRemove) : base.takeDown(s)),
     purge: (s) => (isWebSite(s) ? purge(s, webRemove) : base.purge(s)),
     // The shop is closed first (customers told, money refunded); only then is the billing stopped.
     closeShop: base.closeShop

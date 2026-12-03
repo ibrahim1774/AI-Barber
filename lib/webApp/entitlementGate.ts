@@ -12,6 +12,7 @@ import { isEntitledStatus, keyMode, type EntitlementRow, type Interval, type Tie
 import { freeEntitlementOf } from './priceGroup.js';
 import { purchaseLive } from '../ios/lapse.js';
 import { tierOf } from '../ios/tiers.js';
+import { webSitesByEnvOn } from './sitesByEnv.js';
 
 export const webAppEntitlementsOn = (): boolean => process.env.WEB_APP_ENTITLEMENTS === '1';
 
@@ -72,7 +73,10 @@ export async function fetchWebEntitlementOf(db: SupabaseClient, userId: string):
     }
   }
   if (!row) return null;
-  const { data: site, error: e2 } = await db.from('web_app_sites').select('taken_down_at').eq('stripe_subscription_id', row.stripe_subscription_id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  // H125, WEB_SITES_BY_ENV=1: this mode's site only (a Free account's 'free:<uid>' names a row in each environment). Off: as before.
+  let siteQ = db.from('web_app_sites').select('taken_down_at').eq('stripe_subscription_id', row.stripe_subscription_id);
+  if (webSitesByEnvOn()) siteQ = siteQ.eq('environment', mode);
+  const { data: site, error: e2 } = await siteQ.order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (e2) throw new Error(`web_app_sites lookup failed: ${e2.message}`);
   return synthPurchaseRow(row, (site as { taken_down_at: string | null } | null) ?? null);
 }
