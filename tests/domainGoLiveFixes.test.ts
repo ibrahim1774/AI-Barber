@@ -574,6 +574,121 @@ describe('H60: the status says when support was told about a stuck purchase (nee
     expect(w.notifySupport).toHaveBeenCalledWith(expect.stringMatching(/refused by Vercel: other-two\.com/), expect.any(String));
     expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
   });
+  // Review round 2: alertOnce is once per row, supportTold once per attempt. A new attempt that hits the SAME alert must email support again.
+  const refusedMail = (w: ReturnType<typeof world>, domain: string) =>
+    w.notifySupport.mock.calls.filter(([s]) => s === `Domain purchase refused by Vercel: ${domain}`).length;
+  const stuckMail = (w: ReturnType<typeof world>, domain: string) =>
+    w.notifySupport.mock.calls.filter(([s]) => s === `Domain purchase stuck (reserved): ${domain}`).length;
+  it('after a new claim, a refusal with the SAME code as the earlier attempt emails support once more and says needsSupport', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    w.reg.queueBuy({ code: 'forbidden', status: 403 });
+    await w.sweep();
+    expect(refusedMail(w, 'other.com')).toBe(1);
+    w.tick(11 * 60_000);
+    w.reg.takeByStranger('other.com');
+    await w.sweep();
+    expect(w.repo.rows.get('o-apple')).toMatchObject({ state: 'failed', failure_reason: 'taken' });
+    w.tick(60_000);
+    await reserveSlot(appleClaim('other-two.com'), w.flow);
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBeUndefined();
+    w.reg.queueBuy({ code: 'forbidden', status: 403 }); // the same cause: the Vercel account, not the name
+    w.tick(60_000);
+    await w.sweep();
+    expect(refusedMail(w, 'other-two.com')).toBe(1);
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+    w.reg.queueBuy({ code: 'forbidden', status: 403 }); // refused again in the same attempt: no second email
+    w.tick(11 * 60_000);
+    await w.sweep();
+    expect(refusedMail(w, 'other-two.com')).toBe(1);
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  it('after a new claim, a row stuck in reserved again is emailed once more, 30 minutes after the claim, then says needsSupport', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    w.flow.contact = null; // registrar not configured: it waits in reserved
+    await w.sweep();
+    w.tick(STALL_ALERT_MS + 1000);
+    await w.sweep();
+    expect(stuckMail(w, 'other.com')).toBe(1);
+    await w.repo.update('o-apple', null, { state: 'failed', failure_reason: 'taken' });
+    w.tick(60_000);
+    w.flow.contact = CONTACT;
+    await reserveSlot(appleClaim('other-two.com'), w.flow);
+    w.flow.contact = null;
+    await w.sweep(); // the old seen:reserved is not this attempt's age
+    expect(stuckMail(w, 'other-two.com')).toBe(0);
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBeUndefined();
+    w.tick(STALL_ALERT_MS - 60_000);
+    await w.sweep();
+    expect(stuckMail(w, 'other-two.com')).toBe(0);
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBeUndefined();
+    w.tick(2 * 60_000);
+    await w.sweep();
+    expect(stuckMail(w, 'other-two.com')).toBe(1);
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+    w.tick(11 * 60_000);
+    await w.sweep();
+    expect(stuckMail(w, 'other-two.com')).toBe(1);
+  });
+  it('a buy released for retry that then waits in reserved past 30 minutes is emailed again, even with an old reserved stall alert', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    await w.repo.update('o-apple', null, { state: 'buying', buy_started_at: new Date(T0).toISOString(), alerts_sent: {
+      'seen:reserved': new Date(T0 - 2 * DAY).toISOString(), 'stalled:reserved': new Date(T0 - DAY).toISOString(), 'stalled:buying': new Date(T0 + 1000).toISOString(),
+    } });
+    w.tick(60_000);
+    expect((await releaseStuckBuy('other-shop', 'retry', 'admin', w.flow)).ok).toBe(true);
+    w.flow.contact = null;
+    await w.sweep();
+    expect(stuckMail(w, 'other.com')).toBe(0);
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBeUndefined();
+    w.tick(STALL_ALERT_MS + 1000);
+    await w.sweep();
+    expect(stuckMail(w, 'other.com')).toBe(1);
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  it('a buy released for retry whose new buy stalls again is emailed again and says needsSupport', async () => {
+    quiet();
+    const w = world();
+    w.reg.queueBuy('network');
+    await purchaseDomain({ sessionId: SID }, OWNER_AUTH, w.deps);
+    w.tick(STALL_ALERT_MS + 60_000);
+    await w.sweep();
+    const stuckBuying = () => w.notifySupport.mock.calls.filter(([s]) => s === 'Domain purchase stuck (buying): freshcuts.com').length;
+    expect(stuckBuying()).toBe(1);
+    w.tick(60_000); // an admin checks Vercel, then releases it
+    expect((await releaseStuckBuy('fresh-cuts', 'retry', 'admin', w.flow)).ok).toBe(true);
+    w.reg.queueBuy('network');
+    w.tick(60_000);
+    await w.sweep();
+    expect(row(w).state).toBe('buying');
+    expect(stuckBuying()).toBe(1);
+    w.tick(STALL_ALERT_MS + 60_000);
+    await w.sweep();
+    expect(stuckBuying()).toBe(2);
+    expect(statusBody(row(w))).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  it('a row that never started a new attempt (no marker): an alert already sent is never sent again', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    await w.repo.update('o-apple', null, { alerts_sent: { 'seen:reserved': new Date(T0 - 2 * DAY).toISOString(), 'stalled:reserved': new Date(T0 - DAY).toISOString(), 'buy-refused:forbidden': new Date(T0 - DAY).toISOString() } });
+    w.reg.queueBuy({ code: 'forbidden', status: 403 });
+    await w.sweep();
+    w.flow.contact = null;
+    w.tick(STALL_ALERT_MS + 1000);
+    await w.sweep();
+    expect(w.notifySupport).not.toHaveBeenCalled();
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+  });
   it('a buy released for retry on a row with an old reserved stall alert: no needsSupport while it waits in reserved', async () => {
     quiet();
     const w = world();

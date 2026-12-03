@@ -216,7 +216,10 @@ export async function alertOnce(
   if (!deps.notifySupport) return false;
   const fresh = await deps.repo.get(row.original_transaction_id).catch(() => null);
   const sent = { ...(fresh?.alerts_sent ?? row.alerts_sent ?? {}) };
-  if (sent[key]) return false;
+  // H60 review round 2: a stall or Vercel-refusal alert sent before the row's new attempt (RESERVED_ATTEMPT_KEY) was about an earlier
+  // attempt: send it again for this one, so support hears and supportTold (needsSupport) follows. Every other key, and every row without
+  // the marker, stays once per row.
+  if (ATTEMPT_ALERT.test(key) ? sentThisAttempt(sent, key) : sent[key]) return false;
   try {
     await deps.notifySupport(subject, text);
   } catch (e) {
@@ -289,6 +292,19 @@ export interface DomainStatusBody {
  * row's alerts only from this time on. Not written when a refused buy goes back to reserved: that is the same attempt.
  */
 export const RESERVED_ATTEMPT_KEY = 'attempt:reserved';
+/** The alerts that belong to one attempt: the stall alerts and the Vercel-refusal alert. */
+const ATTEMPT_ALERT = /^(stalled:|buy-refused:)/;
+
+/**
+ * Whether alert `key` was sent during the row's current attempt: with RESERVED_ATTEMPT_KEY, only when sent at or after it; without the
+ * marker, whenever it was sent. Shared by supportTold and alertOnce so the status and the email agree.
+ */
+function sentThisAttempt(sent: Record<string, string>, key: string): boolean {
+  const since = Date.parse(sent[RESERVED_ATTEMPT_KEY] ?? '');
+  if (!Number.isFinite(since)) return !!sent[key];
+  const at = Date.parse(sent[key] ?? '');
+  return Number.isFinite(at) && at >= since;
+}
 
 /**
  * H60: a registering row (reserved / buying / ordered, never Sandbox) whose support alert was sent. buying / ordered count only an alert
@@ -301,10 +317,7 @@ export function supportTold(row: Pick<DomainRow, 'state' | 'simulated' | 'alerts
   const sent = row.alerts_sent ?? {};
   const stalled = sent[`stalled:${row.state}`];
   if (row.state === 'reserved') {
-    const since = Date.parse(sent[RESERVED_ATTEMPT_KEY] ?? '');
-    if (!Number.isFinite(since)) return !!stalled || Object.keys(sent).some((k) => k.startsWith('buy-refused:'));
-    const thisAttempt = (k: string) => { const at = Date.parse(sent[k] ?? ''); return Number.isFinite(at) && at >= since; };
-    return thisAttempt('stalled:reserved') || Object.keys(sent).some((k) => k.startsWith('buy-refused:') && thisAttempt(k));
+    return sentThisAttempt(sent, 'stalled:reserved') || Object.keys(sent).some((k) => k.startsWith('buy-refused:') && sentThisAttempt(sent, k));
   }
   const at = Date.parse(stalled ?? '');
   const start = Date.parse(row.buy_started_at ?? '');
@@ -1348,6 +1361,9 @@ export async function sweepDomains(
         await deps.repo.update(otid, ['reserved'], { alerts_sent: { ...(cand.alerts_sent ?? {}), 'seen:reserved': iso(now) } }).catch(() => {});
         continue;
       }
+      // H60 review round 2: a reserved row that started a new attempt waits from the attempt's start (its stall alert is sent again for it).
+      const attempt = cand.state === 'reserved' ? Date.parse(cand.alerts_sent?.[RESERVED_ATTEMPT_KEY] || '') : NaN;
+      if (Number.isFinite(attempt) && attempt > since) since = attempt;
       if (!Number.isFinite(since)) since = Date.parse(cand.updated_at);
       if (!Number.isFinite(since) || now - since < STALL_ALERT_MS) continue;
       const sent = await alertOnce(cand, `stalled:${cand.state}`, `Domain purchase stuck (${cand.state}): ${cand.domain}`,
