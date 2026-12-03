@@ -59,7 +59,15 @@ describe('/api/web-app/nudges cron', () => {
 describe('/api/web-app/nudges sheet log', () => {
   it('MAKE_SIGNUP_WEBHOOK_URL unset: the sheet sweep is not called', async () => {
     vi.stubEnv('WEB_APP_NUDGES', '1');
-    const r = await call(); expect(sweepSignupSheet).not.toHaveBeenCalled(); expect(r.body.sheet).toBeNull();
+    // H177: the answer (and the logged run summary) says the step is off instead of a bare null.
+    const r = await call(); expect(sweepSignupSheet).not.toHaveBeenCalled(); expect(r.body.sheet).toEqual({ sent: 0, failed: 0, skipped: 0, skippedReason: 'off' });
+  });
+  it('MAKE_SIGNUP_WEBHOOK_URL unset with the mails off: still nothing enrolled, the sheet reported off in the logged summary', async () => {
+    const r = await call();
+    expect(enrollSignups).not.toHaveBeenCalled(); expect(sweepSignupSheet).not.toHaveBeenCalled(); expect(r.body.enrolled).toBeUndefined();
+    expect(r.body.sheet).toEqual({ sent: 0, failed: 0, skipped: 0, skippedReason: 'off' });
+    const line = (console.log as any).mock.calls.map((c: any[]) => c.map(String).join(' ')).find((l: string) => l.includes('[web-app nudges] run'));
+    expect(line).toContain('"skippedReason":"off"');
   });
   it('with the URL set and the mails on: the sheet runs after the nudge sweep (which already enrolled), no second enrollment', async () => {
     vi.stubEnv('WEB_APP_NUDGES', '1'); vi.stubEnv('MAKE_SIGNUP_WEBHOOK_URL', 'https://hook.make.test/x');

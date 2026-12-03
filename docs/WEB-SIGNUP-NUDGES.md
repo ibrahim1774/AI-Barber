@@ -20,6 +20,8 @@ New:
 - `NUDGE_LINK_FREE_LIVE`: `1` = the one-tap link never signs straight in to an account that is on the Free plan or has a live web site (checked when the button is pressed, and for a row the sweep stopped as `free`); the person gets the plain sign-in page instead, as for a paid account. Off: as before.
 - `NUDGE_TEST_ENV_ONLY`: `1` = with a test Stripe key, only accounts with a test-environment draft, Stripe customer or checkout session count as web sign-ups (staging shares the auth users and tables with production, so without it a staging run mails real production sign-ups with a link into staging). The price-group row has no environment and is ignored there. No effect with a live key. Set it on every scope.
 
+Sign-up sheet (same cron, `/api/web-app/nudges`): `MAKE_SIGNUP_WEBHOOK_URL` (https Make webhook) and `MAKE_SIGNUP_SINCE` (ISO time). With the URL unset the run summary shows `sheet: {skippedReason: 'off'}` and nothing is posted; a new value needs a redeploy.
+
 Existing, used here: `RESEND_API_KEY`, `WEB_APP_EMAIL_FROM`, `WEB_APP_REPLY_TO`, `WEB_APP_ORIGIN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` (or `VITE_SUPABASE_ANON_KEY`), `STRIPE_WEBAPP_SECRET_KEY`, `CRON_SECRET`, `WEB_APP_ENTITLEMENTS`, `WEB_APP_CHECKOUT`, `WEB_APP_RELIABILITY`.
 
 ## Rollout order (each step needs the owner's go)
