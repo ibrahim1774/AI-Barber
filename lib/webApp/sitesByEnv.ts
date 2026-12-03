@@ -21,5 +21,15 @@ export function webSitesEnvFilter(): string {
   return mode ? `&environment=eq.${mode}` : '';
 }
 
+/**
+ * For a read made on behalf of an APPLE action (an Apple take offline's `otherSiteLive`): the filter when the key tells the mode, else ''
+ * (no filter, as before). Never throws, so an Apple-only caller never fails because of the web billing key.
+ */
+export function webSitesEnvFilterOrNone(): string {
+  if (!webSitesByEnvOn()) return '';
+  const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
+  return mode ? `&environment=eq.${mode}` : '';
+}
+
 /** A RemovableSite's environment ('Production' | 'Sandbox', as listSites maps it) as the web_app_sites value. */
 export const webEnvOfSite = (environment: unknown): 'live' | 'test' => (environment === 'Production' ? 'live' : 'test');

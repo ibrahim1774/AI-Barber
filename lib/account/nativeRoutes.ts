@@ -13,7 +13,7 @@ import { safeTakeOfflineOn, webTakeOfflineKeepsContent } from '../ios/removeSite
 import { sweepWatches } from '../ios/lapse.js';
 import { supabaseDomains } from '../ios/domainsRepo.js';
 import { sbRest } from '../webApp/webAppServer.js';
-import { webSitesEnvFilter } from '../webApp/sitesByEnv.js';
+import { webSitesEnvFilter, webSitesEnvFilterOrNone } from '../webApp/sitesByEnv.js';
 import type { AccountKind } from './kind.js';
 
 const enc = encodeURIComponent;
@@ -57,8 +57,8 @@ export async function otherSiteLive(uid: string, tookDown: 'web' | 'apple'): Pro
     const rows: any[] = (await sbRest(`ios_purchases?user_id=eq.${enc(uid)}&site_slug=not.is.null&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=original_transaction_id&limit=1`)) ?? [];
     return rows.length > 0;
   }
-  // H125: with WEB_SITES_BY_ENV=1 this environment's rows only (throws when the key is unusable); off: '' (as before).
-  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}${webSitesEnvFilter()}&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1`)) ?? [];
+  // H125: with WEB_SITES_BY_ENV=1 this environment's rows only; an unusable key reads with no filter (as before), so an Apple take offline never fails on the web key.
+  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}${webSitesEnvFilterOrNone()}&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1`)) ?? [];
   return rows.length > 0;
 }
 

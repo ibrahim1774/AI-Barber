@@ -110,10 +110,12 @@ describe('H125: the native take offline\'s facts (otherSiteLive, webSlugsOf)', (
     ]);
   });
 
-  it('switch on with no usable key: throws (the route answers 503, nothing done)', async () => {
+  it('switch on with no usable key: the web take offline\'s webSlugsOf throws (503, nothing done); an Apple take offline\'s otherSiteLive never fails on the web key (no filter, as before)', async () => {
     vi.stubEnv('WEB_SITES_BY_ENV', '1'); vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', '');
     await expect(webSlugsOf('u1')).rejects.toThrow();
-    await expect(otherSiteLive('u1', 'apple')).rejects.toThrow();
+    w.calls.length = 0;
+    expect(await otherSiteLive('u1', 'apple')).toBe(true);
+    expect(reads()).toEqual(['web_app_sites?user_id=eq.u1&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1']);
   });
 });
 
