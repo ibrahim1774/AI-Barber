@@ -6,7 +6,10 @@
 // The kind is the DECISION reading of lib/account/kind.ts. siteModeOf THROWS on a lookup failure (and when the Stripe key cannot decide the
 // environment): a native caller then fails closed (503), never falls through to device behaviour for a web account.
 // A request counts as native only when the X-PB-Build header is present (nativeBuild); browsers never send it.
+// UNPAID_DRAFT_SHARE=1 (default off) adds one exception for the draft GET/PUT only, while the mode stays 'device': see unpaidDraftAllowed.
 import type { AccountKind } from './kind.js';
+import { sbRest } from '../webApp/webAppServer.js';
+import { keyMode } from '../webApp/stripeCore.js';
 
 export type SiteMode = 'device' | 'account' | 'web-only';
 /** What GET /api/shop/plan can say: a SiteMode, or 'unknown' when ACCOUNT_PLAN_V2 is on and the account lookup failed. siteModeOf and siteModeFromKind never return 'unknown'. */
@@ -28,11 +31,14 @@ export function siteModeFromKind(kind: AccountKind, uid: string, env: Record<str
 /** reliabilityOn() && webAppCheckoutOn() && entitlements on, read from `env`. */
 export const draftEngineUsable = (env: Record<string, string | undefined> = process.env): boolean => env.WEB_APP_RELIABILITY === '1' && env.WEB_APP_CHECKOUT === '1' && env.WEB_APP_ENTITLEMENTS === '1';
 
+/** The DECISION kind siteModeOf reads by default (lib/account/kind.ts accountKind with this deployment's environment; Free counts with FREE_IS_WEB=1). Throws on a lookup failure. */
+async function liveAccountKind(uid: string): Promise<AccountKind> {
+  const [{ accountKind }, { defaultKindEnv }] = await Promise.all([import('./kind.js'), import('./plan.js')]);
+  return accountKind(uid, defaultKindEnv());
+}
+
 export async function siteModeOf(uid: string, deps: { kind?(uid: string): Promise<AccountKind>; env?: Record<string, string | undefined> } = {}): Promise<SiteMode> {
-  const kind = deps.kind ? await deps.kind(uid) : await (async () => {
-    const [{ accountKind }, { defaultKindEnv }] = await Promise.all([import('./kind.js'), import('./plan.js')]);
-    return accountKind(uid, defaultKindEnv());
-  })();
+  const kind = deps.kind ? await deps.kind(uid) : await liveAccountKind(uid);
   return siteModeFromKind(kind, uid, deps.env);
 }
 
@@ -56,6 +62,89 @@ export async function nativeModeGate(req: { headers?: Record<string, unknown> },
     console.error('[site mode] lookup failed for a native caller (refusing):', e?.message || e);
     return { status: 503, body: { error: 'temporarily-unavailable' } };
   }
+}
+
+/**
+ * UNPAID_DRAFT_SHARE (read as === '1', default off): an unpaid account that STARTED on the web shares its one web draft with the phone, which stays in
+ * 'device' mode (Apple paywall and /api/ios/publish unchanged). Off: nothing below is read and every route answers exactly as before.
+ */
+export const unpaidDraftShareOn = (env: Record<string, string | undefined> = process.env): boolean => env.UNPAID_DRAFT_SHARE === '1';
+/**
+ * The draft route's own on-switches, read from `env`: api/web-app/draft.ts answers 404 not_found before anything else unless webAppCheckoutOn() && reliabilityOn()
+ * (WEB_APP_CHECKOUT and WEB_APP_RELIABILITY both '1'). The share is never offered while the route that serves it is off.
+ */
+export const draftRouteOn = (env: Record<string, string | undefined> = process.env): boolean => env.WEB_APP_CHECKOUT === '1' && env.WEB_APP_RELIABILITY === '1';
+
+/** What unpaidDraftAllowed reads. Each reader throws on a lookup error (the gate then answers false). */
+export interface UnpaidDraftDeps {
+  /** The DECISION kind (the reading siteModeOf uses). Default: the live one. */
+  kind?(uid: string): Promise<AccountKind>;
+  /** A web_app_drafts row of the account in this deployment's Stripe mode. */
+  hasDraft?(uid: string): Promise<boolean>;
+  /**
+   * Any ios_purchases row tied to the account, in any state, among the rows the DECISION kind counts (lib/account/kind.ts countedApplePurchases):
+   * a Production deployment (live key) counts Production rows only, so a Sandbox purchase never changes a production answer; a test key counts
+   * Production and Sandbox rows.
+   */
+  hasApplePurchase?(uid: string): Promise<boolean>;
+  /** Any site_owners row of the account (legacy aibarber.org, or a web-app publish). */
+  hasSiteOwner?(uid: string): Promise<boolean>;
+  env?: Record<string, string | undefined>;
+}
+
+const encId = encodeURIComponent;
+const anyRow = async (path: string): Promise<boolean> => (((await sbRest(path)) ?? []) as unknown[]).length > 0;
+/** The draft store's environment (lib/webApp/reliability.ts modeOf: the Stripe key's mode); throws when the key cannot decide it. */
+const draftMode = (): 'live' | 'test' => {
+  const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
+  if (!mode) throw new Error('web billing mode missing');
+  return mode;
+};
+/** The ios_purchases environments the DECISION kind counts for this Stripe mode (the same rule as countedApplePurchases), as a PostgREST filter. */
+const countedAppleEnvironments = (mode: 'live' | 'test'): string => (mode === 'live' ? 'eq.Production' : 'in.(Production,Sandbox)');
+const liveUnpaidDraftDeps = {
+  hasDraft: (uid: string) => anyRow(`web_app_drafts?user_id=eq.${encId(uid)}&environment=eq.${draftMode()}&select=user_id&limit=1`),
+  hasApplePurchase: (uid: string) => anyRow(`ios_purchases?user_id=eq.${encId(uid)}&environment=${countedAppleEnvironments(draftMode())}&select=original_transaction_id&limit=1`),
+  hasSiteOwner: (uid: string) => anyRow(`site_owners?user_id=eq.${encId(uid)}&select=slug&limit=1`),
+};
+
+/**
+ * May this native caller read and write its web draft although it is not in account mode? True only when ALL hold: UNPAID_DRAFT_SHARE=1; the
+ * request carries X-PB-Build; the draft route is on (draftRouteOn: WEB_APP_CHECKOUT and WEB_APP_RELIABILITY, else that route is 404 and the plan
+ * answer must not offer the share); the kind is exactly 'neither'; the account has a web_app_drafts row in this Stripe mode (it started on the web: a
+ * phone-only account never gets a draft row); no ios_purchases row of any state is tied to it among the rows the DECISION kind counts (on a live
+ * key Production rows only: a Sandbox row never changes a production answer); no site_owners row. The switches and the header are checked before
+ * anything is read. Any failed read answers false (the caller keeps today's 403).
+ */
+export async function unpaidDraftAllowed(req: { headers?: Record<string, unknown> }, uid: string, deps: UnpaidDraftDeps = {}): Promise<boolean> {
+  if (!unpaidDraftShareOn(deps.env) || !nativeBuild(req) || !draftRouteOn(deps.env)) return false;
+  try {
+    if ((await (deps.kind ?? liveAccountKind)(uid)) !== 'neither') return false;
+    const [draft, apple, owner] = await Promise.all([
+      (deps.hasDraft ?? liveUnpaidDraftDeps.hasDraft)(uid),
+      (deps.hasApplePurchase ?? liveUnpaidDraftDeps.hasApplePurchase)(uid),
+      (deps.hasSiteOwner ?? liveUnpaidDraftDeps.hasSiteOwner)(uid),
+    ]);
+    return draft === true && apple === false && owner === false;
+  } catch (e: any) {
+    console.error('[site mode] unpaid draft lookup failed (refusing):', e?.message || e);
+    return false;
+  }
+}
+
+/**
+ * GET/PUT /api/web-app/draft only (never the publish or kept-copy routes): nativeModeGate plus the UNPAID_DRAFT_SHARE exception.
+ * Switch off or no header: exactly nativeModeGate(req, uid), nothing more read. On: only a 403 not-account-mode for a caller whose kind is exactly
+ * 'neither' can be lifted, and only when unpaidDraftAllowed says so (`unpaid: true`, `refuse: null`). Account mode, a 503 and every other refusal
+ * are nativeModeGate's own answers. The kind is read once and shared with the unpaid check.
+ */
+export async function nativeDraftGate(req: { headers?: Record<string, unknown> }, uid: string, deps: { kind?(uid: string): Promise<AccountKind>; unpaid?: UnpaidDraftDeps } = {}): Promise<{ refuse: NativeGate | null; unpaid: boolean }> {
+  if (!unpaidDraftShareOn(deps.unpaid?.env) || !nativeBuild(req)) return { refuse: await nativeModeGate(req, uid, deps.kind ? { kind: deps.kind } : undefined), unpaid: false };
+  const seen: { kind?: AccountKind } = {};
+  const read = deps.kind ?? liveAccountKind;
+  const refuse = await nativeModeGate(req, uid, { kind: async (u) => (seen.kind = await read(u)) });
+  if (!refuse || refuse.status !== 403 || refuse.body.error !== 'not-account-mode' || seen.kind !== 'neither') return { refuse, unpaid: false };
+  return (await unpaidDraftAllowed(req, uid, { ...deps.unpaid, kind: async () => 'neither' })) ? { refuse: null, unpaid: true } : { refuse, unpaid: false };
 }
 
 /**

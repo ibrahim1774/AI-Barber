@@ -12,8 +12,13 @@
 // row, but only with a CONFIRMED email that equals the checkout email exactly (case-insensitive).
 // RISK: with Supabase "Confirm email" off, email_confirmed_at is set at sign-up, so whoever
 // registers the buyer's address first could claim the site. Turn "Confirm email" on.
+// H27/H72: accounts the server creates confirmed (/api/ios/signup, /api/client-site-onboard) are
+// marked app_metadata.email_proven=false; with EMAIL_PROOF_FOR_CLAIM=1 they never claim by email
+// until the address is proven (lib/emailProof.ts emailCountsForClaim). With RECOVER_SITE_V2=1 also
+// on, a new site such an account pays for at a web checkout is still its own (recordCheckoutOwner).
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { slugify } from './publishSite.js';
+import { checkoutSessionProvesPayer, emailCountsForClaim, emailProofForClaimOn, emailProofMissing, emailProvenOf } from './emailProof.js';
 
 export type OwnerSource = 'checkout' | 'admin' | 'backfill';
 
@@ -35,6 +40,8 @@ export interface OwnerUser {
   email: string | null;
   /** auth.users.email_confirmed_at is set. */
   emailConfirmed?: boolean;
+  /** H27: false only for an account the server created without proof of the address that has not proven it since (lib/emailProof.ts). */
+  emailProven?: boolean;
 }
 
 export interface SiteOwnerStore {
@@ -56,9 +63,9 @@ export const normEmail = (e: unknown): string | null => {
   return v && v.length <= 320 && /^[^\s@]+@[^\s@]+$/.test(v) ? v : null;
 };
 
-/** The caller may claim by email: confirmed, and exactly the stored claim email. */
+/** The caller may claim by email: confirmed (and, with EMAIL_PROOF_FOR_CLAIM=1, not an unproven server-made account), and exactly the stored claim email. */
 export const canClaim = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, user: OwnerUser): boolean =>
-  !row.user_id && !!row.claim_email && user.emailConfirmed === true && normEmail(user.email) === row.claim_email;
+  !row.user_id && !!row.claim_email && emailCountsForClaim(user) && normEmail(user.email) === row.claim_email;
 
 export type OwnerVerdict =
   /** The caller owns it (an owner row with their id, or they just claimed it by email). */
@@ -95,17 +102,34 @@ export async function webOwnerDecision(slug: string, user: OwnerUser, store: Sit
  * Record the owner of a site at its first paid checkout. The signed-in buyer is the owner only
  * when their confirmed email is the checkout email; otherwise the checkout email is stored to be
  * claimed. Never replaces an existing row. Returns what was written (or null).
+ *
+ * H27 review round 1: the signed-in caller (api/deploy-site.ts, the first checkout deploy) holds the
+ * paid Checkout Session of this slug, which was not live before. That is ownership by payment of a
+ * new site, not a claim of someone else's site by email, so EMAIL_PROOF_FOR_CLAIM does not apply
+ * here. The Stripe webhook usually writes this session's row first (the email, to be claimed), and a
+ * marked account that has not proven its email can never claim by email. So with the switch on such
+ * a buyer takes the row now, but only the row this very session created, waiting for this email.
+ * Switch off: nothing new (the confirmed email claims it at the next call, as before).
+ *
+ * H27 review round 2: holding the session is proof of payment only with RECOVER_SITE_V2=1
+ * (lib/emailProof.ts checkoutSessionProvesPayer). With it off, /api/recover-site hands the session id
+ * of a paid site that is not live yet to anyone who knows the checkout email, so an unproven account
+ * that registered the victim's address could present it. Then the round-1 rule stands: an unproven
+ * buyer is not the owner and its email waits for proof, like any claim by email.
  */
 export async function recordCheckoutOwner(
   slug: string,
   input: { user?: OwnerUser | null; checkoutEmail?: unknown; sessionId?: string | null },
   store: SiteOwnerStore,
+  now: () => number = Date.now,
 ): Promise<SiteOwnerRow | null> {
   const s = slugify(slug);
   if (!s) return null;
   const email = normEmail(input.checkoutEmail);
   const u = input.user;
-  const userMatches = !!u && u.emailConfirmed === true && !!email && normEmail(u.email) === email;
+  // Switch off: emailCountsForClaim(u) is exactly emailConfirmed === true, so V2 changes nothing.
+  const byPayment = checkoutSessionProvesPayer();
+  const userMatches = !!u && (byPayment ? u.emailConfirmed === true : emailCountsForClaim(u)) && !!email && normEmail(u.email) === email;
   const row: SiteOwnerRow = {
     slug: s,
     user_id: userMatches ? u!.id : null,
@@ -115,7 +139,18 @@ export async function recordCheckoutOwner(
     checkout_session_id: input.sessionId ?? null,
   };
   if (!row.user_id && !row.claim_email) return null; // nothing to record (no email on the session)
-  return (await store.insertIfAbsent(row)) ? row : null;
+  if (await store.insertIfAbsent(row)) return row;
+  if (byPayment && userMatches && input.sessionId && emailProofMissing(u)) {
+    const existing = await store.get(s);
+    if (existing && !existing.user_id && existing.claim_email === email && existing.checkout_session_id === input.sessionId) {
+      const at = new Date(now()).toISOString();
+      if (await store.claim(s, u!.id, email!, at)) {
+        console.log(`[SiteOwners] ${s}: claimed by ${u!.id} at its own checkout deploy (email not proven)`);
+        return { ...existing, user_id: u!.id, claim_email: null, owner_email: email, claimed_at: at };
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -246,7 +281,7 @@ export interface WebOwnerAdminDeps {
   /** Is this slug an iOS app site (ios_purchases.site_slug)? Their owner is not kept here. */
   isAppSlug(slug: string): Promise<boolean>;
   /** The Supabase account with this email, or null. */
-  userByEmail(email: string): Promise<{ id: string; email: string; emailConfirmed: boolean } | null>;
+  userByEmail(email: string): Promise<{ id: string; email: string; emailConfirmed: boolean; emailProven?: boolean } | null>;
   /** The account's email, or null. */
   emailOf(userId: string): Promise<string | null>;
   audit?(e: { action: 'set-web-owner'; slug: string; by?: string; userId: string | null; claimEmail: string | null; previous: SiteOwnerRow | null }): Promise<void>;
@@ -257,22 +292,49 @@ export interface WebOwnerView {
   ok: boolean;
   error?: 'bad-request' | 'app-site';
   detail?: string;
+  /**
+   * H27 review round 3: set only on set-web-owner's ok answer when the email is stored to be claimed because the
+   * account has not proven its email (EMAIL_PROOF_FOR_CLAIM=1, so never with the switch off). Only then do the CLI and
+   * the admin page show `detail` (lib/admin/webOwnerText.ts); every other answer prints as at b2692669.
+   * Review round 4: the web-owner lookup sets it too, with the same detail, when the row waits for an email whose account
+   * has not proven it (switch on only; off, the lookup reads no account).
+   */
+  code?: 'email-unproven';
   slug?: string;
   owner?: { userId: string | null; email: string | null; claimEmail: string | null; source: OwnerSource; since: string | null } | null;
 }
 
-export async function getWebOwner(slug: unknown, deps: WebOwnerAdminDeps): Promise<WebOwnerView> {
-  const s = slugify(String(slug ?? ''));
-  if (!s) return { ok: false, error: 'bad-request', detail: 'slug required' };
+/** The reason shown when the email waits because its account has not proven it (set-web-owner and the lookup). */
+const EMAIL_UNPROVEN_DETAIL = 'that account was made without proof of its email: it owns the site once its email is proven by hand (app_metadata.email_proven = true, contract section 2c)';
+
+/** The owner row as the admin sees it: getWebOwner as at b2692669. */
+async function webOwnerView(s: string, deps: WebOwnerAdminDeps): Promise<{ view: WebOwnerView; row: SiteOwnerRow | null }> {
   const row = await deps.store.get(s);
-  if (!row) return { ok: true, slug: s, owner: null };
-  return {
+  if (!row) return { view: { ok: true, slug: s, owner: null }, row };
+  const view: WebOwnerView = {
     ok: true, slug: s,
     owner: {
       userId: row.user_id, email: row.user_id ? await deps.emailOf(row.user_id) : null, claimEmail: row.claim_email,
       source: row.source, since: row.claimed_at ?? row.created_at ?? null,
     },
   };
+  return { view, row };
+}
+
+export async function getWebOwner(slug: unknown, deps: WebOwnerAdminDeps): Promise<WebOwnerView> {
+  const s = slugify(String(slug ?? ''));
+  if (!s) return { ok: false, error: 'bad-request', detail: 'slug required' };
+  const { view, row } = await webOwnerView(s, deps);
+  // H27 review round 4: a row waiting for an email whose account was made without proof of it is never claimed by a
+  // sign-in, so say why, as set-web-owner does. Switch off: no account is read and the answer is as at b2692669.
+  if (!row || row.user_id || !row.claim_email || !emailProofForClaimOn()) return view;
+  try {
+    if (emailProofMissing(await deps.userByEmail(row.claim_email))) return { ...view, code: 'email-unproven', detail: EMAIL_UNPROVEN_DETAIL };
+  } catch (err: any) {
+    // The reason is a hint: a failed account read leaves the lookup's plain answer (the row's facts are still right).
+    console.warn(`[SiteOwners] ${s}: web-owner lookup could not read the account behind the claim email (plain answer):`, err?.message || err);
+  }
+  return view;
 }
 
 /**
@@ -290,8 +352,9 @@ export async function setWebOwner(slug: unknown, email: unknown, deps: WebOwnerA
   const found = await deps.userByEmail(e);
   // Review fix round 1 (finding 4): only a CONFIRMED account owns at once. An unconfirmed one may
   // be a squatter who pre-registered the barber's address: store the email to be claimed at a
-  // confirmed sign-in instead, like the backfill.
-  const user = found?.emailConfirmed ? found : null;
+  // confirmed sign-in instead, like the backfill. H27: with EMAIL_PROOF_FOR_CLAIM=1 an account the
+  // server created without proof of the address is treated the same until it proves it.
+  const user = found && emailCountsForClaim(found) ? found : null;
   const row: SiteOwnerRow = {
     slug: s, user_id: user?.id ?? null, claim_email: user ? null : e, owner_email: user ? e : null, source: 'admin', checkout_session_id: null,
     claimed_at: user ? new Date(deps.now()).toISOString() : null,
@@ -299,21 +362,23 @@ export async function setWebOwner(slug: unknown, email: unknown, deps: WebOwnerA
   await deps.store.upsert(row);
   await deps.audit?.({ action: 'set-web-owner', slug: s, by, userId: row.user_id, claimEmail: row.claim_email, previous })
     .catch((err: any) => console.warn('[SiteOwners] audit write failed (ignored):', err?.message || err));
-  console.log(`[SiteOwners] ${s}: owner set by ${by || 'admin'} (${user ? 'existing account' : found ? 'unconfirmed account: email to claim' : 'email to claim'})`);
-  const view = await getWebOwner(s, deps);
+  const unproven = !user && emailProofMissing(found);
+  console.log(`[SiteOwners] ${s}: owner set by ${by || 'admin'} (${user ? 'existing account' : unproven ? 'account without proof of its email: email to claim' : found ? 'unconfirmed account: email to claim' : 'email to claim'})`);
+  const { view } = await webOwnerView(s, deps); // not getWebOwner: `found` is already known (one account read)
+  if (unproven) return { ...view, code: 'email-unproven', detail: EMAIL_UNPROVEN_DETAIL };
   return found && !user ? { ...view, detail: 'that account has not confirmed its email: it owns the site once it signs in with the email confirmed' } : view;
 }
 
 /** auth.users by email (service role), paging listUsers. */
-export async function findUserByEmail(client: SupabaseClient, email: string): Promise<{ id: string; email: string; emailConfirmed: boolean } | null> {
+export async function findUserByEmail(client: SupabaseClient, email: string): Promise<{ id: string; email: string; emailConfirmed: boolean; emailProven: boolean } | null> {
   const want = normEmail(email);
   if (!want) return null;
   for (let page = 1; page <= 100; page++) {
     const { data, error } = await client.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error(`auth listUsers failed: ${error.message}`);
-    const users = ((data as any)?.users ?? []) as { id: string; email?: string | null; email_confirmed_at?: string | null }[];
+    const users = ((data as any)?.users ?? []) as { id: string; email?: string | null; email_confirmed_at?: string | null; app_metadata?: Record<string, unknown> | null; identities?: any[] | null }[];
     const u = users.find((x) => normEmail(x.email) === want);
-    if (u) return { id: u.id, email: want, emailConfirmed: !!u.email_confirmed_at };
+    if (u) return { id: u.id, email: want, emailConfirmed: !!u.email_confirmed_at, emailProven: emailProvenOf(u) };
     if (users.length < 1000) break;
   }
   return null;

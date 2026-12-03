@@ -3,6 +3,7 @@
 // customer emails only, never env values.
 import type { WebsiteData } from '../../types.js';
 import { getWebOwner, setWebOwner, type WebOwnerView } from '../siteOwners.js';
+import { webOwnerText } from './webOwnerText.js';
 import {
   findSites, getSite, listAccountDomains, republish, republishAll, rollback, updateSite,
   type AdminSitesDeps, type UpdateResult,
@@ -267,8 +268,5 @@ function printOwner(io: CliIo, r: WebOwnerView) {
     io.err(`${r.error}${r.detail ? `: ${r.detail}` : ''}`);
     return;
   }
-  const o = r.owner;
-  if (!o) io.out(`${r.slug}: no owner yet (the interim rule applies).`);
-  else if (o.userId) io.out(`${r.slug}: owned by ${o.email || o.userId} (${o.source}${o.since ? `, since ${o.since}` : ''}).`);
-  else io.out(`${r.slug}: waiting for ${o.claimEmail} to sign in with a confirmed email (${o.source}).`);
+  io.out(webOwnerText(r, { since: true })); // H27 review round 2: shared with the admin page (round 3: only an email-unproven answer shows its detail)
 }

@@ -201,10 +201,14 @@ if (EMAIL) {
   console.log(
     `▸ Provisioning login for ${EMAIL}${PASSWORD_WAS_GENERATED ? ' (generated password)' : ''}…`
   );
+  // H72: a new login is confirmed without proof of the address, so it is marked like /api/ios/signup's
+  // (lib/emailProof.ts); with EMAIL_PROOF_FOR_CLAIM=1 it cannot claim anything by email. An existing
+  // account (the reset branch below) is never marked.
   const { data: created, error: createErr } = await supabase.auth.admin.createUser({
     email: EMAIL,
     password: PASSWORD,
     email_confirm: true,
+    app_metadata: { email_proven: false },
   });
   if (createErr) {
     // Already registered → find them and reset the password instead.

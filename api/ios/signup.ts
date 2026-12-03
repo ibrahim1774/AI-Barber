@@ -8,12 +8,13 @@ import { serviceClient } from '../../lib/bookings/repo.js';
 import { lazyDefaultVerifier } from '../../lib/ios/appleVerify.js';
 import { supabasePurchases } from '../../lib/ios/purchases.js';
 import { MAX_SIGNUPS_PER_PURCHASE, runSignup, type SignupDeps } from '../../lib/ios/signup.js';
+import { UNPROVEN_EMAIL_APP_METADATA } from '../../lib/emailProof.js';
 
 // POST { transactionId, name, email, phone, password } -> 200 { ok, email } (then the app signs in with email +
 // password) | 400 bad-request{field} / weak-password | 409 email-exists  (a purchase that already has a site no longer blocks signup: ownership is decided at publish) | 402 subscription-inactive | 404 not-found | 429 | 503.
 // transactionId must verify with Apple, be active and unlinked; max 3 accounts per originalTransactionId per 24h.
 // The limiters use the STRICT shared store: when it errors the signup is refused (503), never allowed.
-// Creates the Supabase user already confirmed (admin API, service role). See lib/ios/signup.ts.
+// Creates the Supabase user already confirmed (admin API, service role), marked app_metadata.email_proven=false (H27). See lib/ios/signup.ts.
 const strictStore = supabaseRateStore(() => serviceClient()); // throws on error (no in-memory fallback): fail closed
 const strictIpLimiter = makeRateLimiter(strictStore, Date.now, strictStore, { read: SIGNUP_IP_LIMIT, write: SIGNUP_IP_LIMIT }, 'signup');
 const strictEmailLimiter = makeRateLimiter(strictStore, Date.now, strictStore, { read: SIGNUP_EMAIL_LIMIT, write: SIGNUP_EMAIL_LIMIT }, 'signupEmail');
@@ -43,7 +44,8 @@ export function liveSignupDeps(): SignupDeps {
       const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (!url || !key) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set');
       const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: metadata });
+      // H27: confirmed without proof of the address, so marked (lib/emailProof.ts); with EMAIL_PROOF_FOR_CLAIM=1 it cannot claim by email until proven.
+      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: metadata, app_metadata: { ...UNPROVEN_EMAIL_APP_METADATA } });
       if (!error) return { exists: false, userId: data?.user?.id };
       const code = (error as any).code;
       const status = (error as any).status;

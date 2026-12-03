@@ -2,6 +2,8 @@ import { authorizeDeploy, liveDeployAuthDeps, type DeployAuthDeps } from '../lib
 import { gatedWebDeploy, liveWebDeployDeps, type WebDeployDeps } from '../lib/ios/webDeployGate.js';
 import { clientIp, deployLimiter, type RateLimiter } from '../lib/bookings/rateLimit.js';
 import { recordCheckoutOwner } from '../lib/siteOwners.js';
+import { makeDeployOwnerAlerter, type DeployOwnerAlert } from '../lib/legacyDeployOwner.js';
+import { alertOwner } from '../lib/webApp/emails.js';
 
 // HTTP wrapper over lib/deploySite. The deploy logic moved there so the
 // Stripe webhook can run it in-process instead of self-calling this endpoint —
@@ -14,7 +16,10 @@ import { recordCheckoutOwner } from '../lib/siteOwners.js';
 // Every deploy is authorised first (lib/deployAuth.ts): who may deploy, and to which slug.
 // The body never picks the target by itself. 401 sign-in-required, 403 not-authorized,
 // 403 checkout-not-valid, 403 new-site-needs-checkout (a new Vercel project without checkout),
-// 429 rate-limited, 503 temporarily-unavailable (a lookup failed: fail closed).
+// 403 owner-not-set (LEGACY_DEPLOY_OWNER_ROWS=1 only: a web site with no site_owners row, a paid
+// checkout naming a live slug with no owner row, or a rename from an address the caller does not
+// own; the owner is alerted, lib/legacyDeployOwner.ts), 429 rate-limited, 503 temporarily-unavailable
+// (a lookup failed: fail closed).
 // An app site that is taken down or revoked gets 402 { ok:false, error:'subscription-inactive' }
 // (lib/ios/webDeployGate.ts), and only its verified owner's edit refreshes its stored copy.
 //
@@ -46,10 +51,14 @@ export interface DeploySiteDeps {
   auth: DeployAuthDeps;
   deploy: WebDeployDeps;
   limiter: Pick<RateLimiter, 'allow'>;
+  /** Owner alert for a 403 owner-not-set (best effort, capped, never throws). Absent: none. */
+  alert?: (a: DeployOwnerAlert) => Promise<boolean>;
 }
 
 let live: DeploySiteDeps | undefined;
-const liveDeps = (): DeploySiteDeps => (live ??= { auth: liveDeployAuthDeps(), deploy: liveWebDeployDeps(), limiter: deployLimiter });
+const liveDeps = (): DeploySiteDeps => (live ??= {
+  auth: liveDeployAuthDeps(), deploy: liveWebDeployDeps(), limiter: deployLimiter, alert: makeDeployOwnerAlerter(alertOwner),
+});
 
 export default function handler(req: any, res: any) {
   return deploySite(req, res, liveDeps());
@@ -96,6 +105,9 @@ export async function deploySite(req: any, res: any, deps: DeploySiteDeps) {
       checkoutSessionId: body.checkoutSessionId,
     }, deps.auth);
     if (!auth.ok) {
+      if (auth.ownerAlert && deps.alert) {
+        await deps.alert(auth.ownerAlert).catch((e: any) => console.error('[Deploy Site] owner alert failed (ignored):', e?.message || e));
+      }
       return res.status(auth.status).json({ ok: false, error: auth.error });
     }
     console.log(`[Deploy Site] ${auth.target}: authorised (${auth.actor}${auth.userId ? ` ${auth.userId}` : ''})`);

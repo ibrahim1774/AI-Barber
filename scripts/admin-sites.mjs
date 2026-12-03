@@ -8,6 +8,8 @@
  *   vercel env pull --environment=production .env.local
  * Needs SUPABASE_URL (or VITE_SUPABASE_URL), SUPABASE_SERVICE_ROLE_KEY,
  * GCP_SERVICE_ACCOUNT_JSON (or GCS_CREDENTIALS), GCS_BUCKET_NAME, VERCEL_TOKEN.
+ * set-web-owner also follows EMAIL_PROOF_FOR_CLAIM from this file (H27): pull it again after the
+ * switch goes on in production.
  *
  *   node scripts/admin-sites.mjs --help
  */

@@ -52,6 +52,16 @@ export default async function handler(req: any, res: any) {
     if (reliabilityOn() && drafted) {
       const caller = await callerFrom(req.headers?.authorization);
       if (!caller) return res.status(401).json({ error: 'unauthorized' });
+      // WEB_APPLE_VIEW_ONLY (default off; off: nothing is read): an Apple account is refused here, before the plan check and before any intent row or lease exists
+      // (with a card plan too, or with no web plan at all): the same 403 the publish job would give, never 402 subscription-inactive.
+      // A kind lookup error changes no earlier answer: the plan and phone checks below run as before, and only then does it answer the existing 503 (runWebPublish answers its 503 at once).
+      let kindFailed = false;
+      if (process.env.WEB_APPLE_VIEW_ONLY === '1') {
+        let kind: string | null = null;
+        try { const { webKindOf } = await import('../../lib/account/webViewOnly.js'); kind = await webKindOf(caller.id); }
+        catch (e: any) { console.error('[web-app/publish] view-only kind lookup failed:', e?.message || e); kindFailed = true; }
+        if (kind === 'apple') return res.status(403).json({ error: 'app-store-account' });
+      }
       const paidRow = (await sbRest(`web_app_entitlements?user_id=eq.${enc(caller.id)}&environment=eq.${modeOf()}&status=in.(active,trialing,past_due)&select=stripe_subscription_id&order=created_at.desc&limit=1`))?.[0];
       // A free-group account counts as entitled (in-memory 'free:<uid>' id, never a stored row), but only with a saved phone.
       const ent = paidRow ?? (await entitlementOrFree(caller.id, null, modeOf()));
@@ -60,14 +70,8 @@ export default async function handler(req: any, res: any) {
         const ps = await savedPhoneState(caller.id); // contacts unreadable: skip the check rather than 403 forever
         if (!ps.phone && ps.contactsOk) return res.status(403).json({ error: 'phone-required' });
       }
-      // WEB_APPLE_VIEW_ONLY (default off): an Apple account is refused here, before any intent row or lease exists (even with a card plan too), the same 403 the publish job would give.
-      // A kind lookup error answers the existing 503, like runWebPublish. Off: nothing is read.
-      if (process.env.WEB_APPLE_VIEW_ONLY === '1') {
-        let kind: string;
-        try { const { webKindOf } = await import('../../lib/account/webViewOnly.js'); kind = await webKindOf(caller.id); }
-        catch (e: any) { console.error('[web-app/publish] view-only kind lookup failed:', e?.message || e); return res.status(503).json({ error: 'temporarily-unavailable' }); }
-        if (kind === 'apple') return res.status(403).json({ error: 'app-store-account' });
-      }
+      // The view-only kind could not be read (logged above): the existing 503, before any intent row or lease exists.
+      if (kindFailed) return res.status(503).json({ error: 'temporarily-unavailable' });
       // Native account publish: the server decides the Book/Shop links and refreshes the team cards (lib/account/nativePublish.ts). A browser's own list stays as is.
       let publication = input?.siteData;
       let nativeDraft: any;

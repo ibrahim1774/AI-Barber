@@ -192,7 +192,8 @@ export async function setupShop(authorization: string | string[] | undefined, bo
       if (owner && owner !== user.id) return refuse(owner === 'ambiguous' ? null : owner);
     }
     // ONE_SITE_GUARD: may this account take this purchase? Asked HERE, right after verify and before any write (no shop, member or service is created
-    // yet), so a 503 or a refusal leaves nothing behind. A refusal sets the shop up but ties nothing. An already-linked purchase is always allowed.
+    // yet), so a 503 or a refusal leaves nothing behind. A refusal sets the shop up but ties nothing. An already-linked purchase is allowed, except
+    // with GUARD_CARD_FIRST=1 and ONE_SITE_GUARD=1 on a web account with a live card plan whose shop is not already tied to it (lib/account/mayTake.ts).
     if (deps.tie) {
       const t = await deps.tie(user.id, otid, 'shop/setup');
       if (t.action === 'unavailable') return err(503, 'temporarily-unavailable');

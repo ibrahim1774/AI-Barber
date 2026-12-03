@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { Loader2, Globe, KeyRound, CheckCircle2, Copy, Check, RotateCcw } from 'lucide-react';
+import { onboardAuthErrorMessage, onboardRequestHeaders } from '../services/onboardClient';
 
 /*
  * /onboard — set up a Client Site portal from the browser.
@@ -9,8 +10,11 @@ import { Loader2, Globe, KeyRound, CheckCircle2, Copy, Check, RotateCcw } from '
  * live files into the editable bucket, creates the login, and links the
  * site. Success card shows exactly what to send the client.
  *
- * No Supabase in the browser here — everything runs through
- * /api/client-site-onboard with the server's service credentials.
+ * No Supabase data access in the browser here — everything runs through
+ * /api/client-site-onboard with the server's service credentials. The page
+ * only sends this browser's sign-in token when it has one (H70): with
+ * CLIENT_ONBOARD_ADMIN=1 the server needs the admin's sign-in (sign in at
+ * /admin on this site first), or the owner's for a re-sync.
  */
 
 const SANS = '"Manrope", "Inter", system-ui, sans-serif';
@@ -118,9 +122,11 @@ export const OnboardClientSite: React.FC = () => {
       setBusy(true);
       setError(null);
       try {
+        // H70: send the signed-in session token when there is one. No
+        // session: the request goes exactly as before.
         const resp = await fetch('/api/client-site-onboard', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: await onboardRequestHeaders(),
           body: JSON.stringify(submitted),
         });
         let json: { ok?: boolean; error?: string } & Partial<OnboardResult> = {};
@@ -133,6 +139,9 @@ export const OnboardClientSite: React.FC = () => {
               : `Onboarding failed (${resp.status}). Try again in a minute.`
           );
         }
+        // 401/403: only answered when the server needs a sign-in (CLIENT_ONBOARD_ADMIN=1).
+        const authError = onboardAuthErrorMessage(resp.status, json);
+        if (authError) throw new Error(authError);
         if (!resp.ok || !json.ok) throw new Error(json.error || 'Onboarding failed');
         setResult({
           slug: json.slug || '',

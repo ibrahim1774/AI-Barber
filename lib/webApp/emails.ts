@@ -314,6 +314,33 @@ export function iosOverlapEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
   });
 }
 
+/** OVERLAP_EMAIL_V2: which of the two double-payment letters (lib/webApp/lapse.ts sweepIosOverlap decides; nothing else sends them). */
+export type OverlapV2Letter = 'apple-holder' | 'web-holder';
+
+/**
+ * OVERLAP_EMAIL_V2 (plan 2026-12-01 A2): the approved words, exactly, as a plain letter that reaches the Primary tab: no logo, button, table,
+ * link, footer or unsubscribe header; From "Ibrahim from Prime Barber"; the text part says the same as the HTML. Only the greeting falls back
+ * to "Hi there," when the first name is unknown (as the other plain letters do).
+ *  - 'apple-holder': the website runs on the App Store subscription and a card plan is also paid: cancel the card plan on the web.
+ *  - 'web-holder': the website runs on the web plan and the shop is tied to an App Store subscription: cancel that on the iPhone.
+ *    The subject is the one the existing "cancel the app subscription" letter uses.
+ */
+export function overlapV2Email(letter: OverlapV2Letter, i: { firstName?: string | null }): Mail {
+  const hi = `Hi ${firstOf(i.firstName) || 'there'},`;
+  const [subject, paragraphs]: [string, string[]] = letter === 'apple-holder'
+    ? ['You are paying for Prime Barber twice', [
+      `${hi} your website runs on your App Store subscription, and you also have a plan on the web. The web plan adds nothing now.`,
+      'To stop paying twice, cancel the web plan: sign in at primebarber.org, open Settings, then Manage card plan. Your website stays live.',
+    ]]
+    : ['You now pay for Prime Barber twice', [
+      `${hi} you have a Prime Barber plan on the web and one through the App Store. Your website runs on your web plan, so the App Store subscription adds nothing.`,
+      'To stop paying twice, cancel it on your iPhone: Settings, then your name, then Subscriptions. Keep your web plan, or your website goes offline.',
+    ]];
+  const all = [...paragraphs, 'Ibrahim from Prime Barber'];
+  const html = ['<!doctype html><html><body>', ...all.map((t) => `<p>${esc(t)}</p>`), '</body></html>'].join('\n');
+  return { subject, html, text: all.join('\n\n'), replyTo: replyToAddress(), from: nudgeFrom() };
+}
+
 /** Plain operator alert. */
 export function alertMail(subject: string, lines: string[]): Mail {
   return { subject, text: lines.join('\n'), html: `<pre style="font-family:ui-monospace,Menlo,monospace;font-size:13px;white-space:pre-wrap">${esc(lines.join('\n'))}</pre>` };

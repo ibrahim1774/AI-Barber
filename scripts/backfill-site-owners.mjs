@@ -11,7 +11,8 @@
  *   node scripts/backfill-site-owners.mjs [--env .env.local] [--yes] [--since 2025-01-01]
  *
  * Env: STRIPE_SECRET_KEY (the web checkout account), SUPABASE_URL (or VITE_SUPABASE_URL),
- * SUPABASE_SERVICE_ROLE_KEY.
+ * SUPABASE_SERVICE_ROLE_KEY. Also EMAIL_PROOF_FOR_CLAIM (H27): read from this env file, not from
+ * Vercel, so pull the file again after the switch goes on in production (the dry run prints it).
  */
 import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -30,7 +31,7 @@ const write = argv.includes('--yes');
 const since = opt('--since') ? Math.floor(Date.parse(opt('--since')) / 1000) : null;
 
 register();
-const { planBackfill, toBackfillSession } = await import('../lib/siteOwnersBackfill.ts');
+const { backfillAccountOf, planBackfill, toBackfillSession } = await import('../lib/siteOwnersBackfill.ts');
 const { supabaseSiteOwners } = await import('../lib/siteOwners.ts');
 const { createClient } = await import('@supabase/supabase-js');
 
@@ -63,7 +64,9 @@ const accountByEmail = new Map();
 for (let page = 1; page <= 100; page++) {
   const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 });
   if (error) { console.error(`listUsers failed: ${error.message}`); process.exit(1); }
-  for (const u of data.users) if (u.email) accountByEmail.set(u.email.toLowerCase(), { id: u.id, emailConfirmed: !!u.email_confirmed_at });
+  // emailProven (H27): with EMAIL_PROOF_FOR_CLAIM=1 an account the server created without proof of the address is not made
+  // the owner. The mapping is lib/siteOwnersBackfill.ts backfillAccountOf (tested there; tests/emailProof.test.ts pins this line).
+  for (const u of data.users) if (u.email) accountByEmail.set(u.email.toLowerCase(), backfillAccountOf(u));
   if (data.users.length < 1000) break;
 }
 const owned = new Set();
@@ -95,6 +98,7 @@ for (let from = 0; ; from += 1000) {
 
 // 3. The plan.
 const plan = planBackfill(sessions, { accountByEmail, owned, appSlugs, claimantsBySlug });
+console.log(`EMAIL_PROOF_FOR_CLAIM is ${process.env.EMAIL_PROOF_FOR_CLAIM === '1' ? 'on' : 'off'} in this env (on: accounts the server made without proof of their email are not made owners).`);
 console.log(`${sessions.length} complete sessions; ${plan.ignoredSessions} not site checkouts.`);
 console.log(`${plan.insert.length} owner row(s) to write:`);
 for (const r of plan.insert) console.log(`  ${r.slug.padEnd(40)} ${r.user_id ? 'account (confirmed email)' : 'email to claim'}`);

@@ -16,7 +16,8 @@ import { tierOf, type Tier } from './tiers.js';
 import { webAppEntitlementsOn } from '../webApp/entitlementGate.js';
 import type { AccountPlan } from '../account/plan.js';
 import type { PlanSiteMode } from '../account/siteMode.js';
-import { liveTie, type TieCheck } from '../account/mayTake.js';
+import { linkedStillRefused, liveTie, refusedPlanLive, type TieCheck } from '../account/mayTake.js';
+import { cardFirstOn } from '../account/cardFirst.js';
 
 export interface PlanView {
   /** The shop has a purchase linked (ab_shops.ios_otid). */
@@ -70,13 +71,22 @@ export interface PlanDeps {
   limiter?: Pick<RateLimiter, 'allow'>;
   /**
    * ONE_SITE_GUARD=1 only, GET: the account's newest UNRESOLVED refused Production purchase (a blocked_purchases ledger row of the account whose ios_purchases row is
-   * still live at Apple and is not tied to the account), or null. Absent once the purchase has expired, been refunded or been tied.
+   * still live at Apple and is not tied to the account), or null. Absent once the purchase has expired, been refunded or been tied. With GUARD_CARD_FIRST=1 a purchase
+   * tied to this account also counts (reason web-account) while no shop points at it and the account is still a web account with a live card plan.
    */
   blockedPurchase?(userId: string, nowMs: number): Promise<{ reason: string; originalTransactionId: string } | null>;
-  /** ONE_SITE_GUARD=1 only, GET: does the account still have a live plan (a card plan or Free; lib/account/planLive.ts, the mayTake rule)? Independent of ACCOUNT_PLAN_V2. */
+  /**
+   * ONE_SITE_GUARD=1 only, GET: does the account still have a live plan (a card plan or Free; lib/account/planLive.ts, the mayTake rule)? Independent of ACCOUNT_PLAN_V2.
+   * With GUARD_CARD_FIRST=1 a card plan live at Stripe but not recorded yet counts too (lib/account/mayTake.ts refusedPlanLive), as in the refusal itself.
+   */
   planLive?(userId: string): Promise<boolean>;
   /** ONE_SITE_GUARD: "may this account take this purchase?" (lib/account/mayTake.ts), asked before the shop link or the account link is written. Absent or off: today's behaviour. */
   tie?: TieCheck;
+  /**
+   * UNPAID_DRAFT_SHARE: wired by api/shop/plan.ts ONLY for a native caller (X-PB-Build) with the switch on (lib/account/siteMode.ts unpaidDraftAllowed,
+   * given the plan answer's kind; false while the draft route is off). Asked only when ACCOUNT_PLAN_V2 gave the kind 'neither'. true adds `capabilities.unpaidWebDraft: true`. Absent: nothing read.
+   */
+  unpaidWebDraft?(userId: string): Promise<boolean>;
 }
 
 type Auth = string | string[] | undefined;
@@ -176,10 +186,16 @@ export async function getPlan(auth: Auth, deps: PlanDeps): Promise<FlowResult> {
       if (b) blockedExtra = { blockedPurchaseChecked: true, blockedPurchase: { reason: b.reason, originalTransactionId: b.originalTransactionId, ...(a.user.email ? { accountEmail: a.user.email } : {}), ...(b.reason !== 'other-apple-id' && deps.planLive ? { planLive: await deps.planLive(a.user.id).catch(() => true) } : {}) } };
     } catch (e: any) { console.error('[shop/plan] blocked purchase lookup failed (left out):', e?.message || e); }
   }
-  if (!deps.memberProfileLive) return { status: 200, body: v2 ? { ...view, ...v2.fields, ...blockedExtra, capabilities: { siteMode: v2.siteMode } } : { ...view, ...blockedExtra } };
+  // UNPAID_DRAFT_SHARE (the dep exists only for a native caller with the switch on): `capabilities.unpaidWebDraft: true` when the phone may share the
+  // account's web draft. Only for the kind 'neither' from the plan answer (so only with ACCOUNT_PLAN_V2=1, and never for siteMode 'unknown'). A failed
+  // read leaves the field out. Absent dep: nothing below differs from before.
+  const unpaid = deps.unpaidWebDraft && v2 && (v2.fields as { kind?: unknown }).kind === 'neither' && v2.siteMode === 'device'
+    ? await deps.unpaidWebDraft(a.user.id).catch(() => false) : false;
+  const unpaidCap = unpaid === true ? { unpaidWebDraft: true as const } : {};
+  if (!deps.memberProfileLive) return { status: 200, body: v2 ? { ...view, ...v2.fields, ...blockedExtra, capabilities: { siteMode: v2.siteMode, ...unpaidCap } } : { ...view, ...blockedExtra } };
   // A failed probe reads as "not live": the app then keeps website-only fields in site JSON.
   const memberProfile = await deps.memberProfileLive().catch(() => false);
-  return { status: 200, body: { ...view, ...(v2?.fields ?? {}), ...blockedExtra, capabilities: { memberProfile, ...(v2 ? { siteMode: v2.siteMode } : {}) } } };
+  return { status: 200, body: { ...view, ...(v2?.fields ?? {}), ...blockedExtra, capabilities: { memberProfile, ...(v2 ? { siteMode: v2.siteMode } : {}), ...unpaidCap } } };
 }
 
 /**
@@ -277,7 +293,9 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
     return { status: 200, body: planView(shop, current, now(), user.id) };
   }
   // ONE_SITE_GUARD: asked before the shop link or the account link is written. Not allowed (or undecidable): nothing is tied and the
-  // account's current plan comes back, exactly as for a purchase that is not live. An already-linked purchase is always allowed.
+  // account's current plan comes back, exactly as for a purchase that is not live. An already-linked purchase is allowed, except with
+  // GUARD_CARD_FIRST=1 and ONE_SITE_GUARD=1 on a web account with a live card plan (lib/account/mayTake.ts). A shop already tied to an
+  // already-linked purchase ties nothing new, so it is not asked.
   if (deps.tie && (shop.ios_otid !== otid || !row.user_id)) {
     const t = await deps.tie(user.id, otid, 'shop/plan');
     // Undecidable (a blip): 503, so a new Apple payer is not shown "no plan" for a moment. A real refusal keeps the 200 with the current plan.
@@ -382,7 +400,7 @@ export function livePlanDeps(): PlanDeps {
     limiter: userLimiter,
     accountPlan: async (uid) => (await import('../account/plan.js')).accountPlan(uid),
     tie: liveTie,
-    planLive: async (uid) => (await import('../account/planLive.js')).webPlanLive(uid, 'Production'),
+    planLive: (uid) => refusedPlanLive(uid, 'Production'),
     async blockedPurchase(uid, nowMs) {
       const { sbRest } = await import('../webApp/webAppServer.js');
       let rows: any[];
@@ -392,12 +410,23 @@ export function livePlanDeps(): PlanDeps {
       if (!refused.length) return null;
       const ids = refused.map((r) => encodeURIComponent(r.original_transaction_id)).join(',');
       const ps: any[] = (await sbRest(`ios_purchases?original_transaction_id=in.(${ids})&environment=eq.Production&select=original_transaction_id,product_id,environment,expires_at,revoked_at,taken_down_at,user_id`)) ?? [];
-      // Unresolved = still live at Apple, tied to NO account (user_id null) and not the link of any shop: a purchase now tied to anyone is resolved, never "cancel it".
+      // Unresolved = still live at Apple, tied to NO account (user_id null) and not the link of any shop: a purchase now tied to anyone is resolved, never "cancel it"
+      // (one exception, GUARD_CARD_FIRST (a) below).
       const shopLinked: any[] = (await sbRest(`ab_shops?ios_otid=in.(${ids})&select=ios_otid`)) ?? [];
       const linked = new Set(shopLinked.map((s) => s.ios_otid as string));
       const live = new Map(ps.filter((p) => p.user_id == null && !linked.has(p.original_transaction_id) && purchaseLive(p, nowMs)).map((p) => [p.original_transaction_id as string, p]));
-      const hit = refused.find((r) => live.has(r.original_transaction_id));
-      return hit ? { reason: hit.reason as string, originalTransactionId: hit.original_transaction_id as string } : null;
+      // GUARD_CARD_FIRST (a): a purchase tied to THIS account that a tie point refused because the account pays a card plan stays unresolved
+      // while it is live, no shop points at it, and the same check still refuses it (lib/account/mayTake.ts linkedStillRefused: local rows only,
+      // never Stripe; a failed read throws, so the signal is left out and the app keeps its row). Its reason is web-account, as that refusal's.
+      // Switch off: none, so the answer and the reads are exactly the above.
+      const mine = cardFirstOn()
+        ? new Set(ps.filter((p) => p.user_id === uid && !linked.has(p.original_transaction_id) && purchaseLive(p, nowMs)).map((p) => p.original_transaction_id as string))
+        : new Set<string>();
+      for (const r of refused) {
+        if (live.has(r.original_transaction_id)) return { reason: r.reason as string, originalTransactionId: r.original_transaction_id as string };
+        if (mine.has(r.original_transaction_id) && (await linkedStillRefused(uid, r.original_transaction_id, 'Production'))) return { reason: 'web-account', originalTransactionId: r.original_transaction_id as string };
+      }
+      return null;
     },
   };
 }

@@ -212,7 +212,10 @@ async function mayGoWithoutStripe(userId: string, reason: string): Promise<strin
   return reason;
 }
 
-/** `keepPhone` (the native keep-content take offline only): the removal stamp leaves the saved contact phone alone, so "nothing is deleted" is fully true. */
+/**
+ * `keepPhone` (the native keep-content take offline only): the removal stamp leaves the saved contact phone alone, so "nothing is deleted" is fully true.
+ * `onCancelled`: told the Stripe subscription ids the delete cancelled (the list cancelThenForgetCustomers returns), right after the cancel. Only reports; it changes nothing.
+ */
 export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: boolean; onCancelled?: (subscriptionIds: string[]) => void; skipStripe?: boolean } = {}): DeleteAccountDeps {
   const base = liveDeleteDeps();
   const remove = liveRemoveDeps();
@@ -271,7 +274,8 @@ export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: b
           await suspendWork(userId, 'deleting');
           const r = await base.closeShop!(userId);
           if (!r.ok) return r;
-          await cancelThenForgetCustomers(userId);
+          const cancelled = await cancelThenForgetCustomers(userId); // (not inside an optional call: its argument must always be evaluated)
+          opts.onCancelled?.(cancelled); // the web delete route says in its answer whether a subscription was cancelled
           return r;
         }
       : undefined,

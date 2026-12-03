@@ -18,14 +18,18 @@ import {
   PayerFailure, alertOnce, projectFor, precheckDomain, ownDetached, refreshFromPayer, settleWebFailure, statusBody, statusWithProbe,
   PAYER_REFRESH_MS, WEB_REFUND_REASONS, type DomainFlowDeps, type DomainStatusBody,
 } from '../ios/domainFlow.js';
-import { OWNER_REMOVED, type DomainRow } from '../ios/domainsRepo.js';
+import {
+  ENDED_MAIL_SENT, KEPT_ENDED, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_CONFLICT, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, RECONNECT_SEEN, RECONNECT_STUCK, RECONNECT_TRY, domainKeepOnOfflineOn,
+  handSetUp, isKeptStripeRow, rowStillPaid,
+  type DomainRow,
+} from '../ios/domainsRepo.js';
 import { withTimeout, TimeoutError } from '../ios/timeout.js';
 import {
   finishRefund, recordRefusedPaidSlot, refundedResult, stripePayerStatus, type WebDomainDeps, type WebResult,
 } from '../webDomains.js';
 import type { Mail } from './emails.js';
 import {
-  customerLiveEmail, customerOrderedEmail, customerRefundedEmail, endedEmail, orderEmail, orderReminderEmail, orderVoidEmail,
+  customerLiveEmail, customerOrderedEmail, customerRefundedEmail, endedEmail, keptEndedEmail, orderEmail, orderReminderEmail, orderVoidEmail,
   renewalDueEmail, type OrderFacts, type OrderLinks,
 } from './domainEmails.js';
 
@@ -44,6 +48,16 @@ export const MANUAL_ORIGIN = 'manual-origin';
 const MARK_LIVE_TIMEOUT = 'mark-live-timeout:';
 const STUCK_REFUND_ALERT_MS = 6 * HOUR;
 const OWNER_REMOVED_REFUND_MAX_AGE_MS = 30 * DAY;
+
+/**
+ * A paid website domain order that was still waiting to be set up when its owner removed the site or deleted the account
+ * (releaseDomainsForRemoval: detached, owner-removed, never linked or bought), recent enough that the web sweep still closes it: cancels and
+ * refunds it, tells the orders inbox, and (DOMAIN_KEEP_ON_OFFLINE=1) then frees it (failed). Also read by the take-offline answer (H57).
+ */
+export function closedWaitingOrder(row: DomainRow, now: number): boolean {
+  return row.source === 'stripe' && row.state === 'detached' && row.failure_reason === OWNER_REMOVED && !row.linked_at && !row.vercel_bought_at
+    && !!row.alerts_sent?.[MANUAL_ORIGIN] && now - Date.parse(row.detached_at || row.updated_at || '') < OWNER_REMOVED_REFUND_MAX_AGE_MS;
+}
 const iso = (ms: number) => new Date(ms).toISOString();
 const errMsg = (e: unknown) => String((e as any)?.code || (e as Error)?.message || e).slice(0, 200);
 
@@ -78,6 +92,11 @@ export interface ManualDeps {
   stripeMode?: 'live' | 'test' | null;
   /** The public base the site would be published with right now (resolvePublicBase on its project). Mark live requires https://<domain>. Unset = unchecked. */
   resolveBase?(slug: string): Promise<string | null>;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1 (the reconnect of a hand-set-up domain): the web site is live again (published, not removed, not taken down).
+   * Throws on a failed read. Unset = never reconnected automatically (fail closed).
+   */
+  siteLive?(slug: string): Promise<boolean>;
 }
 
 /** The row's stamped environment is the one this server's Stripe key can act on ('Production' = live key, 'Sandbox' = test key). */
@@ -117,8 +136,9 @@ export async function fulfilManually(sub: any, slug: string, manual?: Pick<Manua
 // ─── public status ───
 
 /** statusBody plus the manual states: awaiting-setup, a live manual domain, a manually ended one. */
-export function webStatusBody(row: DomainRow | null): DomainStatusBody {
-  return withRenewalReason(row, webStatusBodyBase(row));
+/** `now`: the clock the paid period is judged by (DOMAIN_KEEP_ON_OFFLINE 'disconnected'); the wall clock unless a caller injects one. */
+export function webStatusBody(row: DomainRow | null, now: number = Date.now()): DomainStatusBody {
+  return withRenewalReason(row, webStatusBodyBase(row, now));
 }
 
 /** Renewal is off because the hosting plan ended (not the customer's choice): the client says so. Applied to every web status path. */
@@ -127,7 +147,7 @@ export function withRenewalReason<T extends DomainStatusBody>(row: DomainRow | n
   return b;
 }
 
-function webStatusBodyBase(row: DomainRow | null): DomainStatusBody {
+function webStatusBodyBase(row: DomainRow | null, now: number): DomainStatusBody {
   if (!row) return statusBody(null);
   if (row.state === 'awaiting_setup') {
     return {
@@ -135,22 +155,23 @@ function webStatusBodyBase(row: DomainRow | null): DomainStatusBody {
       ...(row.simulated ? { sandbox: true as const } : {}),
     };
   }
-  if (row.state === 'manual_live') return statusBody({ ...row, state: 'live' });
+  if (row.state === 'manual_live') return statusBody({ ...row, state: 'live' }, now);
   if (row.state === 'transferred' && row.transferred_by === 'manual-ended') {
     return { domain: row.domain, state: 'expired', paidUntil: row.paid_until ? iso(Date.parse(row.paid_until)) : null, autoRenew: false, ...(row.simulated ? { sandbox: true as const } : {}) };
   }
   if (row.state === 'failed' && row.refunded_at) {
     // Refunded: nothing is paid, nothing renews, and a retry would be a free reclaim (refused server-side).
-    return { ...statusBody(row), paidUntil: null, autoRenew: false, canRetry: false, refunded: true } as DomainStatusBody;
+    return { ...statusBody(row, now), paidUntil: null, autoRenew: false, canRetry: false, refunded: true } as DomainStatusBody;
   }
-  return statusBody(row);
+  return statusBody(row, now);
 }
 
 /** webStatusBody with the DNS / TLS probe on a live manual domain. */
 export async function webStatusWithProbe(row: DomainRow | null, flow: DomainFlowDeps): Promise<DomainStatusBody> {
+  const now = typeof flow.now === 'function' ? flow.now() : Date.now(); // the web panel's flow may have no now()
   if (row?.state === 'manual_live') return withRenewalReason(row, await statusWithProbe({ ...row, state: 'live' }, flow));
-  if (row?.state === 'failed' && row.refunded_at) return webStatusBody(row);
-  if (row?.state === 'awaiting_setup' || (row?.state === 'transferred' && row.transferred_by === 'manual-ended')) return webStatusBody(row);
+  if (row?.state === 'failed' && row.refunded_at) return webStatusBody(row, now);
+  if (row?.state === 'awaiting_setup' || (row?.state === 'transferred' && row.transferred_by === 'manual-ended')) return webStatusBody(row, now);
   return withRenewalReason(row, await statusWithProbe(row, flow)); // every other state: the existing status + probe
 }
 
@@ -676,6 +697,182 @@ async function sendRefundedMail(row: DomainRow, env: ManualEnv): Promise<boolean
 export interface ManualSweepSummary {
   orderMails: string[]; customerMails: string[]; reminders: string[]; voids: string[]; ended: string[]; renewalDue: string[];
   refundMails: string[]; refunded: string[]; liveMails: string[]; alerted: string[]; refreshed: string[]; errors: string[];
+  /** DOMAIN_KEEP_ON_OFFLINE=1 only (the key is absent otherwise): hand-set-up domains put back on their site after the owner published again. */
+  reconnected?: string[];
+}
+
+// ─── reconnect a hand-set-up domain after a take offline (DOMAIN_KEEP_ON_OFFLINE=1, H22) ───
+
+// alerts_sent (lib/ios/domainsRepo.ts): RECONNECT_SEEN = when the sweep first saw this lifted row waiting (the stuck alert's clock);
+// RECONNECT_TRY = the last republish attempt (at most one deploy per RECONNECT_RETRY_MS, one a day once support was alerted);
+// RECONNECT_ON_PROJECT = an attempt put the name on the project (taken off again once the subscription is not paid any more).
+export { RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK, RECONNECT_ON_PROJECT };
+export const RECONNECT_RETRY_MS = HOUR;
+export const RECONNECT_RETRY_STUCK_MS = 24 * HOUR;
+export const RECONNECT_STUCK_MS = 24 * HOUR;
+/** A republish takes ~120-150 s; the cron's 300 s budget ends about this long after its start cutoff. */
+const RECONNECT_BUDGET_AFTER_CUTOFF_MS = 150_000;
+const RECONNECT_MIN_DEPLOY_MS = 60_000;
+
+/**
+ * A hand-set-up website domain (never bought by the domain machine) that its owner took offline and has now published again (OWNER_REPUBLISHED):
+ * put it back on the site the way Mark live does, without ever reading where the name is registered. Under the row's lease: the web site
+ * must be live again, then the name (and www, redirected) is added to the project, the Mark live checks must pass (subscription active,
+ * attached, verified, DNS, HTTPS), the site is republished on it and must now resolve to it; only then is the row manual_live again.
+ * A republish that ends on the offline page (or with no copy) takes the name off the project again. A row still waiting after 24 hours
+ * alerts support once. No email to the customer (their "is live" mail was sent when it was first set up). Never throws.
+ */
+async function reconnectHandSetUp(row: DomainRow, env: ManualEnv, deadline: number): Promise<'reconnected' | 'waiting' | 'skipped'> {
+  const { repo, now, hooks, vercel } = env.flow;
+  const m = env.manual;
+  const key = row.original_transaction_id;
+  const project = projectFor(row.site_slug);
+  /**
+   * The name (and www) off the project again when an attempt put it there (RECONNECT_ON_PROJECT: a DNS-pending attempt leaves it attached
+   * on purpose), then the marker cleared. 'absent' is fine. Throws on a Vercel or database failure: the marker stays, the next sweep retries.
+   */
+  const offProject = async (): Promise<void> => {
+    const fresh = (await repo.get(key)) ?? row;
+    if (!fresh.alerts_sent?.[RECONNECT_ON_PROJECT]) return;
+    if (!vercel) throw new Error('VERCEL_TOKEN is not set; cannot take the name off the project');
+    await vercel.removeProjectDomain(project, `www.${fresh.domain}`);
+    await vercel.removeProjectDomain(project, fresh.domain);
+    const marks = { ...(fresh.alerts_sent ?? {}) };
+    delete marks[RECONNECT_ON_PROJECT];
+    await repo.update(key, ['detached'], { alerts_sent: marks });
+  };
+  if (!rowStillPaid(row, now())) {
+    // The paid period is over: nothing to put back (the status says expired). A name an earlier attempt left on the project comes off.
+    if (row.alerts_sent?.[RECONNECT_ON_PROJECT]) {
+      const held = await repo.acquireLease(key, now(), ACTION_LEASE_MS);
+      if (held) {
+        try { await offProject(); } catch (e) { console.error(`[domains/manual] ${key}: taking the unpaid name off the project failed (retried next sweep):`, errMsg(e)); }
+        finally { await repo.releaseLease(key, held).catch((e) => console.error(`[domains/manual] ${key}: releasing the lease failed:`, errMsg(e))); }
+      }
+    }
+    return 'skipped';
+  }
+  // The site has another domain by now (one sold while this one was not paid; it holds the site's one domain slot): never put this one
+  // back on it. Support is told once; nothing is tried while that one holds the site (no Vercel write, no republish, no 24 hour alert),
+  // and a name an earlier attempt left on the project comes off. Once the site has no other domain, a paid, published one is put back.
+  const siteTaken = async (holder: DomainRow): Promise<'skipped' | 'waiting'> => {
+    const held = await repo.acquireLease(key, now(), ACTION_LEASE_MS);
+    if (!held) return 'waiting';
+    try {
+      const cur = (await repo.get(key)) ?? row;
+      if (cur.state !== 'detached' || cur.failure_reason !== OWNER_REPUBLISHED) return 'skipped'; // taken offline again, or moved meanwhile
+      try { await offProject(); } catch (e) { console.error(`[domains/manual] ${key}: taking the name off a site with another domain failed (retried next sweep):`, errMsg(e)); }
+      await alertOnce(cur, RECONNECT_CONFLICT, `Domain not reconnected, the site has another domain: ${cur.domain}`,
+        `The owner published the site again after taking it offline, but the site already has another custom domain, ${holder.domain} (state: ${holder.state}), so ${cur.domain} was not put back on it. ${cur.domain} is still paid, so the customer now pays for two domains. The domain screen shows only ${holder.domain}, so the barber cannot turn off the renewal of ${cur.domain} there. Ask the customer which one to keep, then cancel the other subscription in Stripe. The sweep does not try ${cur.domain} again while the site has another domain; once that one is ended and off the site, ${cur.domain} is put back by itself while it is still paid.\n\nDomain: ${cur.domain}\nSite: ${cur.site_slug}\nVercel project: ${project}\nSubscription: ${subOf(cur)}\nOther domain: ${holder.domain}\nOther subscription: ${subOf(holder)}`,
+        { repo, now, notifySupport: env.notifySupport ?? env.flow.notifySupport });
+    } catch (e) {
+      console.error(`[domains/manual] ${key}: settling a reconnect on a site with another domain failed (retried next sweep):`, errMsg(e));
+    } finally {
+      await repo.releaseLease(key, held).catch((e) => console.error(`[domains/manual] ${key}: releasing the lease failed:`, errMsg(e)));
+    }
+    return 'skipped';
+  };
+  try {
+    const holder = await repo.holdingSite(row.site_slug);
+    if (holder && holder.original_transaction_id !== key) return await siteTaken(holder);
+    // Another kept domain of the site, bought after this one, is being put back too (both still paid): the newer one goes first, as on
+    // the machine path ("newer wins"); this one then meets it above. Only while the newer one may still come back: once it has waited
+    // 24 hours (its own stuck clock, or its stuck alert), this one is tried (with its own stuck clock); once this one is back, the newer
+    // one meets it above.
+    const newerStuck = (o: DomainRow) => !!o.alerts_sent?.[RECONNECT_STUCK] || now() - Date.parse(o.alerts_sent?.[RECONNECT_SEEN] || '') >= RECONNECT_STUCK_MS;
+    if ((await repo.forSite(row.site_slug)).some((o) => o.original_transaction_id !== key && o.failure_reason === OWNER_REPUBLISHED
+      && isKeptStripeRow(o) && rowStillPaid(o, now()) && o.created_at > row.created_at && !newerStuck(o))) return 'waiting';
+  } catch (e) {
+    console.error(`[domains/manual] ${key}: reading the site's other domains failed (retried next sweep):`, errMsg(e));
+    return 'waiting';
+  }
+  if (!m.siteLive) return 'skipped';
+  let why = '';
+  const stuck = async () => {
+    const fresh = (await repo.get(key).catch(() => null)) ?? row;
+    const seen = Date.parse(fresh.alerts_sent?.[RECONNECT_SEEN] || '');
+    if (!Number.isFinite(seen)) { await setMarker(repo, key, RECONNECT_SEEN, iso(now()), fresh); return; }
+    if (now() - seen < RECONNECT_STUCK_MS) return;
+    await alertOnce(fresh, RECONNECT_STUCK, `Domain not reconnected after 24 hours: ${row.domain}`,
+      `The owner published the site again after taking it offline, but its hand-set-up custom domain has not been put back on the site for over 24 hours. The subscription is still paid. The sweep keeps checking every 10 minutes and from now on republishes at most once a day; check the Vercel project's domains, DNS and HTTPS.\n\nDomain: ${row.domain}\nSite: ${row.site_slug}\nVercel project: ${projectFor(row.site_slug)}\nSubscription: ${subOf(row)}\nLast reason: ${why || 'unknown'}`,
+      { repo, now, notifySupport: env.notifySupport ?? env.flow.notifySupport });
+  };
+  try {
+    if (!(await withTimeout(m.siteLive(row.site_slug), 6_000, 'site'))) { why = 'the site is not live'; await stuck(); return 'waiting'; }
+  } catch (e) { why = `site lookup failed (${errMsg(e)})`; await stuck(); return 'waiting'; }
+  // At most one republish an hour; once support was alerted (still failing after 24 hours), one a day, so a site is not redeployed hourly for good.
+  const last = Date.parse(row.alerts_sent?.[RECONNECT_TRY] || '');
+  const gap = row.alerts_sent?.[RECONNECT_STUCK] ? RECONNECT_RETRY_STUCK_MS : RECONNECT_RETRY_MS;
+  if (Number.isFinite(last) && now() - last < gap) { why = 'waiting before the next republish'; await stuck(); return 'waiting'; }
+  const budget = Math.min(REPUBLISH_TIMEOUT_MS, deadline + RECONNECT_BUDGET_AFTER_CUTOFF_MS - now());
+  if (budget < RECONNECT_MIN_DEPLOY_MS) return 'waiting'; // not enough of this run left for a deploy: the next sweep
+  const lease = await repo.acquireLease(key, now(), ACTION_LEASE_MS);
+  if (!lease) return 'waiting';
+  const detachAgain = () => offProject().catch((e) => console.error(`[domains/manual] ${key}: reconnect undo failed (retried next sweep):`, errMsg(e)));
+  try {
+    const cur = (await repo.get(key)) ?? row;
+    if (cur.state !== 'detached' || cur.failure_reason !== OWNER_REPUBLISHED) return 'skipped'; // taken offline again, or moved meanwhile
+    // The subscription first, recorded (a refund or a cancel now marks the row revoked, so it is not tried again): never attach an unpaid name.
+    const p = await withTimeout(env.flow.payer(cur), 8_000, 'payer status');
+    await refreshFromPayer(cur, p, env.flow);
+    // Not paid any more: never attach, and a name an earlier (DNS-pending) attempt left on the project comes off.
+    if (!p.active) { why = 'the subscription is not active'; await offProject(); return 'waiting'; }
+    // Simulated (Stripe test mode) rows and the staging stub never touch Vercel.
+    const real = !cur.simulated && !m.verifyStub;
+    if (real) {
+      if (!vercel) { why = 'VERCEL_TOKEN is not set'; return 'waiting'; }
+      // Recorded BEFORE the name goes on the project, so a later unpaid sweep (or a failed undo) knows to take it off again.
+      const before = (await repo.get(key)) ?? cur;
+      if (!before.alerts_sent?.[RECONNECT_ON_PROJECT]
+        && !(await repo.update(key, ['detached'], { alerts_sent: { ...(before.alerts_sent ?? {}), [RECONNECT_ON_PROJECT]: iso(now()) } }))) {
+        why = 'the row moved during the reconnect';
+        return 'waiting';
+      }
+      await vercel.addProjectDomain(project, cur.domain);
+      await vercel.addProjectDomain(project, `www.${cur.domain}`, cur.domain);
+      const chk = await liveChecks(cur, env);
+      if (!chk.ok) {
+        why = chk.checks.filter((c) => !c.ok && c.required).map((c) => `${c.name}: ${c.detail}`).join('; ');
+        // Not paid any more: off the project again. DNS / certificate still pending: left attached, checked again next sweep.
+        if (chk.checks.some((c) => c.name === 'Subscription active' && !c.ok) && !chk.payerError) await detachAgain();
+        return 'waiting';
+      }
+    }
+    // Overwritten on every attempt (setMarker keeps an existing value); the row's lease is held, so no other writer is mid-update.
+    const tried = (await repo.get(key)) ?? cur;
+    await repo.update(key, ['detached'], { alerts_sent: { ...(tried.alerts_sent ?? {}), [RECONNECT_TRY]: iso(now()) } });
+    let outcome: unknown;
+    try {
+      outcome = await withTimeout(Promise.resolve(hooks.onDomainLinked(cur.site_slug, cur.domain)), budget, 'republish');
+    } catch (e) {
+      // A timeout may still finish with the domain; a failed deploy leaves the live site as it was. Either way: the next try.
+      why = `republish ${e instanceof TimeoutError ? 'timed out' : `failed (${errMsg(e)})`}`;
+      return 'waiting';
+    }
+    if (outcome !== 'republished') { why = `republish answered ${String(outcome ?? 'nothing')}`; await detachAgain(); return 'waiting'; }
+    if (real && m.resolveBase) {
+      const base = await withTimeout(m.resolveBase(cur.site_slug), 15_000, 'resolve base').catch(() => null);
+      if (String(base ?? '').replace(/\/+$/, '').toLowerCase() !== `https://${cur.domain}`.toLowerCase()) { why = `public base is ${base ?? 'unresolved'}`; return 'waiting'; }
+    }
+    const marks = { ...((await repo.get(key))?.alerts_sent ?? cur.alerts_sent ?? {}) };
+    for (const k of RECONNECT_MARKERS) delete marks[k];
+    // Connected again and paid (checked above): an ended mark written meanwhile (an earlier read taken for an end) is not this one's end.
+    delete marks[KEPT_ENDED];
+    delete marks[ENDED_MAIL_SENT];
+    delete marks[RECONNECT_CONFLICT]; // back on its site: a later site with another domain is told again
+    const at = iso(now());
+    const moved = await repo.update(key, ['detached'], { state: 'manual_live', failure_reason: null, linked_at: at, dns_ready_at: at, detached_at: null, last_error: null, alerts_sent: marks });
+    if (!moved) { why = 'the row moved during the reconnect'; return 'waiting'; }
+    console.log(`[domains/manual] ${key}: ${row.domain} reconnected to ${row.site_slug} after the owner published again`);
+    return 'reconnected';
+  } catch (e) {
+    why = errMsg(e);
+    console.error(`[domains/manual] ${key}: reconnect failed (retried next sweep):`, why);
+    return 'waiting';
+  } finally {
+    await repo.releaseLease(key, lease).catch((e) => console.error(`[domains/manual] ${key}: releasing the lease failed:`, errMsg(e)));
+    if (why) await stuck().catch(() => {});
+  }
 }
 
 /**
@@ -760,11 +957,40 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
         continue;
       }
 
+      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain whose subscription has really ended (cancelled, not unpaid: KEPT_ENDED, stamped
+      // by the domain sweep's refresh pass, also when that pass then retired the row as failed): the orders inbox gets a "Domain period ended" mail once, so the
+      // registration is not renewed at the registrar for a name nobody pays for. Its own variant: the name is already off the project
+      // (KEPT_ENDED is stamped only once no reconnect attempt may have left it there) and the sweep closes the row by itself, so no project
+      // step and no Mark ended link (that action answers "Not live" for a row that is not manual_live).
+      if (domainKeepOnOfflineOn() && handSetUp(row) && row.alerts_sent?.[KEPT_ENDED] && !row.alerts_sent?.ended && (row.state === 'detached' || row.state === 'failed')) {
+        const f = await factsFor(row, env);
+        // Its own Idempotency-Key per end (the KEPT_ENDED time): a later end, or this name's connected ended mail after it was paid again and
+        // reconnected, is a new mail, never taken for a repeat of this one.
+        if (await sendRowMailOnce(row, 'ended', m.ordersEmail, () => keptEndedEmail(f), env, `:kept:${row.alerts_sent?.[KEPT_ENDED]}`)) out.ended.push(row.domain);
+        if (row.state === 'failed') continue;
+      }
+
+      // DOMAIN_KEEP_ON_OFFLINE=1 (H22): a connected hand-set-up domain kept through a take offline.
+      if (domainKeepOnOfflineOn() && row.state === 'detached' && handSetUp(row) && isKeptStripeRow(row)) {
+        if (row.failure_reason === OWNER_REPUBLISHED && (await reconnectHandSetUp(row, env, deadline)) === 'reconnected') {
+          (out.reconnected ??= []).push(row.domain);
+          continue;
+        }
+        // Still off the website (disconnected, or lifted by a publish but not back yet) and still renewing: the registration is renewed by
+        // hand, so the operator gets the usual renewal reminder.
+        const cur = (await repo.get(row.original_transaction_id)) ?? row;
+        if (cur.state === 'detached' && isKeptStripeRow(cur) && cur.auto_renew && rowStillPaid(cur, now()) && Date.parse(cur.paid_until!) - now() <= RENEWAL_DUE_MS) {
+          const due = iso(Date.parse(cur.paid_until!));
+          const f = await factsFor(cur, env);
+          if (await sendRowMailOnce(cur, `renewal-due:${due}`, m.ordersEmail, () => renewalDueEmail(f, due), env, `:${due}`)) out.renewalDue.push(cur.domain);
+        }
+        continue;
+      }
+
       // The owner removed the site / deleted the account while the order was waiting (releaseDomainsForRemoval).
       // Nothing was bought by the system (never linked): cancel and refund in full, once (the Stripe idempotency key
       // domain-refund-<sub> makes a repeat harmless), then tell Ibrahim. The notice does not depend on the order mail having gone out.
-      if (row.state === 'detached' && row.failure_reason === OWNER_REMOVED && !row.linked_at && !row.vercel_bought_at
-        && !!row.alerts_sent?.[MANUAL_ORIGIN] && now() - Date.parse(row.detached_at || row.updated_at || '') < OWNER_REMOVED_REFUND_MAX_AGE_MS) {
+      if (closedWaitingOrder(row, now())) {
         let cur = row;
         let refunded = !!cur.refunded_at || !!cur.alerts_sent?.['owner-removed-refund'];
         if (!refunded) {
@@ -789,6 +1015,14 @@ export async function sweepManualDomains(env: ManualEnv, deadline: number): Prom
         if (!cur.alerts_sent?.['order-void']) {
           const f = await factsFor(cur, env);
           if (await sendRowMailOnce(cur, 'order-void', m.ordersEmail, () => orderVoidEmail(f, null, 'owner-removed', refunded), env)) out.voids.push(cur.domain);
+        }
+        // DOMAIN_KEEP_ON_OFFLINE=1 (H57): once refunded AND the orders inbox was told, free the row (failed): the name can be ordered again at
+        // once (a detached row still holds it) and the status says refunded. Before that the row stays detached, so this branch retries.
+        if (domainKeepOnOfflineOn()) {
+          const fresh = (await repo.get(cur.original_transaction_id)) ?? cur;
+          if (fresh.state === 'detached' && fresh.refunded_at && fresh.alerts_sent?.['order-void']) {
+            await repo.update(fresh.original_transaction_id, ['detached'], { state: 'failed', auto_renew: false });
+          }
         }
       }
     } catch (e) {

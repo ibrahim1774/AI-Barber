@@ -311,3 +311,39 @@ describe('QA active override (IOS_QA_ACTIVE_OTIDS)', () => {
     expect(isActive(revoked)).toBe(false);
   });
 });
+
+describe('makeVerifier productionUnverifiable (H176: APPLE_APP_ID missing)', () => {
+  const build = (statuses: Record<string, number>, flag: boolean | undefined, decode?: AppleDecode) => {
+    const lookup = vi.fn<AppleLookup>(async (env) => (statuses[env] === 200 ? { status: 200, signedTransactionInfo: `signed-${env}` } : { status: statuses[env] }));
+    const dec = decode ?? vi.fn<AppleDecode>(async () => payload());
+    return { lookup, verify: makeVerifier({ lookup, decode: dec, statuses: statusFake(), bundleId: BUNDLE, ...(flag === undefined ? {} : { productionUnverifiable: flag }) }) };
+  };
+  it('Production is never asked; a Sandbox purchase (TestFlight, App Review) still verifies', async () => {
+    const { lookup, verify } = build({ Production: 200, Sandbox: 200 }, true);
+    const tx = await verify('t1');
+    expect(tx.environment).toBe('Sandbox');
+    expect(lookup.mock.calls.map((c) => c[0])).toEqual(['Sandbox']);
+  });
+  it('not in Sandbox: apple-unavailable (503), not the made-up not-found (404)', async () => {
+    const { lookup, verify } = build({ Production: 404, Sandbox: 404 }, true);
+    expect(await code(verify('t1'))).toBe('apple-unavailable');
+    expect(lookup.mock.calls.map((c) => c[0])).toEqual(['Sandbox']);
+    const { verify: v401 } = build({ Production: 404, Sandbox: 401 }, true);
+    expect(await code(v401('t1'))).toBe('apple-unavailable');
+  });
+  it('a Sandbox decode not-found also ends in apple-unavailable', async () => {
+    // Production would answer 404 if asked, so only the decode-not-found handling can turn this into apple-unavailable.
+    const { lookup, verify } = build({ Production: 404, Sandbox: 200 }, true, async () => { throw new VerifyFailure('not-found'); });
+    expect(await code(verify('t1'))).toBe('apple-unavailable');
+    expect(lookup.mock.calls.map((c) => c[0])).toEqual(['Sandbox']);
+  });
+  it('other Sandbox answers are unchanged: bad-bundle, bad-product', async () => {
+    expect(await code(build({ Sandbox: 200 }, true, async () => payload({ bundleId: 'other' })).verify('t1'))).toBe('bad-bundle');
+    expect(await code(build({ Sandbox: 200 }, true, async () => payload({ productId: 'nope' })).verify('t1'))).toBe('bad-product');
+  });
+  it.each([false, undefined])('flag %s: both environments are asked and an unknown id is not-found, exactly as before', async (flag) => {
+    const { lookup, verify } = build({ Production: 404, Sandbox: 404 }, flag);
+    expect(await code(verify('t1'))).toBe('not-found');
+    expect(lookup.mock.calls.map((c) => c[0])).toEqual(['Production', 'Sandbox']);
+  });
+});

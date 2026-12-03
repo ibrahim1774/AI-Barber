@@ -1,4 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
+import {
+  NOT_AUTHORIZED,
+  clientOnboardAdminOn,
+  mayOnboardSite,
+  mayStartNewOnboard,
+  namesOwnSite,
+  onboardCaller,
+  type OnboardCaller,
+  type OwnSiteRow,
+} from '../lib/clientSiteOnboardAuth.js';
+import { UNPROVEN_EMAIL_APP_METADATA } from '../lib/emailProof.js';
 
 /*
  * Onboard a Client Site from the browser (/onboard page) — server-side port
@@ -14,8 +25,8 @@ import { createClient } from '@supabase/supabase-js';
  * `client-sites` bucket, provisions the login, and upserts the client_sites
  * row.
  *
- * SECURITY MODEL — the page is deliberately unauthenticated (operator
- * convenience, like /admin-generate), and auth is SHARED with the main
+ * SECURITY MODEL — the page is unauthenticated with the switch off (operator
+ * convenience, like /admin-generate; rule 4 closes it), and auth is SHARED with the main
  * product's paying customers, so this endpoint must never be usable to take
  * over an account or an existing site. Rules:
  *   1. A site that is already onboarded (row with an owner) can only be
@@ -26,6 +37,18 @@ import { createClient } from '@supabase/supabase-js';
  *      account (no password resets of arbitrary customers).
  *   3. The login is provisioned AFTER the file import succeeds, so a failed
  *      run never strands a half-created account that blocks retries.
+ *   4. H70: with CLIENT_ONBOARD_ADMIN=1 the route is no longer open. The
+ *      caller sends their Supabase access token (Authorization: Bearer). A new
+ *      onboard needs the admin (lib/admin/auth.ts checkAdmin, as /admin); a
+ *      re-sync needs the site's owner or the admin. No token or a bad token:
+ *      401. A non-admin who owns no client site, or whose submitted site does
+ *      not name one of their own sites: 403. Those three come before any
+ *      Vercel lookup, account lookup or write, so nobody can probe which
+ *      projects exist on the Client Sites team. A non-admin whose input names
+ *      their own site but resolves on Vercel to a project that is not theirs:
+ *      403 after the Vercel project lookup, still before any account lookup
+ *      or write. Rules 1-3 still apply on top (their 404/409 answers come
+ *      after the lookups, as before). Switch off: unchanged (open).
  *
  * Env: SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL (falls back to
  * VITE_SUPABASE_URL), VERCEL_CLIENT_SITES_TOKEN.
@@ -106,6 +129,40 @@ export default async function handler(req: any, res: any) {
       return res.status(500).json({ ok: false, error: 'Server missing Vercel token' });
     }
 
+    const sb = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+
+    // ── 0. H70: who is calling (CLIENT_ONBOARD_ADMIN=1 only) ──────────────
+    // Before anything else, so an unsigned caller learns nothing (no site or
+    // email probe) and nothing is fetched or written for them. Switch off:
+    // the header is never read and the route stays open, as before.
+    const adminGate = clientOnboardAdminOn();
+    let caller: OnboardCaller | null = null;
+    // A non-admin's own client_sites rows (null for the admin or switch off).
+    let ownRows: OwnSiteRow[] | null = null;
+    if (adminGate) {
+      const who = await onboardCaller(req.headers?.authorization, async (token) => {
+        const { data, error } = await sb.auth.getUser(token);
+        if (error || !data?.user) return null;
+        return { id: data.user.id, email: data.user.email ?? null };
+      });
+      if (who.refusal) return res.status(who.refusal.status).json(who.refusal.body);
+      caller = who.caller;
+      // A non-admin can only ever re-sync a site they own: someone who owns
+      // none is refused here, before any Vercel lookup. All their rows are
+      // read (a client has one or a few) so step 1 can check the submitted
+      // site against each of them before calling Vercel.
+      if (!caller.admin) {
+        const { data: own, error: ownErr } = await sb
+          .from('client_sites')
+          .select('slug, vercel_project_name, live_url')
+          .eq('owner', caller.userId)
+          .limit(1000);
+        if (ownErr) throw new Error(`client_sites owner lookup failed: ${ownErr.message}`);
+        if (!own?.length) return res.status(NOT_AUTHORIZED.status).json(NOT_AUTHORIZED.body);
+        ownRows = own;
+      }
+    }
+
     const { site, email, password } = req.body || {};
     if (!site || typeof site !== 'string') {
       return res.status(400).json({ ok: false, error: 'Missing the Vercel site URL or project name' });
@@ -133,6 +190,12 @@ export default async function handler(req: any, res: any) {
       : !host.includes('.')
         ? host
         : null;
+    // H70: a non-admin may only name one of their own sites. Anything else is
+    // the same 403 whether or not the project exists, before any Vercel call,
+    // so an owner cannot use this route to list the Client Sites team.
+    if (ownRows && !namesOwnSite(host, directName, ownRows)) {
+      return res.status(NOT_AUTHORIZED.status).json(NOT_AUTHORIZED.body);
+    }
     if (directName) {
       const r = await vercel(`/v9/projects/${encodeURIComponent(directName)}`);
       if (r.ok) project = await r.json();
@@ -174,8 +237,6 @@ export default async function handler(req: any, res: any) {
       }
     } catch { /* non-fatal */ }
 
-    const sb = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
-
     // ── 2. Enforce the security rules BEFORE any slow/mutating work ───────
     const { data: existingRows, error: rowReadErr } = await sb
       .from('client_sites')
@@ -184,6 +245,20 @@ export default async function handler(req: any, res: any) {
       .limit(1);
     if (rowReadErr) throw new Error(`client_sites lookup failed: ${rowReadErr.message}`);
     const existing = existingRows?.[0] || null;
+
+    // H70: a new onboard (no owner yet) is the admin's only; a re-sync is the
+    // owner's or the admin's. Checked on the token's user id, never on the
+    // submitted email. Rules 1-2 below still apply on top.
+    if (caller && !mayOnboardSite(caller, existing?.owner)) {
+      return res.status(NOT_AUTHORIZED.status).json(NOT_AUTHORIZED.body);
+    }
+    // H70 second check: with the switch on, a new onboard (and the confirmed
+    // login it makes in step 5) is the admin's only. mayOnboardSite above
+    // already refuses everyone else; this stays so a non-admin never gets an
+    // account lookup, bucket files or a login even if that check is loosened.
+    if (!existing?.owner && !mayStartNewOnboard(adminGate, caller)) {
+      return res.status(NOT_AUTHORIZED.status).json(NOT_AUTHORIZED.body);
+    }
 
     // Look up the submitted email once; used by both branches.
     let existingUser: any = null;
@@ -284,10 +359,15 @@ export default async function handler(req: any, res: any) {
     if (resync) {
       ownerId = existing.owner;
     } else {
+      // A new onboard: with the switch on, only the admin gets here (the two
+      // H70 checks after the site row read).
+      // H72: confirmed without proof of the address, so marked (lib/emailProof.ts); with
+      // EMAIL_PROOF_FOR_CLAIM=1 this login can never claim a site or anything else by email.
       const { data: created, error: createErr } = await sb.auth.admin.createUser({
         email: clientEmail,
         password,
         email_confirm: true,
+        app_metadata: { ...UNPROVEN_EMAIL_APP_METADATA },
       });
       if (createErr || !created?.user) {
         throw new Error(`Could not create the login: ${createErr?.message || 'unknown error'}`);

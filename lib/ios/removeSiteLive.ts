@@ -9,7 +9,7 @@ import { offlineHtml } from './offlinePage.js';
 import { supabasePurchases } from './purchases.js';
 import { supabaseDomains } from './domainsRepo.js';
 import { liveVercelDomains } from './vercelDomains.js';
-import { projectFor, releaseDomainsForRemoval } from './domainFlow.js';
+import { orderClosedAlert, projectFor, releaseDomainsForRemoval } from './domainFlow.js';
 import type { RemoveSiteDeps } from './removeSite.js';
 import { isReservedSlug } from './reservedSlugs.js';
 import { slugLabels } from './siteAddress.js';
@@ -116,7 +116,15 @@ export function liveRemoveDeps(): RemoveSiteDeps {
       await deployRenderedSite({ siteId: slug, html: offlineHtml(), gone: true, subpages: shop ? { mode: 'manage-only' } : null });
     },
     async releaseDomains(slug) {
-      await releaseDomainsForRemoval(slug, { repo: supabaseDomains(), vercel: liveVercelDomains(), now: () => Date.now() });
+      await releaseDomainsForRemoval(slug, {
+        repo: supabaseDomains(), vercel: liveVercelDomains(), now: () => Date.now(),
+        // DOMAIN_KEEP_ON_OFFLINE=1 only (H57): the owner alert (WEB_APP_ALERT_EMAIL) for a waiting domain order this removal closed.
+        async onOrderClosed(row) {
+          const { alertOwner } = await import('../webApp/emails.js');
+          const a = orderClosedAlert(row);
+          await alertOwner(a.subject, a.lines);
+        },
+      });
     },
     async clearSiteBase(slug) {
       const shop = await findShopForSite(slug);

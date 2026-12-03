@@ -40,7 +40,8 @@ import { GRACE_MS } from './lapse.js';
 import { withTimeout } from './timeout.js';
 import { candidateDomains, eligiblePrice, isComDomain, normalizeLabel } from './domainNames.js';
 import {
-  ATTACHED_STATES, DomainConflict, OWNED_STATES, OWNER_REMOVED, SITE_HOLDING_STATES,
+  ATTACHED_STATES, DomainConflict, ENDED_MAIL_SENT, KEPT_ENDED, KEPT_RELEASED_PAID_ALERT, KEPT_UNPAID_ALERT, KEPT_UNPAID_RELEASED, OWNED_STATES, OWNER_REMOVED, OWNER_REPUBLISHED, RECONNECT_MARKERS, RECONNECT_ON_PROJECT, SITE_HOLDING_STATES,
+  domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, rowStillPaid,
   type DomainRow, type DomainSource, type DomainState, type DomainsRepo,
 } from './domainsRepo.js';
 import type { DomainNotification } from './notifications.js';
@@ -61,6 +62,20 @@ export interface PayerStatus {
   /** End of the current paid period. */
   expiresAt: number | null;
   revoked: boolean;
+  /**
+   * Set (true) only when the subscription has really ended: a Stripe subscription 'canceled' or 'incomplete_expired', or a payer that will
+   * never answer (a permanent failure). Absent otherwise, also while Stripe is still retrying a failed renewal (past_due), for 'unpaid' (see
+   * `unpaid`) and for every App Store status. Read only with DOMAIN_KEEP_ON_OFFLINE=1 (a hand-set-up website domain is retired only once it
+   * is set).
+   */
+  ended?: true;
+  /**
+   * Set (true) only for a Stripe subscription 'unpaid': its retries ran out and Stripe makes no more attempts, so it is not paid now, but it
+   * has not ended: paying its open invoice makes it active again. Absent otherwise. Read only with DOMAIN_KEEP_ON_OFFLINE=1: a kept
+   * hand-set-up name is kept and the operator is not told to stop renewing it; it is retired only once its registration on the Vercel
+   * team is gone (released).
+   */
+  unpaid?: true;
 }
 
 /** The payer could not answer. `permanent`: it never will (unknown purchase). */
@@ -267,7 +282,7 @@ export function desiredAutoRenew(state: DomainState, s: PayerStatus): boolean {
 
 export interface DomainStatusBody {
   domain: string | null;
-  /** registering | linking | live | cancelled-until:<ISO> | failed:<reason> | expired | transferred | none */
+  /** registering | linking | live | cancelled-until:<ISO> | failed:<reason> | expired | transferred | none (| disconnected: DOMAIN_KEEP_ON_OFFLINE=1) */
   state: string;
   url?: string;
   paidUntil?: string | null;
@@ -275,33 +290,87 @@ export interface DomainStatusBody {
   sandbox?: true;
   /** Set on failed:*: the slot is unused, claim another (or the same) name without paying again. */
   canRetry?: boolean;
+  /** 'disconnected' only (DOMAIN_KEEP_ON_OFFLINE=1): true when publishing the site again puts the domain back at no charge. */
+  canReconnect?: boolean;
+  /** 'disconnected' only (DOMAIN_KEEP_ON_OFFLINE=1): true when the subscription still renews, so "turn off renewal" (cancel-renewal) applies. */
+  canTurnOffRenewal?: boolean;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1, App Store domains only, on state 'linking': paid again after it lapsed, but the registration had expired; the
+   * server turned Vercel auto-renew back on and asked support to renew it by hand. It goes live once the name is registered again.
+   */
+  renewing?: boolean;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1, App Store domains only, on state 'failed:registration-expired' (the name is gone): true when the domain
+   * subscription is still paid (the slot is unused: a new name on it, no new payment), false when it is not (an unpaid lapsed domain
+   * retired 45 days after its registration expired: a new name needs the subscription bought again).
+   */
+  slotPaid?: boolean;
   vercel?: { verified: boolean | null; dnsOk: boolean | null; ssl: 'ready' | 'pending' | null };
 }
 
-export function publicState(row: DomainRow): string {
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1 only: the public state of a detached row the owner keeps, or null (then 'expired' as before).
+ * A kept website domain still paid: 'disconnected' while the site is offline, 'linking' once a publish lifted the mark (being put back).
+ */
+function keptDetachedState(row: DomainRow, now: number): string | null {
+  if (!domainKeepOnOfflineOn() || row.state !== 'detached') return null;
+  if (isKeptStripeRow(row) && rowStillPaid(row, now)) return row.failure_reason === OWNER_REPUBLISHED ? 'linking' : 'disconnected';
+  if (renewalAsked(row) && rowStillPaid(row, now)) return 'linking'; // H159: paid again, the expired registration is being renewed
+  return null;
+}
+
+/** alerts_sent (H159, DOMAIN_KEEP_ON_OFFLINE=1): an App Store domain paid again after it lapsed whose expired registration we asked Vercel and support to renew. */
+export const RENEW_ASKED = 'renew-asked';
+export const RENEW_ASKED_NOTE = 'registration expired at Vercel; paid again: auto-renew turned back on and support asked to renew it by hand';
+/** H159: an App Store domain, detached by a lapse (not by its owner), whose expired registration is being renewed. */
+function renewalAsked(row: DomainRow): boolean {
+  return row.source === 'apple' && row.state === 'detached' && row.failure_reason !== OWNER_REMOVED && !!row.alerts_sent?.[RENEW_ASKED];
+}
+
+export function publicState(row: DomainRow, now: number = Date.now()): string {
   switch (row.state) {
     case 'reserved': case 'buying': case 'ordered': return 'registering';
     case 'bought': case 'attached': return 'linking';
     case 'live': return row.auto_renew || !row.paid_until ? 'live' : `cancelled-until:${new Date(row.paid_until).toISOString()}`;
-    case 'detaching': case 'unlinking': case 'detached': return 'expired';
+    case 'detaching': case 'unlinking': case 'detached': return keptDetachedState(row, now) ?? 'expired';
     case 'failed': return `failed:${row.failure_reason || 'unknown'}`;
     case 'transferred': return 'transferred';
     default: return 'unknown';
   }
 }
 
-export function statusBody(row: DomainRow | null): DomainStatusBody {
+export function statusBody(row: DomainRow | null, now: number = Date.now()): DomainStatusBody {
   if (!row) return { domain: null, state: 'none' };
   const b: DomainStatusBody = {
     domain: row.domain,
-    state: publicState(row),
+    state: publicState(row, now),
     paidUntil: row.paid_until ? new Date(row.paid_until).toISOString() : null,
     autoRenew: row.auto_renew,
   };
   if (row.state === 'live') b.url = `https://${row.domain}`;
   if (row.simulated) b.sandbox = true;
   if (row.state === 'failed') b.canRetry = true;
+  if (b.state === 'linking' && domainKeepOnOfflineOn() && renewalAsked(row)) b.renewing = true;
+  if (domainKeepOnOfflineOn() && row.source === 'apple' && row.state === 'failed' && row.failure_reason === 'registration-expired') b.slotPaid = rowStillPaid(row, now);
+  if (b.state === 'disconnected') {
+    // A publish lifts the mark (liftOwnerRemoved); the domain sweep then re-attaches a registration the machine bought, and the manual
+    // sweep puts a hand-set-up name back with the Mark live checks (lib/webApp/domainManual.ts).
+    b.canReconnect = true;
+    b.canTurnOffRenewal = row.auto_renew === true;
+  }
   return b;
+}
+
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1 only: the Vercel auto-renew a kept detached row wants, or null (the state rule applies). A kept website domain
+ * mirrors its Stripe subscription (renewing while paid and set to renew), so the registration is not lost while the site is offline.
+ */
+function keptAutoRenew(row: DomainRow, s: PayerStatus): boolean | null {
+  if (!domainKeepOnOfflineOn() || row.state !== 'detached') return null;
+  if (isKeptStripeRow(row)) return s.active && s.autoRenew === true;
+  // H159: paid again (whatever its own renewal says: this paid period needs the name back), so the registration must renew.
+  if (renewalAsked(row)) return s.active;
+  return null;
 }
 
 // ─── payer refresh ───
@@ -318,7 +387,7 @@ export async function refreshFromPayer(row: DomainRow, s: PayerStatus, deps: Pic
     // Apple's renewal status unknown while the subscription is active: keep the current setting
     // (never a fresh change either way) and flag it for the admin.
     const unknown = s.active && s.autoRenew == null && !STOPPED.includes(row.state);
-    const want = unknown ? row.auto_renew : desiredAutoRenew(row.state, s);
+    const want = keptAutoRenew(row, s) ?? (unknown ? row.auto_renew : desiredAutoRenew(row.state, s));
     const patch: Partial<DomainRow> = {
       payer_checked_at: iso(deps.now()),
       revoked_at: s.revoked ? (row.revoked_at ?? iso(deps.now())) : null,
@@ -332,6 +401,15 @@ export async function refreshFromPayer(row: DomainRow, s: PayerStatus, deps: Pic
     if (want !== row.auto_renew) {
       patch.auto_renew = want;
       patch.auto_renew_synced = false;
+    }
+    // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain that reads paid has not ended: ended marks an earlier read left (a payer failure
+    // read as ended) go, so it reads as kept again and a later real end tells the orders inbox again. The whole map is written: built from
+    // a fresh read, so no other marker (a reconnect attempt's RECONNECT_ON_PROJECT) is lost.
+    if (domainKeepOnOfflineOn() && s.active && handSetUp(row) && isKeptStripeRow(row) && (row.alerts_sent?.[KEPT_ENDED] || row.alerts_sent?.[ENDED_MAIL_SENT])) {
+      const marks = { ...((await deps.repo.get(otid))?.alerts_sent ?? row.alerts_sent ?? {}) };
+      delete marks[KEPT_ENDED];
+      delete marks[ENDED_MAIL_SENT];
+      patch.alerts_sent = marks;
     }
     const r = await deps.repo.update(otid, [row.state], patch);
     if (r) return r;
@@ -555,6 +633,9 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
       }
 
       case 'detached': {
+        // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never judged by the Vercel registration (it may be registered
+        // elsewhere): the manual sweep puts it back once its owner published again (lib/webApp/domainManual.ts reconnect).
+        if (domainKeepOnOfflineOn() && handSetUp(row)) return { row, next: 'done' };
         // Re-attach only when paid again AND Vercel confirms the registration is still ours.
         let s = ctx.payer;
         if (!s) {
@@ -575,7 +656,13 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
         else owned = await registrar(deps).owned(row.domain); // throws on errors: never read as "gone"
         if (!owned) {
           // Only a CONFIRMED gone registration frees the slot (and auto-renew goes OFF first).
-          if (!sim && !(await confirmedGone(row.domain, deps))) return wait(deps, row, 'registration expired at Vercel; waiting (it may still renew)');
+          if (!sim && !(await confirmedGone(row.domain, deps))) {
+            // H159 (DOMAIN_KEEP_ON_OFFLINE=1, App Store): paid again: do not wait with renewal off until the name is lost. Not for a row its
+            // owner removed (an explicit claim on a site taken offline): the sweep never puts that one back, so it keeps the old wait until a
+            // publish lifts the mark, and the next sweep then asks for the renewal (renewalAsked, keptAutoRenew: the same rows).
+            if (domainKeepOnOfflineOn() && row.source === 'apple' && row.failure_reason !== OWNER_REMOVED) return askRenewal(deps, row);
+            return wait(deps, row, 'registration expired at Vercel; waiting (it may still renew)');
+          }
           if (!sim && !(await forceRenewOff(row.domain, deps, { longExpired: true }))) return wait(deps, row, 'auto-renew OFF failed; retried');
           return move(deps, row, ['detached'], { state: 'failed', failure_reason: 'registration-expired', auto_renew: false });
         }
@@ -584,6 +671,7 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
             state: 'bought', detached_at: null, registration_expires_at: iso(owned.expiresAt),
             auto_renew: desiredAutoRenew('bought', s), auto_renew_synced: false, last_error: null,
             failure_reason: null, // an explicit claim lifts the owner-removed mark
+            ...(row.alerts_sent?.[RENEW_ASKED] ? { alerts_sent: withoutKey(row.alerts_sent, RENEW_ASKED) } : {}), // H159: renewed, done
           });
         } catch (e) {
           if (!(e instanceof DomainConflict)) throw e;
@@ -606,6 +694,33 @@ export async function step(row: DomainRow, deps: DomainFlowDeps, ctx: Ctx = {}):
   }
 }
 
+const withoutKey = (o: Record<string, string>, k: string) => { const c = { ...o }; delete c[k]; return c; };
+
+/**
+ * H159 (DOMAIN_KEEP_ON_OFFLINE=1, App Store rows): a lapsed domain paid again whose registration has expired at Vercel but is not yet confirmed
+ * gone. Turn Vercel auto-renew back on (Vercel may not renew an expired name by itself) and tell support once to renew it by hand, instead of
+ * waiting with renewal off until the name is released. The row keeps auto-renew on while paid (refreshFromPayer, keptAutoRenew) and is
+ * re-checked by every sweep: registered again = re-attached; confirmed gone = failed (registration-expired), the slot reusable for a new name.
+ */
+async function askRenewal(deps: DomainFlowDeps, row: DomainRow): Promise<{ row: DomainRow; next: Next }> {
+  let turnedOn = true;
+  try {
+    await registrar(deps).setAutoRenew(row.domain, true);
+  } catch (e) {
+    turnedOn = false;
+    console.error(`[domains] ALERT ${row.domain} (${row.original_transaction_id}): auto-renew ON for an expired, paid-again registration failed (retried by the sweep):`, errMsg(e));
+  }
+  const marks = { ...(row.alerts_sent ?? {}) };
+  if (!marks[RENEW_ASKED]) marks[RENEW_ASKED] = iso(deps.now());
+  const r = await deps.repo.update(row.original_transaction_id, ['detached'], {
+    auto_renew: true, auto_renew_synced: turnedOn, alerts_sent: marks, last_error: RENEW_ASKED_NOTE,
+  });
+  const cur = r ?? row;
+  await alertOnce(cur, `${RENEW_ASKED}:${row.registration_expires_at ?? 'unknown'}`, `Paid domain expired at the registrar, renew it: ${row.domain}`,
+    `An App Store custom domain was paid again after it lapsed, but its registration has expired at Vercel (it is not released yet). ${turnedOn ? 'Auto-renew was turned back on at Vercel.' : 'Turning auto-renew back on at Vercel failed; the sweep retries it every 10 minutes.'} Vercel may not renew an expired name by itself: renew it by hand in Vercel now. Once Vercel shows it registered again, the domain sweep puts it back on the site. If it cannot be renewed, the row is failed 45 days after the expiry and the barber picks another name on the paid slot.\n\nDomain: ${row.domain}\nSite: ${row.site_slug}\nLast known expiry: ${row.registration_expires_at ?? 'unknown'}`, deps);
+  return { row: (await deps.repo.get(row.original_transaction_id).catch(() => null)) ?? cur, next: 'wait' };
+}
+
 /**
  * Make Vercel's auto-renew match the desired one, reading Vercel LIVE (never the stored expiry):
  * gone or expired at Vercel → nothing to renew; otherwise PATCH when it differs. Marks the row
@@ -617,6 +732,11 @@ export async function syncAutoRenew(row: DomainRow, deps: DomainFlowDeps): Promi
   const markSynced = async (extra: Partial<DomainRow> = {}) =>
     (await deps.repo.update(row.original_transaction_id, OWNED_STATES, { auto_renew_synced: true, ...extra }, { auto_renew: row.auto_renew })) ?? row;
   if (row.simulated) return row.auto_renew_synced ? row : markSynced();
+  // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain (detached by a take offline) whose renewal was turned off while its period is
+  // still paid is left alone at Vercel (the paid period may still need the registration). Otherwise the rule below applies: kept renewing
+  // while the subscription renews (nothing is written for a name that is not on the team), and OFF once the paid period is over, so
+  // Vercel never keeps renewing a name nobody pays for (and turns it back on when a past-due subscription is paid after all).
+  if (domainKeepOnOfflineOn() && handSetUp(row) && !row.auto_renew && rowStillPaid(row, deps.now())) return row.auto_renew_synced ? row : markSynced();
   try {
     const v = registrar(deps);
     const owned = await v.owned(row.domain);
@@ -724,7 +844,13 @@ const REMOVAL_IN_FLIGHT: readonly DomainState[] = ['reserved', 'buying', 'ordere
  */
 export async function releaseDomainsForRemoval(
   slug: string,
-  deps: Pick<DomainFlowDeps, 'repo' | 'vercel' | 'now'>,
+  deps: Pick<DomainFlowDeps, 'repo' | 'vercel' | 'now'> & {
+    /**
+     * DOMAIN_KEEP_ON_OFFLINE=1 only: told once, right after a website domain order that was still waiting to be set up (awaiting_setup) was
+     * closed by this removal (the domain sweep then cancels and refunds it). Best effort: a failure is logged and never fails the removal.
+     */
+    onOrderClosed?(row: DomainRow): Promise<void>;
+  },
 ): Promise<void> {
   for (const listed of await deps.repo.forSite(slug)) {
     const otid = listed.original_transaction_id;
@@ -742,17 +868,39 @@ export async function releaseDomainsForRemoval(
         await deps.vercel.removeProjectDomain(project, row.domain);
       }
       if (row.state === 'detached' && row.failure_reason === OWNER_REMOVED) return true;
+      // A row being put back after a publish (DOMAIN_KEEP_ON_OFFLINE) drops its reconnect markers, so a later publish starts a fresh reconnect clock.
+      const stale = RECONNECT_MARKERS.filter((k) => row.alerts_sent?.[k]);
       const marked = await deps.repo.update(otid, [row.state], {
         state: 'detached', failure_reason: OWNER_REMOVED,
         detached_at: row.detached_at ?? iso(deps.now()),
+        ...(stale.length ? { alerts_sent: Object.fromEntries(Object.entries(row.alerts_sent ?? {}).filter(([k]) => !stale.includes(k))) } : {}),
       });
       // No row matched: the state moved meanwhile. Throw, so the removal is retried from the fresh
       // state and detaches again; never treat it as done.
       if (!marked) throw new Error(`custom domain ${row.domain} changed state during the removal; retry the removal`);
+      // H57: a paid order still waiting to be set up is closed (and refunded by the sweep): never in silence.
+      if (domainKeepOnOfflineOn() && row.state === 'awaiting_setup' && row.source === 'stripe' && deps.onOrderClosed) {
+        await deps.onOrderClosed(marked).catch((e) => console.error(`[domains] ${row.domain}: the order-closed alert failed (the sweep's order-void mail still goes out):`, errMsg(e)));
+      }
       return true;
     });
     if (done === null) throw new Error(`custom domain ${listed.domain} is being processed (lease held); retry the removal later`);
   }
+}
+
+/** H57 (DOMAIN_KEEP_ON_OFFLINE=1): the owner alert for a waiting domain order closed by a take offline or an account delete. Pure. */
+export function orderClosedAlert(row: Pick<DomainRow, 'domain' | 'site_slug' | 'original_transaction_id'>): { subject: string; lines: string[] } {
+  return {
+    subject: `Domain order closed by take offline: ${row.domain}`,
+    lines: [
+      'The owner took the site offline (or deleted the account) while this paid custom domain order was still waiting to be set up.',
+      'The order is closed. The next domain sweep cancels the $39 subscription and refunds it in full, and the orders inbox gets "Domain order void". Do not buy the name.',
+      'The server sends the owner no email about this refund.',
+      `Domain: ${row.domain}`,
+      `Site: ${row.site_slug}`,
+      `Subscription: ${row.original_transaction_id.replace(/^stripe:/, '')}`,
+    ],
+  };
 }
 
 // ─── shared helpers ───
@@ -1025,7 +1173,8 @@ export async function runDomainStatus(transactionIdRaw: unknown, deps: DomainFlo
 }
 
 export async function statusWithProbe(row: DomainRow | null, deps: DomainFlowDeps): Promise<DomainStatusBody> {
-  const body = statusBody(row);
+  // The web panel passes a flow without now() (lib/webDomains.ts PanelDeps): the wall clock then.
+  const body = statusBody(row, typeof deps.now === 'function' ? deps.now() : Date.now());
   if (row && !row.simulated && (row.state === 'live' || row.state === 'attached') && deps.vercel) body.vercel = await probe(row, deps);
   return body;
 }
@@ -1123,11 +1272,38 @@ export async function sweepDomains(
     try {
       return await askPayer(row, deps, opts.payerTimeoutMs ?? 5_000);
     } catch (e: any) {
-      if (e instanceof PayerFailure && e.permanent) return { active: false, autoRenew: false, expiresAt: null, revoked: false };
+      if (e instanceof PayerFailure && e.permanent) return { active: false, autoRenew: false, expiresAt: null, revoked: false, ended: true };
       out.payerUnavailable.push(row.domain);
       await deps.repo.update(row.original_transaction_id, null, { payer_checked_at: iso(deps.now()) }).catch(() => {});
       return null;
     }
+  }
+
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1: a KEPT hand-set-up domain read 'unpaid' whose name the Vercel team does not hold is kept for good (it may
+   * still be paid, and the server cannot see that registration). Once its paid period ended GONE_AFTER_EXPIRY_MS ago, support is told once
+   * per paid period, naming the subscription, so a human settles it with the owner (cancelled in Stripe, the row is retired as for any ended
+   * one and the orders inbox told). Never retires the row; never throws.
+   */
+  async function alertKeptUnpaid(row: DomainRow): Promise<void> {
+    const end = ms(row.paid_until);
+    if (!isKeptStripeRow(row) || !Number.isFinite(end) || deps.now() - end < GONE_AFTER_EXPIRY_MS) return;
+    await alertOnce(row, `${KEPT_UNPAID_ALERT}:${row.paid_until}`, `Domain unpaid, name still held: ${row.domain}`,
+      `The subscription for ${row.domain} is unpaid: its renewal was not paid and Stripe stopped retrying. Its paid period ended over 45 days ago, and its owner had taken the site offline, so the name is not on the site. The server's Vercel team does not hold this name (it is registered elsewhere, or no longer on the team), so the server cannot see when the registration runs out, and it keeps the order open for as long as the open invoice can be paid. The customer is not paying for the domain now; check whether its registrar renews it automatically. While the order is open, ${row.domain} cannot be ordered again: a new order for it is refused, or charged and then refunded.\n\n`
+      + `Ask the customer if they want to keep ${row.domain}. If they pay the open invoice, the domain is kept and the next publish tries to put it back on the site. If not, cancel the subscription in Stripe: the sweep then closes the order and the orders inbox is told not to renew the name.\n\n`
+      + `Domain: ${row.domain}\nSite: ${row.site_slug}\nSubscription: ${row.original_transaction_id.replace(/^stripe:/, '')}\nPaid until: ${row.paid_until}`, deps);
+  }
+
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1: a KEPT hand-set-up domain let go while 'unpaid' (KEPT_UNPAID_RELEASED: its name's registration on the Vercel team
+   * had been expired for over 45 days) whose subscription is active again (the open invoice was paid after all): it is paid with no domain and
+   * nothing puts the name back. Support is told once per paid period, naming the subscription, to settle it with the customer. True when sent.
+   */
+  function alertReleasedPaid(row: DomainRow): Promise<boolean> {
+    return alertOnce(row, `${KEPT_RELEASED_PAID_ALERT}:${row.paid_until}`, `Domain subscription active again, name let go: ${row.domain}`,
+      `The subscription for ${row.domain} is active again, but the server had already let the name go: its owner had taken the site offline, the subscription went unpaid, and the name's registration on the server's Vercel team had been expired for over 45 days, so the order was closed (failed, registration-expired). Nothing puts ${row.domain} back on the site.\n\n`
+      + `Check the subscription in Stripe and settle it with the customer, for example refund the payment and cancel the subscription.\n\n`
+      + `Domain: ${row.domain}\nSite: ${row.site_slug}\nSubscription: ${row.original_transaction_id.replace(/^stripe:/, '')}\nPaid until: ${row.paid_until}`, deps);
   }
 
   /**
@@ -1137,6 +1313,42 @@ export async function sweepDomains(
    * - detached and the payer ended (N7): nothing left to watch; failed, never re-checked.
    */
   async function settleGone(row: DomainRow, s: PayerStatus): Promise<DomainRow> {
+    /** DOMAIN_KEEP_ON_OFFLINE=1: a kept one let go below while 'unpaid' (its name released on the Vercel team): marked, see KEPT_UNPAID_RELEASED. */
+    let releasedUnpaid = false;
+    // DOMAIN_KEEP_ON_OFFLINE=1: a hand-set-up website domain is never judged (or written at Vercel) on what the Vercel registration says
+    // while its subscription has not really ended: paid, a failed renewal Stripe is still retrying (past_due), or 'unpaid' (Stripe stopped
+    // retrying, but paying the open invoice makes it active again). Once it has ended (s.ended) it is retired as before (failed when the
+    // name is gone), so it does not hold the name for good; but not while a reconnect attempt may have left the name on the project
+    // (RECONNECT_ON_PROJECT): the web sweep takes it off first.
+    if (domainKeepOnOfflineOn() && handSetUp(row)) {
+      if (!(s.ended || s.unpaid) || row.alerts_sent?.[RECONNECT_ON_PROJECT]) return row;
+      if (!s.ended) {
+        // 'unpaid': kept (it reads expired; paid again it is disconnected and comes back on publish), and nobody is told to stop renewing
+        // the name, since it may still be paid. Retired below only once Vercel shows the name's own registration on the team expired past
+        // the grace window (released: paying again cannot bring it back), so a released name is not held for good. A name Vercel does not
+        // hold (registered at another registrar) is kept: the server cannot see its registration, so support is told once (below).
+        if (row.state !== 'detached') return row;
+        let reg: Awaited<ReturnType<VercelDomains['lookup']>>;
+        try {
+          reg = await registrar(deps).lookup(row.domain);
+        } catch {
+          return row; // an outage is never read as released, nor as "not on the team"
+        }
+        if (!reg) {
+          await alertKeptUnpaid(row);
+          return row;
+        }
+        if (reg.expiresAt >= deps.now() - GONE_AFTER_EXPIRY_MS) return row;
+        // Let go below, but the open invoice can still be paid: marked, so the money pass tells support if it is (alertReleasedPaid).
+        releasedUnpaid = isKeptStripeRow(row);
+      } else if (isKeptStripeRow(row) && !row.alerts_sent?.[KEPT_ENDED]) {
+        // A KEPT one that has really ended: marked first, so the web pass tells the orders inbox to stop renewing the name (even when the
+        // row is retired below).
+        const stamped = await deps.repo.update(row.original_transaction_id, ['detached'], { alerts_sent: { ...(row.alerts_sent ?? {}), [KEPT_ENDED]: iso(deps.now()) } });
+        if (!stamped) return row; // moved meanwhile: the next pass
+        row = stamped;
+      }
+    }
     let gone: boolean;
     try {
       gone = await confirmedGone(row.domain, deps);
@@ -1169,7 +1381,18 @@ export async function sweepDomains(
       })) ?? row;
     }
     if (row.state === 'detached' && !s.active) {
-      return (await deps.repo.update(row.original_transaction_id, ['detached'], { state: 'failed', failure_reason: 'registration-expired', auto_renew: false })) ?? row;
+      const patch: Partial<DomainRow> = { state: 'failed', failure_reason: 'registration-expired', auto_renew: false };
+      if (releasedUnpaid) {
+        // The whole map is written: built from a fresh read, so no other marker is lost. A failed read: the next pass.
+        let marks: Record<string, string>;
+        try {
+          marks = { ...((await deps.repo.get(row.original_transaction_id))?.alerts_sent ?? row.alerts_sent ?? {}) };
+        } catch {
+          return row;
+        }
+        patch.alerts_sent = { ...marks, [KEPT_UNPAID_RELEASED]: iso(deps.now()) };
+      }
+      return (await deps.repo.update(row.original_transaction_id, ['detached'], patch)) ?? row;
     }
     return row;
   }
@@ -1300,6 +1523,13 @@ export async function sweepDomains(
           if (after?.refunded_at) out.refunded.push(after.domain);
           else if (WEB_REFUND_REASONS.has(row.failure_reason || '')) out.alerted.push(row.domain); // still pending: logged each sweep
         });
+        continue;
+      }
+      // DOMAIN_KEEP_ON_OFFLINE=1: a kept hand-set-up domain let go while unpaid (KEPT_UNPAID_RELEASED) whose subscription is active again
+      // (a Stripe event recorded the new paid period on the failed row): paid with no domain. Support is told once per paid period.
+      if (domainKeepOnOfflineOn() && cand.state === 'failed' && cand.failure_reason === 'registration-expired' && handSetUp(cand)
+        && cand.alerts_sent?.[KEPT_UNPAID_RELEASED] && rowStillPaid(cand, now)) {
+        if (await alertReleasedPaid(cand)) out.alerted.push(cand.domain);
         continue;
       }
       if (!STALL_STATES.includes(cand.state) || cand.simulated) continue;

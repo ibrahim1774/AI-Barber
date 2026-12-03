@@ -27,7 +27,9 @@ import { memoryStore, supabaseRateStore, withFallback, type RateLimitStore } fro
  *                                 domain lifecycle (lib/ios/domainFlow.ts) stops touching it
  *   domain-buy-release { slug, to: 'retry' | 'abandon' }   a buy whose outcome stayed unknown,
  *                                 after checking Vercel by hand
- *   web-owner    { slug }            → { ok, slug, owner }   the WEB site's owner (013 site_owners)
+ *   web-owner    { slug }            → { ok, slug, owner }   the WEB site's owner (013 site_owners); with
+ *                                       EMAIL_PROOF_FOR_CLAIM=1 also { code: 'email-unproven', detail } when
+ *                                       the row waits for an account without proof of its email (contract 2c)
  *   set-web-owner{ slug, email }     → { ok, slug, owner }   set / replace it (comped sites); an
  *                                       email with no account yet is claimed at that person's first
  *                                       sign-in with a confirmed email. Refuses app (iOS) slugs.

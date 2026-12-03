@@ -60,6 +60,11 @@ export interface SitesDeps {
   move(from: string, to: string, slug: string): Promise<void>;
   /** Is this slug held by any account's row? */
   held(slug: string): Promise<boolean>;
+  /**
+   * SANDBOX_TAKEOVER only (lib/account/sandboxTakeover.ts): delete the account's SANDBOX Apple row of this slug, published or not. Never
+   * called for another environment or holder. Optional for older fakes (absent: no takeover, today's refusal).
+   */
+  releaseSandboxApple?(uid: string, slug: string): Promise<void>;
 }
 
 export type TakeResult =
@@ -166,6 +171,17 @@ export async function tryTouch(uid: string, env: KindEnv, slug: string, mode: Gu
 }
 
 /**
+ * SANDBOX_TAKEOVER: give up the account's Sandbox Apple row of `slug` (it sits on a Sandbox purchase that has ended), so the new Sandbox purchase
+ * can take the account's address as a first purchase would. True when the row was deleted. Never throws; false (the caller refuses as today) with
+ * the guard off, a missing table, no releaseSandboxApple, or any error.
+ */
+export async function tryReleaseForTakeover(uid: string, slug: string, mode: GuardMode = guardMode(), deps: SitesDeps = liveSitesDeps()): Promise<boolean> {
+  if (mode === 'off' || !deps.releaseSandboxApple) return false;
+  try { await deps.releaseSandboxApple(uid, slug); return true; }
+  catch (e: any) { if (!tableMissing(e)) console.error('[account sites] sandbox takeover: release failed:', e?.status ?? e?.message ?? e); return false; }
+}
+
+/**
  * Best effort, never throws, no-op with the guard off. With `ensure` (web): the live site must have its row, so the row is taken first when
  * a concurrent request released it (a refusal there is ignored; the row of a live site is never removed by a cleaner).
  */
@@ -244,6 +260,9 @@ export function liveSitesDeps(): SitesDeps {
     },
     async held(slug) {
       return ((await sbRest(`account_sites?slug=eq.${enc(slug)}&select=slug&limit=1`)) ?? []).length > 0;
+    },
+    async releaseSandboxApple(uid, slug) {
+      await sbRest(`account_sites?user_id=eq.${enc(uid)}&environment=eq.Sandbox&holder=eq.apple&slug=eq.${enc(slug)}`, { method: 'DELETE', prefer: 'return=minimal' });
     },
     async touch(uid, env, slug) {
       await sbRest(`account_sites?user_id=eq.${enc(uid)}&environment=eq.${env}&slug=eq.${enc(slug)}&published_once=eq.false`, { method: 'PATCH', prefer: 'return=minimal', body: { taken_at: new Date().toISOString(), updated_at: new Date().toISOString() } });
