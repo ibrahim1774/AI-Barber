@@ -43,7 +43,9 @@ export const refundOwedOn = (env: Env = process.env): boolean => env.BOOK_REFUND
 
 /**
  * H55: an owner can record a deposit sent by Cash App, Venmo, Zelle or PayPal (POST .../mark { action: 'deposit' }):
- * payment_status 'deposit' with the deposit the booking page asked for, instead of Mark paid's full price.
+ * payment_status 'deposit' with amount_paid_cents = amountCents as the app sends it (what the owner received), or,
+ * without it, the deposit as the service and card settings are now (which can differ from what the booking page asked
+ * for if those settings changed since the booking), instead of Mark paid's full price.
  */
 export const markDepositOn = (env: Env = process.env): boolean => env.BOOK_MARK_DEPOSIT === '1';
 
