@@ -1,7 +1,8 @@
 // H175 UNRESOLVABLE_LAPSE_CLOSES: a lapsed Apple purchase that Apple's lookup no longer finds (cleared Sandbox history) was "no action, rotated
 // to the back" on every sweep, so its taken_down_at was never stamped and Bookings, the Store and the plan answer stayed open for ever. With the
-// switch the takedown pass treats such a row as inactive, only on a clean 404 in the row's own environment: it stamps taken_down_at; a Sandbox
-// row's website is left up, a Production row's is taken offline like any other lapse (round 3).
+// switch the takedown pass treats such a row as inactive, only on Apple's "transaction not found" answer (HTTP 404 with errorCode 4040010) in
+// the row's own environment: it stamps taken_down_at; a Sandbox row's website is left up, a Production row's is taken offline like any other
+// lapse (round 3). Follow-up: a 404 with a retryable code or no code never counts (more in unresolvableLapseAppleCodes.test.ts).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closesWhenGone, sweepIos, type IosSweepDeps } from '../../lib/ios/sweep.js';
 import { makeVerifier, VerifyFailure, type AppleDecode, type AppleLookup, type AppleStatuses, type VerifiedTx } from '../../lib/ios/appleVerify.js';
@@ -16,9 +17,13 @@ const lapsedRow = (otid: string, slug: string, over: Partial<PurchaseRow> = {}):
   published_at: '2026-10-01T00:00:00Z', taken_down_at: null, lapse_checked_at: null, ...over,
 } as PurchaseRow);
 
-/** A not-found exactly as makeVerifier throws it, with what each environment answered. */
-const notFound = (misses: VerifyFailure['misses']) => { const e = new VerifyFailure('not-found'); e.misses = misses; return e; };
-const CLEAN_SANDBOX_404 = notFound({ Production: 404, Sandbox: 404 });
+/** A not-found exactly as makeVerifier throws it, with what each environment answered (HTTP status, and Apple's errorCode when it sent one). */
+const notFound = (misses: VerifyFailure['misses'], appleErrors?: VerifyFailure['appleErrors']) => {
+  const e = new VerifyFailure('not-found'); e.misses = misses; if (appleErrors) e.appleErrors = appleErrors; return e;
+};
+/** Apple's non-retryable "transaction not found": HTTP 404 with errorCode 4040010 (follow-up: the code is now required). */
+const GONE = { Production: 4040010, Sandbox: 4040010 } as const;
+const CLEAN_SANDBOX_404 = notFound({ Production: 404, Sandbox: 404 }, GONE);
 
 function world(takedowns: PurchaseRow[], restores: PurchaseRow[] = [], unpublished: PurchaseRow[] = []) {
   const markTakenDown = vi.fn(async (_o: string, _at: number) => {});
@@ -57,19 +62,35 @@ describe('H175: makeVerifier says what each environment answered on a not-found 
     const e = await failure(verifier({ Production: 404, Sandbox: 503 })('t1'));
     expect(e.code).toBe('apple-unavailable');
     expect(e.misses).toBeUndefined();
+    expect(e.appleErrors).toBeUndefined();
+  });
+
+  it('follow-up: the lookup\'s Apple errorCode is kept per environment (appleErrors); an answer without one has no entry', async () => {
+    const lookup: AppleLookup = async (env) => (env === 'Production' ? { status: 404, apiError: 4040002 } : { status: 404 });
+    const e = await failure(makeVerifier({ lookup, decode, statuses, bundleId: BUNDLE })('t1'));
+    expect(e).toMatchObject({ code: 'not-found', misses: { Production: 404, Sandbox: 404 } });
+    expect(e.appleErrors).toEqual({ Production: 4040002 });
   });
 });
 
 describe('H175: closesWhenGone', () => {
-  it('Sandbox: a clean 404 in Sandbox on a lapsed row', () => {
+  it('Sandbox: a 404 "transaction not found" (4040010) in Sandbox on a lapsed row', () => {
     expect(closesWhenGone(lapsedRow('o', 's'), CLEAN_SANDBOX_404, NOW)).toBe(true);
-    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 401, Sandbox: 404 }), NOW)).toBe(true);
+    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 401, Sandbox: 404 }, { Sandbox: 4040010 }), NOW)).toBe(true);
+  });
+
+  it('follow-up: never on a 404 with no Apple code, or with a retryable one, in the row\'s own environment', () => {
+    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 404, Sandbox: 404 }), NOW)).toBe(false);
+    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 404, Sandbox: 404 }, { Production: 4040010 }), NOW)).toBe(false);
+    for (const code of [4040002, 4040004, 4040006]) {
+      expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 404, Sandbox: 404 }, { Production: 4040010, Sandbox: code }), NOW)).toBe(false);
+    }
   });
 
   it('never on a 401 or a decode miss in the row\'s own environment (a bad or rotated key), nor on another code', () => {
-    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 404, Sandbox: 401 }), NOW)).toBe(false);
-    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 401, Sandbox: 401 }), NOW)).toBe(false);
-    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 404, Sandbox: 'decode' }), NOW)).toBe(false);
+    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 404, Sandbox: 401 }, GONE), NOW)).toBe(false);
+    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 401, Sandbox: 401 }, GONE), NOW)).toBe(false);
+    expect(closesWhenGone(lapsedRow('o', 's'), notFound({ Production: 404, Sandbox: 'decode' }, GONE), NOW)).toBe(false);
     expect(closesWhenGone(lapsedRow('o', 's'), new VerifyFailure('not-found'), NOW)).toBe(false); // no per-environment answers
     for (const code of ['bad-product', 'bad-bundle', 'apple-unavailable'] as const) expect(closesWhenGone(lapsedRow('o', 's'), new VerifyFailure(code), NOW)).toBe(false);
     expect(closesWhenGone(lapsedRow('o', 's'), new Error('network'), NOW)).toBe(false);
@@ -83,12 +104,15 @@ describe('H175: closesWhenGone', () => {
 
   it('Production: only with Apple\'s own word that it ended (a revocation or an ended notification stored last)', () => {
     const prod = (over: Partial<PurchaseRow>) => lapsedRow('o', 's', { environment: 'Production', ...over });
-    const e = notFound({ Production: 404, Sandbox: 404 });
+    const e = notFound({ Production: 404, Sandbox: 404 }, GONE);
     expect(closesWhenGone(prod({}), e, NOW)).toBe(false);
     expect(closesWhenGone(prod({ last_notification: 'DID_RENEW' }), e, NOW)).toBe(false);
     for (const t of ['EXPIRED', 'GRACE_PERIOD_EXPIRED', 'REVOKE']) expect(closesWhenGone(prod({ last_notification: t }), e, NOW)).toBe(true);
     expect(closesWhenGone(prod({ revoked_at: '2026-11-20T00:00:00Z' }), e, NOW)).toBe(true);
-    expect(closesWhenGone(prod({ last_notification: 'EXPIRED' }), notFound({ Production: 401, Sandbox: 404 }), NOW)).toBe(false);
+    expect(closesWhenGone(prod({ last_notification: 'EXPIRED' }), notFound({ Production: 401, Sandbox: 404 }, GONE), NOW)).toBe(false);
+    // Follow-up: an ended Production row is still not closed on a 404 without Apple's code, or with a retryable one.
+    expect(closesWhenGone(prod({ last_notification: 'EXPIRED' }), notFound({ Production: 404, Sandbox: 404 }), NOW)).toBe(false);
+    expect(closesWhenGone(prod({ revoked_at: '2026-11-20T00:00:00Z' }), notFound({ Production: 404, Sandbox: 404 }, { Production: 4040006, Sandbox: 4040010 }), NOW)).toBe(false);
   });
 });
 

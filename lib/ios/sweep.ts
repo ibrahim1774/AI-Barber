@@ -73,10 +73,10 @@ export interface IosSweepSummary {
   /** M1: strip or redeploy failed; the row stays due and is retried next sweep. */
   linksFailed: string[];
   /**
-   * H175 (closeUnresolvable, env UNRESOLVABLE_LAPSE_CLOSES=1): lapsed rows Apple no longer finds (see closesWhenGone) whose taken_down_at was
-   * stamped and kept, so Bookings and the Store close. Sandbox: the website is left up. Production: also listed in takenDown or
-   * takedownUncertain, since its website is taken offline like any other lapse (a failed offline deploy clears the stamp and lists it in
-   * takedownFailed only, retried next sweep). Present only when there are some (switch off: never).
+   * H175 (closeUnresolvable, env UNRESOLVABLE_LAPSE_CLOSES=1): lapsed rows Apple no longer finds (a 404 with errorCode 4040010 only, see
+   * closesWhenGone) whose taken_down_at was stamped and kept, so Bookings and the Store close. Sandbox: the website is left up.
+   * Production: also listed in takenDown or takedownUncertain, since its website is taken offline like any other lapse (a failed offline
+   * deploy clears the stamp and lists it in takedownFailed only, retried next sweep). Present only when there are some (switch off: never).
    */
   unresolvableClosed?: string[];
 }
@@ -104,8 +104,9 @@ export interface IosSweepDeps {
   stripPending?(slug: string, productId: string): Promise<boolean | void>;
   /**
    * H175, env UNRESOLVABLE_LAPSE_CLOSES=1 (default false: today's "no action, rotated to the back"). In the takedown pass only, a lapsed row
-   * Apple answers not-found for (closesWhenGone) is treated as inactive: taken_down_at is stamped, so its gates close. A Sandbox row's
-   * website is left up (even with takedownSandbox); a Production row's website is taken offline like any other lapse.
+   * Apple answers "transaction not found" for (a 404 with errorCode 4040010; a retryable or code-less 404 never counts; closesWhenGone) is
+   * treated as inactive: taken_down_at is stamped, so its gates close. A Sandbox row's website is left up (even with takedownSandbox); a
+   * Production row's website is taken offline like any other lapse.
    */
   closeUnresolvable?: boolean;
 }
@@ -135,19 +136,27 @@ const PERMANENT_VERIFY_CODES = new Set(['not-found', 'bad-product', 'bad-bundle'
 const ENDED_NOTIFICATIONS = new Set(['EXPIRED', 'GRACE_PERIOD_EXPIRED', 'REVOKE']);
 
 /**
+ * Apple's App Store Server API errorCode for "transaction id not found" (TransactionIdNotFoundError, APIError.TRANSACTION_ID_NOT_FOUND in
+ * the library; a test pins the two together). Non-retryable. Written out here so this file imports no App Store library code.
+ */
+export const APPLE_TRANSACTION_ID_NOT_FOUND = 4040010;
+
+/**
  * H175: may the takedown pass close the gates of a lapsed row that Apple no longer finds? Only for a not-found whose lookup in the row's OWN
- * environment answered 404 (a 401, a bad or rotated key, never counts; nor does bad-product / bad-bundle, a setting mistake), on a row that
- * is still lapsed by its stored expiry (or revoked) and not taken down. A Sandbox row (cleared Sandbox history, the usual cause) closes on
- * that alone. A Production row also needs Apple's own word that it ended: a revocation or an ended notification (EXPIRED,
- * GRACE_PERIOD_EXPIRED, REVOKE) as the last one stored, since a missed renewal notification leaves a stale expiry behind.
+ * environment answered 404 with Apple's non-retryable "transaction not found" code (4040010). Nothing else counts: a 404 with a retryable
+ * code (4040002, 4040004, 4040006: "try again"), with another code (account or app not found, a setting), with an unknown code or with no
+ * code at all, a 401 (a bad or rotated key), bad-product / bad-bundle (a setting mistake). Such a row is left alone and asked again next
+ * sweep. The row must also still be lapsed by its stored expiry (or revoked) and not taken down. A Sandbox row (cleared Sandbox history,
+ * the usual cause) closes on that alone. A Production row also needs Apple's own word that it ended: a revocation or an ended notification
+ * (EXPIRED, GRACE_PERIOD_EXPIRED, REVOKE) as the last one stored, since a missed renewal notification leaves a stale expiry behind.
  */
 export function closesWhenGone(row: PurchaseRow, err: unknown, now: number): boolean {
   // Read by shape (a VerifyFailure from appleVerify.ts), so this file still imports no App Store library code.
-  const e = err as { code?: unknown; misses?: Partial<Record<string, EnvMiss>> } | null;
+  const e = err as { code?: unknown; misses?: Partial<Record<string, EnvMiss>>; appleErrors?: Partial<Record<string, unknown>> } | null;
   if (!e || e.code !== 'not-found') return false;
   const env = row.environment;
   if (env !== 'Production' && env !== 'Sandbox') return false;
-  if (e.misses?.[env] !== 404) return false;
+  if (e.misses?.[env] !== 404 || e.appleErrors?.[env] !== APPLE_TRANSACTION_ID_NOT_FOUND) return false;
   if (row.taken_down_at != null || !isLapsed(row, now)) return false;
   if (env === 'Sandbox') return true;
   return row.revoked_at != null || ENDED_NOTIFICATIONS.has(row.last_notification ?? '');
