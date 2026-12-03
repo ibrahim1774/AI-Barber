@@ -1,6 +1,7 @@
 // H175 UNRESOLVABLE_LAPSE_CLOSES: a lapsed Apple purchase that Apple's lookup no longer finds (cleared Sandbox history) was "no action, rotated
 // to the back" on every sweep, so its taken_down_at was never stamped and Bookings, the Store and the plan answer stayed open for ever. With the
-// switch the takedown pass stamps taken_down_at for such a row (website left up), only on a clean 404 in the row's own environment.
+// switch the takedown pass treats such a row as inactive, only on a clean 404 in the row's own environment: it stamps taken_down_at; a Sandbox
+// row's website is left up, a Production row's is taken offline like any other lapse (round 3).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { closesWhenGone, sweepIos, type IosSweepDeps } from '../../lib/ios/sweep.js';
 import { makeVerifier, VerifyFailure, type AppleDecode, type AppleLookup, type AppleStatuses, type VerifiedTx } from '../../lib/ios/appleVerify.js';
@@ -115,14 +116,47 @@ describe('H175: the takedown pass', () => {
     expect(purchaseLive({ ...row, taken_down_at: new Date(NOW).toISOString() }, NOW)).toBe(false);
   });
 
-  it('on: the website stays up even with IOS_TAKEDOWN_SANDBOX (takedownSandbox), and for a Production row', async () => {
+  it('on: a Sandbox row\'s website stays up even with IOS_TAKEDOWN_SANDBOX (takedownSandbox); a Production row is taken offline', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const w = world([lapsedRow('o1', 'sb'), lapsedRow('o2', 'pr', { environment: 'Production', last_notification: 'EXPIRED' })]);
     const out = await run(w, async () => { throw CLEAN_SANDBOX_404; }, { closeUnresolvable: true, takedownSandbox: true });
     expect(w.markTakenDown.mock.calls.map((c) => c[0])).toEqual(['o1', 'o2']);
-    expect(w.deployOffline).not.toHaveBeenCalled();
+    // Round 3: changed from "deployOffline never called" (a Production row stamped taken down with its website still live).
+    expect(w.deployOffline.mock.calls.map((c) => c[0])).toEqual(['pr']);
     expect(out.unresolvableClosed).toEqual(['sb', 'pr']);
+  });
+
+  it('on: a Production row is stamped, then taken offline through the normal path (the app\'s "offline" lock and admin\'s taken-down are true)', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const order: string[] = [];
+    const w = world([lapsedRow('o2', 'pr', { environment: 'Production', last_notification: 'EXPIRED' })]);
+    w.markTakenDown.mockImplementation(async (o: string) => { order.push(`stamp:${o}`); });
+    w.deployOffline.mockImplementation(async (s: string) => { order.push(`offline:${s}`); });
+    const out = await run(w, async () => { throw CLEAN_SANDBOX_404; }, { closeUnresolvable: true });
+    expect(order).toEqual(['stamp:o2', 'offline:pr']);
+    expect(out.takenDown).toEqual(['pr']);
+    expect(out.unresolvableClosed).toEqual(['pr']);
+    expect(out.sandboxGatesClosed).toEqual([]);
+    expect(w.repo.clearTakenDown).not.toHaveBeenCalled();
+  });
+
+  it('on: a Production row whose offline deploy fails has its stamp cleared (retried next sweep); an unknown outcome keeps it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const prod = (o: string, s: string) => lapsedRow(o, s, { environment: 'Production', revoked_at: '2026-11-20T00:00:00Z' });
+    const w = world([prod('o1', 'fail'), prod('o2', 'unsure')]);
+    w.deployOffline.mockImplementation(async (s: string) => {
+      if (s === 'fail') throw new Error('vercel 500');
+      throw Object.assign(new Error('timeout'), { indefinite: true });
+    });
+    const out = await run(w, async () => { throw CLEAN_SANDBOX_404; }, { closeUnresolvable: true });
+    expect(w.repo.clearTakenDown).toHaveBeenCalledTimes(1);
+    expect(w.repo.clearTakenDown).toHaveBeenCalledWith('o1');
+    expect(out.takedownFailed).toEqual(['fail']);
+    expect(out.takedownUncertain).toEqual(['unsure']);
+    expect(out.unresolvableClosed).toEqual(['unsure']);
   });
 
   it('on: a 401, bad-product, an Apple error, or a Production row with no ended notification: no action, as before', async () => {

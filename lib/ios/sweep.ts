@@ -74,7 +74,9 @@ export interface IosSweepSummary {
   linksFailed: string[];
   /**
    * H175 (closeUnresolvable, env UNRESOLVABLE_LAPSE_CLOSES=1): lapsed rows Apple no longer finds (see closesWhenGone) whose taken_down_at was
-   * stamped, so Bookings and the Store close; the website is left up. Present only when there are some (switch off: never).
+   * stamped and kept, so Bookings and the Store close. Sandbox: the website is left up. Production: also listed in takenDown or
+   * takedownUncertain, since its website is taken offline like any other lapse (a failed offline deploy clears the stamp and lists it in
+   * takedownFailed only, retried next sweep). Present only when there are some (switch off: never).
    */
   unresolvableClosed?: string[];
 }
@@ -102,7 +104,8 @@ export interface IosSweepDeps {
   stripPending?(slug: string, productId: string): Promise<boolean | void>;
   /**
    * H175, env UNRESOLVABLE_LAPSE_CLOSES=1 (default false: today's "no action, rotated to the back"). In the takedown pass only, a lapsed row
-   * Apple answers not-found for (closesWhenGone) gets taken_down_at stamped: its gates close, its website is left up.
+   * Apple answers not-found for (closesWhenGone) is treated as inactive: taken_down_at is stamped, so its gates close. A Sandbox row's
+   * website is left up (even with takedownSandbox); a Production row's website is taken offline like any other lapse.
    */
   closeUnresolvable?: boolean;
 }
@@ -321,20 +324,12 @@ export async function sweepIos(
     const otid = row.original_transaction_id;
     let gone: unknown = null;
     const answer = await appleSaysActive(row, slug, true, deps.closeUnresolvable === true ? (err) => { gone = err; } : undefined);
+    // H175: a lapsed row Apple no longer finds is treated as inactive (closesWhenGone). Off: no action, as before.
+    let unresolvable = false;
     if (answer === null) {
-      // H175: the gates of a lapsed row Apple no longer finds close (the website stays up). Off: no action, as before.
-      if (gone !== null && closesWhenGone(row, gone, now())) {
-        try {
-          await deps.repo.markTakenDown(otid, now());
-          (row.environment === 'Sandbox' ? console.log : console.error)(`[Sweeper:iOS] ${row.environment} ${slug} (${otid}): lapsed and Apple no longer finds it; Bookings/Store closed, website left up`);
-          (out.unresolvableClosed ??= []).push(slug);
-        } catch (err: any) {
-          console.error(`[Sweeper:iOS] ${slug} (${otid}): closing an unresolvable lapsed row failed; retried next sweep:`, err?.message || err);
-        }
-      }
-      continue;
-    }
-    if (answer.active) {
+      if (gone === null || !closesWhenGone(row, gone, now())) continue;
+      unresolvable = true;
+    } else if (answer.active) {
       out.stillActive.push(slug);
       continue;
     }
@@ -343,8 +338,18 @@ export async function sweepIos(
     try {
       await deps.repo.markTakenDown(otid, now());
     } catch (err: any) {
+      if (unresolvable) {
+        console.error(`[Sweeper:iOS] ${slug} (${otid}): closing an unresolvable lapsed row failed; retried next sweep:`, err?.message || err);
+        continue;
+      }
       console.error(`[Sweeper:iOS] takedown not started for ${slug} (${otid}): stamping failed:`, err?.message || err);
       out.takedownFailed.push(slug);
+      continue;
+    }
+    if (unresolvable && row.environment === 'Sandbox') {
+      // H175, Sandbox (cleared Sandbox history): gates closed, the website stays up as before, even with IOS_TAKEDOWN_SANDBOX.
+      console.log(`[Sweeper:iOS] Sandbox ${slug} (${otid}): lapsed and Apple no longer finds it; Bookings/Store closed, website left up`);
+      (out.unresolvableClosed ??= []).push(slug);
       continue;
     }
     if (row.environment === 'Sandbox' && deps.takedownSandbox !== true) {
@@ -356,12 +361,15 @@ export async function sweepIos(
     }
     try {
       await deps.deployOffline(slug);
-      console.log(`[Sweeper:iOS] TAKEN DOWN ${slug} (${otid}): subscription inactive per Apple`);
+      console.log(`[Sweeper:iOS] TAKEN DOWN ${slug} (${otid}): ${unresolvable ? 'lapsed and Apple no longer finds it' : 'subscription inactive per Apple'}`);
       out.takenDown.push(slug);
+      // H175, Production: taken offline like any other lapse, so the app's "offline" lock and admin's "taken-down" are true.
+      if (unresolvable) (out.unresolvableClosed ??= []).push(slug);
     } catch (err: any) {
       if (isIndefiniteDeployError(err)) {
         console.error(`[Sweeper:iOS] takedown of ${slug} (${otid}) has an UNKNOWN outcome; flag kept:`, err?.message || err);
         out.takedownUncertain.push(slug);
+        if (unresolvable) (out.unresolvableClosed ??= []).push(slug);
         continue;
       }
       console.error(`[Sweeper:iOS] takedown failed for ${slug} (${otid}); clearing the flag to retry:`, err?.message || err);
