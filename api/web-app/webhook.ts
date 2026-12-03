@@ -66,10 +66,36 @@ export default async function handler(req: any, res: any) {
     }
     const row = rowFromSubscription(sub, mode === 'live', process.env, sub.status === 'canceled');
     if (!row) return res.status(200).json({ ignored: true });
+    // H102: a tagged plan on a price this server does not know is stored as invalid_price (not a plan: the customer is charged but every
+    // gate treats them as not paying). Always logged (ids only, never a setting value). INVALID_PRICE_ALERT (=== '1', default off): the owner
+    // is alerted once, when a plan Stripe still charges (active, trialing, past_due) BECOMES invalid_price (one read of the stored status first; a failed read alerts anyway). NEVER changes
+    // the response. Off: no read, no alert.
+    let alertInvalidPrice = false;
+    if (row.status === 'invalid_price') {
+      console.error(`[web-app webhook] invalid_price: subscription ${row.stripe_subscription_id} (Stripe status ${String(sub.status)}, price ${String(sub.items?.data?.[0]?.price?.id ?? '(none)')}) is on no STRIPE_WEBAPP_PRICE_* setting of this ${mode} deployment; stored as not paying`);
+      if (process.env.INVALID_PRICE_ALERT === '1' && isEntitledStatus(String(sub.status))) {
+        try { alertInvalidPrice = (await sbRest(`web_app_entitlements?stripe_subscription_id=eq.${enc(row.stripe_subscription_id)}&select=status&limit=1`))?.[0]?.status !== 'invalid_price'; }
+        catch { alertInvalidPrice = true; }
+      }
+    }
     // Flag on: a null slug is left out of the upsert so a binding already stored on the row is never erased.
     const upsertBody: Record<string, unknown> = { ...row, updated_at: new Date().toISOString() };
     if (webAppEntitlementsOn() && upsertBody.site_slug == null) delete upsertBody.site_slug;
     await sbRest('web_app_entitlements?on_conflict=stripe_subscription_id', { method: 'POST', body: upsertBody, prefer: 'resolution=merge-duplicates,return=minimal' });
+    if (alertInvalidPrice) {
+      const alert = alertOwner('Prime Barber web: a paid plan is on a price this server does not know', [
+        `subscription: ${row.stripe_subscription_id}`,
+        `customer: ${row.stripe_customer_id}`,
+        `account (user id): ${row.user_id ?? '(none on the subscription)'}`,
+        `Stripe status: ${String(sub.status)}`,
+        `price: ${String(sub.items?.data?.[0]?.price?.id ?? '(none)')}`,
+        `Stripe mode: ${mode}`,
+        'This price is not one of the STRIPE_WEBAPP_PRICE_* settings of this deployment, so the plan is stored as invalid_price: the customer is charged, but publishing, Bookings and Store treat them as not paying.',
+        'Check the price settings for this mode in Vercel and the prices the Stripe customer portal offers. Nothing was cancelled or refunded and the customer was not emailed.',
+      ]).catch((e: any) => console.error('[web-app webhook invalid_price alert]', e?.message || e));
+      try { waitUntil(alert); } catch { /* not on Vercel */ }
+      await withTimeout(alert, INVALID_PRICE_ALERT_TIMEOUT_MS, undefined);
+    }
     // The customer now exists (Checkout created it on payment): remember it for this user and mode, and tag it.
     if (row.user_id && row.status !== 'invalid_price') {
       await recordCustomer(row.user_id, row.stripe_customer_id, mode, event.type !== 'customer.subscription.deleted');
@@ -189,6 +215,8 @@ const DOMAIN_STEP_TIMEOUT_MS = 8_000;
 const PURCHASE_STEP_TIMEOUT_MS = 6_000;
 /** The GUARD_CARD_FIRST owner alert (a few reads and one mail) never holds the webhook longer than this. */
 const CARD_FIRST_STEP_TIMEOUT_MS = 5_000;
+/** The INVALID_PRICE_ALERT owner mail never holds the webhook longer than this. */
+const INVALID_PRICE_ALERT_TIMEOUT_MS = 5_000;
 /** The WEB_DOWNGRADE_STRIP_LINKS step holds the answer at most this long; a redeploy (minutes) finishes under waitUntil. */
 const LINK_STRIP_STEP_TIMEOUT_MS = 3_000;
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {

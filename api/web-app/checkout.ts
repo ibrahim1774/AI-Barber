@@ -4,7 +4,7 @@ import { draftPath, planIntent, submitIntent, publicationFrom, reliabilityOn, en
 // Off (404) unless WEB_APP_CHECKOUT=1. DEPLOY GATE: migration 024 (web_app_customers etc.) must be applied BEFORE turning on ANY web-app
 // flag (WEB_APP_CHECKOUT, and WEB_APP_ENTITLEMENTS too: delete-account reads web_app_customers). Until then checkout fails closed
 // with 502 before any Stripe session is created. Everything created is tagged metadata.app = 'aibarber-app'.
-import { WEB_APP_TAG, isEntitledStatus, isInterval, isTier, isPriceGroup, keyMode, planDescription, priceIdFor, type PriceGroup } from '../../lib/webApp/stripeCore.js';
+import { PRICE_ENV, WEB_APP_TAG, isEntitledStatus, isInterval, isTier, isPriceGroup, keyMode, planDescription, priceIdFor, type PriceGroup } from '../../lib/webApp/stripeCore.js';
 import { assignGroup, readStoredGroup } from '../../lib/webApp/priceGroup.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
 import { expireSession, rememberSession, storedSessionId } from '../../lib/webApp/checkoutSessions.js';
@@ -32,7 +32,8 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
   const { tier, interval, siteSlug, draftId, revision, publish } = req.body ?? {};
   if (!isTier(tier) || !isInterval(interval)) return res.status(400).json({ error: 'bad_plan' });
   const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
-  if (!mode) return res.status(500).json({ error: 'price_not_configured' });
+  // H102: the config answers are logged, naming the setting, never a value (the answers are unchanged).
+  if (!mode) { console.error('[web-app checkout] price_not_configured: STRIPE_WEBAPP_SECRET_KEY is missing or not a Stripe secret key'); return res.status(500).json({ error: 'price_not_configured' }); }
   let logGroup = 'base'; let logPrice = ''; // for the loud log if Stripe says the price does not exist
   try {
     const uid = encodeURIComponent(caller.id);
@@ -62,7 +63,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
       if (stored) {
         group = stored === 'free' ? 'base' : stored; // a free-group account upgrades at base prices (and the subscription is tagged base)
         price = priceIdFor(tier, interval, process.env, group);
-        if (!price && group !== 'base') return res.status(503).json({ error: 'price_not_configured' });
+        if (!price && group !== 'base') { console.error(`[web-app checkout] price_not_configured: ${PRICE_ENV(tier, interval, group)} is not set (stored price group ${group})`); return res.status(503).json({ error: 'price_not_configured' }); }
       } else {
         const asked = req.body?.priceGroup;
         price = null;
@@ -74,7 +75,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
         price = priceIdFor(tier, interval, process.env, group);
       }
     } catch (e: any) { console.error('[web-app checkout] price group lookup failed:', e?.message || e); return res.status(503).json({ error: 'try_again' }); }
-    if (!price) return res.status(500).json({ error: 'price_not_configured' });
+    if (!price) { console.error(`[web-app checkout] price_not_configured: ${PRICE_ENV(tier, interval, group)} is not set`); return res.status(500).json({ error: 'price_not_configured' }); }
     logGroup = group; logPrice = price;
 
     // Only a site this user owns can be attached to the subscription.
