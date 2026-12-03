@@ -174,6 +174,17 @@ export function invalidMessage(field: string | undefined): string {
 export const RATE_LIMITED_FALLBACK = 'Too many orders right now. Please try again in a few minutes.';
 export const EXPIRED_MESSAGE = 'Checkout timed out. Please try again.';
 export const CHANGED_MESSAGE = 'Prices changed. Check your cart.';
+/** H104: shown after a 409 shop-changed, once the shop has been read again. */
+export const SHOP_CHANGED_ITEMS_MESSAGE = 'Some items in your cart are no longer available.';
+export const SHOP_CHANGED_MESSAGE = 'This shop changed how it takes orders. Please check your choices.';
+export const shopChangedMessage = (field: string | undefined): string =>
+  field === 'items' ? SHOP_CHANGED_ITEMS_MESSAGE : SHOP_CHANGED_MESSAGE;
+
+/** The pickup or shipping choice to keep after the shop changed: the picked one while offered, else the first offered. */
+export function offeredFulfilment(shop: ShopInfo, picked: Fulfilment): Fulfilment {
+  const offered: Fulfilment[] = [...(shop.pickup.enabled ? ['pickup' as const] : []), ...(shop.shipping.enabled ? ['shipping' as const] : [])];
+  return offered.includes(picked) ? picked : offered[0] ?? picked;
+}
 
 export type PlaceResult =
   | { kind: 'ok'; res: CreateOrderResponse; state: CheckoutState }
@@ -184,6 +195,7 @@ export type PlaceResult =
   | { kind: 'rate-limited'; message: string }
   | { kind: 'payment-unavailable'; message: string }
   | { kind: 'invalid'; field: string | undefined }
+  | { kind: 'shop-changed'; field: string | undefined }
   | { kind: 'error'; message: string };
 
 /**
@@ -208,6 +220,8 @@ export async function placeOrder(
       }
       if (e.status === 409 && e.code === 'cart-changed') return { kind: 'cart-changed', products: e.products, totalCents: e.totalCents };
       if (e.status === 409 && e.code === 'sold-out') return { kind: 'sold-out', productIds: e.productIds };
+      // Only sent with the server's STORE_SHOP_CHANGED=1 (H104).
+      if (e.status === 409 && e.code === 'shop-changed') return { kind: 'shop-changed', field: e.field };
       if (e.status === 423) return { kind: 'paused' };
       if (e.status === 429 || e.code === 'rate-limited') return { kind: 'rate-limited', message: e.serverMessage?.trim() || RATE_LIMITED_FALLBACK };
       if (e.status === 502 && e.code === 'payment-unavailable') {

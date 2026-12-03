@@ -38,7 +38,7 @@ import {
 } from './core.js';
 import type { NewOrder } from './repo.js';
 import { customerOrigin, siteField } from '../customerUrls.js';
-import { storeResubmitChangedOn, storeShipNeedsPayOn } from '../bookings/switches.js';
+import { storeResubmitChangedOn, storeShipNeedsPayOn, storeShopChangedOn } from '../bookings/switches.js';
 import type { Fulfilment, OrderRow, OrderStatus, ShopStoreRow } from './types.js';
 
 type Params = Record<string, unknown>;
@@ -49,6 +49,12 @@ const CLIENT_KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
 export const storePaused = () => err(423, 'store-paused');
 const checkoutExpired = () => err(409, 'checkout-expired');
+/**
+ * H104: the order no longer fits the shop because the owner changed it (STORE_SHOP_CHANGED=1: 409 shop-changed, so the
+ * page reads the shop again); off, 400 invalid as before.
+ */
+const shopChanged = (field: 'items' | 'fulfilment' | 'pay' | 'method') =>
+  storeShopChangedOn() ? err(409, 'shop-changed', { field }) : invalid(field);
 
 // ---------------------------------------------------------------------------
 // GET /api/store/shop?slug=
@@ -246,16 +252,16 @@ export async function createOrder(body: unknown, deps: StoreDeps): Promise<FlowR
   const shop = await deps.repo.shopBySlug(slug);
   if (!shop) return notFound();
   if (!(await storeOpen(deps.repo, shop))) return storePaused();
-  if (fulfilment === 'pickup' ? !pickupEnabled(shop) : !shippingEnabled(shop)) return invalid('fulfilment');
-  if (pay === 'shop' && !inShopAllowed(shop)) return invalid('pay');
-  if (pay === 'manual' && Object.keys(manualHandles(shop)).length === 0) return invalid('pay');
-  if (pay === 'card' && !cardEnabled(shop)) return invalid('pay');
+  if (fulfilment === 'pickup' ? !pickupEnabled(shop) : !shippingEnabled(shop)) return shopChanged('fulfilment');
+  if (pay === 'shop' && !inShopAllowed(shop)) return shopChanged('pay');
+  if (pay === 'manual' && Object.keys(manualHandles(shop)).length === 0) return shopChanged('pay');
+  if (pay === 'card' && !cardEnabled(shop)) return shopChanged('pay');
   // The manual rail is fixed at order time: the one named, else the shop's only handle. With
   // several handles and none named it stays null, and "I've sent it" is refused for the order.
   let manualMethod: ManualMethod | null = null;
   if (pay === 'manual') {
     const offered = Object.keys(manualHandles(shop)) as ManualMethod[];
-    if (method != null && !offered.includes(method as ManualMethod)) return invalid('method');
+    if (method != null && !offered.includes(method as ManualMethod)) return shopChanged('method');
     manualMethod = (method as ManualMethod | undefined) ?? (offered.length === 1 ? offered[0] : null);
   }
 
@@ -271,7 +277,7 @@ export async function createOrder(body: unknown, deps: StoreDeps): Promise<FlowR
   // Cart (server is authoritative).
   const products = await deps.repo.productsByIds(shop.id, lines.map((l) => l.productId));
   const priced = priceCart(shop, products, lines, fulfilment as Fulfilment);
-  if ('invalid' in priced) return invalid('items');
+  if ('invalid' in priced) return shopChanged('items');
   if ('soldOut' in priced) return err(409, 'sold-out', { productIds: priced.soldOut });
   if (priced.total !== expectedTotalCents) {
     const byId = new Map(products.map((p) => [p.id, p]));

@@ -74,3 +74,11 @@ export const storeResubmitChangedOn = (env: Env = process.env): boolean => env.S
  * and the page says the shop can't take orders online. The owner warning belongs to the app (Store settings).
  */
 export const storeShipNeedsPayOn = (env: Env = process.env): boolean => env.STORE_SHIP_NEEDS_PAY === '1';
+
+/**
+ * H104 (store): POST /api/store/orders answers 409 shop-changed { field } instead of 400 invalid when the order no longer
+ * fits the shop because the owner changed it while the page was open: a product removed or no longer for sale (items),
+ * pickup or shipping turned off (fulfilment), a way to pay removed (pay, method). The shop page then reads the shop
+ * again, drops what is gone from the cart and says what changed. Off: 400 invalid as before, and the page never sees it.
+ */
+export const storeShopChangedOn = (env: Env = process.env): boolean => env.STORE_SHOP_CHANGED === '1';
