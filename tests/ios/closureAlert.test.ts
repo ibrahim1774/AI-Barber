@@ -180,7 +180,7 @@ describe('H110: the live closure (liveCloseShop) alerts through alertOwner', () 
     for (const row of [owedRow('shop1', 'order', 'o-cash'), owedRow('shop1', 'booking', 'h-paid'), owedRow('shop2', 'order', 'o-other')]) h.events.set(row.dedupe_key, row);
     h.events.set('closure_seen:shop1:x', { shop_id: 'shop1', kind: 'closure_seen', dedupe_key: 'closure_seen:shop1:x', payload: { at: 1, key: 'x', shop_id: 'shop1' } });
     const r = await liveCloseShop()('u1');
-    expect(r).toMatchObject({ ok: true, needsRefund: [], notCancelled: [] });
+    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o-cash', 'booking:h-paid'], notCancelled: [] }); // review round 2: the answer lists them too
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0].lines).toContain('paid and NOT refunded automatically (the business must refund them): order:o-cash, booking:h-paid');
   });

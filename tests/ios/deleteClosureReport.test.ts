@@ -1,7 +1,7 @@
 // H109: a delete that fails after the shop was closed says what the closure already did (an added `closure` field on the failure),
 // so the app can tell the owner that customers were already told and the booking page and store are switched off.
 // deleteAccount and closeShopForDeletion are the REAL code; the ports are fakes.
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { deleteAccount } from '../../lib/ios/deleteAccount.js';
 import { closeShopForDeletion, type ClosureResult, type Lane } from '../../lib/ios/closeShop.js';
 
@@ -184,5 +184,36 @@ describe('H135: more than one call can handle says so (closure.moreRemaining), s
     r = await deleteAccount('Bearer jwt', mkDeps(async () => { throw Object.assign(new Error('stripe 500'), { closure: { ok: true, shopPaused: true, ...did } }); }));
     err.mockRestore();
     expect((r.body as any).closure).toEqual({ shopPaused: true, ...did });
+  });
+});
+
+describe('H110 review round 2: an answer the app never got (it gave up waiting) does not lose who is still owed', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  /** 5 upcoming bookings, 3 per call, and one order paid by Cash App: call 1 flags the order and stops at the cap. */
+  const world = () => {
+    const open = new Set(Array.from({ length: 5 }, (_, i) => `b${i}`));
+    const orders = new Set(['o-cash']);
+    const recorded: string[] = []; // the closure_refund_owed records, as owedRecordedLive reads them
+    const bookings: Lane = { label: 'booking', open: async (k) => [...open].slice(0, k), process: async (id) => { open.delete(id); return { cancelled: true }; } };
+    const cash: Lane = { label: 'order', open: async (k) => [...orders].slice(0, k), process: async (id) => { orders.delete(id); recorded.push(`order:${id}`); return { cancelled: true, needsRefund: true }; } };
+    const closeShop = (uid: string) => closeShopForDeletion(uid, { shopIdFor: async () => 'shop1', lanes: () => [bookings, cash], now: () => NOW, pauseShop: async () => {}, owedRecorded: async () => [...recorded] }, { cap: 3 });
+    return () => mkDeps({} as any, { closeShop });
+  };
+
+  it('DELETE_CLOSURE_V2=1: the last call flags no one itself, yet its 200 lists the customer an earlier, lost answer flagged', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const deps = world();
+    const lost = await deleteAccount('Bearer jwt', deps());
+    expect((lost.body as any).closure).toMatchObject({ moreRemaining: true, ordersCancelled: 1, needsRefund: ['order:o-cash'] });
+    const r = await deleteAccount('Bearer jwt', deps());
+    expect(r).toEqual({ status: 200, body: { deleted: true, bookingsCancelled: 2, ordersCancelled: 0, needsRefund: ['order:o-cash'], notCancelled: [] } });
+  });
+
+  it('switch off: the same delete answers exactly as before (the 200 lists only what its own call saw)', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '');
+    const deps = world();
+    await deleteAccount('Bearer jwt', deps());
+    const r = await deleteAccount('Bearer jwt', deps());
+    expect(r).toEqual({ status: 200, body: { deleted: true, bookingsCancelled: 2, ordersCancelled: 0, needsRefund: [], notCancelled: [] } });
   });
 });

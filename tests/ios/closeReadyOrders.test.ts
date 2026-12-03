@@ -6,10 +6,10 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createOrder } from '../../lib/store/publicFlow.js';
-import { closeShopForDeletion, orderLane, type OrderQueries } from '../../lib/ios/closeShop.js';
+import { closeShopForDeletion, liveClosureEnv, orderLane, READY_REFUND_WINDOW_MS, type OrderQueries } from '../../lib/ios/closeShop.js';
 import { retryPendingOrderRefunds } from '../../lib/store/core.js';
 import { storeWorld, OWNER_USER, type StoreWorld } from '../store/fakeRepo.js';
-import { closureEnv, owedFields, SIX_H } from './closureHarness.js';
+import { closureEnv, fakeEvents, H, owedFields, SIX_H } from './closureHarness.js';
 
 process.env.STRIPE_CONNECT_SECRET_KEY ||= 'sk_test_fake_for_closure_tests';
 
@@ -29,14 +29,15 @@ const readyCard = async (w: StoreWorld) => {
   Object.assign(w.order(o.id), { status: 'ready', ready_at: '2026-11-02T12:30:00.000Z', payment_status: 'paid', amount_paid_cents: o.total_cents, stripe_payment_intent_id: `pi_${o.id}`, paid_at: '2026-11-02T12:01:00.000Z' });
   return w.order(o.id);
 };
-// The live queries' filters: open = new/paid; readyCard = ready + card + something paid + not fully refunded; ready = every ready order;
-// readyRefundedCard = ready + card + something paid + refunded in full + touched since the closure started.
+// The live queries' filters: open = new/paid; readyCard = ready + card + something paid + not fully refunded + marked Ready since the window
+// start; ready = every ready order; readyRefundAsked = ready + card + something paid + a refund asked for (any age), newest change first.
 const queries = (w: StoreWorld): OrderQueries => ({
   openIds: async (shopId, limit) => w.state.orders.filter((o) => o.shop_id === shopId && ['new', 'paid'].includes(o.status)).slice(0, limit).map((o) => o.id),
   readyIds: async (shopId) => w.state.orders.filter((o) => o.shop_id === shopId && o.status === 'ready').map((o) => o.id),
-  readyCardIds: async (shopId, limit) => w.state.orders.filter((o) => o.shop_id === shopId && o.status === 'ready' && o.payment_method === 'card' && o.amount_paid_cents > 0 && o.payment_status !== 'refunded').slice(0, limit).map((o) => o.id),
-  readyRefundedCardIds: async (shopId, sinceIso, limit) => w.state.orders.filter((o) => o.shop_id === shopId && o.status === 'ready' && o.payment_method === 'card' && o.amount_paid_cents > 0
-    && o.payment_status === 'refunded' && Date.parse(o.updated_at) >= Date.parse(sinceIso)).slice(0, limit).map((o) => o.id),
+  readyCardIds: async (shopId, limit, readySinceIso) => w.state.orders.filter((o) => o.shop_id === shopId && o.status === 'ready' && o.payment_method === 'card' && o.amount_paid_cents > 0
+    && o.payment_status !== 'refunded' && o.ready_at != null && Date.parse(o.ready_at) >= Date.parse(readySinceIso)).slice(0, limit).map((o) => o.id),
+  readyRefundAskedIds: async (shopId, limit) => w.state.orders.filter((o) => o.shop_id === shopId && o.status === 'ready' && o.payment_method === 'card' && o.amount_paid_cents > 0
+    && o.refund_due_cents > 0).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)).slice(0, limit).map((o) => o.id),
 });
 const START = Date.parse('2026-11-02T12:00:00Z');
 const run = (w: StoreWorld, e = closureEnv(START), cap?: number) =>
@@ -365,5 +366,131 @@ describe('H111 review round 1: closeReadyCard branches', () => {
     expect(await lane.process(o.id)).toEqual({ cancelled: false });
     expect(w.order(o.id).status).toBe('ready');
     expect(w.notified.filter((n) => n.kind === 'order_cancelled')).toEqual([]);
+  });
+});
+
+describe('H111 review round 2: the owner taps Delete again more than 48 hours later (the live ab_events markers)', () => {
+  /** The real liveClosureEnv over a fake ab_events table: the delete's start marker is rewritten after 48 hours, the order's own marker is not. */
+  const live = (w: StoreWorld) => {
+    const clock = { now: START };
+    const f = fakeEvents();
+    const env = liveClosureEnv(f.db, w.ids.shopId, () => clock.now);
+    const go = (cap?: number) => closeShopForDeletion(OWNER_USER, { now: () => clock.now, env, shopIdFor: async () => w.ids.shopId, lanes: (s, u) => [orderLane(w.deps, u, s, queries(w), env)] }, cap ? { cap } : {});
+    const tick = (ms: number) => { clock.now += ms; w.setNow(new Date(clock.now).toISOString()); };
+    return { clock, f, go, tick, startKey: `closure_seen:${w.ids.shopId}:closure:${w.ids.shopId}` };
+  };
+
+  it('a Ready card order whose refund the sweep sent after the first call is still cancelled and its customer emailed once, with the refund', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const w = storeWorld();
+    const x = live(w);
+    const o = await readyCard(w);
+    w.payments.refundOrder.mockRejectedValueOnce(new Error('stripe blip'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await x.go()).toMatchObject({ ok: false, reason: 'refund-pending' });
+    x.tick(3 * 60_000);
+    expect((await retryPendingOrderRefunds(w.deps, x.clock.now)).refunded).toBe(1);
+    expect(w.order(o.id)).toMatchObject({ status: 'ready', payment_status: 'refunded' });
+    x.tick(49 * H);
+    const r = await x.go();
+    expect(x.f.rows.get(x.startKey).payload.at).toBe(x.clock.now); // the delete's start was rewritten as new
+    expect(r).toMatchObject({ ok: true, ordersCancelled: 1, needsRefund: [], notCancelled: [] });
+    expect(w.order(o.id)).toMatchObject({ status: 'cancelled', cancelled_by: 'shop' });
+    expect(w.notified).toEqual([expect.objectContaining({ kind: 'order_cancelled', orderId: o.id, closed: true, refundedCents: o.total_cents })]);
+    expect(w.payments.refundOrder).toHaveBeenCalledTimes(2); // the failed try and the sweep: never a third
+  });
+});
+
+describe('H111 review round 2: a refund the sweep finished between calls, then the per-call cap in the next call', () => {
+  it('call 2 hits the cap on a newer open order: more-remaining, and its notCancelled does not list the Ready order; call 3 cancels it and emails once', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const o = await readyCard(w);
+    w.payments.refundOrder.mockRejectedValueOnce(new Error('stripe blip'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await run(w, e, 1)).toMatchObject({ ok: false, reason: 'refund-pending', notCancelled: [] });
+    advance(w, e, 3 * 60_000);
+    expect((await retryPendingOrderRefunds(w.deps, e.clock.now)).refunded).toBe(1);
+    expect(w.order(o.id)).toMatchObject({ status: 'ready', payment_status: 'refunded' });
+    // A new order arrives before the next call (open orders are read first, so it takes the one place this call has).
+    const newer = await place(w);
+    advance(w, e, 60_000);
+    const c2 = await run(w, e, 1);
+    expect(c2).toMatchObject({ ok: false, reason: 'more-remaining', ordersCancelled: 1, notCancelled: [] });
+    expect(w.order(newer.id).status).toBe('cancelled');
+    expect(w.order(o.id).status).toBe('ready');
+    const c3 = await run(w, e, 1);
+    expect(c3).toMatchObject({ ok: true, ordersCancelled: 1, needsRefund: [], notCancelled: [] });
+    expect(w.order(o.id)).toMatchObject({ status: 'cancelled', cancelled_by: 'shop' });
+    expect(w.notified.filter((n) => n.orderId === o.id)).toEqual([expect.objectContaining({ kind: 'order_cancelled', closed: true, refundedCents: o.total_cents })]);
+  });
+});
+
+describe(`H111 review round 2: only Ready card orders marked Ready within READY_REFUND_WINDOW_MS (${READY_REFUND_WINDOW_MS / (24 * 3600_000)} days) are refunded`, () => {
+  const on = () => vi.stubEnv('DELETE_CLOSURE_V2', '1');
+  const readyAt = async (w: StoreWorld, msBeforeStart: number) => {
+    const o = await readyCard(w);
+    w.order(o.id).ready_at = new Date(START - msBeforeStart).toISOString();
+    return w.order(o.id);
+  };
+
+  it('older ones (and one with no ready time) are left as they are and reported, exactly as with the switch off: no refund, no email, nothing recorded, never filling the cap', async () => {
+    on();
+    const w = storeWorld();
+    const e = closureEnv(START);
+    // More older ones than the cap of 2, so the lane fails (more-remaining) if it ever reads them as still to settle.
+    const old = [await readyAt(w, READY_REFUND_WINDOW_MS + 60_000), await readyAt(w, 10 * 24 * 3600_000), await readyAt(w, 30 * 24 * 3600_000), await readyAt(w, 0)];
+    w.order(old[3].id).ready_at = null;
+    const r = await run(w, e, 2);
+    expect(r).toMatchObject({ ok: true, ordersCancelled: 0, needsRefund: [] });
+    expect([...r.notCancelled].sort()).toEqual(old.map((o) => `order:${o.id}`).sort());
+    expect(w.payments.refundOrder).not.toHaveBeenCalled();
+    expect(w.notified).toEqual([]);
+    expect(e.owed.size).toBe(0);
+    for (const o of old) expect(w.order(o.id)).toMatchObject({ status: 'ready', amount_refunded_cents: 0 });
+  });
+
+  it('one just inside the window is refunded, cancelled and emailed, as before', async () => {
+    on();
+    const w = storeWorld();
+    const o = await readyAt(w, READY_REFUND_WINDOW_MS - 60_000);
+    expect(await run(w)).toMatchObject({ ok: true, ordersCancelled: 1, notCancelled: [] });
+    expect(w.order(o.id).status).toBe('cancelled');
+    expect(w.notified).toEqual([expect.objectContaining({ kind: 'order_cancelled', orderId: o.id, closed: true, refundedCents: o.total_cents })]);
+  });
+
+  it('a refund this delete started is finished even after the order leaves the window between calls', async () => {
+    on();
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const o = await readyAt(w, READY_REFUND_WINDOW_MS - 3_600_000); // an hour inside the window
+    w.payments.refundOrder.mockRejectedValueOnce(new Error('stripe blip'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await run(w, e)).toMatchObject({ ok: false, reason: 'refund-pending', notCancelled: [] });
+    advance(w, e, 2 * 3_600_000); // now an hour outside it
+    const r = await run(w, e);
+    expect(r).toMatchObject({ ok: true, ordersCancelled: 1, needsRefund: [], notCancelled: [] });
+    expect(w.order(o.id)).toMatchObject({ status: 'cancelled', amount_refunded_cents: o.total_cents });
+    expect(w.payments.refundOrder).toHaveBeenCalledTimes(2);
+    expect(w.notified).toEqual([expect.objectContaining({ kind: 'order_cancelled', orderId: o.id, closed: true, refundedCents: o.total_cents })]);
+  });
+
+  it('an older one that reaches process anyway (no closure took on its refund) is left and reported: no refund, nothing recorded, even with no payment intent or a stuck refund', async () => {
+    on();
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const lane = orderLane(w.deps, OWNER_USER, w.ids.shopId, queries(w), e.env);
+    const o = await readyAt(w, READY_REFUND_WINDOW_MS + 60_000);
+    expect(await lane.process(o.id)).toEqual({ cancelled: false, notCancelled: true });
+    w.order(o.id).stripe_payment_intent_id = null;
+    expect(await lane.process(o.id)).toEqual({ cancelled: false, notCancelled: true });
+    Object.assign(w.order(o.id), { stripe_payment_intent_id: `pi_${o.id}`, refund_due_cents: o.total_cents, refund_stuck_at: '2026-11-01T00:00:00.000Z' });
+    expect(await lane.process(o.id)).toEqual({ cancelled: false, notCancelled: true });
+    expect(w.payments.refundOrder).not.toHaveBeenCalled();
+    expect(w.order(o.id).status).toBe('ready');
+    expect(w.notified).toEqual([]);
+    expect(e.owed.size).toBe(0);
+    expect(e.seen.size).toBe(0);
   });
 });

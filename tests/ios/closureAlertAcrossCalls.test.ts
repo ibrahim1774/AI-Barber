@@ -53,7 +53,7 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     expect(c1).toMatchObject({ ok: false, reason: 'more-remaining', needsRefund: [`order:${o.id}`] });
     expect(report).not.toHaveBeenCalled();
     const c2 = await run();
-    expect(c2).toMatchObject({ ok: true, bookingsCancelled: 1, needsRefund: [], notCancelled: [] }); // this call's own work, as before
+    expect(c2).toMatchObject({ ok: true, bookingsCancelled: 1, needsRefund: [`order:${o.id}`], notCancelled: [] }); // review round 2: the answer lists the whole delete's owed customers too
     expect(report).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith(w.ids.shopId, expect.objectContaining({ ok: true, needsRefund: [`order:${o.id}`], notCancelled: [] }));
     expect(e.owed.size).toBe(1);
@@ -67,7 +67,7 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
       shopIdFor: async () => 'shop1', now: () => START, lanes: () => [lane], reportOwed: report,
       owedRecorded: async () => ['booking:h1', 'order:o1'],
     });
-    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1'] });
+    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1', 'booking:h1'] }); // review round 2: the answer carries the same list
     expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['order:o1', 'booking:h1'] }));
   });
 

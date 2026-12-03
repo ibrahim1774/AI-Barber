@@ -1,45 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { liveClosureEnv, owedRecordedLive } from '../../lib/ios/closeShop.js';
+import { fakeEvents } from './closureHarness.js';
 
 const H = 3600_000;
 const T0 = Date.parse('2026-10-20T12:00:00Z');
-
-/** Just enough of the Supabase builder for the ab_events calls liveClosureEnv makes. */
-function fakeEvents() {
-  const rows = new Map<string, any>();
-  let nextId = 1;
-  const db: any = {
-    from(table: string) {
-      expect(table).toBe('ab_events');
-      const filters: Array<[string, unknown]> = [];
-      let op: 'select' | 'upsert' | 'update' | 'delete' = 'select';
-      let row: any; let opts: any; let patch: any;
-      const col = (r: any, c: string) => { const [a, f] = c.split('->>'); return f === undefined ? r[a] : r[a]?.[f]; };
-      const match = () => [...rows.values()].filter((r) => filters.every(([c, v]) => (col(r, c) ?? null) === v));
-      const run = () => {
-        if (op === 'upsert') {
-          if (rows.has(row.dedupe_key)) return { data: opts?.ignoreDuplicates ? [] : [{ id: 0 }], error: null };
-          rows.set(row.dedupe_key, { ...row, id: nextId++ });
-          return { data: [{ id: nextId - 1 }], error: null };
-        }
-        if (op === 'update') { for (const r of match()) Object.assign(r, patch); return { data: null, error: null }; }
-        if (op === 'delete') { for (const r of match()) rows.delete(r.dedupe_key); return { data: null, error: null }; }
-        return { data: match(), error: null };
-      };
-      const b: any = {
-        select: () => b, eq: (c: string, v: unknown) => { filters.push([c, v]); return b; },
-        is: (c: string, v: unknown) => { filters.push([c, v]); return b; }, order: () => b, limit: () => b,
-        upsert: (r: any, o: any) => { op = 'upsert'; row = r; opts = o; return b; },
-        update: (p: any) => { op = 'update'; patch = p; return b; },
-        delete: () => { op = 'delete'; return b; },
-        maybeSingle: async () => { const d = (run().data as any[]) ?? []; return { data: d[0] ?? null, error: null }; },
-        then: (res: any, rej: any) => Promise.resolve(run()).then(res, rej),
-      };
-      return b;
-    },
-  };
-  return { db, rows };
-}
 
 describe('closure_seen markers expire (round 2, finding 2)', () => {
   it('a marker is kept for 48 hours', async () => {
