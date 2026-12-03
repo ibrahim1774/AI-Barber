@@ -24,6 +24,25 @@ export function tokenFromManageUrl(url: string): string {
   return m ? decodeURIComponent(m[1]) : '';
 }
 
+/**
+ * H152 review round 4: the server gives a card hold back (its own open Checkout) only to a retry that sends the hold's
+ * manage token as holdToken. This tab keeps the token of the hold it sent to Checkout, per shop and start, in
+ * sessionStorage. Missing or failing storage only means no token is sent.
+ */
+type HoldStore = { getItem(k: string): string | null; setItem(k: string, v: string): void };
+const holdKey = (slug: string, start: string) => `pb-hold:${slug}:${start}`;
+
+export function rememberHold(store: HoldStore | null, slug: string, start: string, manageUrl: string): void {
+  const token = tokenFromManageUrl(manageUrl);
+  if (!store || !token) return;
+  try { store.setItem(holdKey(slug, start), token); } catch { /* private browsing: nothing kept */ }
+}
+
+export function recallHold(store: HoldStore | null, slug: string, start: string): string | undefined {
+  if (!store) return undefined;
+  try { return store.getItem(holdKey(slug, start)) || undefined; } catch { return undefined; }
+}
+
 /* ---------- money ---------- */
 
 export function formatMoney(cents: number | null | undefined): string {

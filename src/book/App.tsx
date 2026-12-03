@@ -4,10 +4,15 @@ import { DayPicker, TimePicker } from './pickers';
 import {
   bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, cardRowDetail, paymentRows, CARD_REQUIRED_NOTE, cardOnlyFor, forcedKey, cancelNote, cancelledMoneyNote, manualAmountCents, manualLink, manualMethods,
   METHOD_LABEL, nextStep, parseRoute, payOptions, prevStep, progress, serviceLabel, telUrl,
-  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap, manageChangeNote, refundAfterCancel, hasCancelAnswer, rereadOnCancelOpen,
+  tokenFromManageUrl, recallHold, rememberHold, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap, manageChangeNote, refundAfterCancel, hasCancelAnswer, rereadOnCancelOpen,
 } from './logic';
 import type { BookedAppointment, CancelAnswer, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
 import { applySite, homeHref, loadSiteSlug } from '../site/site';
+
+/** H152: this tab's sessionStorage (rememberHold / recallHold), or null where the browser refuses it. */
+function tabStore(): Storage | null {
+  try { return typeof window !== 'undefined' ? window.sessionStorage : null; } catch { return null; }
+}
 
 export function App({ api, pathname, search = '', loadSlug = () => loadSiteSlug() }: {
   api: Api; pathname: string; search?: string;
@@ -100,12 +105,17 @@ function Flow({ api, d, search = '', reload = () => {} }: { api: Api; d: Loaded;
     if (!service || !slot) return;
     setBusy(true); setProblem(null); setAlts([]);
     try {
+      // H152: the manage token of the card hold this tab made at this time, if any (only a card retry can get it back).
+      const holdToken = pay === 'card' ? recallHold(tabStore(), shop.slug, slot.start) : undefined;
       const r = await api.book({
         slug: shop.slug, serviceId: service.id, memberId: memberId === 'any' ? 'any' : memberId,
         start: slot.start, customer: { name: cust.name.trim(), phone: cust.phone.trim(), email: cust.email.trim() },
-        note: cust.note.trim() || undefined, pay, ...(pay === 'manual' && method ? { method } : {}),
+        note: cust.note.trim() || undefined, pay, ...(pay === 'manual' && method ? { method } : {}), ...(holdToken ? { holdToken } : {}),
       });
-      if (pay === 'card' && r.checkoutUrl) { window.location.assign(r.checkoutUrl); return; }
+      if (pay === 'card' && r.checkoutUrl) {
+        rememberHold(tabStore(), shop.slug, slot.start, r.appointment.manageUrl);
+        window.location.assign(r.checkoutUrl); return;
+      }
       setDone({ appt: r.appointment, method: pay === 'manual' ? method ?? null : null });
       setStep('confirmed');
     } catch (e) {

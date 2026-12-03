@@ -38,6 +38,8 @@ export function createApi(fetchImpl: FetchLike = (i, init) => fetch(i, init)) {
     book: (b: {
       slug: string; serviceId: string; memberId: string; start: string;
       customer: { name: string; phone: string; email: string }; note?: string; pay: PayChoice; method?: ManualMethod;
+      /** H152: the manage token of this tab's own card hold at this start (only then is that hold given back). */
+      holdToken?: string;
     }) => post('/api/book/appointments', b) as Promise<CreateResponse>,
     manage: (token: string) => call<ManageResponse>(`/api/book/manage?${q({ token })}`),
     cancel: (token: string) => post('/api/book/manage', { token, action: 'cancel' }) as Promise<CancelAnswer>,

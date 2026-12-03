@@ -1,6 +1,7 @@
 // Public booking API flows (no auth): /api/book/{shop,days,slots,appointments,manage,sent,ics}.
 // Pure over injected deps (repo, payments, notify, clock), so they are testable without
 // Supabase or Stripe. Handlers in api/book/* only parse the request and send the result.
+import { timingSafeEqual } from 'node:crypto';
 import { DateTime } from 'luxon';
 import {
   alternatives,
@@ -255,7 +256,7 @@ type Pay = 'shop' | 'manual' | 'card';
 
 export async function createAppointment(body: unknown, deps: FlowDeps): Promise<FlowResult> {
   if (!isObj(body)) return invalid('body');
-  const { slug, serviceId, memberId, start, customer, note, pay, method } = body;
+  const { slug, serviceId, memberId, start, customer, note, pay, method, holdToken } = body;
   if (!isSlugParam(slug)) return invalid('slug');
   if (!(memberId === 'any' || typeof memberId === 'string')) return invalid('memberId');
   const startMs = parseInstant(start);
@@ -331,7 +332,9 @@ export async function createAppointment(body: unknown, deps: FlowDeps): Promise<
     return payProblem(free[0])!;
   }
   // H152 (round 3): a card retry of the same booking gets its hold's own open Checkout back instead of a new one.
-  if (holds.length === 1 && pay === 'card' && deps.payments.openCheckoutUrl) {
+  // Round 4: only with the hold's own manage token (holdToken). Name, phone, email and time are not secret, so a retry
+  // without it never gets the hold's manage link or Checkout back; it goes the release way below (a new booking, own token).
+  if (holds.length === 1 && pay === 'card' && deps.payments.openCheckoutUrl && sameToken(holdToken, holds[0].manage_token)) {
     const h = holds[0];
     const m = free.find((x) => x.id === h.member_id);
     const price = priceFor(cat, service, h.member_id);
@@ -513,6 +516,14 @@ function releasableHolds(
   return { holds: rows, tooYoung: null };
 }
 
+/** H152 round 4: `sent` (the request's holdToken) is this hold's manage token. Anything else (absent, not a token, another one) is false. */
+function sameToken(sent: unknown, token: string | null | undefined): boolean {
+  if (!isToken(sent) || !token) return false;
+  const a = Buffer.from(sent);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** The 201 answer of a card or other booking (made now, or an own hold handed back by reopenOwnHold). */
 function booked(deps: FlowDeps, shop: ShopRow, appt: AppointmentRow, memberDisplayName: string, depositCents: number, checkoutUrl?: string): FlowResult {
   return ok(
@@ -536,7 +547,8 @@ function booked(deps: FlowDeps, shop: ShopRow, appt: AppointmentRow, memberDispl
 
 /**
  * H152 review round 3 (BOOK_RETRY_OWN_HOLD=1): a card retry that is the same booking as the customer's one hold (same
- * service, length, price, name and note; its barber free for it) gets that hold's own Checkout back while Stripe still
+ * service, length, price, name and note; its barber free for it), sent with that hold's manage token as holdToken (round 4:
+ * the caller holds the manage link, which already controls the hold), gets that hold's own Checkout back while Stripe still
  * has it open (read-only, the same read as H155 'pay'). Nothing is released, no session is made, nothing is written, no
  * notice is sent and no hourly limit is counted, so a Checkout Stripe cannot make now never costs the customer a hold they
  * could still pay. Returns null to go on with the release (Stripe says the session expired); plain 409 `duplicate` when
