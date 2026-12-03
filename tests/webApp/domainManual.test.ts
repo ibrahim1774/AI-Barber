@@ -1232,3 +1232,29 @@ describe('H160 (WEB_DOMAIN_FIXES): a real failed renewal, through the webhook an
     expect(await status(w)).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
   });
 });
+
+describe('WEB_DOMAIN_FIXES money guards of the H59 hand-over', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const seedEnded = (w: W) => w.repo.rows.set('stripe:sub_old', blankRow({ original_transaction_id: 'stripe:sub_old', source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'transferred', transferred_by: 'manual-ended', auto_renew: false }));
+
+  it('a test-mode (simulated) claim never hands over the real ended row', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    await w.claim('sub_m1', true);
+    expect(w.repo.rows.get('stripe:sub_old')!.state).toBe('transferred');
+  });
+
+  it('a name that is available but over the standard price is refused as today, the ended row left alone', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.api.prices = vi.fn(async (ds: string[]) => new Map(ds.map((d) => [d, { purchasePrice: 500, renewalPrice: 500 }])));
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.repo.rows.get('stripe:sub_old')!.state).toBe('transferred');
+    const { domainSaleRefusal } = await import('../../lib/webDomains.js');
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available at a standard price' } });
+  });
+});
