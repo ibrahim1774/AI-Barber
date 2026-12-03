@@ -131,7 +131,7 @@ export async function cancelThenForgetCustomers(userId: string, cancel?: Paramet
  */
 export async function removeWebSitesOf(userId: string, opts: { keepContent?: boolean } = {}): Promise<number> {
   await suspendWork(userId);
-  const deps = liveWebDeleteDeps({ keepPhone: !!opts.keepContent });
+  const deps = liveWebDeleteDeps({ keepPhone: !!opts.keepContent, takeOffline: true });
   const sites = (await deps.listSites(userId)).filter(isWebSite);
   for (const s of sites) await deps.takeDown(s);
   if (opts.keepContent || safeTakeOfflineOn()) { const rm = liveRemoveDeps(); for (const s of sites) await purgeOffline(s, rm); } // keeps the stored copy
@@ -223,9 +223,9 @@ const withClosure = (e: any, r: ClosureResult): any => (e && typeof e === 'objec
  * `keepPhone` (the native keep-content take offline only): the removal stamp leaves the saved contact phone alone, so "nothing is deleted" is fully true.
  * `onCancelled`: told the Stripe subscription ids the delete cancelled (the list cancelThenForgetCustomers returns), right after the cancel. Only reports; it changes nothing.
  */
-export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: boolean; onCancelled?: (subscriptionIds: string[]) => void; skipStripe?: boolean } = {}): DeleteAccountDeps {
+export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: boolean; onCancelled?: (subscriptionIds: string[]) => void; skipStripe?: boolean; takeOffline?: boolean } = {}): DeleteAccountDeps {
   const base = liveDeleteDeps();
-  const remove = liveRemoveDeps();
+  const remove = liveRemoveDeps({ takeOffline: !!opts.takeOffline }); // `takeOffline`: removeWebSitesOf only (H137, TAKE_OFFLINE_KEEPS_PRODUCTS)
   const stamp = (otid: string, body: Record<string, unknown>) =>
     sbRest(`web_app_sites?stripe_subscription_id=eq.${enc(otid.slice(WEB.length))}`, { method: 'PATCH', body: { ...body, updated_at: new Date().toISOString() } }).then(() => {});
   const webRemove: RemoveSiteDeps = {
