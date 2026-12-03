@@ -6,7 +6,8 @@ import { serviceClient } from '../lib/bookings/repo.js';
 import { webAppCors } from '../lib/webApp/webAppServer.js';
 import { logoDataUrlOf } from '../lib/scrapers/logoDataUrl.js';
 import { placesKey, searchPlacesForEnrichment } from '../lib/gbp/gbpPlaces.js';
-import { IMPORT_LIMITED, allowLookup, allowLookupApify, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Generic booking-platform scrape endpoint. Replaces api/booksy-scrape.
 // Dispatches to the right adapter based on URL hostname:
@@ -63,14 +64,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // per-address limit of their own, and any import a booking-platform adapter handles (also a website import of a
   // booking-platform address, which the website budget above never sees) uses Apify only within the daily budget.
   const limits = lookupLimitsOn();
-  if (limits && !isWebsite && !(await allowLookup('bookingImport', clientIp(req.headers as any)))) {
-    res.setHeader('Retry-After', '60');
-    return res.status(429).json(IMPORT_LIMITED);
-  }
+  const refused = limits && !isWebsite ? await lookupLimit('bookingImport', clientIp(req.headers as any)) : null;
+  if (refused) return sendLimited(res, refused, IMPORT_LIMITED, IMPORT_LIMITED_DAY);
   let apifyToken = process.env.APIFY_TOKEN;
+  let apifyWithheld = false;
   if (limits && apifyToken && detectPlatform(url).adapter && !(await allowLookupApify())) {
     console.warn('[Import] daily Apify budget used up (LOOKUP_APIFY_DAILY_CAP): booking import without Apify');
     apifyToken = undefined;
+    apifyWithheld = true;
   }
 
   console.log('[Import] Scraping', isWebsite ? '(website)' : '', url);
@@ -93,6 +94,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ ...shop, _platform: platform });
   } catch (error: any) {
     if (error instanceof ScrapeError) {
+      // H75: the page could only be read through Apify and the daily budget withheld it. The adapter's own message
+      // would blame the barber's link, so say what happened and point to typing the details in.
+      if (apifyWithheld && error.needsApify) return res.status(422).json(APIFY_BUDGET_IMPORT);
       return res.status(422).json(error.code ? { error: error.message, code: error.code } : { error: error.message });
     }
     console.error('[Import] Unexpected error:', error?.message || error);

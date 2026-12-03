@@ -9,17 +9,22 @@
 //       /api/find-business        10 a minute, 100 a day
 //       /api/import-business      10 a minute, 100 a day
 //       /api/import-scrape        booking links: 6 a minute (as website imports already are), 100 a day
-//     Over the limit: 429 { error, code: 'rate_limited' } with Retry-After 60. places-autocomplete instead keeps its
-//     own rule of never failing: 200 with no suggestions and the message it already gives when Google is not reached.
+//     Over the minute limit: 429 { error, code: 'rate_limited' } ("Wait a minute") with Retry-After 60. Over the day
+//     limit: the same 429 with the day wording (SEARCH_LIMITED_DAY / IMPORT_LIMITED_DAY) and Retry-After until the
+//     day window ends (00:00 UTC). A request the minute limit refuses is not counted against the day.
+//     places-autocomplete instead keeps its own rule of never failing: 200 with no suggestions and the message it
+//     already gives when Google is not reached.
 //   - one daily budget of Apify runs, LOOKUP_APIFY_DAILY_CAP (default 300), counted for: the Apify fallback of
 //     find-business and of import-business (only when it is about to run), and every booking-platform import while
 //     APIFY_TOKEN is set (a booking adapter may start up to two runs; the count is made before the scrape because the
 //     adapters cannot be asked one by one). When the budget is used up each route answers exactly as it does with no
 //     APIFY_TOKEN: find-business 503 and import-business 422 (both point to the manual form), and a booking import
-//     runs without Apify (the page's own data, or the adapter's no-Apify message). The website importer keeps its own
-//     budget (WEBSITE_IMPORT_APIFY_DAILY_CAP) and is not counted here.
+//     runs without Apify (the page's own data, or the adapter's no-Apify message). One exception: when the page can
+//     only be read through Apify (a Square page the adapter marks needsApify), the adapter's own message would blame
+//     the link, so the import answers 422 APIFY_BUDGET_IMPORT instead. The website importer keeps its own budget
+//     (WEBSITE_IMPORT_APIFY_DAILY_CAP) and is not counted here.
 // Not covered: Google Places itself has no global daily cap here; set a quota on the server key in Google Cloud.
-import { DAY_MS, abuseStore, allowIp, envCount, type IpLimit } from './abuseLimits.js';
+import { DAY_MS, abuseStore, envCount, ipLimit, type IpLimit, type LimitWindow } from './abuseLimits.js';
 
 export const lookupLimitsOn = (env: Record<string, string | undefined> = process.env) => env.LOOKUP_LIMITS === '1';
 
@@ -39,9 +44,9 @@ const SCOPE: Record<LookupRoute, string> = {
   bookingImport: 'lookup-booking-import',
 };
 
-/** One request from `ip` on `route`: true while within that route's per-IP limits. */
-export function allowLookup(route: LookupRoute, ip: string, now = Date.now()): Promise<boolean> {
-  return allowIp(SCOPE[route], ip, LOOKUP_IP_LIMITS[route], now);
+/** One request from `ip` on `route`: the per-IP limit that refused it ('minute' or 'day'), or null while within both. */
+export function lookupLimit(route: LookupRoute, ip: string, now = Date.now()): Promise<LimitWindow | null> {
+  return ipLimit(SCOPE[route], ip, LOOKUP_IP_LIMITS[route], now);
 }
 
 export const LOOKUP_APIFY_DEFAULT_CAP = 300;
@@ -53,6 +58,12 @@ export function allowLookupApify(now = Date.now()): Promise<boolean> {
   return Promise.resolve(abuseStore.hit('lookup-apify-daily', lookupApifyDailyCap(), DAY_MS, now));
 }
 
-/** The 429 the lookup routes answer once an address is over its limit. */
+/** The 429 the lookup routes answer once an address is over its minute limit. */
 export const SEARCH_LIMITED = { error: 'Too many searches. Wait a minute and try again.', code: 'rate_limited' } as const;
 export const IMPORT_LIMITED = { error: 'Too many imports. Wait a minute and try again.', code: 'rate_limited' } as const;
+/** The same, over the day limit (the window ends at 00:00 UTC, so "in 24 hours" is always true). */
+export const SEARCH_LIMITED_DAY = { error: 'Too many searches today. Try again in 24 hours, or type your details in instead.', code: 'rate_limited' } as const;
+export const IMPORT_LIMITED_DAY = { error: 'Too many imports today. Try again in 24 hours, or type your details in instead.', code: 'rate_limited' } as const;
+
+/** A booking import whose page can only be read through Apify, while the daily Apify budget is used up (422). */
+export const APIFY_BUDGET_IMPORT = { error: "We can't read this booking link right now. Try again later, or type your details in instead." } as const;

@@ -3,7 +3,8 @@ import { hashEmail, hashPhone, hashExternalId } from './_hashPii.js';
 import { webAppCors } from '../lib/webApp/webAppServer.js';
 import { priceGroupField } from '../lib/priceGroupField.js';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { AD_LIMITED, adEventGuardOn, allowAdEvent, verifyPurchase, type VerifiedPurchase } from '../lib/adEventGuard.js';
+import { AD_LIMITED, adEventGuardOn, adEventLimit, verifyPurchase, type VerifiedPurchase } from '../lib/adEventGuard.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // TikTok Events API (v1.3). Fires server-side Lead, Purchase,
 // InitiateCheckout, ViewContent, CompleteRegistration events.
@@ -50,10 +51,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // H174: AD_EVENT_GUARD=1 (lib/adEventGuard.ts) limits each address and sends only a Purchase Stripe confirms, with
   // Stripe's value, currency and time; off = as before.
   const guard = adEventGuardOn();
-  if (guard && !(await allowAdEvent('tiktok-event', clientIp(req.headers as any)))) {
-    res.setHeader('Retry-After', '60');
-    return res.status(429).json(AD_LIMITED);
-  }
+  const refused = guard ? await adEventLimit('tiktok-event', clientIp(req.headers as any)) : null;
+  if (refused) return sendLimited(res, refused, AD_LIMITED);
 
   const ACCESS_TOKEN = process.env.TIKTOK_ACCESS_TOKEN;
   if (!ACCESS_TOKEN) {

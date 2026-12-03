@@ -2,7 +2,8 @@ import { Storage } from '@google-cloud/storage';
 import { imageFilename, imageFolder, isImageContentType } from '../lib/uploadTarget.js';
 import { isPreconditionFailed } from '../lib/publishSite.js';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_LIMITED, allowUpload, isAllowedUploadType, isSvgName, uploadLimitsOn } from '../lib/uploadLimits.js';
+import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_LIMITED, UPLOAD_LIMITED_DAY, isAllowedUploadType, isSvgName, uploadLimit, uploadLimitsOn } from '../lib/uploadLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Unauthenticated image upload: POST { siteId, filename, base64 } -> { publicUrl }.
 // It writes `${siteId}/${filename}` in the bucket that also holds the server's own JSON, so
@@ -30,10 +31,8 @@ export default async function handler(req: any, res: any) {
     // H171: UPLOAD_LIMITS=1 (lib/uploadLimits.ts) limits each address, refuses .svg names and SVG or other non-photo
     // types, and caps the decoded size; off = as before.
     const limits = uploadLimitsOn();
-    if (limits && !(await allowUpload('upload-image', clientIp(req.headers)))) {
-      res.setHeader('Retry-After', '60');
-      return res.status(429).json(UPLOAD_LIMITED);
-    }
+    const refused = limits ? await uploadLimit('upload-image', clientIp(req.headers)) : null;
+    if (refused) return sendLimited(res, refused, UPLOAD_LIMITED, UPLOAD_LIMITED_DAY);
     const { siteId, filename, base64 } = req.body;
 
     if (!siteId || !filename || !base64) {

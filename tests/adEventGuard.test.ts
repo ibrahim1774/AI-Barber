@@ -9,8 +9,8 @@ import fbLead from '../api/fb-lead';
 import fbRegistration from '../api/fb-registration';
 import fbViewContent from '../api/fb-view-content';
 import tiktokEvent from '../api/tiktok-event';
-import { abuseStore } from '../lib/abuseLimits';
-import { AD_EVENT_IP_LIMIT, PURCHASE_MAX_AGE_SEC, verifyPurchase, type PurchaseLookups } from '../lib/adEventGuard';
+import { DAY_MS, MINUTE_MS, abuseStore } from '../lib/abuseLimits';
+import { AD_EVENT_IP_LIMIT, PURCHASE_MAX_AGE_SEC, adEventLimit, verifyPurchase, type AdRelay, type PurchaseLookups } from '../lib/adEventGuard';
 import { PRICE_CENTS } from '../lib/webApp/stripeCore';
 
 const NOW = 1_800_000_000;
@@ -201,6 +201,52 @@ describe('AD_EVENT_GUARD=1: per-address limits on every relay', () => {
       expect(over.headers['Retry-After']).toBe('60');
       expect(sent.length).toBe(before);
       expect((await call(handler, body, freshIp())).code).not.toBe(429);
+    });
+  }
+});
+
+// ---------- review round 1: the day limit ----------
+
+describe('adEventLimit: the day limit', () => {
+  it('300 spread over minutes pass, the next is refused as "day" in a fresh minute; another address and the next day pass', async () => {
+    const ip = freshIp();
+    const t0 = Date.UTC(2026, 11, 2, 9, 0, 0);
+    const { perMinute, perDay } = AD_EVENT_IP_LIMIT;
+    for (let i = 0; i < perDay; i++) expect(await adEventLimit('fb-lead', ip, t0 + Math.floor(i / perMinute) * MINUTE_MS + i)).toBeNull();
+    const fresh = t0 + (perDay / perMinute + 1) * MINUTE_MS;
+    expect(await adEventLimit('fb-lead', ip, fresh)).toBe('day');
+    expect(await adEventLimit('fb-lead', freshIp(), fresh)).toBeNull();
+    expect(await adEventLimit('fb-checkout', ip, fresh)).toBeNull(); // each relay has its own count
+    expect(await adEventLimit('fb-lead', ip, t0 + DAY_MS)).toBeNull();
+  });
+});
+
+describe('AD_EVENT_GUARD=1: over the day limit on every relay', () => {
+  beforeEach(() => {
+    vi.stubEnv('AD_EVENT_GUARD', '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 11, 2, 12, 0, 0)); // noon UTC: 12 hours left in the day window
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  const relays: [AdRelay, any, any][] = [
+    ['fb-checkout', fbCheckout, { eventId: 'c1' }],
+    ['fb-lead', fbLead, { eventId: 'l1' }],
+    ['fb-registration', fbRegistration, { eventId: 'r1' }],
+    ['fb-view-content', fbViewContent, { eventId: 'v1' }],
+    ['tiktok-event', tiktokEvent, { event: 'ViewContent', event_id: 'v1' }],
+    ['fb-purchase', fbPurchase, { eventId: 'not-a-sale' }],
+  ];
+  for (const [name, handler, body] of relays) {
+    it(`${name}: 429 rate_limited with a Retry-After to the end of the UTC day, nothing sent`, async () => {
+      const ip = freshIp();
+      const { perMinute, perDay } = AD_EVENT_IP_LIMIT;
+      const t0 = Date.now() - (perDay / perMinute + 2) * MINUTE_MS;
+      for (let i = 0; i < perDay; i++) expect(await adEventLimit(name, ip, t0 + Math.floor(i / perMinute) * MINUTE_MS)).toBeNull();
+      const over = await call(handler, body, ip);
+      expect(over.code).toBe(429);
+      expect(over.body).toEqual({ error: 'rate_limited' });
+      expect(over.headers['Retry-After']).toBe('43200');
+      expect(sent).toEqual([]);
     });
   }
 });

@@ -1,7 +1,8 @@
 import { buildUserData, extractClientIp } from './_buildUserData.js';
 import { priceGroupField } from '../lib/priceGroupField.js';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { AD_LIMITED, adEventGuardOn, allowAdEvent } from '../lib/adEventGuard.js';
+import { AD_LIMITED, adEventGuardOn, adEventLimit } from '../lib/adEventGuard.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Meta CAPI CompleteRegistration event. Fires after a visitor creates
 // an account via the PostDeploymentModal → AuthModal signup flow.
@@ -29,10 +30,8 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).end();
 
   // H174: AD_EVENT_GUARD=1 (lib/adEventGuard.ts) limits each address; off = as before.
-  if (adEventGuardOn() && !(await allowAdEvent('fb-registration', clientIp(req.headers)))) {
-    res.setHeader('Retry-After', '60');
-    return res.status(429).json(AD_LIMITED);
-  }
+  const refused = adEventGuardOn() ? await adEventLimit('fb-registration', clientIp(req.headers)) : null;
+  if (refused) return sendLimited(res, refused, AD_LIMITED);
 
   try {
     const {

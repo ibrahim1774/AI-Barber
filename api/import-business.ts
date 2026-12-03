@@ -4,7 +4,8 @@ import { scrapeViaPlaces, placesKey } from '../lib/gbp/gbpPlaces.js';
 import type { GbpBusiness } from '../lib/gbp/types.js';
 import { ScrapeError } from '../lib/scrapers/types.js';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { IMPORT_LIMITED, allowLookup, allowLookupApify, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { IMPORT_LIMITED, IMPORT_LIMITED_DAY, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Google Business Profile import for the homepage importer.
 //
@@ -79,10 +80,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // H75: LOOKUP_LIMITS=1 limits each address (lib/lookupLimits.ts); off = nothing counted.
   const limited = lookupLimitsOn();
-  if (limited && !(await allowLookup('importBusiness', clientIp(req.headers as any)))) {
-    res.setHeader('Retry-After', '60');
-    return res.status(429).json(IMPORT_LIMITED);
-  }
+  const refused = limited ? await lookupLimit('importBusiness', clientIp(req.headers as any)) : null;
+  if (refused) return sendLimited(res, refused, IMPORT_LIMITED, IMPORT_LIMITED_DAY);
 
   const url = ((req.body || {}) as { url?: string }).url?.trim() || '';
   if (!url) return res.status(400).json({ error: 'Missing URL' });

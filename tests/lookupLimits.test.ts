@@ -19,8 +19,11 @@ import findBusiness from '../api/find-business';
 import importBusiness from '../api/import-business';
 import placesAutocomplete from '../api/places-autocomplete';
 import importScrape from '../api/import-scrape';
-import { abuseStore } from '../lib/abuseLimits';
-import { IMPORT_LIMITED, LOOKUP_IP_LIMITS, SEARCH_LIMITED, lookupApifyDailyCap } from '../lib/lookupLimits';
+import { DAY_MS, MINUTE_MS, abuseStore } from '../lib/abuseLimits';
+import {
+  APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, LOOKUP_IP_LIMITS, SEARCH_LIMITED, SEARCH_LIMITED_DAY, lookupApifyDailyCap, lookupLimit,
+  type LookupRoute,
+} from '../lib/lookupLimits';
 
 let ipSeq = 0;
 /** A fresh address per test: the limiter windows live in module memory for the whole file. */
@@ -198,5 +201,138 @@ describe('LOOKUP_LIMITS=1: the daily Apify budget', () => {
     const hit = vi.spyOn(abuseStore, 'hit');
     await post(importScrape, { url: 'https://example.com/not-a-booking-site' }, freshIp());
     expect(hit.mock.calls.some((c) => c[0] === 'lookup-apify-daily')).toBe(false);
+  });
+});
+
+// ---------- review round 1: the day limits, and a Square link once the Apify budget is used up ----------
+
+/**
+ * Counts a full day's allowance for `ip` on `route` through the route's own helper, one minute window at a time, ending
+ * more than a minute ago: the address is then over its day limit while its minute window is fresh.
+ */
+async function useUpDay(route: LookupRoute, ip: string) {
+  const { perMinute, perDay } = LOOKUP_IP_LIMITS[route];
+  const minutes = Math.ceil(perDay / perMinute);
+  const t0 = Date.now() - (minutes + 2) * MINUTE_MS;
+  for (let i = 0; i < perDay; i++) expect(await lookupLimit(route, ip, t0 + Math.floor(i / perMinute) * MINUTE_MS)).toBeNull();
+}
+const retryAfter = (r: any) => Number(r.headers['Retry-After']);
+
+/** Noon UTC: 12 hours left in the shared store's day window, whatever time the tests run. */
+const NOON = Date.UTC(2026, 11, 2, 12, 0, 0);
+
+describe('LOOKUP_LIMITS=1: the per-day limits', () => {
+  beforeEach(() => {
+    vi.stubEnv('LOOKUP_LIMITS', '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOON);
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('lookupLimit: each route\'s day allowance spread over minutes passes, the next is refused as "day", another address passes', async () => {
+    for (const route of Object.keys(LOOKUP_IP_LIMITS) as LookupRoute[]) {
+      const ip = freshIp();
+      await useUpDay(route, ip);
+      expect(await lookupLimit(route, ip), route).toBe('day');
+      expect(await lookupLimit(route, freshIp()), route).toBeNull();
+    }
+  });
+
+  it('find-business: the 101st search of the day (10 a minute) gets the day wording and a Retry-After to the end of the UTC day; the next day it answers again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const day0 = Date.UTC(2026, 11, 2, 15, 0, 0);
+      const ip = freshIp();
+      const { perMinute, perDay } = LOOKUP_IP_LIMITS.findBusiness;
+      for (let i = 0; i < perDay; i++) {
+        vi.setSystemTime(day0 + Math.floor(i / perMinute) * MINUTE_MS + i);
+        expect((await post(findBusiness, { query: 'Fade Lab' }, ip)).code).toBe(503);
+      }
+      vi.setSystemTime(day0 + (perDay / perMinute) * MINUTE_MS + 5_000); // a fresh minute: only the day limit is in the way
+      const over = await post(findBusiness, { query: 'Fade Lab' }, ip);
+      expect(over.code).toBe(429);
+      expect(over.body).toEqual(SEARCH_LIMITED_DAY);
+      expect(over.body.error).not.toMatch(/minute/i);
+      expect(retryAfter(over)).toBe(Math.ceil((DAY_MS - (Date.now() % DAY_MS)) / 1000));
+      expect(retryAfter(over)).toBeGreaterThan(60);
+      vi.setSystemTime(day0 + DAY_MS + 1_000);
+      expect((await post(findBusiness, { query: 'Fade Lab' }, ip)).code).toBe(503);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('import-business and booking imports: over the day limit, the day wording (the minute wording stays for the minute limit)', async () => {
+    let ip = freshIp();
+    await useUpDay('importBusiness', ip);
+    let over = await post(importBusiness, { url: 'Fade Lab, Austin' }, ip);
+    expect(over.code).toBe(429);
+    expect(over.body).toEqual(IMPORT_LIMITED_DAY);
+    expect(over.headers['Retry-After']).toBe('43200');
+
+    ip = freshIp();
+    await useUpDay('bookingImport', ip);
+    over = await post(importScrape, { url: 'https://example.com/not-a-booking-site' }, ip);
+    expect(over.code).toBe(429);
+    expect(over.body).toEqual(IMPORT_LIMITED_DAY);
+    expect(over.headers['Retry-After']).toBe('43200');
+    // A website import from that address is not stopped by the booking day limit.
+    expect((await post(importScrape, { url: 'https://booksy.com/en-us/4_other', source: 'website' }, ip)).code).toBe(200);
+  });
+
+  it('places-autocomplete: over the day limit, still the never-fails answer and Google is not called', async () => {
+    vi.stubEnv('GOOGLE_PLACES_SERVER_KEY', 'k');
+    const ip = freshIp();
+    await useUpDay('autocomplete', ip);
+    const before = fetched.length;
+    const over = await post(placesAutocomplete, { input: 'Fade' }, ip);
+    expect(over.code).toBe(200);
+    expect(over.body.suggestions).toEqual([]);
+    expect(fetched.length).toBe(before);
+  });
+
+  it('every new answer is short enough for the app to show as written (at most 140 characters, no dash)', () => {
+    for (const b of [SEARCH_LIMITED_DAY, IMPORT_LIMITED_DAY, APIFY_BUDGET_IMPORT]) {
+      expect(b.error.length).toBeLessThanOrEqual(140);
+      expect(b.error).not.toMatch(/[\u2013\u2014]/);
+    }
+  });
+});
+
+describe('a Square link that needs Apify, once the daily Apify budget is used up', () => {
+  const SQUARE = 'https://book.squareup.com/appointments/abc123/location/xyz/services';
+  const SQUARE_NO_APIFY = "Couldn't read that Square booking link. Make sure it's the public booking URL the merchant uses (app.squareup.com/appointments/... or book.squareup.com/appointments/...) and that the booking page loads in an incognito browser without sign-in.";
+
+  it('LOOKUP_LIMITS=1, budget used up: 422 that says we cannot read it right now (not that the link is wrong); Apify is not called', async () => {
+    vi.stubEnv('LOOKUP_LIMITS', '1');
+    vi.stubEnv('APIFY_TOKEN', 'apify-t');
+    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '0');
+    const r = await post(importScrape, { url: SQUARE }, freshIp());
+    expect(r.code).toBe(422);
+    expect(r.body).toEqual(APIFY_BUDGET_IMPORT);
+    expect(fetched.some((u) => /apify/.test(u))).toBe(false);
+    // The same for a website import of that address.
+    const w = await post(importScrape, { url: SQUARE, source: 'website' }, freshIp());
+    expect(w.code).toBe(422);
+    expect(w.body).toEqual(APIFY_BUDGET_IMPORT);
+  });
+  it('with no budget refusal (switch off, no token) the Square answer is exactly as before', async () => {
+    const r = await post(importScrape, { url: SQUARE }, freshIp());
+    expect(r.code).toBe(422);
+    expect(r.body).toEqual({ error: SQUARE_NO_APIFY });
+    vi.stubEnv('LOOKUP_LIMITS', '1'); // on, but no APIFY_TOKEN: nothing was withheld by the budget
+    expect((await post(importScrape, { url: SQUARE }, freshIp())).body).toEqual({ error: SQUARE_NO_APIFY });
+  });
+  it('an adapter whose own no-Apify message already points elsewhere (Squire) keeps it', async () => {
+    vi.stubEnv('LOOKUP_LIMITS', '1');
+    vi.stubEnv('APIFY_TOKEN', 'apify-t');
+    vi.stubEnv('LOOKUP_APIFY_DAILY_CAP', '0');
+    vi.stubGlobal('fetch', async (u: any) => {
+      fetched.push(String(u));
+      return { ok: false, status: 403, url: String(u), json: async () => ({}), text: async () => '<title>Just a moment</title>' };
+    });
+    const r = await post(importScrape, { url: 'https://getsquire.com/booking/book/fade-lab' }, freshIp());
+    expect(r.code).toBe(422);
+    expect(r.body.error).toMatch(/^Squire doesn't let us read its pages directly/);
   });
 });

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { allowLookup, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
 
 // Business-name suggestions for the homepage Google Business importer.
 //
@@ -31,9 +31,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!key) return res.status(200).json({ suggestions: [], error: NO_KEY_MESSAGE });
   if (input.length < 3) return res.status(200).json({ suggestions: [] });
-  // H75: LOOKUP_LIMITS=1 limits each address (lib/lookupLimits.ts). Over the limit this route still never fails:
+  // H75: LOOKUP_LIMITS=1 limits each address (lib/lookupLimits.ts). Over either limit this route still never fails:
   // the same answer as when Google cannot be reached. Only requests that would call Google are counted.
-  if (lookupLimitsOn() && !(await allowLookup('autocomplete', clientIp(req.headers as any)))) {
+  if (lookupLimitsOn() && (await lookupLimit('autocomplete', clientIp(req.headers as any)))) {
     return res.status(200).json({ suggestions: [], error: NO_KEY_MESSAGE });
   }
 

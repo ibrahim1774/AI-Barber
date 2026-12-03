@@ -2,7 +2,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { runApifyActor } from '../lib/gbp/util.js';
 import { findCandidatesViaPlaces, placesKey } from '../lib/gbp/gbpPlaces.js';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { SEARCH_LIMITED, allowLookup, allowLookupApify, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { SEARCH_LIMITED, SEARCH_LIMITED_DAY, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // "Find my business" — first phase of the typed-name flow on the
 // homepage importer. Runs a SEARCH-ONLY pass of the Google Places
@@ -35,10 +36,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // H75: LOOKUP_LIMITS=1 limits each address (lib/lookupLimits.ts); off = nothing counted.
   const limited = lookupLimitsOn();
-  if (limited && !(await allowLookup('findBusiness', clientIp(req.headers as any)))) {
-    res.setHeader('Retry-After', '60');
-    return res.status(429).json(SEARCH_LIMITED);
-  }
+  const refused = limited ? await lookupLimit('findBusiness', clientIp(req.headers as any)) : null;
+  if (refused) return sendLimited(res, refused, SEARCH_LIMITED, SEARCH_LIMITED_DAY);
 
   const body = (req.body || {}) as { query?: string; near?: string };
   const query = String(body.query || '').trim();

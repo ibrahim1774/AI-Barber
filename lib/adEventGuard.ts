@@ -5,7 +5,8 @@
 //
 // AD_EVENT_GUARD=1 (off when unset; read at each request; with it off every relay answers as at b2692669):
 //   - per IP address, each relay: 30 requests a minute and 300 a day. Over it: 429 { error: 'rate_limited' } and
-//     nothing is sent (the callers never read the answer).
+//     nothing is sent (the callers never read the answer); Retry-After 60 over the minute limit, and until the day
+//     window ends (00:00 UTC) over the day limit.
 //   - a Purchase (fb-purchase always, tiktok-event when event is 'Purchase') is sent only for a real sale, and its
 //     value, currency and time come from Stripe, never from the request:
 //       * a Checkout Session id (cs_test_ / cs_live_, the old aibarber.org return page and the backfill script): read
@@ -21,7 +22,7 @@
 //     The event id stays the Stripe id the browser pixel used, so Meta and TikTok still pair the two. The request's
 //     own `contents` list is replaced by one line built from content_id and the Stripe value.
 // Known gap: a real paid id sent again after Meta's 48-hour pairing window can count twice; it needs a real sale.
-import { allowIp, type IpLimit } from './abuseLimits.js';
+import { ipLimit, type IpLimit, type LimitWindow } from './abuseLimits.js';
 import { WEB_APP_TAG } from './webApp/stripeCore.js';
 import { purchaseFacts } from './webApp/serverPurchase.js';
 import { stripeCall } from './webApp/webAppServer.js';
@@ -31,11 +32,12 @@ export const adEventGuardOn = (env: Record<string, string | undefined> = process
 export type AdRelay = 'fb-purchase' | 'fb-checkout' | 'fb-lead' | 'fb-registration' | 'fb-view-content' | 'tiktok-event';
 export const AD_EVENT_IP_LIMIT: IpLimit = { perMinute: 30, perDay: 300 };
 
-/** One request from `ip` on `relay`: true while within that relay's per-address limits. */
-export function allowAdEvent(relay: AdRelay, ip: string, now = Date.now()): Promise<boolean> {
-  return allowIp(`ad-${relay}`, ip, AD_EVENT_IP_LIMIT, now);
+/** One request from `ip` on `relay`: the per-address limit that refused it ('minute' or 'day'), or null while within both. */
+export function adEventLimit(relay: AdRelay, ip: string, now = Date.now()): Promise<LimitWindow | null> {
+  return ipLimit(`ad-${relay}`, ip, AD_EVENT_IP_LIMIT, now);
 }
 
+/** The 429 body over either limit (only Retry-After differs). */
 export const AD_LIMITED = { error: 'rate_limited' } as const;
 
 /** Same shape as lib/recoverSiteV2.ts CHECKOUT_SESSION_ID (kept local so the relays do not load the deploy code). */

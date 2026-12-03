@@ -2,7 +2,8 @@ import { Storage } from '@google-cloud/storage';
 import { imageFilename, imageFolder } from '../lib/uploadTarget.js';
 import { LOGO_FILE, isLogoContentType, logoFolderFor } from '../lib/logoUrl.js';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { UPLOAD_LIMITED, allowUpload, isSvgName, sizeCapHeaders, uploadLimitsOn } from '../lib/uploadLimits.js';
+import { UPLOAD_LIMITED, UPLOAD_LIMITED_DAY, isSvgName, sizeCapHeaders, uploadLimit, uploadLimitsOn } from '../lib/uploadLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Signed PUT URLs for image uploads (the iOS app): POST { siteId: folder, filenames } -> { urls }.
 // Unauthenticated, and the bucket also holds the server's own JSON, so the folder and names are
@@ -38,12 +39,11 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).end();
 
   try {
-    // H171: UPLOAD_LIMITS=1 (lib/uploadLimits.ts) limits each address and refuses .svg names; off = as before.
+    // H171: UPLOAD_LIMITS=1 (lib/uploadLimits.ts) limits each address (one count per file name) and refuses .svg
+    // names; off = as before.
     const limits = uploadLimitsOn();
-    if (limits && !(await allowUpload('upload-urls', clientIp(req.headers)))) {
-      res.setHeader('Retry-After', '60');
-      return res.status(429).json(UPLOAD_LIMITED);
-    }
+    const refused = limits ? await uploadLimit('upload-urls', clientIp(req.headers)) : null;
+    if (refused) return sendLimited(res, refused, UPLOAD_LIMITED, UPLOAD_LIMITED_DAY);
     const { siteId, filenames, contentType: rawType, kind, sizeCap } = req.body || {};
     const contentType = rawType === undefined || rawType === null ? 'image/jpeg' : rawType;
     if (!isLogoContentType(contentType)) {
@@ -66,6 +66,9 @@ export default async function handler(req: any, res: any) {
     if (isLogo && names.some((n) => !LOGO_FILE.test(n as string) || !wantExt.test(n as string))) {
       return res.status(400).json({ error: 'Invalid siteId or filenames' });
     }
+    // Every name gets its own signed URL, so each counts: the first was counted above (every app build asks for one).
+    const refusedMore = limits && names.length > 1 ? await uploadLimit('upload-urls', clientIp(req.headers), Date.now(), names.length - 1) : null;
+    if (refusedMore) return sendLimited(res, refusedMore, UPLOAD_LIMITED, UPLOAD_LIMITED_DAY);
 
     if (!credentialsJson) {
       console.error('Missing Google Cloud credentials (GCP_SERVICE_ACCOUNT_JSON or GCS_CREDENTIALS)');

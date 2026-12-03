@@ -30,8 +30,8 @@ afterAll(() => { delete process.env.GCP_SERVICE_ACCOUNT_JSON; delete process.env
 
 import uploadImage from '../api/upload-image.js';
 import getUploadUrls from '../api/get-upload-urls.js';
-import { abuseStore } from '../lib/abuseLimits.js';
-import { UPLOAD_IP_LIMIT, UPLOAD_LIMITED } from '../lib/uploadLimits.js';
+import { DAY_MS, MINUTE_MS, abuseStore } from '../lib/abuseLimits.js';
+import { UPLOAD_IP_LIMIT, UPLOAD_LIMITED, UPLOAD_LIMITED_DAY, uploadLimit } from '../lib/uploadLimits.js';
 
 let ipSeq = 0;
 /** A fresh address per test: the limiter windows live in module memory for the whole file. */
@@ -160,5 +160,93 @@ describe('get-upload-urls sizeCap (opt-in, no switch)', () => {
       expect(r.body.urls[0]).toEqual({ filename: '3-ab12cd.jpg', signedUrl: 'https://signed.example/put', publicUrl: 'https://storage.googleapis.com/bkt/ios-drafts/abc/3-ab12cd.jpg' });
       expect(Object.keys(signed.mock.calls[0][1]).sort()).toEqual(['action', 'contentType', 'expires', 'version']);
     }
+  });
+});
+
+// ---------- review round 1: the day limit, and one count per file name on get-upload-urls ----------
+
+/** Counts a full day's allowance for `ip` on `route`, one minute window at a time, ending more than a minute ago. */
+async function useUpDay(route: 'upload-image' | 'upload-urls', ip: string) {
+  const { perMinute, perDay } = UPLOAD_IP_LIMIT;
+  const minutes = Math.ceil(perDay / perMinute);
+  const t0 = Date.now() - (minutes + 2) * MINUTE_MS;
+  for (let m = 0; m < minutes; m++) {
+    expect(await uploadLimit(route, ip, t0 + m * MINUTE_MS, Math.min(perMinute, perDay - m * perMinute))).toBeNull();
+  }
+}
+
+describe('uploadLimit: the day limit', () => {
+  it('1000 spread over minutes pass, the next is refused as "day" in a fresh minute, the next day passes; another address passes', async () => {
+    const ip = freshIp();
+    const t0 = Date.UTC(2026, 11, 2, 9, 0, 0);
+    const { perMinute, perDay } = UPLOAD_IP_LIMIT;
+    let n = 0;
+    for (let m = 0; n < perDay; m++) {
+      const count = Math.min(perMinute, perDay - n);
+      expect(await uploadLimit('upload-urls', ip, t0 + m * MINUTE_MS, count)).toBeNull();
+      n += count;
+    }
+    expect(await uploadLimit('upload-urls', ip, t0 + 20 * MINUTE_MS)).toBe('day');
+    expect(await uploadLimit('upload-urls', freshIp(), t0 + 20 * MINUTE_MS)).toBeNull();
+    expect(await uploadLimit('upload-image', ip, t0 + 20 * MINUTE_MS)).toBeNull(); // each route has its own count
+    expect(await uploadLimit('upload-urls', ip, t0 + DAY_MS)).toBeNull();
+  });
+  it('a count of several stops at the first refusal and says which limit', async () => {
+    const ip = freshIp();
+    const t = Date.UTC(2026, 11, 2, 9, 0, 0);
+    expect(await uploadLimit('upload-image', ip, t, UPLOAD_IP_LIMIT.perMinute + 5)).toBe('minute');
+    expect(await uploadLimit('upload-image', ip, t + MINUTE_MS)).toBeNull();
+  });
+});
+
+describe('UPLOAD_LIMITS=1: day limit and per-name counts on the routes', () => {
+  beforeEach(() => {
+    vi.stubEnv('UPLOAD_LIMITS', '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 11, 2, 12, 0, 0)); // noon UTC: 12 hours left in the day window
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('upload-image and get-upload-urls over the day limit: 429 with the day wording and a Retry-After to the end of the UTC day; nothing stored or signed', async () => {
+    for (const [route, h, body] of [
+      ['upload-image', uploadImage, { siteId: 'fresh-cuts', filename: 'hero-d.jpg', base64: JPEG }],
+      ['upload-urls', getUploadUrls, { siteId: 'ios-drafts/abc', filenames: ['d-ab12cd.jpg'] }],
+    ] as const) {
+      const ip = freshIp();
+      await useUpDay(route, ip);
+      saved.mockClear();
+      signed.mockClear();
+      const over = await call(h, body, ip);
+      expect(over.code, route).toBe(429);
+      expect(over.body, route).toEqual(UPLOAD_LIMITED_DAY);
+      expect(over.headers['Retry-After'], route).toBe('43200');
+      expect(saved).not.toHaveBeenCalled();
+      expect(signed).not.toHaveBeenCalled();
+    }
+  });
+  it('get-upload-urls counts each file name: six requests of 20 names use up the 120 a minute, the 7th is refused and nothing is signed', async () => {
+    const ip = freshIp();
+    const names = (k: number) => Array.from({ length: 20 }, (_, i) => `${k}-${i}-ab12cd.jpg`);
+    for (let k = 0; k < UPLOAD_IP_LIMIT.perMinute / 20; k++) {
+      const r = await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: names(k) }, ip);
+      expect(r.code).toBe(200);
+      expect(r.body.urls).toHaveLength(20);
+    }
+    signed.mockClear();
+    const over = await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: names(99) }, ip);
+    expect(over.code).toBe(429);
+    expect(over.body).toEqual(UPLOAD_LIMITED);
+    expect(over.headers['Retry-After']).toBe('60');
+    expect(signed).not.toHaveBeenCalled();
+  });
+  it('a one-name request (every app build) counts once, as before: 120 one-name requests pass', async () => {
+    const ip = freshIp();
+    const hit = vi.spyOn(abuseStore, 'hit');
+    for (let i = 0; i < UPLOAD_IP_LIMIT.perMinute; i++) expect((await call(getUploadUrls, { siteId: 'ios-drafts/abc', filenames: [`${i}-ab12cd.jpg`] }, ip)).code).toBe(200);
+    expect(hit.mock.calls.filter((c) => String(c[0]).startsWith('upload-urls:min:'))).toHaveLength(UPLOAD_IP_LIMIT.perMinute);
+  });
+  it('the new answer is short enough for the app to show as written', () => {
+    expect(UPLOAD_LIMITED_DAY.error.length).toBeLessThanOrEqual(140);
+    expect(UPLOAD_LIMITED_DAY.error).not.toMatch(/minute/i);
   });
 });

@@ -1,7 +1,8 @@
 import { buildUserData, extractClientIp } from './_buildUserData.js';
 import { priceGroupField } from '../lib/priceGroupField.js';
 import { clientIp } from '../lib/bookings/rateLimit.js';
-import { AD_LIMITED, adEventGuardOn, allowAdEvent, verifyPurchase, type VerifiedPurchase } from '../lib/adEventGuard.js';
+import { AD_LIMITED, adEventGuardOn, adEventLimit, verifyPurchase, type VerifiedPurchase } from '../lib/adEventGuard.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Meta CAPI Purchase event. Mirrors the browser-side fbq('track',
 // 'Purchase', ...) with shared event_id so Meta dedupes them.
@@ -28,10 +29,8 @@ export default async function handler(req: any, res: any) {
   // H174: AD_EVENT_GUARD=1 (lib/adEventGuard.ts) limits each address and sends only a Purchase Stripe confirms, with
   // Stripe's value, currency and time; off = as before.
   const guard = adEventGuardOn();
-  if (guard && !(await allowAdEvent('fb-purchase', clientIp(req.headers)))) {
-    res.setHeader('Retry-After', '60');
-    return res.status(429).json(AD_LIMITED);
-  }
+  const refused = guard ? await adEventLimit('fb-purchase', clientIp(req.headers)) : null;
+  if (refused) return sendLimited(res, refused, AD_LIMITED);
 
   try {
     const {
