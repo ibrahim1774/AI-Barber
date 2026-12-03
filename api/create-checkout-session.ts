@@ -2,12 +2,15 @@ import { safeAttributionKey } from '../lib/stripeMetadata.js';
 import { checkoutSlugAllowed, type CheckoutGuardDeps } from '../lib/checkoutGuard.js';
 import { liveDeployAuthDeps } from '../lib/deployAuth.js';
 import { newCheckoutMethodParams } from '../lib/checkoutPaymentMethods.js';
+import { makeClaimProofAlerter } from '../lib/claimProofAlert.js';
+import { alertOwner } from '../lib/webApp/emails.js';
 
 let guardDeps: CheckoutGuardDeps | undefined;
 const liveGuardDeps = (): CheckoutGuardDeps => {
   if (guardDeps) return guardDeps;
   const a = liveDeployAuthDeps();
-  return (guardDeps = { userOf: a.userOf, get siteOwners() { return a.siteOwners; }, now: a.now });
+  // H78 review round 1: called only when CLAIM_NEEDS_EMAIL_PROOF=1 stopped a claim (lib/checkoutGuard.ts).
+  return (guardDeps = { userOf: a.userOf, get siteOwners() { return a.siteOwners; }, now: a.now, claimProofAlert: makeClaimProofAlerter(alertOwner) });
 };
 
 export default async function handler(req: any, res: any) {

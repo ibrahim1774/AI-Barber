@@ -72,8 +72,18 @@ export const normEmail = (e: unknown): string | null => {
  * H78 (CLAIM_NEEDS_EMAIL_PROOF=1, lib/emailProof.ts): also the owner's hand proof (emailHandProven), since a password sign-up is confirmed with no email sent.
  */
 export const canClaim = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, user: OwnerUser): boolean =>
-  !row.user_id && !!row.claim_email && emailCountsForClaim(user) && normEmail(user.email) === row.claim_email
-  && (!claimNeedsEmailProofOn() || user.emailHandProven === true);
+  emailClaimMatches(row, user) && (!claimNeedsEmailProofOn() || user.emailHandProven === true);
+
+/** canClaim without the H78 hand-proof clause: an unclaimed row waiting for exactly this caller's email, which counts for a claim. */
+const emailClaimMatches = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, user: OwnerUser): boolean =>
+  !row.user_id && !!row.claim_email && emailCountsForClaim(user) && normEmail(user.email) === row.claim_email;
+
+/**
+ * H78 review round 1: CLAIM_NEEDS_EMAIL_PROOF=1 alone stopped this claim (the caller would claim the row with the
+ * switch off). Always false with the switch off. Used only to alert the operator (lib/claimProofAlert.ts).
+ */
+export const claimWaitsForProof = (row: Pick<SiteOwnerRow, 'user_id' | 'claim_email'>, user: OwnerUser): boolean =>
+  claimNeedsEmailProofOn() && user.emailHandProven !== true && emailClaimMatches(row, user);
 
 export type OwnerVerdict =
   /** The caller owns it (an owner row with their id, or they just claimed it by email). */

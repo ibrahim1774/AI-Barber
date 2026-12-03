@@ -72,7 +72,9 @@ export function emailCountsForClaim(
 // email is claimed by a sign-in (lib/siteOwners.ts canClaim) only when the account carries the owner's hand proof,
 // app_metadata.email_proven === true (contract section 2c). Every other rule that reads a confirmed email (the admin's
 // set-web-owner and grant-free, the backfill, the /recover email lookup) is unchanged: set-web-owner after checking who
-// paid is the way to give such a site its owner. The signed-in buyer's own first checkout deploy is ownership by payment,
+// paid is the way to give such a site its owner. Review round 1: the backfill's rows are unchanged, but its plan lists
+// each owner row that goes to an account without hand proof (lib/siteOwnersBackfill.ts needsPayerCheck), and a
+// checkout the switch alone refuses alerts the operator (lib/claimProofAlert.ts). The signed-in buyer's own first checkout deploy is ownership by payment,
 // not a claim by email: with RECOVER_SITE_V2=1 it also takes the row that same checkout's webhook wrote first
 // (lib/siteOwners.ts recordCheckoutOwner). Off: nothing reads the field and every answer is as before.
 
