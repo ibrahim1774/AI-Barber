@@ -316,7 +316,8 @@ describe('H7 review round 1: the plan is read once before a deploy that takes mi
     restore();
     expect(deployedLast!.siteData).toEqual({ shopName: 'Fresh Cuts v2', bookingUrl: '/book', shopUrl: '/shop' });
     expect(d.stripStored).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ outcome: 'stripped', storedStripped: false });
+    // Round 2: changed on purpose (was 'stripped'): the live site is the owner's newer copy, not a stripped one.
+    expect(r).toEqual({ outcome: 'superseded', slug: 'fresh-cuts', links: ['bookingUrl', 'shopUrl'] });
   });
 
   it('the plan goes back up to Store during the deploy (no newer copy): the stored copy is not stripped and the links go back on the live site', async () => {
@@ -441,5 +442,51 @@ describe('H99 review round 1: the backstop stops starting checks after its time 
     const out = await sweepDowngradedLinks(deps, { budgetMs: 45_000 });
     expect(out.checked).toBe(2);
     expect(out.deferred).toBe(2);
+  });
+});
+
+describe('H7 review round 2: a newer stored copy that went live during the strip deploy is not reported as stripped', () => {
+  const ownerPublishesDuringDeploy = (d: LinkStripDeps) => {
+    const ownerCopy = copy({ shopName: 'Fresh Cuts v2', bookingUrl: '/book', shopUrl: '/shop' });
+    d.publish = vi.fn(async (slug: string, opts: any) => { opts.transform(ownerCopy); return { ok: true as const, siteId: slug }; });
+  };
+  const capture = () => {
+    const s = (['log', 'warn', 'error'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+    return { text: () => s.flatMap((x) => x.mock.calls.map((c) => c.map(String).join(' '))).join('\n'), restore: () => s.forEach((x) => x.mockRestore()) };
+  };
+
+  it('strip: no "redeployed without" line; the log says the newer copy went live as stored', async () => {
+    const d = fakes();
+    ownerPublishesDuringDeploy(d);
+    const c = capture();
+    const r = await stripLinksForPlan('u1', d);
+    const text = c.text(); c.restore();
+    expect(r.outcome).toBe('superseded');
+    expect(text).not.toContain('redeployed without');
+    expect(text).toContain('went live as stored');
+    expect(d.entitlementOf).toHaveBeenCalledTimes(1);
+  });
+
+  it('backstop: the slug is not listed under stripped, and it still counts as the run\'s one deploy', async () => {
+    const { sweepDowngradedLinks } = await import('../../lib/webApp/downgradeLinks.js');
+    const base = fakes();
+    ownerPublishesDuringDeploy(base);
+    const deps = { ...base, recentUsers: vi.fn(async () => ['u1', 'u2']), now: () => 0 };
+    const c = capture();
+    const out = await sweepDowngradedLinks(deps);
+    c.restore();
+    expect(out).toEqual({ checked: 1, stripped: [], failed: [], lookupErrors: 0, deferred: 1 });
+  });
+
+  it('restore: a good restore still, but no "restored ... without" line when the newer copy went live', async () => {
+    const d = { ...fakes(), publishPlain: vi.fn(async (slug: string) => ({ ok: true as const, siteId: slug })) };
+    ownerPublishesDuringDeploy(d);
+    const c = capture();
+    const o = await restoreWithoutLapsedLinks(site({ taken_down_at: '2026-11-01T00:00:00Z' }), d);
+    const text = c.text(); c.restore();
+    expect(o.ok).toBe(true);
+    expect(text).not.toMatch(/restored on .* without/);
+    expect(text).toContain('went live as stored');
+    expect(d.stripStored).not.toHaveBeenCalled();
   });
 });

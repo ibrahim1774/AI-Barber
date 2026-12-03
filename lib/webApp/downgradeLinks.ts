@@ -40,6 +40,8 @@ export type LinkStripResult =
   | { outcome: 'stripped'; slug: string; links: string[]; storedStripped: boolean }
   /** The plan went up while the strip deployed: the links it covers again were put back on the live site (one redeploy, best effort). */
   | { outcome: 'plan-changed'; slug: string; links: string[] }
+  /** A newer stored copy (the owner's own publish) landed during the strip deploy and went live as stored: not a strip; the stored copy is left alone. */
+  | { outcome: 'superseded'; slug: string; links: string[] }
   | { outcome: 'deploy-failed'; slug: string; links: string[]; reason: string };
 
 /** The Book / Shop links a deploy of this copy on this product would drop. */
@@ -83,19 +85,19 @@ type DeployDeps = Pick<LinkStripDeps, 'entitlementOf' | 'readPending' | 'publish
  *   the links removed. A plan that went up meanwhile gets one redeploy of the stored copy (which still has the links) for the plan as it is now.
  * Leaving the stored copy alone keeps its links as the retry signal for the next check. Never throws after a good deploy (logged).
  */
-async function deployStripped(userId: string, slug: string, cur: PendingSite, productId: string, links: string[], deps: DeployDeps): Promise<{ outcome: PublishOutcome; storedStripped: boolean; planChanged: boolean }> {
+async function deployStripped(userId: string, slug: string, cur: PendingSite, productId: string, links: string[], deps: DeployDeps): Promise<{ outcome: PublishOutcome; storedStripped: boolean; planChanged: boolean; superseded: boolean }> {
   let newerDeployed = false;
   const outcome = await deps.publish(slug, { force: true, pending: stripFor(productId)(cur), transform: (p) => { newerDeployed = true; return p; } });
-  if (!outcome.ok) return { outcome, storedStripped: false, planChanged: false };
+  if (!outcome.ok) return { outcome, storedStripped: false, planChanged: false, superseded: false };
   if (newerDeployed) {
     console.warn(`[web-app links] ${slug}: a newer stored copy was written during the deploy and went live as stored; the stored copy is left alone (the next check strips it if the plan still needs it)`);
-    return { outcome, storedStripped: false, planChanged: false };
+    return { outcome, storedStripped: false, planChanged: false, superseded: true };
   }
   let now: string | null;
   try { now = await planProductOf(userId, deps); }
   catch (e: any) {
     console.warn(`[web-app links] ${slug}: deployed without ${links.join(',')}, but the plan could not be read again (${e?.message || e}); the stored copy keeps them, the next check decides again`);
-    return { outcome, storedStripped: false, planChanged: false };
+    return { outcome, storedStripped: false, planChanged: false, superseded: false };
   }
   const regained = links.filter((k) => covers(now, k));
   if (regained.length) {
@@ -106,12 +108,12 @@ async function deployStripped(userId: string, slug: string, cur: PendingSite, pr
       if (again && !again.ok) console.error(`[web-app links] ${slug}: the redeploy for the new plan failed (${again.reason ?? 'failed'}${again.error ? ` ${again.error}` : ''}); the live site lacks ${regained.join(',')} until the owner publishes`);
       if (!again) console.error(`[web-app links] ${slug}: no stored copy to redeploy for the new plan; the live site lacks ${regained.join(',')} until the owner publishes`);
     } catch (e: any) { console.error(`[web-app links] ${slug}: the redeploy for the new plan failed (${e?.message || e}); the live site lacks ${regained.join(',')} until the owner publishes`); }
-    return { outcome, storedStripped: false, planChanged: true };
+    return { outcome, storedStripped: false, planChanged: true, superseded: false };
   }
   let storedStripped = false;
   try { storedStripped = await deps.stripStored(slug, productId); }
   catch (e: any) { console.warn(`[web-app links] ${slug}: deployed without ${links.join(',')}, but the stored copy was not stripped (${e?.message || e}); the next check deploys again`); }
-  return { outcome, storedStripped, planChanged: false };
+  return { outcome, storedStripped, planChanged: false, superseded: false };
 }
 
 /**
@@ -132,13 +134,15 @@ export async function stripLinksForPlan(userId: string, deps: LinkStripDeps): Pr
   if (!cur?.siteData) return { outcome: 'no-copy', slug };
   const links = linksToStrip(cur.siteData, productId);
   if (!links.length) return { outcome: 'nothing-to-strip', slug };
-  const { outcome, storedStripped, planChanged } = await deployStripped(userId, slug, cur, productId, links, deps);
+  const { outcome, storedStripped, planChanged, superseded } = await deployStripped(userId, slug, cur, productId, links, deps);
   if (!outcome.ok) {
     const reason = `${outcome.reason ?? 'failed'}${outcome.error ? ` ${outcome.error}` : ''}`;
     console.error(`[web-app links] ${slug}: redeploy without ${links.join(',')} failed (${reason}); the stored copy keeps them, retried by the lapse cron`);
     return { outcome: 'deploy-failed', slug, links, reason };
   }
   if (planChanged) return { outcome: 'plan-changed', slug, links };
+  // The live site is the newer copy as stored (logged by deployStripped), not this strip: never reported or logged as stripped.
+  if (superseded) return { outcome: 'superseded', slug, links };
   console.log(`[web-app links] ${slug}: plan now ${productId}; redeployed without ${links.join(',')}`);
   return { outcome: 'stripped', slug, links, storedStripped };
 }
@@ -156,8 +160,8 @@ export async function restoreWithoutLapsedLinks(
   const cur = await deps.readPending(row.slug);
   const links = cur?.siteData ? linksToStrip(cur.siteData, productId) : [];
   if (!cur || !links.length) return deps.publishPlain(row.slug);
-  const { outcome } = await deployStripped(row.user_id, row.slug, cur, productId, links, deps);
-  if (outcome.ok) console.log(`[web-app links] ${row.slug}: restored on ${productId} without ${links.join(',')}`);
+  const { outcome, superseded } = await deployStripped(row.user_id, row.slug, cur, productId, links, deps);
+  if (outcome.ok && !superseded) console.log(`[web-app links] ${row.slug}: restored on ${productId} without ${links.join(',')}`);
   return outcome;
 }
 
@@ -207,7 +211,7 @@ export async function sweepDowngradedLinks(deps: LinkStripSweepDeps, opts: { lim
     try {
       const r = await stripLinksForPlan(uid, deps);
       if (r.outcome === 'stripped') { deploys++; out.stripped.push(r.slug); }
-      else if (r.outcome === 'plan-changed') deploys++;
+      else if (r.outcome === 'plan-changed' || r.outcome === 'superseded') deploys++;
       else if (r.outcome === 'deploy-failed') { deploys++; out.failed.push(r.slug); }
     } catch (e: any) {
       console.error('[web-app links] check failed for one account (retried next run):', e?.message || e);

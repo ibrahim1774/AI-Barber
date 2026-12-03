@@ -1,6 +1,6 @@
 // H102: a paid web subscription on a price id this server does not know is stored as 'invalid_price' (not a plan). It is now logged
-// (always) and, with INVALID_PRICE_ALERT=1, the owner is alerted once when a row BECOMES invalid_price. The missing-price and
-// missing-portal answers of checkout and the portal are logged, naming the setting, never a value. Answers unchanged.
+// (always). Review round 2: no owner email (its wording was never approved; INVALID_PRICE_ALERT is gone, setting it changes nothing).
+// The missing-price and missing-portal answers of checkout and the portal are logged, naming the setting, never a value. Answers unchanged.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -48,57 +48,28 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); err.mockRestore(); });
 
 describe('webhook: a paid plan on an unknown price', () => {
-  it('stored as invalid_price as before, 200, logged without any setting value, and the owner is alerted once with what to check', async () => {
+  it('stored as invalid_price as before, 200, logged without any setting value', async () => {
     const r = await call();
     expect(r.code).toBe(200);
     expect(upserted()).toMatchObject({ stripe_subscription_id: 'sub_9', status: 'invalid_price' });
     expect(logged()).toContain('invalid_price');
     expect(logged()).toContain('sub_9');
+    expect(logged()).toContain('price_unknown');
     expect(logged()).not.toContain('SECRETKEYVALUE');
     expect(logged()).not.toContain('price_store_live');
-    expect(h.alert).toHaveBeenCalledTimes(1);
-    const [subject, lines] = h.alert.mock.calls[0] as [string, string[]];
-    expect(subject).toBe('Prime Barber web: a paid plan is on a price this server does not know');
-    // Golden (proposed wording, owner-only mail).
-    expect(lines).toEqual([
-      'subscription: sub_9',
-      'customer: cus_9',
-      'account (user id): u9',
-      'Stripe status: active',
-      'price: price_unknown',
-      'Stripe mode: live',
-      'This price is not one of the STRIPE_WEBAPP_PRICE_* settings of this deployment, so the plan is stored as invalid_price: the customer is charged, but publishing, Bookings and Store treat them as not paying.',
-      'Check the price settings for this mode in Vercel and the prices the Stripe customer portal offers. Nothing was cancelled or refunded and the customer was not emailed.',
-    ]);
-    const text = lines.join('\n');
-    expect(text).not.toContain('SECRETKEYVALUE');
-    expect(text).not.toContain('price_store_live');
-    expect(text).not.toMatch(/—/);
   });
 
-  it('a redelivery (the row is already invalid_price): logged again but no second alert', async () => {
-    h.storedStatus = 'invalid_price';
-    expect((await call()).code).toBe(200);
+  // Review round 2: changed on purpose. The owner email (unapproved wording) was removed, so INVALID_PRICE_ALERT=1 (set in beforeEach)
+  // sends nothing and reads nothing extra, for every case the old alert covered: a first write, a paying row becoming invalid_price,
+  // a redelivery, a stored row that cannot be read.
+  it('no owner email and no extra read, whatever the stored row says (INVALID_PRICE_ALERT=1 has no effect)', async () => {
+    for (const stored of [null, 'active', 'invalid_price', 'read-error'] as const) {
+      h.storedStatus = stored === 'read-error' ? null : stored; h.readErr = stored === 'read-error';
+      expect((await call()).code).toBe(200);
+    }
     expect(h.alert).not.toHaveBeenCalled();
+    expect(h.sb.mock.calls.some((c) => String(c[0]).includes('&select=status'))).toBe(false);
     expect(logged()).toContain('invalid_price');
-  });
-
-  it('a paying row that becomes invalid_price (a portal switch to an unknown price) alerts', async () => {
-    h.storedStatus = 'active';
-    await call();
-    expect(h.alert).toHaveBeenCalledTimes(1);
-  });
-
-  it('the stored row cannot be read: still alerts (better twice than never), answer unchanged', async () => {
-    h.readErr = true;
-    expect((await call()).code).toBe(200);
-    expect(h.alert).toHaveBeenCalledTimes(1);
-  });
-
-  it('a failing alert never changes the 200', async () => {
-    h.alert.mockRejectedValueOnce(new Error('mail down'));
-    expect((await call()).code).toBe(200);
-    expect(logged()).toContain('[web-app webhook invalid_price alert]');
   });
 
   it('a known price, or an ended or never-paid plan on an unknown price: no alert and no extra read', async () => {
@@ -112,7 +83,7 @@ describe('webhook: a paid plan on an unknown price', () => {
     expect(h.sb.mock.calls.some((c) => String(c[0]).includes('&select=status'))).toBe(false);
   });
 
-  it('switch off: no alert and no extra read (the log line still shows)', async () => {
+  it('switch unset: the same (the log line still shows)', async () => {
     vi.stubEnv('INVALID_PRICE_ALERT', '');
     expect((await call()).code).toBe(200);
     expect(h.alert).not.toHaveBeenCalled();
