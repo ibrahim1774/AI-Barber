@@ -390,8 +390,12 @@ export function refundAfterCancel(answer: unknown, earlierCents: number): number
   return typeof r === 'number' && Number.isFinite(r) && r >= 0 ? r : earlierCents;
 }
 
-/** What a cancelled booking says about the customer's money: refunded, or the server's kept sentence, or nothing. The kept rule lives on the server only. */
-export function cancelledMoneyNote(i: { amountRefundedCents: number; keptNote: string | null | undefined }): string | null {
+/**
+ * What a cancelled booking says about the customer's money: a refund still being processed (H156, refundPendingCents,
+ * absent from an older server or with the switch off), refunded, or the server's kept sentence, or nothing. The kept rule lives on the server only.
+ */
+export function cancelledMoneyNote(i: { amountRefundedCents: number; keptNote: string | null | undefined; refundPendingCents?: number }): string | null {
+  if ((i.refundPendingCents ?? 0) > 0) return `Your refund of ${formatMoney(i.refundPendingCents!)} is being processed.`;
   if (i.amountRefundedCents > 0) return `You were refunded ${formatMoney(i.amountRefundedCents)}.`;
   return i.keptNote || null;
 }

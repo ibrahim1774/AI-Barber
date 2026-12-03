@@ -31,7 +31,8 @@ export type ManualMethod = 'cashapp' | 'venmo' | 'zelle' | 'paypal';
 export type NotifyEvent =
   | { kind: 'booking_created'; appointmentId: string }
   | { kind: 'booking_cancelled'; appointmentId: string; by: 'customer' | 'shop'; refundedCents?: number; /** The business closed its account (delete-account): different wording, no rebook link. */ closed?: boolean;
-      /** H158 (BOOK_HOLD_QUIET=1): the cancel closed an unpaid hold's Checkout at Stripe (expired), so nothing can have been paid. Only then is it quiet. */ holdClosed?: boolean }
+      /** H158 (BOOK_HOLD_QUIET=1): the cancel closed an unpaid hold's Checkout at Stripe (expired), so nothing can have been paid. Only then is it quiet. */ holdClosed?: boolean;
+      /** H156 (BOOK_REFUND_OWED=1): the cancel refund failed and is still owed (the sweep retries it): the email says it is being processed. */ refundPendingCents?: number }
   | { kind: 'booking_rescheduled'; appointmentId: string; by?: 'customer' | 'shop' }
   | { kind: 'customer_says_paid'; appointmentId: string; method: ManualMethod; amountCents?: number }
   | { kind: 'reminder'; appointmentId: string };
@@ -222,7 +223,7 @@ const keptOf = (ctx: NotifyContext) => keptCents({
   startAt: ctx.appt.start_at, cancelledAt: ctx.appt.cancelled_at, cutoffMin: ctx.shop.cancel_cutoff_min,
 });
 
-export function cancellationEmail(ctx: NotifyContext, by: 'customer' | 'shop', refundedCents: number, now: number = Date.now(), closed = false): EmailMessage {
+export function cancellationEmail(ctx: NotifyContext, by: 'customer' | 'shop', refundedCents: number, now: number = Date.now(), closed = false, pendingCents = 0): EmailMessage {
   const { appt, shop } = ctx;
   const paras = [
     closed
@@ -232,8 +233,12 @@ export function cancellationEmail(ctx: NotifyContext, by: 'customer' | 'shop', r
         : 'Your appointment has been cancelled.',
   ];
   if (refundedCents > 0) paras.push(`A refund of ${dollars(refundedCents)} is on its way to your card. It can take 5–10 business days to show.`);
-  else if (closed && appt.amount_paid_cents > 0) paras.push(`Contact ${shop.name} to confirm your refund.`);
-  else if (by === 'customer' && !closed) {
+  // H156: the refund failed at cancel time and is still owed (the sweep retries it). Not for a closed business (its shop
+  // and Stripe link are going away: "Contact ... to confirm your refund" stays). pendingCents 0: exactly as before.
+  const owed = pendingCents > 0 && !closed;
+  if (owed) paras.push(`Your refund of ${dollars(pendingCents)} is being processed.`);
+  else if (refundedCents <= 0 && closed && appt.amount_paid_cents > 0) paras.push(`Contact ${shop.name} to confirm your refund.`);
+  else if (refundedCents <= 0 && by === 'customer' && !closed) {
     // Cancelled after the cutoff: the card deposit (or payment) is kept. One rule, shared with the owner email and the manage page (keptCents).
     const kept = keptOf(ctx);
     if (kept > 0) paras.push(keptSentence(kept, shop.cancel_cutoff_min as number, appt.payment_status, appt.price_cents, appt.amount_paid_cents));
@@ -374,7 +379,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
           }));
           jobs.push(emailOwner(ctx, d, ownerEvent('booking_cancelled', ctx, refunded)));
         }
-        jobs.push(emailCustomer(ctx, d, () => cancellationEmail(ctx, event.by, refunded, now, event.closed === true)));
+        jobs.push(emailCustomer(ctx, d, () => cancellationEmail(ctx, event.by, refunded, now, event.closed === true, event.refundPendingCents ?? 0)));
         break;
       }
       case 'booking_rescheduled': {

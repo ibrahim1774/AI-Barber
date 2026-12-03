@@ -33,3 +33,10 @@ export const rescheduleOwnSlotOn = (env: Env = process.env): boolean => env.BOOK
  * manage page stops offering Reschedule when the booking's barber can no longer take it (rescheduleUnavailable).
  */
 export const rescheduleOwnServiceOn = (env: Env = process.env): boolean => env.BOOK_RESCHEDULE_OWN_SERVICE === '1';
+
+/**
+ * H156: a cancel refund that failed and is still owed is said: the cancel email ("Your refund of $X is being processed."),
+ * refundPendingCents on the manage page, refundPending / refundStuck in the owner answers, and an operator alert when the
+ * retry sweep gives up after 23 hours.
+ */
+export const refundOwedOn = (env: Env = process.env): boolean => env.BOOK_REFUND_OWED === '1';

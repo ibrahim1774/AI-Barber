@@ -352,7 +352,7 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
   const a = data.appointment, tz = a.shop.timezone;
   const live = a.status === 'booked';
   // Cancelled after the cutoff: the deposit was kept (or, if a refund went out, how much). Nothing paid, nothing said.
-  const movedNote = cancelledMoneyNote({ amountRefundedCents: a.amountRefundedCents ?? 0, keptNote: a.keptNote });
+  const movedNote = cancelledMoneyNote({ amountRefundedCents: a.amountRefundedCents ?? 0, keptNote: a.keptNote, refundPendingCents: a.refundPendingCents });
 
   return (
     <Shell>

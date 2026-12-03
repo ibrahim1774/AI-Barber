@@ -73,6 +73,8 @@ export type ManageAppointment = {
   shop: { name: string; slug: string; address: string | null; phone: string | null; timezone: string };
   /** Server-computed "your deposit was kept" sentence for a late cancel; absent/null = say nothing. */
   keptNote?: string | null;
+  /** H156: a cancel refund still owed that is being retried. Absent from an older server or with the switch off. */
+  refundPendingCents?: number;
 };
 /** POST /api/book/manage { action: 'cancel' }. refundedCents (H53): what this cancel refunded; absent from an older server. */
 export type CancelAnswer = { appointment: ManageAppointment; refundedCents?: number };
