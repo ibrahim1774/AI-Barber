@@ -14,6 +14,7 @@ import { liveRemoveDeps } from './removeSiteLive.js';
 import { purge, takeDown, type RemovableSite } from './removeSite.js';
 import { liveCloseShop, type ClosureResult } from './closeShop.js';
 import { deleteDraftPhotosOn, liveDeleteAccountDraftPhotos } from './draftPhotos.js';
+import { connectToRevoke, deleteRevokesConnectOn, liveConnectRevokeDeps, revokeConnect } from './revokeConnect.js';
 
 export interface DeleteAccountDeps {
   getUser(jwt: string): Promise<{ id: string } | null>;
@@ -32,6 +33,13 @@ export interface DeleteAccountDeps {
   closeShop?(userId: string): Promise<ClosureResult>;
   /** H25 (DELETE_DRAFT_PHOTOS=1 only): delete the account's own draft photo folders (lib/ios/draftPhotos.ts); `purgedSlugs`: the sites this delete purged. Throws on a failure; absent = skipped. */
   deleteDraftPhotos?(userId: string, purgedSlugs: string[]): Promise<void>;
+  /**
+   * H113 (DELETE_REVOKES_CONNECT=1 only; both absent otherwise, lib/ios/revokeConnect.ts): read before the account is deleted (its shop goes with it), only after a
+   * closure with nothing owed: the shop's connected Stripe account to revoke, or null to keep access. A failure is logged and keeps access; it never fails the delete.
+   */
+  connectToRevoke?(userId: string): Promise<string | null>;
+  /** H113: after the account is deleted, drop the platform's Stripe Connect access to that account. Best effort: a failure is logged, the answer is unchanged. */
+  revokeConnect?(accountId: string): Promise<void>;
 }
 
 /** The closure part of a failed delete's answer (H109). */
@@ -104,6 +112,7 @@ export async function deleteAccount(
     if (!closure.ok) return { status: 500, body: { error: 'delete-failed', retryable: true, ...closureDone(closure) } };
   }
 
+  let revokeAccount: string | null = null;
   try {
     const sites = await deps.listSites(user.id);
     // 1. Take every site down first; surface failures before anything is deleted.
@@ -121,12 +130,20 @@ export async function deleteAccount(
     for (const s of sites) await deps.purge(s);
     // 2b. DELETE_DRAFT_PHOTOS=1 (H25): the draft photo folders, while the rows that name them still exist. Absent with the switch off.
     if (deps.deleteDraftPhotos) await deps.deleteDraftPhotos(user.id, sites.map((s) => s.site_slug).filter((s): s is string => typeof s === 'string' && !!s));
+    // 2c. DELETE_REVOKES_CONNECT=1 (H113): which connected Stripe account to revoke, read while the shop still exists, and only when the closure left nothing owed.
+    if (deps.connectToRevoke && deps.revokeConnect && closure?.ok === true && closure.needsRefund.length === 0 && closure.notCancelled.length === 0) {
+      try { revokeAccount = await deps.connectToRevoke(user.id); } catch (e: any) { console.error('[ios/delete-account] Stripe Connect lookup failed (access kept):', e?.message || e); }
+    }
     // 3. Then the account.
     await deps.deleteSites(user.id);
     await deps.deleteUser(user.id);
   } catch (e: any) {
     console.error('[ios/delete-account] failed:', e?.message || e);
     return { status: 500, body: { error: 'delete-failed', ...closureDone(closure) } };
+  }
+  // 4. H113: the account is gone, so its shop is too: drop the platform's access to the barber's own Stripe account. Never changes the answer.
+  if (revokeAccount && deps.revokeConnect) {
+    try { await deps.revokeConnect(revokeAccount); } catch (e: any) { console.error('[ios/delete-account] Stripe Connect revoke failed:', e?.message || e); }
   }
   // DELETE_CLOSURE_V2 (review round 3): with needsRefundAll the summary is sent even when it is all zeros and empty lists, so the app
   // knows nobody is still owed and drops what earlier answers listed.
@@ -161,6 +178,11 @@ export function liveDeleteDeps(): DeleteAccountDeps {
     closeShop: liveCloseShop(),
     // H25: only with the switch on (off: the key is absent and nothing new runs).
     ...(deleteDraftPhotosOn() ? { deleteDraftPhotos: async (userId: string, purgedSlugs: string[]) => { await liveDeleteAccountDraftPhotos(userId, purgedSlugs); } } : {}),
+    // H113: only with the switch on (off: both keys are absent and nothing new runs).
+    ...(deleteRevokesConnectOn() ? (() => {
+      const c = liveConnectRevokeDeps();
+      return { connectToRevoke: (userId: string) => connectToRevoke(userId, c), revokeConnect: async (accountId: string) => { await revokeConnect(accountId, c); } };
+    })() : {}),
     takeDown: (site) => takeDown(site, remove),
     purge: (site) => purge(site, remove),
     async deleteSites(userId) {
