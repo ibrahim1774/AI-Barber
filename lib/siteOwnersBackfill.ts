@@ -21,8 +21,8 @@
 //   an account without the owner's hand proof (app_metadata.email_proven === true) is also listed in
 //   needsPayerCheck, to be decided before the write run (its email matches the checkout by construction, so only the
 //   hand-proof steps of contract section 2c tell the payer from whoever registered the address). Writing such rows as
-//   waiting rows instead is an owner decision (every backfilled customer would then wait for set-web-owner). Off: no
-//   new field.
+//   waiting rows instead is an owner decision (every such backfilled customer would then wait for the hand proof).
+//   Off: no new field.
 import { slugify } from './publishSite.js';
 import { normEmail, type SiteOwnerRow } from './siteOwners.js';
 import { claimNeedsEmailProofOn, emailCountsForClaim, emailHandProvenOf, emailProvenOf, type AuthUserForProof } from './emailProof.js';

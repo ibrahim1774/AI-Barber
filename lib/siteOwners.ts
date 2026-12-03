@@ -137,7 +137,14 @@ export async function webOwnerDecision(slug: string, user: OwnerUser, store: Sit
  *
  * H78 (CLAIM_NEEDS_EMAIL_PROOF=1): no sign-in claims a row by email without the owner's hand proof, so
  * every buyer, not only a marked one, takes this session's own waiting row here (same payment rule, so
- * only with RECOVER_SITE_V2=1; with it off the row waits for set-web-owner).
+ * only with RECOVER_SITE_V2=1).
+ *
+ * H78 review round 2: with RECOVER_SITE_V2 off the session is no proof of payment (above), so a buyer who is
+ * the first to write the row is the owner only like a claim by email: with CLAIM_NEEDS_EMAIL_PROOF=1 that needs
+ * the hand proof too. Without it the email waits, whichever wrote the row first, and the remedy is the
+ * hand-proof steps of contract section 2c (the account then claims the row itself). Otherwise a stranger who
+ * got the session id from the /recover email lookup and registered the checkout email by password sign-up
+ * would own the site. Switch off: exactly as before.
  */
 export async function recordCheckoutOwner(
   slug: string,
@@ -151,7 +158,9 @@ export async function recordCheckoutOwner(
   const u = input.user;
   // Switch off: emailCountsForClaim(u) is exactly emailConfirmed === true, so V2 changes nothing.
   const byPayment = checkoutSessionProvesPayer();
-  const userMatches = !!u && (byPayment ? u.emailConfirmed === true : emailCountsForClaim(u)) && !!email && normEmail(u.email) === email;
+  // H78 review round 2: without V2 the session is no proof of payment, so this is a claim by email and needs the hand proof.
+  const byEmail = !byPayment && !!u && emailCountsForClaim(u) && (!claimNeedsEmailProofOn() || u.emailHandProven === true);
+  const userMatches = !!u && (byPayment ? u.emailConfirmed === true : byEmail) && !!email && normEmail(u.email) === email;
   const row: SiteOwnerRow = {
     slug: s,
     user_id: userMatches ? u!.id : null,
