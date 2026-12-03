@@ -163,16 +163,37 @@ async function repeatResponse(deps: StoreDeps, shop: ShopStoreRow, order: OrderR
 }
 
 /** What a submit asks for, to compare a repeated clientKey against the order it made. */
-type Ask = { pay: Pay; fulfilment: Fulfilment; lines: { productId: string; quantity: number }[]; expectedTotalCents: number };
+type Ask = {
+  pay: Pay;
+  fulfilment: Fulfilment;
+  lines: { productId: string; quantity: number }[];
+  expectedTotalCents: number;
+  email: string;
+  /** The parsed shipping address ({} from an older client that sent none); null for pickup. */
+  shippingAddress: Record<string, unknown> | null;
+};
+
+const ADDRESS_KEYS = ['name', 'line1', 'line2', 'city', 'state', 'postal_code'] as const;
+const addrPart = (a: Record<string, unknown> | null | undefined, k: string) =>
+  a && a[k] != null ? String(a[k]).trim().toUpperCase() : '';
 
 /**
- * H50: true when a repeated clientKey asks for something other than its live unpaid card hold (another way to pay,
- * pickup or shipping, items or total). Name, contact, note and address are not compared: the hold's Checkout collects
- * the address, and none of them changes what the customer pays.
+ * H50: true when a repeated clientKey asks for something other than its live unpaid card hold: another way to pay,
+ * pickup or shipping, items or total, or (review round 1) a corrected email or typed shipping address. The hold's
+ * Checkout was opened prefilled with the old email and address and the order row keeps them, so a correction must
+ * not get the old Checkout back. Email is compared trimmed and case-insensitively, the address field by field the
+ * same way (an empty second line equals none); a submit with no typed address (older clients) is not a change.
+ * Name, phone and note are not compared.
  */
 async function differsFromHold(deps: StoreDeps, hold: OrderRow, ask: Ask): Promise<boolean> {
   if (!(hold.payment_method === 'card' && hold.status === 'new' && isUnpaidCardHold(hold))) return false;
   if (ask.pay !== 'card' || ask.fulfilment !== hold.fulfilment || ask.expectedTotalCents !== hold.total_cents) return true;
+  if (ask.email.trim().toLowerCase() !== String(hold.customer_email ?? '').trim().toLowerCase()) return true;
+  const typed = ask.shippingAddress;
+  if (ask.fulfilment === 'shipping' && typed && Object.keys(typed).length > 0) {
+    const held = isObj(hold.shipping_address) ? (hold.shipping_address as Record<string, unknown>) : null;
+    if (ADDRESS_KEYS.some((k) => addrPart(typed, k) !== addrPart(held, k))) return true;
+  }
   const key = (l: { productId: string; quantity: number }) => `${l.productId.toLowerCase()}:${l.quantity}`;
   const held = (await deps.repo.orderItems(hold.id)).map((i) => key({ productId: i.product_id, quantity: i.quantity })).sort();
   const asked = ask.lines.map(key).sort();
@@ -269,7 +290,7 @@ export async function createOrder(body: unknown, deps: StoreDeps): Promise<FlowR
   // cart checks, so a retry after a product sold out still gets its order; not rate-counted).
   const prior = await deps.repo.orderByClientKey(shop.id, clientKey);
   if (prior) {
-    const ask: Ask = { pay: pay as Pay, fulfilment: fulfilment as Fulfilment, lines, expectedTotalCents };
+    const ask: Ask = { pay: pay as Pay, fulfilment: fulfilment as Fulfilment, lines, expectedTotalCents, email, shippingAddress };
     if (storeResubmitChangedOn() && (await differsFromHold(deps, prior, ask))) return releaseChangedHold(deps, shop, prior);
     return repeatResponse(deps, shop, prior);
   }
