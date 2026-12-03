@@ -60,6 +60,25 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     expect(e.owed.size).toBe(1);
   });
 
+  it('switch off (contract 6a): the same Cash App order flagged by the capped call 1 is not listed again on the ok call 2, and nobody is told', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '');
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const o = await manualPaid(w);
+    const b = bookings(4);
+    const report = vi.fn(async () => {});
+    const run = () => closeShopForDeletion(OWNER_USER, {
+      now: e.env.now, env: e.env, shopIdFor: async () => w.ids.shopId, reportOwed: report, owedRecorded: e.owedKeys,
+      lanes: (s, u) => [b, orderLane(w.deps, u, s, queries(w), e.env)],
+    }, { cap: 3 });
+    expect(await run()).toMatchObject({ ok: false, reason: 'more-remaining', needsRefund: [`order:${o.id}`] });
+    const c2 = await run();
+    expect(c2).toMatchObject({ ok: true, bookingsCancelled: 1, needsRefund: [], notCancelled: [] }); // the order lane does not re-check earlier calls' orders
+    expect('needsRefundAll' in c2).toBe(false);
+    expect(report).not.toHaveBeenCalled();
+    expect(e.owed.size).toBe(1); // still recorded as owed: only DELETE_CLOSURE_V2 reads it back
+  });
+
   it('a flag from this call and from earlier calls are combined once each, this call\'s first', async () => {
     vi.stubEnv('DELETE_CLOSURE_V2', '1');
     const report = vi.fn(async () => {});

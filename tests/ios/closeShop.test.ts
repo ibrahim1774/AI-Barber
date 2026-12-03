@@ -422,7 +422,7 @@ describe('H110 review round 3: a customer refunded since a call recorded them as
     expect(err).toHaveBeenCalled();
   });
 
-  it('the records cannot be read: this call\'s list alone, and needsRefundAll is not set (the app keeps combining)', async () => {
+  it('the records cannot be read: this call\'s list alone, and needsRefundAll is not set (contract 6a: the app shows that list, which can be short)', async () => {
     vi.stubEnv('DELETE_CLOSURE_V2', '1');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
