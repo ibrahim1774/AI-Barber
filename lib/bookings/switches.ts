@@ -57,3 +57,12 @@ export const markDepositOn = (env: Env = process.env): boolean => env.BOOK_MARK_
  * shows only "Booking cancelled." with no word about the money, where the page used to say it will be refunded.
  */
 export const cancelAnswerOn = (env: Env = process.env): boolean => env.BOOK_CANCEL_ANSWER === '1';
+
+/**
+ * H50 (store): a resubmit with the same clientKey whose pay choice, pickup or shipping, items or total differ from the
+ * customer's earlier unpaid card hold no longer answers from that hold (the page showed "Order placed" for an invisible
+ * hold the sweep later cancelled). The hold's Checkout is closed, the hold is cancelled, and the answer is 409
+ * checkout-expired, so the shop page makes a new clientKey and sends the order again once. A Checkout Stripe reports as
+ * paid is never cancelled: the answer is the hold, as before.
+ */
+export const storeResubmitChangedOn = (env: Env = process.env): boolean => env.STORE_RESUBMIT_CHANGED === '1';

@@ -38,6 +38,7 @@ import {
 } from './core.js';
 import type { NewOrder } from './repo.js';
 import { customerOrigin, siteField } from '../customerUrls.js';
+import { storeResubmitChangedOn } from '../bookings/switches.js';
 import type { Fulfilment, OrderRow, OrderStatus, ShopStoreRow } from './types.js';
 
 type Params = Record<string, unknown>;
@@ -151,6 +152,56 @@ async function repeatResponse(deps: StoreDeps, shop: ShopStoreRow, order: OrderR
   return checkoutExpired();
 }
 
+/** What a submit asks for, to compare a repeated clientKey against the order it made. */
+type Ask = { pay: Pay; fulfilment: Fulfilment; lines: { productId: string; quantity: number }[]; expectedTotalCents: number };
+
+/**
+ * H50: true when a repeated clientKey asks for something other than its live unpaid card hold (another way to pay,
+ * pickup or shipping, items or total). Name, contact, note and address are not compared: the hold's Checkout collects
+ * the address, and none of them changes what the customer pays.
+ */
+async function differsFromHold(deps: StoreDeps, hold: OrderRow, ask: Ask): Promise<boolean> {
+  if (!(hold.payment_method === 'card' && hold.status === 'new' && isUnpaidCardHold(hold))) return false;
+  if (ask.pay !== 'card' || ask.fulfilment !== hold.fulfilment || ask.expectedTotalCents !== hold.total_cents) return true;
+  const key = (l: { productId: string; quantity: number }) => `${l.productId.toLowerCase()}:${l.quantity}`;
+  const held = (await deps.repo.orderItems(hold.id)).map((i) => key({ productId: i.product_id, quantity: i.quantity })).sort();
+  const asked = ask.lines.map(key).sort();
+  return held.length !== asked.length || held.some((k, i) => k !== asked[i]);
+}
+
+/**
+ * H50: release a live unpaid card hold whose clientKey came back with a different order. Its Checkout is closed first;
+ * a Checkout Stripe reports as paid is left for the webhook and the hold is answered as before. Otherwise the hold is
+ * cancelled (compare-and-set on a live hold, so a payment that landed meanwhile is never overwritten; a payment on a
+ * Checkout that could not be closed is refunded by the webhook's paid-after-cancel path) and the answer is 409
+ * checkout-expired: the page makes a new clientKey and sends the order again.
+ */
+async function releaseChangedHold(deps: StoreDeps, shop: ShopStoreRow, hold: OrderRow): Promise<FlowResult> {
+  let o = hold;
+  for (let step = 0; step < 3; step++) {
+    if (o.stripe_checkout_session_id) {
+      let closed: 'expired' | 'complete' | 'unknown' = 'unknown';
+      try {
+        closed = await deps.payments.closeCheckoutSession(shop, o.stripe_checkout_session_id);
+      } catch (e: any) {
+        console.error(`[store] closing checkout for changed order hold ${o.id} failed:`, e?.message || e);
+      }
+      if (closed === 'complete') return repeatResponse(deps, shop, o);
+    }
+    // No session yet (its first request is still in Stripe): cancel only while none is stored. That request's guarded
+    // store then misses and expires its own session (createOrder), so its URL is never handed out.
+    const guard = o.stripe_checkout_session_id ? LIVE_HOLD : { ...LIVE_HOLD, sessionNull: true };
+    const upd = await deps.repo.updateOrder(o.id, expiredHoldPatch(deps.now()), guard);
+    if (upd.ok) return checkoutExpired();
+    const cur = await deps.repo.orderById(o.id);
+    if (!cur) return checkoutExpired();
+    // Paid or cancelled meanwhile: answer from the row as it is now. A session stored meanwhile: close it, then cancel.
+    if (!(cur.payment_method === 'card' && cur.status === 'new' && isUnpaidCardHold(cur))) return repeatResponse(deps, shop, cur);
+    o = cur;
+  }
+  return checkoutExpired();
+}
+
 export async function createOrder(body: unknown, deps: StoreDeps): Promise<FlowResult> {
   // Shape (no reads).
   if (!isObj(body)) return invalid('body');
@@ -207,7 +258,11 @@ export async function createOrder(body: unknown, deps: StoreDeps): Promise<FlowR
   // A resubmit of an order that was already created answers from the stored order (before the
   // cart checks, so a retry after a product sold out still gets its order; not rate-counted).
   const prior = await deps.repo.orderByClientKey(shop.id, clientKey);
-  if (prior) return repeatResponse(deps, shop, prior);
+  if (prior) {
+    const ask: Ask = { pay: pay as Pay, fulfilment: fulfilment as Fulfilment, lines, expectedTotalCents };
+    if (storeResubmitChangedOn() && (await differsFromHold(deps, prior, ask))) return releaseChangedHold(deps, shop, prior);
+    return repeatResponse(deps, shop, prior);
+  }
 
   // Cart (server is authoritative).
   const products = await deps.repo.productsByIds(shop.id, lines.map((l) => l.productId));
