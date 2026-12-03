@@ -15,6 +15,7 @@ import { stampedSiteUrl } from '../ios/siteUrlFor.js';
 import { purchaseLive } from '../ios/lapse.js';
 import { withTimeout } from '../ios/timeout.js';
 import { tierOf, type Tier } from '../ios/tiers.js';
+import { lapseRereadEndedOn, liveEndedRereadDeps, makeEndedReread } from './endedReread.js';
 import { countedApplePurchases, kindEnvOf, liveKindDeps, readKind, type AccountKind, type ApplePurchaseFact } from '../account/kind.js';
 
 export interface WebSweepDeps {
@@ -44,6 +45,12 @@ export interface WebSweepDeps {
    * letter (lib/webApp/takedownMail.ts, which decides whether one is due). Best effort: a failure is logged and changes nothing.
    */
   takenDownMail?(row: WebSiteRow): Promise<unknown>;
+  /**
+   * LAPSE_REREAD_ENDED=1 only (absent otherwise), H98: for a user about to be skipped as still entitled, re-read from Stripe the entitled
+   * rows whose period ended over an hour ago and store Stripe's status where Stripe says the plan ended (lib/webApp/endedReread.ts).
+   * Returns how many rows it set to ended. Throws only when it could not look; the site is then left up.
+   */
+  rereadEnded?(userId: string): Promise<number>;
   now(): number;
 }
 
@@ -58,6 +65,8 @@ export interface WebSweepSummary {
   restored: string[];
   restoreFailed: string[];
   deferred: string[];
+  /** LAPSE_REREAD_ENDED=1 only: slugs whose owner's stale entitled row was set to Stripe's ended status this run (then checked for takedown as usual). */
+  endedReread?: string[];
 }
 
 export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; deadlineMs?: number } = {}): Promise<WebSweepSummary> {
@@ -66,6 +75,7 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
   const start = deps.now();
   const outOfTime = () => deps.now() - start >= deadline;
   const out: WebSweepSummary = { checked: 0, takenDown: [], takedownFailed: [], takedownUncertain: [], stillActive: [], skipped: [], stripeUnavailable: [], restored: [], restoreFailed: [], deferred: [] };
+  if (deps.rereadEnded) out.endedReread = [];
 
   // Restore pass first: a re-subscribed owner gets the site back as soon as possible.
   const restores = (await deps.restoreCandidates(limit)).filter((r) => r.published_at && !r.removed_at && r.taken_down_at);
@@ -95,7 +105,15 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
     await deps.stampChecked(row.slug).catch(() => {});
     try {
       if (await deps.iosOwnsSlug(row.slug)) { out.skipped.push(row.slug); continue; }
-      if (await deps.hasEntitledRow(row.user_id)) { out.stillActive.push(row.slug); continue; }
+      if (await deps.hasEntitledRow(row.user_id)) {
+        // LAPSE_REREAD_ENDED=1 (H98): a lost cancellation webhook leaves the row entitled past its period end. When Stripe says the
+        // plan ended, the row is corrected and, if the user has no other entitled row, the site goes on to the Stripe check below.
+        const fixed = deps.rereadEnded
+          ? await deps.rereadEnded(row.user_id).catch((e: any) => { console.warn(`[Sweeper:web] ended re-read for ${row.slug} failed; no action:`, e?.message || e); return 0; })
+          : 0;
+        if (fixed > 0) out.endedReread?.push(row.slug);
+        if (!(fixed > 0) || (await deps.hasEntitledRow(row.user_id))) { out.stillActive.push(row.slug); continue; }
+      }
       let status: string;
       try {
         status = await deps.subscriptionStatus(row.stripe_subscription_id);
@@ -181,6 +199,8 @@ export async function liveWebSweepDeps(): Promise<WebSweepDeps> {
     },
     // TAKEDOWN_EMAIL (=== '1'): the "your website is offline" letter after a takedown, cut off after 15 s. Off: no such step at all.
     ...(takedownEmailOn() ? { takenDownMail: webTakedownMailStep() } : {}),
+    // LAPSE_REREAD_ENDED (=== '1', H98): stale entitled rows are re-read from Stripe before a site is kept up. Off: no such step at all.
+    ...(lapseRereadEndedOn() ? { rereadEnded: makeEndedReread(liveEndedRereadDeps(env)) } : {}),
     now: () => Date.now(),
   };
 }
