@@ -7,8 +7,10 @@
 //  H59  a web site whose domain order was ended by hand (Mark ended: the row stays 'transferred' / 'manual-ended' and keeps holding the
 //       name) can order the SAME name again: the web sale lets it through when the registration is still ours (Vercel owned) or was
 //       released (Vercel says available), and the manual claim hands the old row over (state failed, 'moved-to-new-subscription', the
-//       same hand-over an own detached name gets) so the new order is not refused and refunded. A name still ours is flagged in the
-//       order mail as already on the Vercel team. Another site's ended name, or a name someone else registered, is refused as today.
+//       same hand-over an own detached name gets) so the new order is not refused and refunded. For a name still ours the order mail
+//       (and its 48 hour reminder) gives the registration's end date and auto-renew as Vercel has them when the mail is built, and
+//       asks to make sure it renews when renewal is off or unknown: the ended mail told the operator to let it lapse, so it is never
+//       called "nothing to buy". Another site's ended name, or a name someone else registered, is refused as today.
 //       The search (H161) shows the own ended name as taken whether or not it is still registered to us (the row still holds it and
 //       the search does not know the site): the client offers it from the status's domain and calls buy or checkout directly.
 //  H160 a web domain whose yearly renewal payment failed (the Stripe subscription is past_due: Stripe is still retrying the card) was
@@ -55,6 +57,25 @@ export async function ownEndedName(
   if (!row || row.site_slug !== slug || row.simulated || !isManualEnded(row)) return null;
   if (pre === 'domain-taken' && !(flow.vercel && (await flow.vercel.owned(domain)))) return null;
   return row;
+}
+
+/** H59: last_error of a new order for this site's own ended name that is still on the Vercel team (never the detached note). */
+export const OWN_ENDED_NOTE = 'own ended name: still on the Vercel team from an order ended by hand, re-attach; check that its registration renews';
+
+/**
+ * H59: the registration of an own ended name for the order mail, read when the mail is built: { expiresAt, renew } as Vercel has
+ * it, null when it could not be read (the mail says so), undefined when Vercel no longer has it (released: the plain buy mail).
+ * Never throws.
+ */
+export async function endedRegistration(vercel: DomainFlowDeps['vercel'], domain: string): Promise<{ expiresAt: string; renew: boolean } | null | undefined> {
+  if (!vercel) return null;
+  try {
+    const d = await withTimeout(vercel.lookup(domain), 5_000, 'registration lookup');
+    return d ? { expiresAt: new Date(d.expiresAt).toISOString(), renew: d.renew === true } : undefined;
+  } catch (e: any) {
+    console.error(`[domains/manual] ${domain}: registration lookup for the order mail failed (the mail says so):`, e?.code || e?.message || e);
+    return null;
+  }
 }
 
 const PAY_URL = /^https:\/\/invoice\.stripe\.com\/[^\s]{1,1000}$/;

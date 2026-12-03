@@ -63,3 +63,36 @@ describe('emails', () => {
     for (const m of [customerOrderedEmail(F, O), customerLiveEmail(F, O), customerRefundedEmail(F, O)]) expect(m.text).not.toMatch(/\/mo\b|per month|a month|monthly/i);
   });
 });
+
+describe('H59 (WEB_DOMAIN_FIXES): an own name kept on the Vercel team after an order ended by hand', () => {
+  const ON_TEAM = 'Registration: still on the Vercel team from an earlier order of this site that was ended by hand.';
+  const MAKE_SURE = 'Make sure the registration renews, or the name will lapse while the customer is paying.';
+
+  it('the order and reminder mails give the registration as Vercel has it, never "nothing to buy"', () => {
+    const off = { ...F, priceNote: 'not available at Vercel (taken, or already on the team), $11.25 first year, $11.25 renewal', ownEnded: { expiresAt: '2027-11-10T10:00:00.000Z', renew: false } };
+    for (const m of [orderEmail(off, L), orderReminderEmail(off, L)]) {
+      expect(m.text).toContain(`Vercel quote: ${off.priceNote}\n${ON_TEAM} Ends 2027-11-10 10:00:00 UTC, auto-renew off.\n${MAKE_SURE}\nCustomer: `);
+      expect(m.text).not.toMatch(/nothing to buy|detached earlier/);
+    }
+    const on = orderEmail({ ...off, ownEnded: { expiresAt: '2027-11-10T10:00:00.000Z', renew: true } }, L).text;
+    expect(on).toContain(`${ON_TEAM} Ends 2027-11-10 10:00:00 UTC, auto-renew on.\nCustomer: `);
+    expect(on).not.toContain(MAKE_SURE);
+    const unknown = orderEmail({ ...off, ownEnded: null }, L).text;
+    expect(unknown).toContain(`${ON_TEAM} Its end date and auto-renew could not be read.\n${MAKE_SURE}\nCustomer: `);
+  });
+
+  it('the void mail (do not buy, let it lapse) keeps the fact line and never asks to make sure it renews', () => {
+    const off = { ...F, ownEnded: { expiresAt: '2027-11-10T10:00:00.000Z', renew: false } };
+    for (const m of [orderVoidEmail(off, L, 'subscription'), orderVoidEmail(off, null, 'owner-removed', true), orderVoidEmail({ ...off, ownEnded: null }, L, 'subscription')]) {
+      expect(m.text).toContain(ON_TEAM);
+      expect(m.text).not.toContain(MAKE_SURE);
+      expect(m.text).not.toMatch(/nothing to buy/);
+    }
+    expect(orderVoidEmail(off, L, 'subscription').text).toContain(`${ON_TEAM} Ends 2027-11-10 10:00:00 UTC, auto-renew off.\nCustomer: `);
+  });
+
+  it('an own detached name keeps its line; no ended line without the fact', () => {
+    expect(orderEmail({ ...F, ownDetached: true }, L).text).toContain('This is a name of this same site that is already on the Vercel team (detached earlier): just re-attach it, nothing to buy.');
+    expect(orderEmail(F, L).text).not.toMatch(/Registration:|nothing to buy/);
+  });
+});

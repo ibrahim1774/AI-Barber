@@ -1116,7 +1116,7 @@ describe('H59 (WEB_DOMAIN_FIXES): a web site can order its own manually ended na
     expect(r).toMatchObject({ status: 409, body: { refunded: true } });
   });
 
-  it('on, name still ours: a new waiting order; the old row hands the name over; the order mail says it is already on the Vercel team', async () => {
+  it('on, name still ours: a new waiting order; the old row hands the name over; the order mail gives the registration as Vercel has it', async () => {
     vi.stubEnv('WEB_DOMAIN_FIXES', '1');
     const w = world();
     seedEnded(w);
@@ -1124,11 +1124,99 @@ describe('H59 (WEB_DOMAIN_FIXES): a web site can order its own manually ended na
     const r = await w.claim();
     expect(r).toMatchObject({ status: 202, body: { domain: DOMAIN, state: 'awaiting-setup' } });
     expect(w.row()).toMatchObject({ state: 'awaiting_setup', site_slug: SLUG, domain: DOMAIN });
-    expect(w.row().last_error).toMatch(/^own detached name/);
+    expect(w.row().last_error).toMatch(/^own ended name/);
     expect(w.repo.rows.get(OLD)).toMatchObject({ state: 'failed', failure_reason: 'moved-to-new-subscription', last_error: `name handed over to ${KEY}` });
-    expect(w.fm.toOrders()[0].mail.text).toMatch(/already on the Vercel team/);
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/nothing to buy/);
+    expect(text).toContain(`${ENDED_ON_TEAM} Ends 2028-01-15 08:00:00 UTC, auto-renew off.`);
+    expect(text).toContain(MAKE_SURE);
     expect(w.cancelAndRefund).not.toHaveBeenCalled();
     expect(w.reg.api.buy).not.toHaveBeenCalled();
+  });
+
+  // Review round 3: the operator was told to let this registration lapse (ended mail, step 2); a re-order days later must not be
+  // mailed as "just re-attach it, nothing to buy", or the name lapses right after the customer paid for a year.
+  const ENDED_ON_TEAM = 'Registration: still on the Vercel team from an earlier order of this site that was ended by hand.';
+  const MAKE_SURE = 'Make sure the registration renews, or the name will lapse while the customer is paying.';
+  const expiringInDays = (w: W, days: number, renew: boolean) => {
+    w.reg.seed(DOMAIN, 1, renew);
+    w.reg.registered.get(DOMAIN)!.expiresAt = T0 + days * DAY;
+  };
+
+  it('on, registration set not to renew and ending in 3 days: the claim mail says so and never "nothing to buy"', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    expiringInDays(w, 3, false);
+    expect((await w.claim()).status).toBe(202);
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/nothing to buy|detached earlier/);
+    expect(text).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew off.`);
+    expect(text).toContain(MAKE_SURE);
+  });
+
+  it('on, the same through the webhook and the sweep, and the 48 hour reminder carries the registration as it is then', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    expiringInDays(w, 3, false);
+    await w.event('customer.subscription.created', w.subs.sub_m1);
+    expect(w.row()).toMatchObject({ state: 'awaiting_setup', last_error: expect.stringMatching(/^own ended name/) });
+    await w.sweep();
+    expect(w.fm.toOrders()).toHaveLength(1);
+    expect(w.fm.toOrders()[0].mail.text).not.toMatch(/nothing to buy/);
+    expect(w.fm.toOrders()[0].mail.text).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew off.`);
+    w.reg.registered.get(DOMAIN)!.renew = true; // the operator turned renewal back on
+    w.tick(49 * HOUR);
+    await w.sweep();
+    const reminder = w.fm.toOrders().find((o) => o.key === `domain-order-reminder:${KEY}`)!.mail.text;
+    expect(reminder).not.toMatch(/nothing to buy/);
+    expect(reminder).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew on.`);
+    expect(reminder).not.toContain(MAKE_SURE);
+  });
+
+  it('on, the registration cannot be read when the mail is built: the mail still goes out, says so, and never "nothing to buy"', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    expiringInDays(w, 3, false);
+    w.reg.api.lookup = vi.fn(async () => { throw new Error('vercel 500'); });
+    expect((await w.claim()).status).toBe(202);
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/nothing to buy/);
+    expect(text).toContain(`${ENDED_ON_TEAM} Its end date and auto-renew could not be read.`);
+    expect(text).toContain(MAKE_SURE);
+  });
+
+  it('on, the re-order is void (cancelled, or the owner removed the site): the void mail never asks to renew (cancelled: it keeps the fact line)', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    for (const how of ['cancelled', 'owner-removed'] as const) {
+      const w = world();
+      seedEnded(w);
+      expiringInDays(w, 3, false);
+      expect((await w.claim()).status).toBe(202);
+      if (how === 'cancelled') { w.cancelSub(); w.tick(13 * HOUR); } else await w.repo.update(KEY, null, { state: 'detached', failure_reason: 'owner-removed' });
+      await w.sweep(); await w.sweep();
+      const v = w.fm.sent.filter((s) => /^Domain order void/.test(s.mail.subject));
+      expect(v).toHaveLength(1);
+      // owner-removed: the refund's REFUNDED note replaces last_error before the void mail, so that mail has no registration line
+      if (how === 'cancelled') expect(v[0].mail.text).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew off.`);
+      expect(v[0].mail.text).not.toContain(MAKE_SURE);
+      expect(v[0].mail.text).not.toMatch(/nothing to buy/);
+    }
+  });
+
+  it('on, name released (lookup finds nothing) between the claim and the mail: the plain buy mail, no registration line', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    await w.event('customer.subscription.created', w.subs.sub_m1);
+    expect(w.row().last_error).toMatch(/^own ended name/);
+    w.reg.registered.delete(DOMAIN);
+    await w.sweep();
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/Registration:|nothing to buy/);
   });
 
   it('on, name released (available at Vercel): a new waiting order for a fresh registration (no "already on the team" flag)', async () => {
