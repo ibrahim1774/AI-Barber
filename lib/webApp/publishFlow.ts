@@ -34,7 +34,7 @@ import { appStoreStateOf, type AppStoreState } from './appStoreGuard.js';
 import { guardMode, tryMarkPublishedOnce, tryRelease, tryTake, tryTouch, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { accountKind, kindEnvOf, liveKindDeps, withoutFree, type AccountKind } from '../account/kind.js';
 import { reportBlocked } from '../account/blocked.js';
-import { reusableAddress, reuseDeletedAddressOn, takeReusable, type ReusableAddress, type ReuseDeletedDeps } from './reuseAddress.js';
+import { movedRowPatch, reusableAddress, reuseDeletedAddressOn, takeReusable, type ReusableAddress, type ReuseDeletedDeps } from './reuseAddress.js';
 import { authFactsOf, userExists } from './userExists.js';
 
 export { webAppEntitlementsOn } from './webAppServer.js';
@@ -538,7 +538,7 @@ export function liveReuseDeleted(environment: 'live' | 'test'): ReuseDeletedDeps
       if (to.environment !== environment) return false;
       const r = await sbRest(`web_app_sites?slug=eq.${enc(s)}&user_id=eq.${enc(fromUserId)}&environment=eq.${environment}&removed_at=not.is.null`, {
         method: 'PATCH', prefer: 'return=representation',
-        body: { user_id: to.user_id, stripe_subscription_id: to.stripe_subscription_id, published_at: null, lapse_checked_at: null, updated_at: new Date().toISOString() },
+        body: movedRowPatch(to, new Date().toISOString()),
       });
       return Array.isArray(r) && r.length > 0;
     },

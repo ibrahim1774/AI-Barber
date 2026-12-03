@@ -12,6 +12,10 @@
 //   - no custom-domain row names the address, no stored copy and no bucket object under <slug>/ is left, and no Apple purchase
 //     holds it. (The account address row, ONE_SITE_GUARD, is still checked by the caller, as for any address.)
 // The Vercel project check and the "does the URL answer" check are the only ones skipped: both see the deleted account's offline page.
+// NOT SAFE TO TURN ON YET (contract 8j): a claim by email proves only that the caller registered the old email, not that it is the same
+// person. Per plan entry H78, Supabase "Confirm email" is effectively off in production (every password account is confirmed at sign-up
+// with no email sent), and EMAIL_PROOF_FOR_CLAIM marks only server-made accounts, so today whoever registers the old email gets the
+// address. Keep the switch off until H78 is fixed and verified (a real mailbox proof for every sign-up) AND EMAIL_PROOF_FOR_CLAIM=1.
 import type { OwnerUser, SiteOwnerRow, SiteOwnerStore } from '../siteOwners.js';
 import { canClaim } from '../siteOwners.js';
 import { isReservedSlug } from '../ios/reservedSlugs.js';
@@ -30,8 +34,21 @@ export interface ReuseDeletedDeps {
   contentFree(slug: string): Promise<boolean>;
   /** site_owners: claim the row where user_id is null and claim_email = email (lib/siteOwners.ts claim). True when claimed. */
   claimOwner(slug: string, userId: string, email: string, at: string): Promise<boolean>;
-  /** web_app_sites: move the removed row of `fromUserId` to the caller, unpublished and still removed (markPublished clears it). True when moved. */
+  /** web_app_sites: move the removed row of `fromUserId` to the caller as a fresh unpublished bind (movedRowPatch). True when moved. */
   takeRow(slug: string, fromUserId: string, to: { user_id: string; stripe_subscription_id: string; environment: 'live' | 'test' }): Promise<boolean>;
+}
+
+/**
+ * The web_app_sites columns a reuse bind writes (only on a row that is still removed): for the columns the one-site-per-user
+ * index and the gates read, the moved row is a fresh unpublished bind (insertIfAbsent's shape), so migration 022's index
+ * (`where removed_at is null`) guards a same-user race and the Bookings and Store gates (taken_down_at) read it as for any
+ * fresh bind, also after a failed first deploy. Other columns (contact_phone, contact_phone_at, published_paths) are not reset.
+ */
+export function movedRowPatch(to: { user_id: string; stripe_subscription_id: string }, at: string) {
+  return {
+    user_id: to.user_id, stripe_subscription_id: to.stripe_subscription_id,
+    published_at: null, taken_down_at: null, removed_at: null, lapse_checked_at: null, updated_at: at,
+  };
 }
 
 export interface ReusableAddress {

@@ -5,7 +5,9 @@ import { runWebPublish, type WebPublishDeps, type WebSiteRow } from '../../lib/w
 import type { EntitlementRow } from '../../lib/webApp/stripeCore.js';
 import type { PendingSite } from '../../lib/publishSite.js';
 import type { OwnerUser, SiteOwnerRow } from '../../lib/siteOwners.js';
-import type { ReuseDeletedDeps } from '../../lib/webApp/reuseAddress.js';
+import { movedRowPatch, type ReuseDeletedDeps } from '../../lib/webApp/reuseAddress.js';
+import { synthPurchaseRow, type WebEntitlementRecord } from '../../lib/webApp/entitlementGate.js';
+import { purchaseLive } from '../../lib/ios/lapse.js';
 import type { GuardMode } from '../../lib/account/sites.js';
 import type { WebsiteData } from '../../types.js';
 import { fakeSites } from '../account/fakes/sites.js';
@@ -48,6 +50,10 @@ type Opts = {
 
 function fakes(o: Opts = {}) {
   const sites = new Map<string, WebSiteRow>((o.sites ?? [deletedRow()]).map((s) => [s.slug, { ...s }]));
+  // Migration 022: one row per user and mode `where removed_at is null` (a unique violation throws, as PostgREST's 409 does in sbRest).
+  const index022 = (slug: string, userId: string, env: string) => {
+    if ([...sites.values()].some((s) => s.slug !== slug && s.user_id === userId && s.environment === env && !s.removed_at)) throw new Error('supabase 409');
+  };
   const owners = new Map<string, SiteOwnerRow>((o.owners ?? [leftOwner()]).map((s) => [s.slug, { ...s }]));
   const pending = new Map<string, PendingSite>();
   const reuse: ReuseDeletedDeps = {
@@ -65,7 +71,8 @@ function fakes(o: Opts = {}) {
     takeRow: vi.fn(async (slug, from, to) => {
       const r = sites.get(slug);
       if (!r || r.user_id !== from || !r.removed_at || r.environment !== to.environment) return false;
-      Object.assign(r, { user_id: to.user_id, stripe_subscription_id: to.stripe_subscription_id, published_at: null });
+      index022(slug, to.user_id, to.environment);
+      Object.assign(r, movedRowPatch(to, new Date(NOW).toISOString())); // the live PATCH body
       return true;
     }),
   };
@@ -76,7 +83,7 @@ function fakes(o: Opts = {}) {
     sites: {
       byUser: vi.fn(async (u, e) => [...sites.values()].find((s) => s.user_id === u && s.environment === e) ?? null),
       get: vi.fn(async (s) => sites.get(s) ?? null),
-      insertIfAbsent: vi.fn(async (r) => { if (sites.has(r.slug)) return false; sites.set(r.slug, { ...r, published_at: null, taken_down_at: null, removed_at: null }); return true; }),
+      insertIfAbsent: vi.fn(async (r) => { if (sites.has(r.slug)) return false; index022(r.slug, r.user_id, r.environment); sites.set(r.slug, { ...r, published_at: null, taken_down_at: null, removed_at: null }); return true; }),
       releaseUnpublished: vi.fn(async (s) => { if (!sites.get(s)?.published_at) sites.delete(s); }),
       markPublished: vi.fn(async (s, sub) => { const r = sites.get(s)!; Object.assign(r, { published_at: new Date(NOW).toISOString(), taken_down_at: null, removed_at: null, stripe_subscription_id: sub }); }),
     },
@@ -152,7 +159,7 @@ describe('H26 switch on: the same person gets the address back', () => {
     const f = fakes();
     (f.deps.publish as any).mockResolvedValueOnce({ ok: false, reason: 'deploy-failed', siteId: 'fresh-cuts' });
     expect(await f.run()).toEqual({ status: 502, body: { error: 'publish-failed', reason: 'deploy-failed' } });
-    expect(f.sites.get('fresh-cuts')).toMatchObject({ user_id: USER, published_at: null, removed_at: expect.any(String) });
+    expect(f.sites.get('fresh-cuts')).toMatchObject({ user_id: USER, published_at: null, removed_at: null, taken_down_at: null });
     const r = await f.run();
     expect(r.body).toMatchObject({ siteId: 'fresh-cuts' });
     expect(f.deps.publish).toHaveBeenLastCalledWith('fresh-cuts', { force: true });
@@ -175,6 +182,37 @@ describe('H26 switch on: the same person gets the address back', () => {
     expect(f.reuse.takeRow).not.toHaveBeenCalled();
     expect(f.sites.get('fresh-cuts')!.user_id).toBe(GONE);
   });
+});
+
+describe('H26 the moved row is a fresh unpublished bind (not removed, not taken down) from the moment it is moved', () => {
+  const rec = (): WebEntitlementRecord => ({ ...ent(), current_period_end: new Date(NOW + 30 * 86_400_000).toISOString(), updated_at: new Date(NOW).toISOString() });
+  for (const mode of ['off', 'alert', 'enforce'] as const) {
+    it(`${mode}: after a failed first deploy the Bookings and Store gates read the moved row as open, as after a fresh bind`, async () => {
+      on();
+      const f = fakes({ mode, addresses: mode === 'off' ? undefined : fakeSites() });
+      (f.deps.publish as any).mockResolvedValueOnce({ ok: false, reason: 'deploy-failed', siteId: 'fresh-cuts' });
+      expect((await f.run()).status).toBe(502);
+      const row = f.sites.get('fresh-cuts')!;
+      expect(row).toMatchObject({ user_id: USER, stripe_subscription_id: 'sub_new', published_at: null, removed_at: null, taken_down_at: null });
+      // lib/webApp/entitlementGate.ts fetchWebEntitlementOf finds this row by the new plan id and builds the gate row from it.
+      const gate = synthPurchaseRow(rec(), row);
+      expect(gate.taken_down_at).toBeNull();
+      expect(purchaseLive(gate, NOW)).toBe(true);
+    });
+    it(`${mode}: two first publishes of the same account at once end with one site (migration 022 sees the moved row)`, async () => {
+      on();
+      const f = fakes({ mode, addresses: mode === 'off' ? undefined : fakeSites() });
+      // Request A moved the old address; its deploy has not gone live yet.
+      (f.deps.publish as any).mockResolvedValueOnce({ ok: false, reason: 'deploy-failed', siteId: 'fresh-cuts' });
+      expect((await f.run()).status).toBe(502);
+      // Request B read the account's site row before A moved it.
+      (f.deps.sites.byUser as any).mockResolvedValueOnce(null);
+      const b = await f.run();
+      expect(b.status).toBe(200);
+      expect(b.body.siteId).toBe('fresh-cuts');
+      expect([...f.sites.values()].filter((s) => s.user_id === USER).map((s) => s.slug)).toEqual(['fresh-cuts']);
+    });
+  }
 });
 
 describe('H26 switch on: anything else keeps the address taken (suffixed, nothing of the old address touched)', () => {
