@@ -85,7 +85,7 @@ const urlsOf = (pending: any): unknown[] => {
 };
 
 /** Object paths every OTHER site's stored copy points at. Throws when a copy cannot be read (fail closed). */
-async function pathsReferencedByOthers(b: ReturnType<typeof bucket>, ownSlug: string): Promise<Set<string>> {
+export async function pathsReferencedByOthers(b: ReturnType<typeof bucket>, ownSlug: string): Promise<Set<string>> {
   const [files] = await b.getFiles({ prefix: 'pending-sites/' });
   const refs = new Set<string>();
   const others = files.filter((f: any) => f.name !== `pending-sites/${ownSlug}.json` && f.name.endsWith('.json'));

@@ -13,6 +13,7 @@ import { liveRemoveDeps } from './removeSiteLive.js';
 // cannot bring a deleted site back: its restore path needs the stored copy, which step 2 deletes.
 import { purge, takeDown, type RemovableSite } from './removeSite.js';
 import { liveCloseShop, type ClosureResult } from './closeShop.js';
+import { deleteDraftPhotosOn, liveDeleteAccountDraftPhotos } from './draftPhotos.js';
 
 export interface DeleteAccountDeps {
   getUser(jwt: string): Promise<{ id: string } | null>;
@@ -29,6 +30,8 @@ export interface DeleteAccountDeps {
    * through the existing paths) BEFORE anything is taken down or deleted. { ok: false } = retry later.
    */
   closeShop?(userId: string): Promise<ClosureResult>;
+  /** H25 (DELETE_DRAFT_PHOTOS=1 only): delete the account's own draft photo folders (lib/ios/draftPhotos.ts). Throws on a failure; absent = skipped. */
+  deleteDraftPhotos?(userId: string): Promise<void>;
 }
 
 /** The closure part of a failed delete's answer (H109). */
@@ -116,6 +119,8 @@ export async function deleteAccount(
     if (failed.length) return { status: 500, body: { error: 'delete-failed', ...closureDone(closure) } };
     // 2. Then delete their content and release their domains.
     for (const s of sites) await deps.purge(s);
+    // 2b. DELETE_DRAFT_PHOTOS=1 (H25): the draft photo folders, while the rows that name them still exist. Absent with the switch off.
+    if (deps.deleteDraftPhotos) await deps.deleteDraftPhotos(user.id);
     // 3. Then the account.
     await deps.deleteSites(user.id);
     await deps.deleteUser(user.id);
@@ -154,6 +159,8 @@ export function liveDeleteDeps(): DeleteAccountDeps {
       return (data ?? []) as RemovableSite[];
     },
     closeShop: liveCloseShop(),
+    // H25: only with the switch on (off: the key is absent and nothing new runs).
+    ...(deleteDraftPhotosOn() ? { deleteDraftPhotos: async (userId: string) => { await liveDeleteAccountDraftPhotos(userId); } } : {}),
     takeDown: (site) => takeDown(site, remove),
     purge: (site) => purge(site, remove),
     async deleteSites(userId) {
