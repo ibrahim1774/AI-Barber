@@ -231,7 +231,7 @@ export async function oneClickDomainPurchase(body: any, authorization: unknown, 
     return notCharged({ status: 503, body: { error: 'Try again shortly' } });
   }
 
-  const refusal = await domainSaleRefusal(deps.flow, slug, domain);
+  const refusal = await domainSaleRefusal(deps.flow, slug, domain, true);
   if (refusal) return notCharged(refusal);
 
   const claimDeps: Pick<WebDomainDeps, 'flow' | 'cancelAndRefund' | 'notifySupport' | 'manual'> = {

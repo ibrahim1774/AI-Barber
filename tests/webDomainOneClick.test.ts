@@ -672,3 +672,45 @@ describe('H58: a buy that fails before any charge says so (charged: false), a po
     expect(w.st.posts().every((p) => p.idem === w.st.posts()[0].idem)).toBe(true);
   });
 });
+
+describe('H161 (WEB_DOMAIN_FIXES): a name another customer already paid for, still waiting to be set up, is not sold twice', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const seedWaiting = (w: ReturnType<typeof world>) => {
+    // the first customer's paid order: nothing registered at Vercel yet, so Vercel still shows the name as available
+    w.repo.rows.set('stripe:sub_first', blankRow({ original_transaction_id: 'stripe:sub_first', source: 'stripe', site_slug: 'first-shop', domain: 'freshcuts.com', state: 'awaiting_setup', auto_renew: true }));
+  };
+
+  it('off (today): the second buyer is charged $39 and refunded "was taken just before your payment went through"', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedWaiting(w);
+    const r = await w.buy();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.st.posts()).toHaveLength(1);
+    expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+  });
+
+  it('on: one-click answers 409 "Domain is not available" before any Stripe write; nothing to refund', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedWaiting(w);
+    const r = await w.buy();
+    expect(r).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(w.st.calls).toHaveLength(0);
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.repo.rows.size).toBe(1);
+  });
+
+  it("on: the web Checkout (app: 'web') is refused the same way, no session made; the legacy dashboard's Checkout is unchanged", async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedWaiting(w);
+    const createStripeSession = vi.fn(async (_p: URLSearchParams) => ({ ok: true, status: 200, data: { url: 'https://checkout.stripe.com/x' } }));
+    const deps = { authorize, flow: w.flow, secret: SECRET, createStripeSession };
+    const web = { returnBase: 'https://www.primebarber.org', customerOf: vi.fn(async () => 'cus_plan0001') };
+    expect(await createDomainCheckout({ domain: 'freshcuts.com', siteId: 'fresh-cuts', app: 'web' }, 'https://x.example', OWNER, deps, web))
+      .toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(createStripeSession).not.toHaveBeenCalled();
+    expect((await createDomainCheckout({ domain: 'freshcuts.com', siteId: 'fresh-cuts' }, 'https://x.example', OWNER, deps)).status).toBe(200);
+  });
+});

@@ -22,6 +22,7 @@ import type { DeployAuthResult } from './deployAuth.js';
 import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
+import { heldByOther, webDomainFixesOn } from './webApp/domainFixes.js';
 import {
   WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -118,9 +119,12 @@ export interface CheckoutDeps {
  * any Stripe write: the site must not already hold a domain, the name must be available (or be
  * this site's own detached name) at a standard price. null = fine to sell.
  */
-export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'>, slug: string, domain: string): Promise<WebResult | null> {
+export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'>, slug: string, domain: string, web = false): Promise<WebResult | null> {
   try {
     if (await flow.repo.holdingSite(slug)) return { status: 409, body: { error: 'This site already has a custom domain' } };
+    // WEB_DOMAIN_FIXES (H161), web sales only: a name another site holds (e.g. a paid order still waiting to be set up by hand, which
+    // Vercel still shows as available) is refused before the charge, never charged and then refunded.
+    if (web && webDomainFixesOn() && (await heldByOther(flow.repo, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
     const pre = await precheckDomain(flow, domain);
     // The same site may buy back its OWN detached name (still registered to us).
     if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
@@ -164,7 +168,7 @@ export async function createDomainCheckout(body: any, origin: string, authorizat
   // An iOS site buys its domain in the app.
   if (webFlow && auth.actor === 'app-owner') return { status: 403, body: { error: 'app-site' } };
 
-  const refusal = await domainSaleRefusal(deps.flow, slug, domain);
+  const refusal = await domainSaleRefusal(deps.flow, slug, domain, webFlow);
   if (refusal) return refusal;
 
   // B1: manual or automatic is decided by the SITE (a web_app_sites row), never by the request body: a web-app
