@@ -25,7 +25,7 @@ import {
   type VersionedPending,
 } from '../publishSite.js';
 import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from './appleVerify.js';
-import { liveShopPurchases, liveTie, type TieCheck } from '../account/mayTake.js';
+import { livePublishTie, liveShopPurchases, type TieCheck } from '../account/mayTake.js';
 import { sitesCountedFor } from '../account/sandboxTieRules.js';
 import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
@@ -973,7 +973,7 @@ export function liveDeps(): PublishDeps {
     userOf: liveUserOf,
     emailOf: liveEmailOf,
     bindingOwner: liveBindingOwner,
-    tie: liveTie,
+    tie: livePublishTie, // liveTie plus H85's address-step rule (lib/account/mayTake.ts addressStepAt)
     alert: alertOwner,
     alertClaim: liveMaintenanceDeps(),
     shopPurchases: liveShopPurchases,

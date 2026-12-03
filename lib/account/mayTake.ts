@@ -97,6 +97,12 @@ export interface MayTakeOptions {
   sandboxTieRules?: boolean;
   /** H85 SANDBOX_IGNORE_TEST_WEB=1 (sandboxIgnoreTestWebOn): on a live-key deployment a Sandbox purchase's reading ignores Stripe test-mode web rows and a Sandbox address row held by the web. Off or absent: today's decision. */
   sandboxIgnoreTestWeb?: boolean;
+  /**
+   * H85 only: the tie point is followed by an address step that can refuse (ios/publish, addressStepAt). When the account's Sandbox address row is held by the web
+   * and published, that step refuses whatever this decision says, so the decision is the switch-off one: the refusal comes before the purchase is
+   * linked. Without sandboxIgnoreTestWeb nothing changes and nothing new is read.
+   */
+  addressStepFollows?: boolean;
 }
 
 /** The page size of the kind facts' Apple purchases (lib/account/kind.ts liveKindDeps applePurchases, limit=50): a full page may hide a row, so it never takes over. */
@@ -127,12 +133,19 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   // Production rows. Web tables map Production -> live, Sandbox -> test inside loadKindFacts. No dependence on the deployment's Stripe key
   // (except H85 SANDBOX_IGNORE_TEST_WEB and H3 SANDBOX_TIE_RULES, both off by default).
   const env: KindEnv = environment ?? deps.env();
-  const ignoreTestWeb = ignoresTestWeb(environment, deps, opts);
+  let ignoreTestWeb = ignoresTestWeb(environment, deps, opts);
+  let rawRow: AddressRow | null | undefined;
+  if (ignoreTestWeb && opts.addressStepFollows === true) {
+    // H85 at publish: a published Sandbox address held by the web refuses at the address step anyway, so it is decided as with the switch off
+    // (refused here, before the link, with planLive). The address row is read first only in this case.
+    rawRow = await deps.address(uid, env);
+    if (rawRow?.holder === 'web' && rawRow.published_once) ignoreTestWeb = false;
+  }
   // Free alone never refuses a purchase: the decision reads the real web facts only (published address, card plan), so isFree is left out here.
   // A Free account with no site ties an Apple purchase exactly as before FREE_IS_WEB (it then becomes an Apple account).
   const facts = await loadKindFacts(uid, env, decisionKindDeps(deps, ignoreTestWeb));
   const reading = readKind(facts);
-  const rawRow = await deps.address(uid, env);
+  if (rawRow === undefined) rawRow = await deps.address(uid, env);
   // H85: a Sandbox address row held by the web (the staging web app) is not this deployment's; one held by an Apple purchase still counts.
   const row = ignoreTestWeb && rawRow?.holder === 'web' ? null : rawRow;
   const webSlug = facts.webSites.find((s) => !!s.published_at)?.slug ?? (row?.holder === 'web' && row.published_once ? row.slug : null);
@@ -377,8 +390,9 @@ export function liveMayTakeDeps(): MayTakeDeps {
     shopTiedTo: (uid, otid) => liveShopTiedTo(uid, otid),
   };
 }
-export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
-  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn(), sandboxTieRules: sandboxTieRulesOn(), sandboxIgnoreTestWeb: sandboxIgnoreTestWebOn() }), report: (info) => reportBlocked(info) };
+/** `addressStep` (H85, see addressStepAt): set only by livePublishTie. `readers`: tests only (default: the live readers, made per decision as before). */
+export function liveTieDeps(opts: { sandboxTakeover?: boolean; addressStep?: boolean } = {}, readers?: MayTakeDeps): TieDeps {
+  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, readers ?? liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn(), sandboxTieRules: sandboxTieRulesOn(), sandboxIgnoreTestWeb: sandboxIgnoreTestWebOn(), ...(opts.addressStep === true ? { addressStepFollows: true } : {}) }), report: (info) => reportBlocked(info) };
 }
 
 /**
@@ -386,7 +400,11 @@ export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
  * neither moves the account's address row, which would stay on the old purchase's slug.
  */
 export const takeoverAt = (where: string): boolean => !/^ios\/(transfer|site)\b/.test(where);
+/** H85: the tie points followed by an address step that can refuse (only POST /api/ios/publish; see addressStepFollows). A Move's address carry (transferLive moveAddress) never refuses. */
+export const addressStepAt = (where: string): boolean => /^ios\/publish\b/.test(where);
 
 /** The dep flows take: (uid, otid, where) -> decision. Live wiring. */
 export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));
+/** POST /api/ios/publish's live tie: liveTie, plus H85's addressStepFollows where the address step follows the decision (addressStepAt). */
+export const livePublishTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where), addressStep: addressStepAt(where) }));
 export type TieCheck = (uid: string, otid: string, where: string) => Promise<TieDecision>;

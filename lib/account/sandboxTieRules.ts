@@ -23,7 +23,10 @@ export function sitesCountedFor<T extends { environment?: string | null }>(rows:
  * no longer sees the account's Stripe TEST-mode web facts (test web_app_sites, test card plans) nor a Sandbox address row held by the web. Those rows
  * come from the staging web app; the production plan answer never shows them, so they must not refuse a purchase there. A Sandbox address row held
  * by an Apple purchase still counts (a second Apple ID). A test-key deployment and every Production purchase are unchanged. With SANDBOX_TIE_RULES
- * also on, a Sandbox purchase on production is judged by the production web facts only. Only this decision changes: the address step of
- * /api/ios/publish (lib/ios/publishFlow.ts tryTake) still refuses at ONE_SITE_GUARD=1 when the staging web app holds the account's published Sandbox address.
+ * also on, a Sandbox purchase on production is judged by the production web facts only. The address step of /api/ios/publish (lib/ios/publishFlow.ts
+ * tryTake) still refuses at ONE_SITE_GUARD=1 when the staging web app holds the account's published Sandbox address (the table is shared with
+ * staging). So at that tie point (mayTake addressStepAt / addressStepFollows) such a row keeps the switch-off decision: at ONE_SITE_GUARD=1 refused
+ * before the purchase is linked, with planLive. Other tie points (shop/plan, Move) ignore it; a purchase linked there is refused at its first publish
+ * by the address step at ONE_SITE_GUARD=1 (409 account-has-site, web-account, no planLive).
  */
 export const sandboxIgnoreTestWebOn = (env: Record<string, string | undefined> = process.env): boolean => env.SANDBOX_IGNORE_TEST_WEB === '1';

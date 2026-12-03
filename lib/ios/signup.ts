@@ -30,7 +30,9 @@ export const MAX_SIGNUPS_PER_PURCHASE = 3;
 /**
  * H32 SIGNUP_LIMIT_CODE=1 (read as === '1', default off): the per-purchase cap (MAX_SIGNUPS_PER_PURCHASE per 24 hours) answers
  * 429 { error: 'signup-limit' }, the code every app build maps to its "Too many accounts have been created with this purchase" text, instead of
- * the IP / email limiter's 429 rate-limited ("wait a minute"). Off: 429 rate-limited for both, as before.
+ * the IP / email limiter's 429 rate-limited ("wait a minute"). And an email that already has an account answers 409 email-exists BEFORE the cap
+ * is counted (SignupDeps.emailExists), so only tries that can create an account use the cap up. Such 409s are then bounded only by the IP and
+ * email limiter. A failed lookup counts as unknown: the cap is counted first, as before. Off: 429 rate-limited for both and no lookup, as before.
  */
 export const signupLimitCodeOn = (env: Record<string, string | undefined> = process.env): boolean => env.SIGNUP_LIMIT_CODE === '1';
 
@@ -56,6 +58,11 @@ export interface SignupDeps {
   getPurchase(originalTransactionId: string): Promise<PurchaseRow | null>;
   /** Count one account creation against this purchase; false once MAX_SIGNUPS_PER_PURCHASE is used. Throws -> fail CLOSED (503). */
   allowForPurchase(originalTransactionId: string): Promise<boolean>;
+  /**
+   * H32 (SIGNUP_LIMIT_CODE=1 only; never called with it off): does an account with this (lowercased) email already exist? true answers 409
+   * email-exists without counting the per-purchase cap. Absent, or a throw (logged): unknown, so the cap is counted first as before.
+   */
+  emailExists?(email: string): Promise<boolean>;
   now(): number;
   /**
    * Optional, fire-and-forget: called once after a NEW account was created (never for 409). The response does not wait
@@ -132,8 +139,17 @@ export async function runSignup(input: SignupInput | null, ip: string, deps: Sig
     return { status: 503, body: { error: 'temporarily-unavailable' } };
   }
 
+  // H32: an email that already has an account never uses the per-purchase cap up (switch on only; a failed lookup keeps today's order).
+  const limitCode = signupLimitCodeOn();
+  if (limitCode && deps.emailExists) {
+    let exists = false;
+    try { exists = await deps.emailExists(email); }
+    catch (e: any) { console.error('[ios/signup] SIGNUP_LIMIT_CODE: email lookup failed, the cap is counted first as before:', e?.message || e); }
+    if (exists) return { status: 409, body: { error: 'email-exists' } };
+  }
+
   try {
-    if (!(await deps.allowForPurchase(otid))) return { status: 429, body: { error: signupLimitCodeOn() ? 'signup-limit' : 'rate-limited' } };
+    if (!(await deps.allowForPurchase(otid))) return { status: 429, body: { error: limitCode ? 'signup-limit' : 'rate-limited' } };
   } catch (e: any) {
     console.error('[ios/signup] purchase cap check failed, refusing (fail closed):', e?.message || e);
     return { status: 503, body: { error: 'temporarily-unavailable' } };

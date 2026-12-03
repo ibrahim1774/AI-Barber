@@ -9,10 +9,12 @@ import { lazyDefaultVerifier } from '../../lib/ios/appleVerify.js';
 import { supabasePurchases } from '../../lib/ios/purchases.js';
 import { MAX_SIGNUPS_PER_PURCHASE, runSignup, type SignupDeps } from '../../lib/ios/signup.js';
 import { UNPROVEN_EMAIL_APP_METADATA } from '../../lib/emailProof.js';
+import { findUserByEmail } from '../../lib/siteOwners.js';
 
 // POST { transactionId, name, email, phone, password } -> 200 { ok, email } (then the app signs in with email +
 // password) | 400 bad-request{field} / weak-password | 409 email-exists  (a purchase that already has a site no longer blocks signup: ownership is decided at publish) | 402 subscription-inactive | 404 not-found | 429 | 503.
-// transactionId must verify with Apple, be active and unlinked; max 3 accounts per originalTransactionId per 24h (429 rate-limited, or 429 signup-limit with SIGNUP_LIMIT_CODE=1, H32).
+// transactionId must verify with Apple, be active and unlinked; max 3 accounts per originalTransactionId per 24h (429 rate-limited, or 429 signup-limit with SIGNUP_LIMIT_CODE=1, H32;
+// with that switch an email that already has an account answers 409 before the cap is counted).
 // The limiters use the STRICT shared store: when it errors the signup is refused (503), never allowed.
 // Creates the Supabase user already confirmed (admin API, service role), marked app_metadata.email_proven=false (H27). See lib/ios/signup.ts.
 const strictStore = supabaseRateStore(() => serviceClient()); // throws on error (no in-memory fallback): fail closed
@@ -31,6 +33,8 @@ export function liveSignupDeps(): SignupDeps {
       try { waitUntil(p); } catch { /* not on Vercel: it just runs */ }
     },
     getPurchase: (otid) => repo.get(otid),
+    // H32 (SIGNUP_LIMIT_CODE=1 only): auth users by email, paging admin listUsers (lib/siteOwners.ts). A throw keeps today's order.
+    emailExists: async (email) => !!(await findUserByEmail(serviceClient(), email)),
     now: Date.now,
     allowForPurchase: (otid) =>
       Promise.resolve(strictStore.hit(`signupTx:${createHash('sha256').update(otid).digest('hex')}`, MAX_SIGNUPS_PER_PURCHASE, PURCHASE_WINDOW_MS, Date.now())),
