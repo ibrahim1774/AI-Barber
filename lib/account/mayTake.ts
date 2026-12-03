@@ -45,6 +45,7 @@ import { guardMode, tableMissing, type AddressRow, type GuardMode } from './site
 import { reportBlocked, type BlockReason, type BlockedInfo } from './blocked.js';
 import { cardFirstOn, livePaidCardPlan, liveShopTiedTo, liveStripeMode, liveWebSignal } from './cardFirst.js';
 import { sandboxTakeoverOf, sandboxTakeoverOn } from './sandboxTakeover.js';
+import { sandboxTieRulesOn } from './sandboxTieRules.js';
 
 export type MayTake =
   | { may: true }
@@ -72,7 +73,10 @@ export interface MayTakeDeps {
    * each with its environment (null = no row or unknown). Absent or a failed read: no takeover.
    */
   shopPurchases?(uid: string): Promise<{ original_transaction_id: string; environment: string | null }[]>;
-  /** GUARD_CARD_FIRST (b) only: the Stripe mode this deployment's key asks (null: no usable key). Stripe is asked only when it equals the purchase's mode. */
+  /**
+   * GUARD_CARD_FIRST (b): the Stripe mode this deployment's key asks (null: no usable key). Stripe is asked only when it equals the purchase's mode.
+   * Also read by SANDBOX_TIE_RULES (H3), which acts only when it is 'live'. Absent: neither acts.
+   */
   stripeMode?(): StripeMode | null;
   /** GUARD_CARD_FIRST (b) only: does the account have a web row in this Stripe mode (a Checkout session, a Stripe customer, or a price group)? A throw counts as none. */
   webSignal?(uid: string, mode: StripeMode): Promise<boolean>;
@@ -89,6 +93,8 @@ export interface MayTakeOptions {
   guard?: GuardMode;
   /** SANDBOX_TAKEOVER=1 (sandboxTakeoverOn). Off or absent: today's decision. */
   sandboxTakeover?: boolean;
+  /** H3 SANDBOX_TIE_RULES=1 (sandboxTieRulesOn, lib/account/sandboxTieRules.ts): a Sandbox purchase on a live-key deployment is also judged against the account's Production web facts. Off or absent: today's decision. */
+  sandboxTieRules?: boolean;
 }
 
 /** The page size of the kind facts' Apple purchases (lib/account/kind.ts liveKindDeps applePurchases, limit=50): a full page may hide a row, so it never takes over. */
@@ -121,6 +127,11 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   if (reading.kind === 'mixed') return { may: false, reason: 'mixed', kind: 'mixed', slug: webSlug ?? appleSlug, environment, planLive: await planLive() };
   // An unpublished web row (a first publish in flight or failed) is not a web account yet.
   if (reading.kind === 'web' || (row?.holder === 'web' && row.published_once)) return { may: false, reason: 'web-account', kind: reading.kind, slug: webSlug, environment, planLive: await planLive() };
+  // H3 SANDBOX_TIE_RULES (a): a Sandbox purchase on a live-key deployment, also judged by the account's Production web facts.
+  if (opts.sandboxTieRules === true && environment === 'Sandbox') {
+    const live = await productionWebRefusal(uid, facts, deps);
+    if (live) return live;
+  }
   // SANDBOX_TAKEOVER: asked only where 'other-apple-id' would be answered. The account's Apple rows, all environments (the filter is the rule's own),
   // never a full page (maybe more). A shop of the account tied to a purchase that is not Sandbox (one not linked to the account included) is never
   // moved off it. Only a purchase with no slug of its own takes over. Read last, and only then; a failed read means no takeover.
@@ -154,6 +165,34 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
     if (readKind({ ...facts, entitlements: [...facts.entitlements, UNRECORDED_CARD_PLAN] }).kind === 'web') return { may: false, reason: 'web-account', kind: 'web', slug: webSlug, environment, planLive: true };
   }
   return { may: true };
+}
+
+/**
+ * H3 SANDBOX_TIE_RULES (a): a Sandbox purchase on a deployment whose Stripe key is live is refused when the account is a web or mixed account in
+ * the PRODUCTION reading (live web_app_sites and card plan, Production Apple rows, the Production address row), the same rules as above, with
+ * Free left out (withoutFree). Null (today's answer) on a test or unknown key, or when a read fails (logged): never a new 503.
+ */
+async function productionWebRefusal(uid: string, facts: Awaited<ReturnType<typeof loadKindFacts>>, deps: MayTakeDeps): Promise<Extract<MayTake, { may: false }> | null> {
+  let mode: StripeMode | null = null;
+  try { mode = deps.stripeMode ? deps.stripeMode() : null; } catch { mode = null; }
+  if (mode !== 'live') return null;
+  try {
+    const kd = withoutFree(deps.kindDeps);
+    const [webSites, entitlements, row] = await Promise.all([kd.webSites(uid, 'live'), kd.entitlements(uid, 'live'), deps.address(uid, 'Production')]);
+    const reading = readKind({ env: 'Production', webSites, applePurchases: facts.applePurchases, entitlements, now: facts.now });
+    const webSlug = webSites.find((s) => !!s.published_at)?.slug ?? (row?.holder === 'web' && row.published_once ? row.slug : null);
+    const planLive = async (): Promise<boolean> => {
+      if (reading.cardPlan) return true;
+      try { return deps.isFree ? await deps.isFree(uid) : true; } catch { return true; }
+    };
+    const appleSlug = countedApplePurchases(facts.applePurchases, 'Production').find((p) => !!p.site_slug)?.site_slug ?? (row?.holder === 'apple' ? row.slug : null);
+    if (reading.kind === 'mixed') return { may: false, reason: 'mixed', kind: 'mixed', slug: webSlug ?? appleSlug, environment: 'Sandbox', planLive: await planLive() };
+    if (reading.kind === 'web' || (row?.holder === 'web' && row.published_once)) return { may: false, reason: 'web-account', kind: reading.kind, slug: webSlug, environment: 'Sandbox', planLive: await planLive() };
+    return null;
+  } catch (e: any) {
+    console.error('[one-site] SANDBOX_TIE_RULES: the Production web facts could not be read, today\'s answer:', e?.status ?? e?.message ?? e);
+    return null;
+  }
 }
 
 /** GUARD_CARD_FIRST (b): the whole Stripe step is capped (stripeCall has no timeout of its own); past it, it throws like a Stripe error. */
@@ -319,7 +358,7 @@ export function liveMayTakeDeps(): MayTakeDeps {
   };
 }
 export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
-  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn() }), report: (info) => reportBlocked(info) };
+  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn(), sandboxTieRules: sandboxTieRulesOn() }), report: (info) => reportBlocked(info) };
 }
 
 /**

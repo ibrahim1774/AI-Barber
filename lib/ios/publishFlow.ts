@@ -26,6 +26,7 @@ import {
 } from '../publishSite.js';
 import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from './appleVerify.js';
 import { liveShopPurchases, liveTie, type TieCheck } from '../account/mayTake.js';
+import { sitesCountedFor } from '../account/sandboxTieRules.js';
 import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
 import { reportBlocked, type BlockReason } from '../account/blocked.js';
@@ -519,7 +520,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       }
       // One site per account: an account that already holds a different live site cannot take a second.
       if (deps.repo.liveSitesOfUser) {
-        const mine = (await deps.repo.liveSitesOfUser(caller)).find((r) => r.original_transaction_id !== otid && r.site_slug);
+        // SANDBOX_TIE_RULES (H3 b): a Sandbox site never refuses a Production purchase. Off: every site counts, as before.
+        const mine = sitesCountedFor(await deps.repo.liveSitesOfUser(caller), tx.environment).find((r) => r.original_transaction_id !== otid && r.site_slug);
         // Only a purchase with no slug yet takes over: a bound one keeps its own slug, so the account's address row would stay on the old one.
         // A purchase with a slug of its own is never asked (no read), as before; with the switch off the check reads nothing.
         const takeover: Takeover | null = !mine ? null : row.site_slug ? (takeoverSwitch ? { refused: 'own-slug', slug: row.site_slug } : { refused: 'off' }) : await takeoverOf(caller);

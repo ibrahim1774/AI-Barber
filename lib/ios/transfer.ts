@@ -26,6 +26,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { MoveIntents } from './moveIntent.js';
 import { hasLiveSite, otherAccountBody, siteUrlOf, type BindingOwner } from './ownership.js';
 import type { TieCheck, TieDecision } from '../account/mayTake.js';
+import { sitesCountedFor } from '../account/sandboxTieRules.js';
 import { guardMode } from '../account/sites.js';
 
 /**
@@ -248,7 +249,8 @@ export async function runTransfer(input: unknown, deps: TransferDeps, ctx: { aut
       return { status: 200, body: { moved: false, linked: true } };
     }
 
-    const mine = async () => (await repo.liveSitesOfUser!(caller)).find((r) => r.original_transaction_id !== otid && r.site_slug);
+    // SANDBOX_TIE_RULES (H3 b): a Sandbox site never refuses a Production purchase. Off: every site counts, as before.
+    const mine = async () => sitesCountedFor(await repo.liveSitesOfUser!(caller), tx.environment).find((r) => r.original_transaction_id !== otid && r.site_slug);
     // The caller's own shop that is not this purchase's (one shop per account).
     const ownShop = async () => {
       const sh = deps.shopOf ? await deps.shopOf(caller) : null;
