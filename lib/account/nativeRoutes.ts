@@ -9,7 +9,7 @@
 //   200 adds outcome { site, contentKept, otherSiteLive, domainDetached, domainReattachesOnPublish }: the site had a custom domain which the call detached;
 //   a later publish lifts the owner's removal for an Apple site always (the domain stays paid and the owner's, and comes back), for a web site only with SAFE_TAKE_OFFLINE=1.
 //   A web site's domain has no free way to be added again, and none in the app; what really happens to it is in docs/one-account-app-contract.md 6b (the two custom domain rows).
-import { safeTakeOfflineOn } from '../ios/removeSite.js';
+import { safeTakeOfflineOn, webTakeOfflineKeepsContent } from '../ios/removeSite.js';
 import { sweepWatches } from '../ios/lapse.js';
 import { supabaseDomains } from '../ios/domainsRepo.js';
 import { sbRest } from '../webApp/webAppServer.js';
@@ -80,7 +80,7 @@ export async function domainFacts(slugs: string[], site: 'web' | 'apple'): Promi
   const repo = supabaseDomains();
   let has = false;
   for (const slug of slugs) if ((await repo.forSite(slug)).some((r) => r.state !== 'failed' && r.state !== 'transferred')) has = true;
-  return { domainDetached: has, domainReattachesOnPublish: has && (site === 'apple' || safeTakeOfflineOn()) };
+  return { domainDetached: has, domainReattachesOnPublish: has && (site === 'apple' || webTakeOfflineKeepsContent()) }; // web: SAFE_TAKE_OFFLINE or WEB_SAFE_TAKE_OFFLINE (H134)
 }
 
 export type Expect = 'keep' | 'purge' | undefined;

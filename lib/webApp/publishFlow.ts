@@ -29,6 +29,7 @@ import { callerFrom, sbRest, stripeCall } from './webAppServer.js';
 import { entitlementOrFree, isFreeSubscriptionId } from './priceGroup.js';
 import { savedPhoneState } from './contactPhoneLive.js';
 import { supabaseDomains } from '../ios/domainsRepo.js';
+import { webTakeOfflineKeepsContent } from '../ios/removeSite.js';
 import { appStoreStateOf, type AppStoreState } from './appStoreGuard.js';
 import { guardMode, tryMarkPublishedOnce, tryRelease, tryTake, tryTouch, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { accountKind, kindEnvOf, liveKindDeps, withoutFree, type AccountKind } from '../account/kind.js';
@@ -412,7 +413,7 @@ export async function runWebPublish(
       console.error(`[web-app/publish] ${slug}: live but markPublished failed:`, e?.message || e);
     });
     // Only once the removed mark is cleared (as on iOS); a failure is retried by the next publish.
-    if (process.env.SAFE_TAKE_OFFLINE === '1' && stamped && deps.clearDomainRemoval) {
+    if (webTakeOfflineKeepsContent() && stamped && deps.clearDomainRemoval) { // SAFE_TAKE_OFFLINE, or WEB_SAFE_TAKE_OFFLINE (web sites only, H134)
       // As on iOS: only while the site is still not removed and still the caller's (a take-offline or a move may have won meanwhile).
       const now = await deps.sites.get(slug).catch(() => null);
       if (now && !now.removed_at && now.user_id === caller.id) {

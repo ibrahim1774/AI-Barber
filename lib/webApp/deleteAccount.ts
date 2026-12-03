@@ -10,7 +10,7 @@ import { forgetLiveAddress, markSiteOffline, reliabilityOn, suspendWork } from '
 import { liveDeleteDeps, type DeleteAccountDeps } from '../ios/deleteAccount.js';
 import type { ClosureResult } from '../ios/closeShop.js';
 import { liveRemoveDeps } from '../ios/removeSiteLive.js';
-import { purge, purgeOffline, safeTakeOfflineOn, takeDown, type RemovableSite, type RemoveSiteDeps } from '../ios/removeSite.js';
+import { purge, purgeOffline, takeDown, webTakeOfflineKeepsContent, type RemovableSite, type RemoveSiteDeps } from '../ios/removeSite.js';
 import { WEB_APP_TAG, isEntitledStatus, keyMode } from './stripeCore.js';
 import { sbRest, stripeCall } from './webAppServer.js';
 import { forgetSession, storedSessionId } from './checkoutSessions.js';
@@ -136,7 +136,7 @@ export async function removeWebSitesOf(userId: string, opts: { keepContent?: boo
   const deps = liveWebDeleteDeps({ keepPhone: !!opts.keepContent, takeOffline: true });
   const sites = (await deps.listSites(userId)).filter(isWebSite).filter((s) => !env || webEnvOfSite(s.environment) === env);
   for (const s of sites) await deps.takeDown(s);
-  if (opts.keepContent || safeTakeOfflineOn()) { const rm = liveRemoveDeps(); for (const s of sites) await purgeOffline(s, rm); } // keeps the stored copy
+  if (opts.keepContent || webTakeOfflineKeepsContent()) { const rm = liveRemoveDeps(); for (const s of sites) await purgeOffline(s, rm); } // keeps the stored copy (H134: also with WEB_SAFE_TAKE_OFFLINE=1)
   else for (const s of sites) await deps.purge(s);
   await markSiteOffline(userId);
   // The keep-content take offline forgets the draft's live address itself, whatever WEB_APP_RELIABILITY says (best effort: no draft row or table means nothing to forget).

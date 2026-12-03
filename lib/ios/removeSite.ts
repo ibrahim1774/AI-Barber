@@ -54,6 +54,13 @@ export async function purge(site: RemovableSite, deps: Pick<RemoveSiteDeps, 'rel
 export const safeTakeOfflineOn = (): boolean => process.env.SAFE_TAKE_OFFLINE === '1';
 
 /**
+ * H134, WEB_SAFE_TAKE_OFFLINE=1 (default off): SAFE_TAKE_OFFLINE for WEB sites only. The browser's take offline keeps the stored copy and photos
+ * (as the native web take offline always does), so the draft it keeps never points at deleted photos; and, as with SAFE_TAKE_OFFLINE, a later
+ * owner publish lifts the custom domain's owner-removed mark. The Apple take offline is not changed by it. Both switches off: as before.
+ */
+export const webTakeOfflineKeepsContent = (): boolean => safeTakeOfflineOn() || process.env.WEB_SAFE_TAKE_OFFLINE === '1';
+
+/**
  * Take-offline variant of `purge` (SAFE_TAKE_OFFLINE): detaches the custom domain, then forgets the shop's
  * stored address, and deletes NOTHING from storage. Account delete keeps the full `purge`.
  */
