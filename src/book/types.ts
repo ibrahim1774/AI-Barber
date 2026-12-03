@@ -76,7 +76,7 @@ export type ManageAppointment = {
   /** H156: a cancel refund still owed that is being retried. Absent from an older server or with the switch off. */
   refundPendingCents?: number;
 };
-/** POST /api/book/manage { action: 'cancel' }. refundedCents (H53): what this cancel refunded; absent from an older server. */
+/** POST /api/book/manage { action: 'cancel' }. refundedCents (H53): what this cancel refunded; absent from an older server or with the switch off. */
 export type CancelAnswer = { appointment: ManageAppointment; refundedCents?: number };
 
 export type ManageResponse = {
@@ -88,5 +88,7 @@ export type ManageResponse = {
   canPay?: boolean;
   /** H46: the booking's barber can no longer take a new time, so the page says to call the shop. Absent from an older server or with the switch off. */
   rescheduleUnavailable?: boolean;
+  /** H53: the cancel answer carries refundedCents, and the page reads the booking again as its cancel step opens. Absent from an older server or with the switch off. */
+  cancelAnswer?: boolean;
   site?: SiteInfo;
 };

@@ -4,7 +4,7 @@ import { DayPicker, TimePicker } from './pickers';
 import {
   bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, cardRowDetail, paymentRows, CARD_REQUIRED_NOTE, cardOnlyFor, forcedKey, cancelNote, cancelledMoneyNote, manualAmountCents, manualLink, manualMethods,
   METHOD_LABEL, nextStep, parseRoute, payOptions, prevStep, progress, serviceLabel, telUrl,
-  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap, manageChangeNote, refundAfterCancel,
+  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap, manageChangeNote, refundAfterCancel, hasCancelAnswer, rereadOnCancelOpen,
 } from './logic';
 import type { BookedAppointment, CancelAnswer, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
 import { applySite, homeHref, loadSiteSlug } from '../site/site';
@@ -382,17 +382,18 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
           <button className="btn" onClick={() => downloadIcs({ id: a.id, start: a.start, end: a.end, summary: `${a.serviceName} at ${a.shop.name}`, location: a.shop.address })}>Add to calendar</button>
           {a.shop.address && <a className="btn ghost" href={directionsUrl(a.shop.address)} target="_blank" rel="noopener">Get directions</a>}
           {data.canReschedule && <button className="btn ghost" onClick={() => setMode('reschedule')}>Reschedule</button>}
-          {/* H53: read again as the cancel step opens, so its refund line is not from a read made before the cutoff. */}
-          {data.canCancel && <button className="btn danger" onClick={() => { setMode('cancel'); api.manage(token).then(setData).catch(() => {}); }}>Cancel booking</button>}
+          {/* H53 (server switch BOOK_CANCEL_ANSWER): read again as the cancel step opens, so its refund line is not from a read made before the cutoff. */}
+          {data.canCancel && <button className="btn danger" onClick={() => { setMode('cancel'); if (rereadOnCancelOpen(data)) api.manage(token).then(setData).catch(() => {}); }}>Cancel booking</button>}
           {manageChangeNote(data) === 'too-close' && <p className="note">It's too close to your appointment to change it online.{a.shop.phone && <> Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
           {manageChangeNote(data) === 'reschedule-unavailable' && <p className="note">Rescheduling isn't available online. {a.shop.phone && <>Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
         </>}
       </> : null}
       {mode === 'cancel' && <CancelConfirm api={api} token={token} refundCents={data.refundCentsIfCancelled} paidCents={data.appointment.amountPaidCents}
         onBack={() => setMode('view')} onDone={(answer) => {
-          // H53: what the cancel answered (refundedCents, and the appointment with its kept sentence), never the earlier read.
+          // H53 (server switch BOOK_CANCEL_ANSWER): what the cancel answered (refundedCents, and the appointment with its kept
+          // sentence), never the earlier read. An answer without refundedCents (switch off, older server): as before.
           setRefund(refundAfterCancel(answer, data.refundCentsIfCancelled));
-          if (answer?.appointment) setData({ ...data, appointment: answer.appointment });
+          if (hasCancelAnswer(answer) && answer.appointment) setData({ ...data, appointment: answer.appointment });
           setMode('cancelled'); api.manage(token).then(setData).catch(() => {});
         }}
         onTooLate={() => { setMode('view'); load(); }} />}

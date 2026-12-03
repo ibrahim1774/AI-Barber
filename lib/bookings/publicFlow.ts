@@ -63,7 +63,7 @@ import {
   type PaymentStatus,
   type ShopRow,
 } from './repo.js';
-import { customerLimitsOn, finishPaymentOn, rescheduleOwnServiceOn, rescheduleOwnSlotOn, retryOwnHoldOn } from './switches.js';
+import { cancelAnswerOn, customerLimitsOn, finishPaymentOn, rescheduleOwnServiceOn, rescheduleOwnSlotOn, retryOwnHoldOn } from './switches.js';
 
 type Params = Record<string, unknown>;
 
@@ -666,6 +666,9 @@ export async function getManage(params: Params, deps: FlowDeps): Promise<FlowRes
     ...(finishPaymentOn() ? { canPay: canPay(appt) } : {}),
     // H46 (BOOK_RESCHEDULE_OWN_SERVICE=1, additive): true only when the time rule allows a reschedule but the barber cannot take it.
     ...(rescheduleOwnServiceOn() ? { rescheduleUnavailable: unavailable } : {}),
+    // H53 (BOOK_CANCEL_ANSWER=1, additive): the cancel answer carries refundedCents, so the page may use it (and reads the
+    // booking again as its cancel step opens). Absent with the switch off.
+    ...(cancelAnswerOn() ? { cancelAnswer: true } : {}),
     ...siteField(shop),
   });
 }
@@ -707,16 +710,18 @@ export async function postManage(body: unknown, deps: FlowDeps): Promise<FlowRes
   const { appt, shop } = c;
   const nowMs = deps.now();
 
-  // H53 (additive): refundedCents is what THIS cancel refunded (0 when nothing was: kept after the cutoff, nothing paid, the
-  // refund failed, or it was already cancelled), so the page never announces a refund from its earlier read.
+  // H53 (BOOK_CANCEL_ANSWER=1, additive): refundedCents is what THIS cancel refunded (0 when nothing was: kept after the
+  // cutoff, nothing paid, the refund failed, or it was already cancelled), so the page never announces a refund from its
+  // earlier read. Absent with the switch off.
   if (body.action === 'cancel') {
+    const refunded = (cents: number) => (cancelAnswerOn() ? { refundedCents: cents } : {});
     if (appt.status === 'cancelled') {
-      return ok({ appointment: manageView(appt, await memberName(deps.repo, shop.id, appt.member_id), shop), refundedCents: 0 });
+      return ok({ appointment: manageView(appt, await memberName(deps.repo, shop.id, appt.member_id), shop), ...refunded(0) });
     }
     if (!canCancel(appt, nowMs)) return err(403, 'too-late');
     const out = await cancelAppointment(deps, shop, appt, 'customer');
     if (out.alreadyFinal && out.appt.status !== 'cancelled') return err(403, 'too-late');
-    return ok({ appointment: manageView(out.appt, await memberName(deps.repo, shop.id, out.appt.member_id), shop), refundedCents: out.refundedCents });
+    return ok({ appointment: manageView(out.appt, await memberName(deps.repo, shop.id, out.appt.member_id), shop), ...refunded(out.refundedCents) });
   }
 
   // reschedule

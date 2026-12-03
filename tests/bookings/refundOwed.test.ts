@@ -4,7 +4,7 @@
 // and when the sweep gives up after 23 hours the operator is alerted. Switch off: as at b2692669.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cancelAppointment, manageView, ownerView, retryPendingRefunds } from '../../lib/bookings/core.js';
-import { cancellationEmail } from '../../lib/bookings/notify.js';
+import { cancellationEmail, notify, type NotifyContext, type NotifyDeps } from '../../lib/bookings/notify.js';
 import { createAppointment, getManage, postManage } from '../../lib/bookings/publicFlow.js';
 import { cancelOwnerAppointment } from '../../lib/bookings/ownerFlow.js';
 import { cancelledMoneyNote } from '../../src/book/logic';
@@ -64,6 +64,7 @@ describe('BOOK_REFUND_OWED=1', () => {
 
   it('customer cancel in time whose refund fails: same, and the cancel answer says 0 refunded', async () => {
     on();
+    vi.stubEnv('BOOK_CANCEL_ANSWER', '1'); // refundedCents is H53's field (review round 1: behind its own switch)
     const { w, a } = await paidCard();
     w.payments.refundAppointment.mockRejectedValueOnce(new Error('stripe down'));
     const r = await postManage({ token: a.manage_token, action: 'cancel' }, w.deps);
@@ -154,5 +155,46 @@ describe('page: cancelledMoneyNote', () => {
     expect(cancelledMoneyNote({ amountRefundedCents: 0, keptNote: null, refundPendingCents: 2250 })).toBe('Your refund of $22.50 is being processed.');
     expect(cancelledMoneyNote({ amountRefundedCents: 0, keptNote: null })).toBeNull();
     expect(cancelledMoneyNote({ amountRefundedCents: 3000, keptNote: null, refundPendingCents: 0 })).toBe('You were refunded $30.');
+  });
+});
+
+// Review round 1: the event's refundPendingCents must reach the customer email through notify() itself (not only through a
+// direct cancellationEmail call), and a closed business (delete-account) keeps "Contact ... to confirm your refund".
+describe('notify(): the pending refund reaches the customer email', () => {
+  const PAID = { status: 'cancelled', payment_status: 'paid', payment_method: 'card', amount_paid_cents: 3000 } as const;
+  function mkDeps(c: NotifyContext) {
+    return {
+      loadContext: vi.fn(async () => c),
+      sendEmail: vi.fn(async (_m: { to: string; subject: string; text: string; html: string }) => 'sent' as const),
+      push: vi.fn(async () => ({})),
+      emailOwner: vi.fn(async () => 'sent' as const),
+      ownerHasWebPlan: vi.fn(async () => true),
+      now: () => Date.UTC(2026, 9, 21, 12),
+    } satisfies NotifyDeps;
+  }
+  const customerText = (d: ReturnType<typeof mkDeps>) => {
+    const sent = d.sendEmail.mock.calls.map((c) => c[0]).filter((m) => m.to === 'sam@example.com');
+    expect(sent).toHaveLength(1);
+    return sent[0].text;
+  };
+
+  it('a shop cancel whose refund failed: the customer email says the refund is being processed', async () => {
+    const d = mkDeps(baseCtx({ ...PAID, cancelled_by: 'shop' }));
+    await notify({ kind: 'booking_cancelled', appointmentId: 'appt-1', by: 'shop', refundedCents: 0, refundPendingCents: 3000 }, d);
+    expect(customerText(d)).toContain('Your refund of $30 is being processed.');
+  });
+
+  it('a customer cancel whose refund failed: the same sentence', async () => {
+    const d = mkDeps(baseCtx({ ...PAID, cancelled_by: 'customer' }));
+    await notify({ kind: 'booking_cancelled', appointmentId: 'appt-1', by: 'customer', refundedCents: 0, refundPendingCents: 3000 }, d);
+    expect(customerText(d)).toContain('Your refund of $30 is being processed.');
+  });
+
+  it('a closed business (delete-account) with a refund still owed: "Contact ... to confirm your refund", no pending sentence', async () => {
+    const d = mkDeps(baseCtx({ ...PAID, cancelled_by: 'shop' }));
+    await notify({ kind: 'booking_cancelled', appointmentId: 'appt-1', by: 'shop', refundedCents: 0, refundPendingCents: 3000, closed: true }, d);
+    const text = customerText(d);
+    expect(text).toContain('Contact Fade Factory to confirm your refund.');
+    expect(text).not.toContain('being processed');
   });
 });

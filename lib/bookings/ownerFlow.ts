@@ -450,10 +450,14 @@ export async function markOwnerAppointment(
   const action = body.action;
   const deposit = action === 'deposit' && markDepositOn();
   if (action !== 'paid' && action !== 'done' && action !== 'no_show' && !deposit) return invalid('action');
+  // H55: the amount the owner received, when the app sends it (a whole number of cents above 0; below the price, checked
+  // against the booking). Only read for 'deposit'.
+  const received = deposit && body.amountCents != null ? body.amountCents : undefined;
+  if (received !== undefined && !(typeof received === 'number' && Number.isSafeInteger(received) && received > 0)) return invalid('amountCents');
   const appt = await ownedAppointment(deps, shop, id);
   if (!appt) return notFound();
   const view = async (row: AppointmentRow) => ok({ appointment: ownerView(row, await memberName(deps.repo, shop.id, row.member_id)) });
-  if (deposit) return markManualDeposit(deps, shop, appt, view);
+  if (deposit) return markManualDeposit(deps, shop, appt, view, received as number | undefined);
 
   if (action === 'done' || action === 'no_show') {
     if (appt.status === action) return view(appt); // a repeated tap changes nothing
@@ -491,10 +495,14 @@ const MARK_DEPOSIT_FROM: PaymentStatus[] = ['none', 'awaiting'];
 
 /**
  * H55 (BOOK_MARK_DEPOSIT=1): the owner received the deposit of a Cash App / Venmo / Zelle / PayPal booking. Writes
- * payment_status 'deposit' and amount_paid_cents = the deposit the booking page asked the customer to send (computed as
- * POST /api/book/sent does: the service's deposit at the booking's price while card payments are on). Mark paid records
- * the balance later. 409 card-payment for card bookings; 409 not-markable { reason: 'no-deposit' } when there is no
- * deposit below the price to record (not a manual rail, no deposit, no price, deposit = price, service gone); 409
+ * payment_status 'deposit' and amount_paid_cents = what was received. Nothing stores the deposit a booking was made with,
+ * so the app sends the amount (`amountCents`, a whole number of cents, 0 < amountCents < price, else 400 invalid
+ * amountCents): it is recorded as sent, whatever the service's deposit or the shop's card payments are now. Without
+ * `amountCents` the amount is the deposit as the settings are NOW (computed as POST /api/book/sent does: the service's
+ * deposit at the booking's price while card payments are on), which is the deposit the booking page asked for only while
+ * those settings have not changed since the booking. Mark paid records the balance later. 409 card-payment for card
+ * bookings; 409 not-markable { reason: 'no-deposit' } when there is no deposit below the price to record (not a manual
+ * rail, no price; without amountCents also: no deposit now, deposit = price, service gone, cards off now); 409
  * not-markable when cancelled, already paid or refunded, or changed meanwhile. A repeated tap answers the booking as is.
  */
 async function markManualDeposit(
@@ -502,15 +510,23 @@ async function markManualDeposit(
   shop: ShopRow,
   appt: AppointmentRow,
   view: (row: AppointmentRow) => Promise<FlowResult>,
+  received?: number,
 ): Promise<FlowResult> {
   if (appt.payment_method === 'card') return err(409, 'card-payment');
   if (appt.status === 'cancelled') return err(409, 'not-markable');
   if (appt.payment_status === 'deposit') return view(appt); // a repeated tap changes nothing
   if (!MARK_DEPOSIT_FROM.includes(appt.payment_status)) return err(409, 'not-markable');
-  const service = appt.service_id ? (await deps.repo.services(shop.id)).find((s) => s.id === appt.service_id) ?? null : null;
-  const cents = service && appt.price_cents != null ? effectiveDeposit(shop, service, appt.price_cents) : 0;
   const manual = MANUAL_METHODS.includes(appt.payment_method as ManualMethod);
-  if (!manual || !(cents > 0) || cents >= (appt.price_cents ?? 0)) return err(409, 'not-markable', { reason: 'no-deposit' });
+  let cents: number;
+  if (received !== undefined) {
+    if (!manual || appt.price_cents == null) return err(409, 'not-markable', { reason: 'no-deposit' });
+    if (received >= appt.price_cents) return invalid('amountCents'); // the whole price is Mark paid
+    cents = received;
+  } else {
+    const service = appt.service_id ? (await deps.repo.services(shop.id)).find((s) => s.id === appt.service_id) ?? null : null;
+    cents = service && appt.price_cents != null ? effectiveDeposit(shop, service, appt.price_cents) : 0;
+    if (!manual || !(cents > 0) || cents >= (appt.price_cents ?? 0)) return err(409, 'not-markable', { reason: 'no-deposit' });
+  }
   const upd = await deps.repo.updateAppointment(
     appt.id,
     { payment_status: 'deposit', amount_paid_cents: Math.max(cents, appt.amount_paid_cents) },

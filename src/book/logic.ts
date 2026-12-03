@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon';
-import type { ManualHandles, ManualMethod, Member, Service, Shop } from './types';
+import type { ManageAppointment, ManageResponse, ManualHandles, ManualMethod, Member, Service, Shop } from './types';
 
 /* ---------- routing ---------- */
 
@@ -386,9 +386,17 @@ export function cancelNote(refundCents: number, amountPaidCents: number): string
  * never the read made before it (the cutoff may have passed in between). An older server without the field: `earlierCents`.
  */
 export function refundAfterCancel(answer: unknown, earlierCents: number): number {
-  const r = (answer as { refundedCents?: unknown } | null | undefined)?.refundedCents;
-  return typeof r === 'number' && Number.isFinite(r) && r >= 0 ? r : earlierCents;
+  return hasCancelAnswer(answer) ? answer.refundedCents : earlierCents;
 }
+
+/** H53: the cancel answer carries refundedCents (BOOK_CANCEL_ANSWER on). Only then does the page use the answer at all. */
+export function hasCancelAnswer(answer: unknown): answer is { refundedCents: number; appointment?: ManageAppointment } {
+  const r = (answer as { refundedCents?: unknown } | null | undefined)?.refundedCents;
+  return typeof r === 'number' && Number.isFinite(r) && r >= 0;
+}
+
+/** H53: read the booking again as the cancel step opens only when the server says its cancel answer is the new one. */
+export const rereadOnCancelOpen = (data: Pick<ManageResponse, 'cancelAnswer'>): boolean => data.cancelAnswer === true;
 
 /**
  * What a cancelled booking says about the customer's money: a refund still being processed (H156, refundPendingCents,

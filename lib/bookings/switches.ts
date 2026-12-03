@@ -46,3 +46,12 @@ export const refundOwedOn = (env: Env = process.env): boolean => env.BOOK_REFUND
  * payment_status 'deposit' with the deposit the booking page asked for, instead of Mark paid's full price.
  */
 export const markDepositOn = (env: Env = process.env): boolean => env.BOOK_MARK_DEPOSIT === '1';
+
+/**
+ * H53: the cancel answer carries refundedCents (what that cancel refunded) and GET /api/book/manage carries
+ * cancelAnswer: true, so the manage page announces the refund the cancel made (not its earlier read) and reads the booking
+ * again when the cancel step opens. Off: the answers and the page as at b2692669.
+ * Turn on together with BOOK_REFUND_OWED=1, or after it. Alone, a cancel whose card refund failed (the sweep still owes it)
+ * shows only "Booking cancelled." with no word about the money, where the page used to say it will be refunded.
+ */
+export const cancelAnswerOn = (env: Env = process.env): boolean => env.BOOK_CANCEL_ANSWER === '1';
