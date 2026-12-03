@@ -20,6 +20,7 @@ import {
 } from '../ios/domainFlow.js';
 import { OWNER_REMOVED, type DomainRow } from '../ios/domainsRepo.js';
 import { withTimeout, TimeoutError } from '../ios/timeout.js';
+import { ownEndedName } from './domainFixes.js';
 import {
   finishRefund, recordRefusedPaidSlot, refundedResult, stripePayerStatus, type WebDomainDeps, type WebResult,
 } from '../webDomains.js';
@@ -372,11 +373,18 @@ export async function manualClaim(
     if (!simulated || deps.flow.vercel) {
       const pre = await precheckDomain(deps.flow, v.domain);
       const own = pre === 'domain-taken' ? await ownDetached(deps.flow, v.slug, v.domain) : null;
-      if (pre && !own) return await refuse(pre);
+      // WEB_DOMAIN_FIXES (H59): its own name that an operator ended by hand (still ours, or released) may be ordered again.
+      const ended = own || simulated ? null : await ownEndedName(deps.flow, v.slug, v.domain, pre);
+      if (pre && !own && !ended) return await refuse(pre);
       if (own) {
         // The same site buying back its OWN detached name: the old slot hands the registration over.
         await repo.update(own.original_transaction_id, ['detached'], { state: 'failed', failure_reason: 'moved-to-new-subscription', auto_renew: false, last_error: `registration handed over to ${key}` });
         ownName = true;
+      }
+      if (ended) {
+        // The ended row still holds the name (unique index): hand it over, as for an own detached name.
+        await repo.update(ended.original_transaction_id, ['transferred'], { state: 'failed', failure_reason: 'moved-to-new-subscription', auto_renew: false, last_error: `name handed over to ${key}` });
+        ownName = pre === 'domain-taken'; // still on the Vercel team: re-attach only (a released name is a new registration)
       }
     }
 

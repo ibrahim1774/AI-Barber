@@ -22,7 +22,7 @@ import type { DeployAuthResult } from './deployAuth.js';
 import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
-import { heldByOther, webDomainFixesOn } from './webApp/domainFixes.js';
+import { heldByOther, ownEndedName, webDomainFixesOn } from './webApp/domainFixes.js';
 import {
   WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -127,7 +127,8 @@ export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'r
     if (web && webDomainFixesOn() && (await heldByOther(flow.repo, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
     const pre = await precheckDomain(flow, domain);
     // The same site may buy back its OWN detached name (still registered to us).
-    if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
+    // WEB_DOMAIN_FIXES (H59), web sales only: also its own name that an operator ended by hand, while it is still registered to us.
+    if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain)) && !(web && (await ownEndedName(flow, slug, domain, pre)))) return { status: 409, body: { error: 'Domain is not available' } };
     if (pre && pre !== 'domain-taken') return { status: 409, body: { error: 'Domain is not available at a standard price' } };
   } catch (e: any) {
     console.error('[CreateDomainCheckout] lookup failed:', e?.code || e?.message || e);

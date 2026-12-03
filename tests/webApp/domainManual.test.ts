@@ -1085,3 +1085,100 @@ describe('S2: alerts_sent is merged, never overwritten from a stale read', () =>
     expect(w.repo.rows.get(KEY)!.alerts_sent).toMatchObject({ 'alert:other': 'x', 'customer-live': expect.any(String) });
   });
 });
+
+describe('H59 (WEB_DOMAIN_FIXES): a web site can order its own manually ended name again', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const OLD = 'stripe:sub_old';
+  /** The site's earlier order, closed by the operator's Mark ended: still holds the name in ios_domains. */
+  const seedEnded = (w: W, over: any = {}) => {
+    w.repo.rows.set(OLD, blankRow({
+      original_transaction_id: OLD, source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'transferred', transferred_by: 'manual-ended',
+      transferred_at: new Date(T0 - DAY).toISOString(), auto_renew: false, alerts_sent: { 'manual-origin': new Date(T0 - 400 * DAY).toISOString() }, ...over,
+    }));
+  };
+
+  it('off (today): the name is still on the Vercel team, so the paid order is refused and refunded', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.cancelAndRefund).toHaveBeenCalledWith('sub_m1');
+    expect(w.repo.rows.get(OLD)!.state).toBe('transferred');
+  });
+
+  it('off (today): the name was released, Vercel says available, but the old row still holds it: refused and refunded', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedEnded(w);
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+  });
+
+  it('on, name still ours: a new waiting order; the old row hands the name over; the order mail says it is already on the Vercel team', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 202, body: { domain: DOMAIN, state: 'awaiting-setup' } });
+    expect(w.row()).toMatchObject({ state: 'awaiting_setup', site_slug: SLUG, domain: DOMAIN });
+    expect(w.row().last_error).toMatch(/^own detached name/);
+    expect(w.repo.rows.get(OLD)).toMatchObject({ state: 'failed', failure_reason: 'moved-to-new-subscription', last_error: `name handed over to ${KEY}` });
+    expect(w.fm.toOrders()[0].mail.text).toMatch(/already on the Vercel team/);
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.reg.api.buy).not.toHaveBeenCalled();
+  });
+
+  it('on, name released (available at Vercel): a new waiting order for a fresh registration (no "already on the team" flag)', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    const r = await w.claim();
+    expect(r.status).toBe(202);
+    expect(w.row().state).toBe('awaiting_setup');
+    expect(w.row().last_error).toBeNull();
+    expect(w.repo.rows.get(OLD)!.state).toBe('failed');
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+  });
+
+  it('on: someone else registered the name meanwhile (taken, not ours): refused and refunded as today; the old row is left alone', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.api.availability = vi.fn(async (ds: string[]) => new Map(ds.map((d) => [d, false])));
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.repo.rows.get(OLD)!.state).toBe('transferred');
+  });
+
+  it("on: another site's ended name, or a name really transferred out (not manual-ended), is never handed over", async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    for (const over of [{ site_slug: 'other-shop' }, { transferred_by: 'support' }]) {
+      const w = world();
+      seedEnded(w, over);
+      w.reg.seed(DOMAIN, 1, false);
+      const r = await w.claim();
+      expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+      expect(w.repo.rows.get(OLD)!.state).toBe('transferred');
+    }
+  });
+
+  it('the web sale lets its own ended name through before the charge only with the switch on; the legacy sale never', async () => {
+    const { domainSaleRefusal } = await import('../../lib/webDomains.js');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toBeNull();
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(await domainSaleRefusal(w.flow, 'other-shop', DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    // released: Vercel says available; the H161 check leaves its own ended row to the claim
+    w.reg.registered.delete(DOMAIN);
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toBeNull();
+    expect(await domainSaleRefusal(w.flow, 'other-shop', DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+  });
+});

@@ -714,3 +714,30 @@ describe('H161 (WEB_DOMAIN_FIXES): a name another customer already paid for, sti
     expect((await createDomainCheckout({ domain: 'freshcuts.com', siteId: 'fresh-cuts' }, 'https://x.example', OWNER, deps)).status).toBe(200);
   });
 });
+
+describe('H59 (WEB_DOMAIN_FIXES): one-click buy of the site\'s own manually ended name', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const seedEnded = (w: ReturnType<typeof world>) => {
+    w.repo.rows.set('stripe:sub_old', blankRow({ original_transaction_id: 'stripe:sub_old', source: 'stripe', site_slug: 'fresh-cuts', domain: 'freshcuts.com', state: 'transferred', transferred_by: 'manual-ended', auto_renew: false }));
+    w.reg.seed('freshcuts.com', 1, false); // still on the Vercel team
+  };
+
+  it('off (today): 409 "Domain is not available" before any charge', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedEnded(w);
+    expect(await w.buy()).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(w.st.posts()).toHaveLength(0);
+  });
+
+  it('on: one charge, a new waiting order, no refund', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    const r = await w.buy();
+    expect(r).toMatchObject({ status: 202, body: { domain: 'freshcuts.com', state: 'awaiting-setup' } });
+    expect(w.st.posts()).toHaveLength(1);
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.repo.rows.get('stripe:sub_old')!.state).toBe('failed');
+  });
+});
