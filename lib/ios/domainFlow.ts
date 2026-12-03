@@ -276,6 +276,26 @@ export interface DomainStatusBody {
   /** Set on failed:*: the slot is unused, claim another (or the same) name without paying again. */
   canRetry?: boolean;
   vercel?: { verified: boolean | null; dnsOk: boolean | null; ssl: 'ready' | 'pending' | null };
+  /**
+   * H60 (added; present only when true): the name is still `registering` and support has been emailed that this purchase is stuck
+   * (the sweep's stall alert after STALL_ALERT_MS, or Vercel refusing an App Store buy). The app stops waiting and says the team has been told.
+   */
+  needsSupport?: true;
+}
+
+/**
+ * H60: a registering row (reserved / buying / ordered, never Sandbox) whose support alert was sent. buying / ordered count only an alert
+ * sent during this buy (at or after buy_started_at), so a buy released for retry starts clean. A reserved row counts its stall alert or a
+ * Vercel refusal alert (buy-refused:<code>); alerts_sent is never cleared, so a reserved row that stalled on an earlier attempt still counts.
+ */
+export function supportTold(row: Pick<DomainRow, 'state' | 'simulated' | 'alerts_sent' | 'buy_started_at'>): boolean {
+  if (row.simulated || !STALL_STATES.includes(row.state)) return false;
+  const sent = row.alerts_sent ?? {};
+  const stalled = sent[`stalled:${row.state}`];
+  if (row.state === 'reserved') return !!stalled || Object.keys(sent).some((k) => k.startsWith('buy-refused:'));
+  const at = Date.parse(stalled ?? '');
+  const start = Date.parse(row.buy_started_at ?? '');
+  return Number.isFinite(at) && (!Number.isFinite(start) || at >= start);
 }
 
 export function publicState(row: DomainRow): string {
@@ -301,6 +321,7 @@ export function statusBody(row: DomainRow | null): DomainStatusBody {
   if (row.state === 'live') b.url = `https://${row.domain}`;
   if (row.simulated) b.sandbox = true;
   if (row.state === 'failed') b.canRetry = true;
+  if (supportTold(row)) b.needsSupport = true;
   return b;
 }
 

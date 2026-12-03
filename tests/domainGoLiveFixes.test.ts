@@ -5,7 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   DOMAIN_SESSION_APP, createDomainCheckout, domainSig, handleDomainStripeEvent, purchaseDomain,
 } from '../lib/webDomains.js';
-import { STALL_ALERT_MS, runDomainSearch, sweepDomains, type DomainFlowDeps } from '../lib/ios/domainFlow.js';
+import { STALL_ALERT_MS, releaseStuckBuy, runDomainSearch, statusBody, sweepDomains, type DomainFlowDeps } from '../lib/ios/domainFlow.js';
 import { makePayer } from '../lib/ios/domainLive.js';
 import { diagnoseRegistrantContact, registrantContact, withBuyDisabled } from '../lib/ios/vercelDomains.js';
 import { authorizeSiteOwner } from '../lib/deployAuth.js';
@@ -480,5 +480,67 @@ describe('S2: a refund that keeps failing is emailed once', () => {
     w.cancelAndRefund.mockResolvedValue(undefined);
     await w.sweep();
     expect(row(w).refunded_at).not.toBeNull();
+  });
+});
+
+describe('H60: the status says when support was told about a stuck purchase (needsSupport)', () => {
+  it('an unknown buy outcome: registering with no needsSupport until the stall alert is sent, then needsSupport', async () => {
+    quiet();
+    const w = world();
+    w.reg.queueBuy('network');
+    await purchaseDomain({ sessionId: SID }, OWNER_AUTH, w.deps);
+    expect(statusBody(row(w))).toMatchObject({ state: 'registering' });
+    expect(statusBody(row(w)).needsSupport).toBeUndefined();
+    w.tick(STALL_ALERT_MS + 60_000);
+    w.notifySupport.mockRejectedValueOnce(new Error('smtp down'));
+    await w.sweep(); // the email failed: support was not told
+    expect(statusBody(row(w)).needsSupport).toBeUndefined();
+    await w.sweep();
+    expect(w.notifySupport).toHaveBeenCalledTimes(1 + 1);
+    expect(statusBody(row(w))).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  it('a buy released for retry by an admin starts clean (an alert from the earlier buy does not count)', async () => {
+    quiet();
+    const w = world();
+    w.reg.queueBuy('network');
+    await purchaseDomain({ sessionId: SID }, OWNER_AUTH, w.deps);
+    w.tick(STALL_ALERT_MS + 60_000);
+    await w.sweep();
+    expect(statusBody(row(w)).needsSupport).toBe(true);
+    expect((await releaseStuckBuy('fresh-cuts', 'retry', 'admin', w.flow)).ok).toBe(true);
+    w.reg.queueBuy('network');
+    w.tick(60_000);
+    await w.sweep();
+    expect(row(w).state).toBe('buying');
+    expect(statusBody(row(w)).needsSupport).toBeUndefined();
+  });
+  it('an Apple row stuck in reserved (registrar not configured): needsSupport once the stall alert is sent', async () => {
+    quiet();
+    const w = world({ contact: null });
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    await w.sweep();
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBeUndefined();
+    w.tick(STALL_ALERT_MS + 1000);
+    await w.sweep();
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  it('an Apple buy Vercel refuses: support is told at once, so needsSupport at once', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    w.reg.queueBuy({ code: 'forbidden', status: 403 });
+    await w.sweep();
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  it('never on a live, failed or Sandbox row, whatever alerts_sent holds', () => {
+    const sent = { 'stalled:reserved': new Date(T0).toISOString(), 'stalled:buying': new Date(T0).toISOString(), 'buy-refused:forbidden': new Date(T0).toISOString() };
+    for (const state of ['live', 'failed', 'attached', 'detached'] as const) {
+      expect(statusBody(blankRow({ original_transaction_id: 'o', site_slug: 's', domain: 'a.com', state, alerts_sent: sent })).needsSupport).toBeUndefined();
+    }
+    expect(statusBody(blankRow({ original_transaction_id: 'o', site_slug: 's', domain: 'a.com', state: 'reserved', simulated: true, alerts_sent: sent })).needsSupport).toBeUndefined();
+    expect(statusBody(blankRow({ original_transaction_id: 'o', site_slug: 's', domain: 'a.com', state: 'reserved', alerts_sent: { 'seen:reserved': new Date(T0).toISOString() } })).needsSupport).toBeUndefined();
+    expect(statusBody(null)).toEqual({ domain: null, state: 'none' });
   });
 });
