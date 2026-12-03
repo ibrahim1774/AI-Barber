@@ -113,12 +113,18 @@ export interface Lane {
   notCancelled?(): Promise<string[]>;
   /**
    * DELETE_CLOSURE_V2 only (H110, review round 3): true when this row now shows its money returned (something refunded, and nothing paid or
-   * due left: the closure's later retry or the refund sweep sent the card refund). Its earlier closure_refund_owed record no longer counts and
-   * is taken back (a failure to remove it is logged). Positive evidence only: nothing refunded (a manual payment, a paid hold the webhook
-   * never recorded), a part left, a row of another shop or no row answers false. Throws when the row cannot be read (the record then counts).
+   * due left: the closure's later retry or the refund sweep sent the card refund). Its earlier closure_refund_owed record no longer counts.
+   * Positive evidence only: nothing refunded (a manual payment, a paid hold the webhook never recorded), a part left, a row of another shop or
+   * no row answers false. Throws when the row cannot be read (the record then counts).
    * Review round 4: an answer later than OWED_CHECK_TIMEOUT_MS counts as a throw, for this row only.
+   * H109 review round 1: a read only, it never writes. The record is taken back by takeBackOwed, outside that limit.
    */
   refundedSince?(id: string): Promise<boolean>;
+  /**
+   * DELETE_CLOSURE_V2 only (H109 review round 1): take back the closure_refund_owed record of a row whose refundedSince answered true in time.
+   * Never throws: a failure is logged and the record stays. Its speed or failure never changes who is listed.
+   */
+  takeBackOwed?(id: string): Promise<void>;
 }
 
 export interface ClosureOk {
@@ -169,6 +175,11 @@ const OWED_READ_TIMEOUT_MS = 2000;
  * each with its own limit, so they add at most this much. A slower check keeps its own customer listed and touches no other.
  */
 const OWED_CHECK_TIMEOUT_MS = 2000;
+/**
+ * H109 review round 1: how long the closure then waits, all together, for the records of the customers whose money went back to be removed.
+ * The list never waits for a removal: a slower one is logged and may still finish on its own (if not, the record stays); it lists nobody.
+ */
+const OWED_REMOVE_TIMEOUT_MS = 2000;
 
 /** `p`, or a 'timed out' error after `ms`. The timer is always cleared. */
 async function within<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -197,26 +208,46 @@ async function owedSoFar(deps: ClosureDeps, shopId: string, mine: string[], lane
     console.error("[ios/delete-account] reading the owed records failed (this call's list is used alone):", e?.message || e);
     return { list: mine, all: false };
   }
-  const owed = await Promise.all(keys.map((k) => stillOwed(k, lanes)));
-  return { list: [...new Set([...mine, ...keys.filter((_, i) => owed[i])])], all: true };
+  const removals: Promise<void>[] = [];
+  const owed = await Promise.all(keys.map((k) => stillOwed(k, lanes, removals)));
+  const list = [...new Set([...mine, ...keys.filter((_, i) => owed[i])])];
+  // H109 review round 1: the list never waits for or depends on a record's removal, so a slow or failed removal can no longer list a customer
+  // whose money went back. Each removal started as soon as its read answered; they are then waited for together (capped), so they normally
+  // finish inside the request.
+  if (removals.length) {
+    try {
+      await within(Promise.all(removals), OWED_REMOVE_TIMEOUT_MS);
+    } catch (e: any) {
+      console.error('[ios/delete-account] removing the owed records took too long (ignored, they may still finish):', e?.message || e);
+    }
+  }
+  return { list, all: true };
 }
 
 /**
  * Review round 3: false only when the key's lane shows the money returned since. No lane or no check, or a failed check (logged): still owed.
- * Review round 4: so is a check with no answer within OWED_CHECK_TIMEOUT_MS (logged). That check is not stopped: if its row did show the money
- * returned (or the record's removal was what was slow), it may still take the record back after the answer, which then listed that customer
- * although the money went back. That is the same choice as for a failed check, for one customer; one shared limit dropped every other one.
+ * Review round 4: so is a check with no answer within OWED_CHECK_TIMEOUT_MS (logged): the same choice as for a failed check, for one customer
+ * (one shared limit dropped every other one).
+ * H109 review round 1: only the row read is inside that limit. When it answers "returned" in time, the record's removal (Lane.takeBackOwed) is
+ * started and pushed to `removals`, outside the limit, so its speed or failure never lists the customer. A late read removes nothing: its
+ * customer stays listed and the record stays with it.
  */
-async function stillOwed(key: string, lanes: Lane[]): Promise<boolean> {
+async function stillOwed(key: string, lanes: Lane[], removals: Promise<void>[]): Promise<boolean> {
   const at = key.indexOf(':');
   const lane = lanes.find((l) => l.label === key.slice(0, at));
   if (!lane?.refundedSince) return true;
+  const id = key.slice(at + 1);
+  let returned: boolean;
   try {
-    return !(await within(lane.refundedSince(key.slice(at + 1)), OWED_CHECK_TIMEOUT_MS));
+    returned = await within(lane.refundedSince(id), OWED_CHECK_TIMEOUT_MS);
   } catch (e: any) {
     console.error(`[ios/delete-account] checking ${key} failed (still listed as owed):`, e?.message || e);
     return true;
   }
+  if (returned && lane.takeBackOwed) {
+    removals.push(lane.takeBackOwed(id).catch((e: any) => { console.error(`[ios/delete-account] removing the owed record of ${key} failed (ignored):`, e?.message || e); }));
+  }
+  return !returned;
 }
 
 /** Review round 3: something was refunded and nothing paid or due is left. A row with nothing refunded never counts (a paid hold, a manual payment). */
@@ -432,10 +463,9 @@ export function bookingLane(flow: FlowDeps, shopId: string, q: BookingQueries, e
     },
     async refundedSince(id) {
       const a = await flow.repo.appointmentById(id);
-      if (!a || a.shop_id !== shopId || !moneyReturned(a)) return false;
-      await takeBack(env, owedKey('booking', id, shopId));
-      return true;
+      return !!a && a.shop_id === shopId && moneyReturned(a);
     },
+    takeBackOwed: (id) => takeBack(env, owedKey('booking', id, shopId)),
   };
 }
 
@@ -685,10 +715,9 @@ export function orderLane(deps: StoreOwnerDeps, userId: string, shopId: string, 
     },
     async refundedSince(id) {
       const o = await deps.repo.orderById(id);
-      if (!o || o.shop_id !== shopId || !moneyReturned(o)) return false;
-      await takeBack(env, owedKey('order', id, shopId));
-      return true;
+      return !!o && o.shop_id === shopId && moneyReturned(o);
     },
+    takeBackOwed: (id) => takeBack(env, owedKey('order', id, shopId)),
   };
 }
 

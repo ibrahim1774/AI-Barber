@@ -173,7 +173,7 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     expect(e.owed.size).toBe(0);
   });
 
-  it('review round 3: orderLane.refundedSince is true only when the order shows its money returned (the record is then taken back)', async () => {
+  it('review round 3: orderLane.refundedSince is true only when the order shows its money returned (takeBackOwed then takes the record back)', async () => {
     const w = storeWorld();
     const e = closureEnv(START);
     const cash = await manualPaid(w);
@@ -188,11 +188,13 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     const got: Record<string, boolean> = {};
     for (const [k, id] of Object.entries(ids)) got[k] = await lane.refundedSince!(id);
     expect(got).toEqual({ done: true, pending: false, hold: false, cash: false, missing: false });
+    expect(e.owed.size).toBe(Object.keys(ids).length); // H109 review round 1: the check only reads
+    for (const [k, id] of Object.entries(ids)) if (got[k]) await lane.takeBackOwed!(id);
     expect([...e.owed.keys()].sort()).toEqual([ids.pending, ids.hold, ids.cash, ids.missing].map((id) => `order:${id}`).sort());
     expect(await orderLane(w.deps, OWNER_USER, 'another-shop', queries(w), e.env).refundedSince!(done.id)).toBe(false);
   });
 
-  it('review round 4: orderLane.refundedSince still answers true when the record cannot be removed (resolveOwed throws: logged, the record stays)', async () => {
+  it('review round 4: orderLane.refundedSince still answers true and takeBackOwed does not throw when the record cannot be removed (resolveOwed throws: logged, the record stays)', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const w = storeWorld();
     const e = closureEnv(START);
@@ -200,9 +202,43 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     Object.assign(o, { payment_method: 'card', stripe_payment_intent_id: `pi_${o.id}`, status: 'cancelled', cancelled_by: 'shop', amount_refunded_cents: 3000, refund_due_cents: 3000, payment_status: 'refunded' });
     await e.env.recordOwed({ row_kind: 'order', row_id: o.id, shop_id: w.ids.shopId, stripe_account_id: null, payment_intent_id: null, owed_cents: 1, reason: 'x' });
     e.flags.failResolve = true;
-    expect(await orderLane(w.deps, OWNER_USER, w.ids.shopId, queries(w), e.env).refundedSince!(o.id)).toBe(true);
+    const lane = orderLane(w.deps, OWNER_USER, w.ids.shopId, queries(w), e.env);
+    expect(await lane.refundedSince!(o.id)).toBe(true);
+    await expect(lane.takeBackOwed!(o.id)).resolves.toBeUndefined(); // H109 review round 1: the removal is its own step
     expect([...e.owed.keys()]).toEqual([`order:${o.id}`]);
     expect(err).toHaveBeenCalledWith(expect.stringContaining(`removing the owed record of order ${o.id} failed`), 'events delete failed');
+  });
+
+  it('H109 review round 1: a slow record removal (2.5 s) never lists a refunded order in the answer or the alert; the answer is not held past 2 s', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const cash = await manualPaid(w);
+    const o = await manualPaid(w);
+    Object.assign(o, { payment_method: 'card', stripe_payment_intent_id: `pi_${o.id}`, status: 'cancelled', cancelled_by: 'shop', amount_refunded_cents: 3000, refund_due_cents: 3000, payment_status: 'refunded' });
+    cash.status = 'cancelled';
+    for (const id of [o.id, cash.id]) await e.env.recordOwed({ row_kind: 'order', row_id: id, shop_id: w.ids.shopId, stripe_account_id: null, payment_intent_id: null, owed_cents: 1, reason: 'x' });
+    // The order read answers at once (refunded in full); only removing its record (the ab_events delete) is slow.
+    const env = { ...e.env, resolveOwed: (rec: any) => new Promise<void>((res, rej) => { setTimeout(() => e.env.resolveOwed(rec).then(res, rej), 2500); }) };
+    const report = vi.fn(async () => {});
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const pending = closeShopForDeletion(OWNER_USER, {
+        now: env.now, env, shopIdFor: async () => w.ids.shopId, reportOwed: report, owedRecorded: e.owedKeys,
+        lanes: (s, u) => [orderLane(w.deps, u, s, queries(w), env)],
+      }).then((r) => { settled = true; return r; });
+      await vi.advanceTimersByTimeAsync(2001);
+      expect(settled).toBe(true);
+      expect(await pending).toMatchObject({ ok: true, needsRefund: [`order:${cash.id}`], needsRefundAll: true });
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith(w.ids.shopId, expect.objectContaining({ needsRefund: [`order:${cash.id}`] }));
+      expect(err).toHaveBeenCalledWith(expect.stringContaining('removing the owed records took too long'), 'timed out');
+      await vi.advanceTimersByTimeAsync(2500);
+      expect([...e.owed.keys()]).toEqual([`order:${cash.id}`]); // the late removal still finishes
+    } finally { vi.useRealTimers(); }
   });
 
   it('a failed closure reads nothing and alerts nobody (the call that ends ok does)', async () => {

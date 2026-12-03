@@ -387,7 +387,7 @@ describe('H110 review round 3: a customer refunded since a call recorded them as
     expect(g.report).not.toHaveBeenCalled();
   });
 
-  it('bookingLane.refundedSince: true only when the row shows its money returned (then the record is taken back); anything else stays owed', async () => {
+  it('bookingLane.refundedSince: true only when the row shows its money returned (then takeBackOwed takes the record back); anything else stays owed', async () => {
     const cancelled = (id: string, over: Record<string, any>) => appt(id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: iso(NOW), ...over });
     const w = world([
       cancelled('done', { payment_method: 'card', payment_status: 'refunded', amount_paid_cents: 3000, amount_refunded_cents: 3000, refund_due_cents: 3000, stripe_payment_intent_id: 'pi_d' }),
@@ -404,6 +404,8 @@ describe('H110 review round 3: a customer refunded since a call recorded them as
     const got: Record<string, boolean> = {};
     for (const id of ids) got[id] = await lane.refundedSince!(id);
     expect(got).toEqual({ done: true, venmo: false, hold: false, part: false, pending: false, elsewhere: false, missing: false });
+    expect(e.owed.size).toBe(ids.length); // H109 review round 1: the check only reads
+    for (const id of ids) if (got[id]) await lane.takeBackOwed!(id);
     expect([...e.owed.keys()].sort()).toEqual(['booking:elsewhere', 'booking:hold', 'booking:missing', 'booking:part', 'booking:pending', 'booking:venmo']);
   });
 
@@ -484,6 +486,46 @@ describe('H110 review round 3: a customer refunded since a call recorded them as
     expect([...e.owed.keys()].sort()).toEqual(['booking:done', 'booking:venmo']); // could not be removed: it stays
     expect(err).toHaveBeenCalledWith(expect.stringContaining('removing the owed record of booking done failed'), 'events delete failed');
   });
+
+  for (const removalMs of [1500, 2500]) {
+    it(`H109 review round 1: a record removal that takes ${removalMs} ms never lists the refunded customer (answer and alert); the answer waits at most 2 s for it`, async () => {
+      vi.stubEnv('DELETE_CLOSURE_V2', '1');
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const earlier = (id: string, over: Record<string, any>) => appt(id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: iso(NOW - H), ...over });
+      const w = world([
+        earlier('done', { payment_method: 'card', payment_status: 'refunded', amount_paid_cents: 3000, amount_refunded_cents: 3000, refund_due_cents: 3000, stripe_payment_intent_id: 'pi_d' }),
+        earlier('venmo', { payment_method: 'venmo', payment_status: 'paid', amount_paid_cents: 2500 }),
+      ]);
+      const e = closureEnv(NOW);
+      for (const id of ['done', 'venmo']) await e.env.recordOwed({ row_kind: 'booking', row_id: id, shop_id: 'shop1', stripe_account_id: 'acct', payment_intent_id: null, owed_cents: 100, reason: 'x' });
+      // The row read answers at once (the money went back); only removing its record (the ab_events delete) is slow.
+      const env = { ...e.env, resolveOwed: (rec: any) => new Promise<void>((res, rej) => { setTimeout(() => e.env.resolveOwed(rec).then(res, rej), removalMs); }) };
+      const report = vi.fn(async () => {});
+      vi.useFakeTimers();
+      try {
+        let settled = false;
+        const pending = closeShopForDeletion('u1', ports([bookingLane(w.flow, 'shop1', w.queries, env)], 'shop1',
+          { env, now: env.now, owedRecorded: e.owedKeys, reportOwed: report })).then((r) => { settled = true; return r; });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(settled).toBe(false); // the removal is waited for (so it finishes inside the request), capped
+        await vi.advanceTimersByTimeAsync(1001);
+        expect(settled).toBe(true);
+        expect(await pending).toMatchObject({ ok: true, needsRefund: ['booking:venmo'], needsRefundAll: true });
+        expect(report).toHaveBeenCalledTimes(1);
+        expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['booking:venmo'] }));
+        if (removalMs < 2000) {
+          expect([...e.owed.keys()]).toEqual(['booking:venmo']); // removed before the answer
+          expect(err).not.toHaveBeenCalled();
+        } else {
+          expect([...e.owed.keys()].sort()).toEqual(['booking:done', 'booking:venmo']); // not yet: logged, not waited for
+          expect(err).toHaveBeenCalledWith(expect.stringContaining('removing the owed records took too long'), 'timed out');
+          await vi.advanceTimersByTimeAsync(removalMs);
+          expect([...e.owed.keys()]).toEqual(['booking:venmo']); // the late removal still finishes
+        }
+      } finally { vi.useRealTimers(); }
+    });
+  }
 });
 
 describe('the shop is switched off first (finding 3)', () => {
