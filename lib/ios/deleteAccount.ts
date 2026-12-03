@@ -42,6 +42,27 @@ export interface DeleteAccountDeps {
   revokeConnect?(accountId: string): Promise<void>;
 }
 
+/**
+ * H113 review round 1: the app gives the whole delete 30 s, so the Stripe Connect steps (best effort, switch on only) get short caps. The read
+ * before the account is deleted waits at most REVOKE_READ_WAIT_MS (slower: access kept, the delete goes on); the revoke after it at most
+ * REVOKE_WAIT_MS before the answer (lib/ios/revokeConnect.ts aborts its own work at REVOKE_BUDGET_MS, a little sooner).
+ */
+export const REVOKE_READ_WAIT_MS = 2_000;
+export const REVOKE_WAIT_MS = 3_000;
+
+/** `work` within `ms`, else a rejection (the work itself is left to finish or fail on its own). */
+async function within<T>(work: () => Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(work),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The closure part of a failed delete's answer (H109). */
 export interface ClosureDone {
   shopPaused: boolean;
@@ -132,7 +153,8 @@ export async function deleteAccount(
     if (deps.deleteDraftPhotos) await deps.deleteDraftPhotos(user.id, sites.map((s) => s.site_slug).filter((s): s is string => typeof s === 'string' && !!s));
     // 2c. DELETE_REVOKES_CONNECT=1 (H113): which connected Stripe account to revoke, read while the shop still exists, and only when the closure left nothing owed.
     if (deps.connectToRevoke && deps.revokeConnect && closure?.ok === true && closure.needsRefund.length === 0 && closure.notCancelled.length === 0) {
-      try { revokeAccount = await deps.connectToRevoke(user.id); } catch (e: any) { console.error('[ios/delete-account] Stripe Connect lookup failed (access kept):', e?.message || e); }
+      const uid = user.id;
+      try { revokeAccount = await within(() => deps.connectToRevoke!(uid), REVOKE_READ_WAIT_MS); } catch (e: any) { console.error('[ios/delete-account] Stripe Connect lookup failed (access kept):', e?.message || e); }
     }
     // 3. Then the account.
     await deps.deleteSites(user.id);
@@ -142,8 +164,10 @@ export async function deleteAccount(
     return { status: 500, body: { error: 'delete-failed', ...closureDone(closure) } };
   }
   // 4. H113: the account is gone, so its shop is too: drop the platform's access to the barber's own Stripe account. Never changes the answer.
+  //    Capped (REVOKE_WAIT_MS): the account is already gone, so the answer never waits long on this.
   if (revokeAccount && deps.revokeConnect) {
-    try { await deps.revokeConnect(revokeAccount); } catch (e: any) { console.error('[ios/delete-account] Stripe Connect revoke failed:', e?.message || e); }
+    const account = revokeAccount;
+    try { await within(() => deps.revokeConnect!(account), REVOKE_WAIT_MS); } catch (e: any) { console.error(`[ios/delete-account] Stripe Connect revoke of ${account} failed or not confirmed (check it by hand):`, e?.message || e); }
   }
   // DELETE_CLOSURE_V2 (review round 3): with needsRefundAll the summary is sent even when it is all zeros and empty lists, so the app
   // knows nobody is still owed and drops what earlier answers listed.

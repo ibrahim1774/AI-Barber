@@ -284,15 +284,28 @@ export interface DomainStatusBody {
 }
 
 /**
+ * H60 review round 1: alerts_sent marker (ISO time) written when a row starts a new attempt in reserved: a failed row claimed again
+ * (reserveSlot) or a stuck buy released for retry (releaseStuckBuy). alerts_sent is never cleared, so supportTold counts a reserved
+ * row's alerts only from this time on. Not written when a refused buy goes back to reserved: that is the same attempt.
+ */
+export const RESERVED_ATTEMPT_KEY = 'attempt:reserved';
+
+/**
  * H60: a registering row (reserved / buying / ordered, never Sandbox) whose support alert was sent. buying / ordered count only an alert
  * sent during this buy (at or after buy_started_at), so a buy released for retry starts clean. A reserved row counts its stall alert or a
- * Vercel refusal alert (buy-refused:<code>); alerts_sent is never cleared, so a reserved row that stalled on an earlier attempt still counts.
+ * Vercel refusal alert (buy-refused:<code>), and only one sent during this attempt (at or after RESERVED_ATTEMPT_KEY) when the row has
+ * that marker; a row that never started a new attempt has no marker and counts them all.
  */
 export function supportTold(row: Pick<DomainRow, 'state' | 'simulated' | 'alerts_sent' | 'buy_started_at'>): boolean {
   if (row.simulated || !STALL_STATES.includes(row.state)) return false;
   const sent = row.alerts_sent ?? {};
   const stalled = sent[`stalled:${row.state}`];
-  if (row.state === 'reserved') return !!stalled || Object.keys(sent).some((k) => k.startsWith('buy-refused:'));
+  if (row.state === 'reserved') {
+    const since = Date.parse(sent[RESERVED_ATTEMPT_KEY] ?? '');
+    if (!Number.isFinite(since)) return !!stalled || Object.keys(sent).some((k) => k.startsWith('buy-refused:'));
+    const thisAttempt = (k: string) => { const at = Date.parse(sent[k] ?? ''); return Number.isFinite(at) && at >= since; };
+    return thisAttempt('stalled:reserved') || Object.keys(sent).some((k) => k.startsWith('buy-refused:') && thisAttempt(k));
+  }
   const at = Date.parse(stalled ?? '');
   const start = Date.parse(row.buy_started_at ?? '');
   return Number.isFinite(at) && (!Number.isFinite(start) || at >= start);
@@ -888,10 +901,13 @@ export async function reserveSlot(c: SlotClaim, deps: DomainFlowDeps): Promise<{
       }
       const holder = await deps.repo.holdingSite(slug);
       if (holder && holder.original_transaction_id !== key) return { result: { status: 409, body: { error: 'site-has-domain' } } };
+      // H60 review round 1: a new attempt: alerts of the earlier one no longer say support was told (supportTold). Merged into a fresh read.
+      const sent = { ...((await deps.repo.get(key).catch(() => null))?.alerts_sent ?? row.alerts_sent ?? {}), [RESERVED_ATTEMPT_KEY]: iso(deps.now()) };
       try {
         row = (await deps.repo.update(key, ['failed'], {
           state: 'reserved', domain, failure_reason: null, last_error: null, order_id: null, buy_started_at: null,
           expected_price: null, environment: c.environment, simulated: c.simulated, auto_renew: desiredAutoRenew('reserved', c.payer),
+          alerts_sent: sent,
         })) ?? (await deps.repo.get(key));
       } catch (e) {
         if (e instanceof DomainConflict) return { result: { status: 409, body: { error: 'domain-taken' } } };
@@ -1364,7 +1380,7 @@ export async function releaseStuckBuy(slug: string, to: 'retry' | 'abandon', by:
   const row = (await deps.repo.all()).find((r) => r.site_slug === slug && r.state === 'buying');
   if (!row) return { ok: false, error: 'no-domain' };
   const patch: Partial<DomainRow> = to === 'retry'
-    ? { state: 'reserved', buy_started_at: null, last_error: `released for retry by ${by}` }
+    ? { state: 'reserved', buy_started_at: null, last_error: `released for retry by ${by}`, alerts_sent: { ...(row.alerts_sent ?? {}), [RESERVED_ATTEMPT_KEY]: iso(deps.now()) } }
     : { state: 'failed', failure_reason: 'registrar', last_error: `abandoned by ${by}`, auto_renew: false };
   const moved = await deps.repo.update(row.original_transaction_id, ['buying'], patch);
   return moved ? { ok: true, domain: moved.domain } : { ok: false, error: 'conflict' };

@@ -1,8 +1,8 @@
 // H113: an account delete never revoked the platform's Stripe Connect access (read_write) to the barber's own Stripe account.
 // DELETE_REVOKES_CONNECT=1: after a delete that finished with nothing owed, the shop's connected account is deauthorized (best effort, logged).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { deleteAccount, liveDeleteDeps } from '../../lib/ios/deleteAccount.js';
-import { connectToRevoke, revokeConnect, deleteRevokesConnectOn, liveConnectRevokeDeps, type ConnectRevokeDeps } from '../../lib/ios/revokeConnect.js';
+import { deleteAccount, liveDeleteDeps, REVOKE_READ_WAIT_MS, REVOKE_WAIT_MS } from '../../lib/ios/deleteAccount.js';
+import { connectToRevoke, revokeConnect, deleteRevokesConnectOn, liveConnectRevokeDeps, REVOKE_BUDGET_MS, type ConnectRevokeDeps } from '../../lib/ios/revokeConnect.js';
 import { liveWebDeleteDeps } from '../../lib/webApp/deleteAccount.js';
 
 const saved = { ...process.env };
@@ -249,5 +249,59 @@ describe('revokeConnect (after the account is deleted)', () => {
   it('a network failure or a failed shop lookup: failed, never thrown', async () => {
     expect(await revokeConnect('acct_123', revokeDeps({ fetch: vi.fn(async () => { throw new Error('ECONNRESET'); }) as any }).deps)).toBe('failed');
     expect(await revokeConnect('acct_123', revokeDeps({ shopIdByAccount: vi.fn(async () => { throw new Error('db'); }) }).deps)).toBe('failed');
+  });
+});
+
+describe('review round 1: the Connect steps are capped (they run inside the app\'s 30 s delete, around the irreversible step)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const never = () => new Promise<never>(() => {});
+  async function answeredBy(p: Promise<unknown>, ms: number) {
+    let done = false;
+    p.then(() => { done = true; }, () => { done = true; });
+    await vi.advanceTimersByTimeAsync(ms);
+    return done;
+  }
+  it('the caps: 2 s for the read before the delete, 3 s for the revoke after it, which aborts its own work at 2.5 s', () => {
+    expect([REVOKE_READ_WAIT_MS, REVOKE_WAIT_MS, REVOKE_BUDGET_MS]).toEqual([2_000, 3_000, 2_500]);
+  });
+  it('deleteAccount: a read that never answers keeps access after 2 s and the delete goes on (any deps)', async () => {
+    const d = mkDeps({ connectToRevoke: vi.fn(() => never()) });
+    const p = deleteAccount('Bearer t', d);
+    expect(await answeredBy(p, 1_999)).toBe(false);
+    expect(await answeredBy(p, 1)).toBe(true);
+    expect(await p).toEqual({ status: 200, body: { deleted: true } });
+    expect(d.calls).toEqual(['sites', 'user']);
+    expect(d.revokeConnect).not.toHaveBeenCalled();
+  });
+  it('deleteAccount: a revoke that never answers holds the 200 for 3 s at most (any deps)', async () => {
+    const d = mkDeps({ revokeConnect: vi.fn(() => never()) });
+    const p = deleteAccount('Bearer t', d);
+    expect(await answeredBy(p, 3_000)).toBe(true);
+    expect(await p).toEqual({ status: 200, body: { deleted: true } });
+    expect(d.revokeConnect).toHaveBeenCalledWith('acct_123');
+  });
+  it('revokeConnect: Stripe never answers (even ignoring the abort): timed-out at 2.5 s, the call aborted, logged as not revoked', async () => {
+    let signal: AbortSignal | undefined;
+    const { deps } = revokeDeps({ fetch: vi.fn((_u: string, init: any) => { signal = init?.signal; return never(); }) as any });
+    const p = revokeConnect('acct_123', deps);
+    expect(await answeredBy(p, 2_499)).toBe(false);
+    expect(await answeredBy(p, 1)).toBe(true);
+    expect(await p).toBe('timed-out');
+    expect(signal?.aborted).toBe(true);
+    expect((console.error as any).mock.calls.some((c: unknown[]) => /acct_123 NOT confirmed revoked/.test(String(c[0])))).toBe(true);
+  });
+  it('revokeConnect: the holder read never answers: timed-out, nothing sent', async () => {
+    const { deps, posts } = revokeDeps({ shopIdByAccount: vi.fn(() => never()) });
+    const p = revokeConnect('acct_123', deps);
+    expect(await answeredBy(p, 2_500)).toBe(true);
+    expect(await p).toBe('timed-out');
+    expect(posts).toHaveLength(0);
+  });
+  it('revokeConnect: an answer in time is unchanged (revoked), and nothing is left waiting', async () => {
+    const { deps, posts } = revokeDeps();
+    expect(await revokeConnect('acct_123', deps)).toBe('revoked');
+    expect(posts).toHaveLength(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

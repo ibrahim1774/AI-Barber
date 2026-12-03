@@ -5,7 +5,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   DOMAIN_SESSION_APP, createDomainCheckout, domainSig, handleDomainStripeEvent, purchaseDomain,
 } from '../lib/webDomains.js';
-import { STALL_ALERT_MS, releaseStuckBuy, runDomainSearch, statusBody, sweepDomains, type DomainFlowDeps } from '../lib/ios/domainFlow.js';
+import { RESERVED_ATTEMPT_KEY, STALL_ALERT_MS, releaseStuckBuy, reserveSlot, runDomainSearch, statusBody, sweepDomains, type DomainFlowDeps } from '../lib/ios/domainFlow.js';
 import { makePayer } from '../lib/ios/domainLive.js';
 import { diagnoseRegistrantContact, registrantContact, withBuyDisabled } from '../lib/ios/vercelDomains.js';
 import { authorizeSiteOwner } from '../lib/deployAuth.js';
@@ -533,6 +533,71 @@ describe('H60: the status says when support was told about a stuck purchase (nee
     w.reg.queueBuy({ code: 'forbidden', status: 403 });
     await w.sweep();
     expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  // Review round 1: alerts_sent is never cleared, so a reserved row that starts a new attempt must not show an alert sent for an earlier one.
+  const appleClaim = (domain: string) => ({
+    key: 'o-apple', source: 'apple' as const, environment: 'Production' as const, slug: 'other-shop', domain, simulated: false,
+    payer: { active: true, autoRenew: true, expiresAt: T0 + 365 * DAY, revoked: false },
+  });
+  it('an Apple row refused by Vercel, then failed as taken and claimed again with a new name: no needsSupport from the old refusal', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    w.reg.queueBuy({ code: 'forbidden', status: 403 });
+    await w.sweep();
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBe(true);
+    w.tick(11 * 60_000);
+    w.reg.takeByStranger('other.com');
+    await w.sweep();
+    expect(w.repo.rows.get('o-apple')).toMatchObject({ state: 'failed', failure_reason: 'taken' });
+    w.tick(60_000);
+    const r = await reserveSlot(appleClaim('other-two.com'), w.flow);
+    expect(r.row).toMatchObject({ state: 'reserved', domain: 'other-two.com' });
+    const now = w.repo.rows.get('o-apple')!;
+    expect(now.alerts_sent?.['buy-refused:forbidden']).toBeTruthy(); // still recorded: nothing is cleared
+    expect(statusBody(r.row!)).toMatchObject({ state: 'registering' });
+    expect(statusBody(r.row!).needsSupport).toBeUndefined();
+    expect(statusBody(now).needsSupport).toBeUndefined();
+  });
+  it('after a new claim, a refusal of this attempt says needsSupport again', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    await w.repo.update('o-apple', null, { state: 'failed', failure_reason: 'taken', alerts_sent: { 'buy-refused:forbidden': new Date(T0 - DAY).toISOString(), 'stalled:reserved': new Date(T0 - DAY).toISOString() } });
+    w.flow.payer = async () => ({ active: true, autoRenew: true, expiresAt: T0 + DAY, revoked: false });
+    await reserveSlot(appleClaim('other-two.com'), w.flow);
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBeUndefined();
+    w.reg.queueBuy({ code: 'payment_failed', status: 400 });
+    w.tick(60_000);
+    await w.sweep();
+    expect(w.notifySupport).toHaveBeenCalledWith(expect.stringMatching(/refused by Vercel: other-two\.com/), expect.any(String));
+    expect(statusBody(w.repo.rows.get('o-apple')!)).toMatchObject({ state: 'registering', needsSupport: true });
+  });
+  it('a buy released for retry on a row with an old reserved stall alert: no needsSupport while it waits in reserved', async () => {
+    quiet();
+    const w = world();
+    await w.repo.insertReserved({ original_transaction_id: 'o-apple', source: 'apple', environment: 'Production', site_slug: 'other-shop', domain: 'other.com', simulated: false, auto_renew: false });
+    await w.repo.update('o-apple', null, { state: 'buying', buy_started_at: new Date(T0).toISOString(), alerts_sent: { 'stalled:reserved': new Date(T0 - DAY).toISOString(), 'stalled:buying': new Date(T0 + 1000).toISOString() } });
+    expect(statusBody(w.repo.rows.get('o-apple')!).needsSupport).toBe(true);
+    w.tick(60_000);
+    expect((await releaseStuckBuy('other-shop', 'retry', 'admin', w.flow)).ok).toBe(true);
+    const r = w.repo.rows.get('o-apple')!;
+    expect(r.state).toBe('reserved');
+    expect(r.alerts_sent?.[RESERVED_ATTEMPT_KEY]).toBe(new Date(T0 + 60_000).toISOString());
+    expect(r.alerts_sent?.['stalled:buying']).toBeTruthy(); // kept: nothing is cleared
+    expect(statusBody(r).needsSupport).toBeUndefined();
+  });
+  it('the marker only filters: an alert at or after it counts, one before it does not; no marker counts as before', () => {
+    const at = (ms: number) => new Date(T0 + ms).toISOString();
+    const reserved = (alerts_sent: Record<string, string>) => statusBody(blankRow({ original_transaction_id: 'o', site_slug: 's', domain: 'a.com', state: 'reserved', alerts_sent })).needsSupport;
+    expect(reserved({ [RESERVED_ATTEMPT_KEY]: at(0), 'stalled:reserved': at(-1) })).toBeUndefined();
+    expect(reserved({ [RESERVED_ATTEMPT_KEY]: at(0), 'stalled:reserved': at(0) })).toBe(true);
+    expect(reserved({ [RESERVED_ATTEMPT_KEY]: at(0), 'buy-refused:forbidden': at(-1) })).toBeUndefined();
+    expect(reserved({ [RESERVED_ATTEMPT_KEY]: at(0), 'buy-refused:forbidden': at(5) })).toBe(true);
+    expect(reserved({ 'stalled:reserved': at(-1) })).toBe(true);
+    expect(reserved({ 'buy-refused:forbidden': at(-1) })).toBe(true);
+    expect(reserved({ [RESERVED_ATTEMPT_KEY]: at(0) })).toBeUndefined();
   });
   it('never on a live, failed or Sandbox row, whatever alerts_sent holds', () => {
     const sent = { 'stalled:reserved': new Date(T0).toISOString(), 'stalled:buying': new Date(T0).toISOString(), 'buy-refused:forbidden': new Date(T0).toISOString() };
