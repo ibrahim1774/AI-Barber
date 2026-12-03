@@ -40,3 +40,9 @@ export const rescheduleOwnServiceOn = (env: Env = process.env): boolean => env.B
  * retry sweep gives up after 23 hours.
  */
 export const refundOwedOn = (env: Env = process.env): boolean => env.BOOK_REFUND_OWED === '1';
+
+/**
+ * H55: an owner can record a deposit sent by Cash App, Venmo, Zelle or PayPal (POST .../mark { action: 'deposit' }):
+ * payment_status 'deposit' with the deposit the booking page asked for, instead of Mark paid's full price.
+ */
+export const markDepositOn = (env: Env = process.env): boolean => env.BOOK_MARK_DEPOSIT === '1';

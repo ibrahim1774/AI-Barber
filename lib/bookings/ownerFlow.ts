@@ -6,6 +6,7 @@ import { authenticate, requireOwner, type AuthUser, type GetUser } from './auth.
 import {
   alternatives,
   cancelAppointment,
+  effectiveDeposit,
   err,
   invalid,
   isObj,
@@ -34,8 +35,8 @@ import { otherAccountBody, type BindingOwner } from '../ios/ownership.js';
 import { chooseShopSlug, vercelLabel } from './slug.js';
 import type { RateLimiter } from './rateLimit.js';
 import type { TieCheck } from '../account/mayTake.js';
-import type { AppointmentRow, MemberRow, NewAppointment, NewService, PaymentStatus, ShopRow } from './repo.js';
-import { holdQuietOn } from './switches.js';
+import { MANUAL_METHODS, type AppointmentRow, type ManualMethod, type MemberRow, type NewAppointment, type NewService, type PaymentStatus, type ShopRow } from './repo.js';
+import { holdQuietOn, markDepositOn } from './switches.js';
 
 export interface VerifiedPurchase {
   originalTransactionId: string;
@@ -430,7 +431,7 @@ export async function rescheduleOwnerAppointment(
 }
 
 // ---------------------------------------------------------------------------
-// POST /api/shop/appointments/:id/mark  { action: 'paid' | 'done' | 'no_show' }
+// POST /api/shop/appointments/:id/mark  { action: 'paid' | 'done' | 'no_show' | 'deposit' (H55, BOOK_MARK_DEPOSIT=1) }
 // ---------------------------------------------------------------------------
 // Owners can't UPDATE ab_appointments directly (006 revokes it), so money columns only move
 // here, in the cancel path, or from Stripe's webhook. Card money is Stripe's alone.
@@ -447,10 +448,12 @@ export async function markOwnerAppointment(
   const { shop } = o;
   if (!isObj(body)) return invalid('body');
   const action = body.action;
-  if (action !== 'paid' && action !== 'done' && action !== 'no_show') return invalid('action');
+  const deposit = action === 'deposit' && markDepositOn();
+  if (action !== 'paid' && action !== 'done' && action !== 'no_show' && !deposit) return invalid('action');
   const appt = await ownedAppointment(deps, shop, id);
   if (!appt) return notFound();
   const view = async (row: AppointmentRow) => ok({ appointment: ownerView(row, await memberName(deps.repo, shop.id, row.member_id)) });
+  if (deposit) return markManualDeposit(deps, shop, appt, view);
 
   if (action === 'done' || action === 'no_show') {
     if (appt.status === action) return view(appt); // a repeated tap changes nothing
@@ -481,6 +484,43 @@ export async function markOwnerAppointment(
   const cur = await deps.repo.appointmentById(appt.id);
   if (cur?.payment_method === 'card') return err(409, 'card-payment');
   return cur?.payment_status === 'paid' ? view(cur) : err(409, 'not-markable');
+}
+
+/** H55: a manual-rail booking with nothing recorded yet can take its deposit. */
+const MARK_DEPOSIT_FROM: PaymentStatus[] = ['none', 'awaiting'];
+
+/**
+ * H55 (BOOK_MARK_DEPOSIT=1): the owner received the deposit of a Cash App / Venmo / Zelle / PayPal booking. Writes
+ * payment_status 'deposit' and amount_paid_cents = the deposit the booking page asked the customer to send (computed as
+ * POST /api/book/sent does: the service's deposit at the booking's price while card payments are on). Mark paid records
+ * the balance later. 409 card-payment for card bookings; 409 not-markable { reason: 'no-deposit' } when there is no
+ * deposit below the price to record (not a manual rail, no deposit, no price, deposit = price, service gone); 409
+ * not-markable when cancelled, already paid or refunded, or changed meanwhile. A repeated tap answers the booking as is.
+ */
+async function markManualDeposit(
+  deps: OwnerDeps,
+  shop: ShopRow,
+  appt: AppointmentRow,
+  view: (row: AppointmentRow) => Promise<FlowResult>,
+): Promise<FlowResult> {
+  if (appt.payment_method === 'card') return err(409, 'card-payment');
+  if (appt.status === 'cancelled') return err(409, 'not-markable');
+  if (appt.payment_status === 'deposit') return view(appt); // a repeated tap changes nothing
+  if (!MARK_DEPOSIT_FROM.includes(appt.payment_status)) return err(409, 'not-markable');
+  const service = appt.service_id ? (await deps.repo.services(shop.id)).find((s) => s.id === appt.service_id) ?? null : null;
+  const cents = service && appt.price_cents != null ? effectiveDeposit(shop, service, appt.price_cents) : 0;
+  const manual = MANUAL_METHODS.includes(appt.payment_method as ManualMethod);
+  if (!manual || !(cents > 0) || cents >= (appt.price_cents ?? 0)) return err(409, 'not-markable', { reason: 'no-deposit' });
+  const upd = await deps.repo.updateAppointment(
+    appt.id,
+    { payment_status: 'deposit', amount_paid_cents: Math.max(cents, appt.amount_paid_cents) },
+    // Compare-and-set on what was read, as Mark paid: a concurrent mark or change is never overwritten.
+    { notCard: true, paymentStatusIn: MARK_DEPOSIT_FROM, paidCents: appt.amount_paid_cents },
+  );
+  if (upd.ok === true) return view(upd.row);
+  const cur = await deps.repo.appointmentById(appt.id);
+  if (cur?.payment_method === 'card') return err(409, 'card-payment');
+  return cur?.payment_status === 'deposit' ? view(cur) : err(409, 'not-markable');
 }
 
 // ---------------------------------------------------------------------------
