@@ -7,6 +7,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createOrder } from '../../lib/store/publicFlow.js';
 import { closeShopForDeletion, orderLane, type Lane, type OrderQueries } from '../../lib/ios/closeShop.js';
+import { retryPendingOrderRefunds } from '../../lib/store/core.js';
 import { storeWorld, OWNER_USER, type StoreWorld } from '../store/fakeRepo.js';
 import { closureEnv } from './closureHarness.js';
 
@@ -110,6 +111,66 @@ describe('H110: a customer flagged by an earlier, failed call of the same delete
     expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1'] });
     expect(owedRecorded).not.toHaveBeenCalled();
     expect(report).not.toHaveBeenCalled();
+  });
+
+  it('review round 3: a card order the closure let go of (refund failed, recorded) whose refund the sweep sent before the last call is not listed and alerts nobody', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const advance = (ms: number) => { e.clock.now += ms; w.setNow(new Date(e.clock.now).toISOString()); };
+    advance(0);
+    const r0 = await createOrder({
+      slug: 'fresh-cuts', clientKey: randomUUID(), items: [{ productId: w.ids.oil, quantity: 2 }],
+      customer: { name: 'Sam Lee', phone: '5551234567', email: 'sam@example.com' }, fulfilment: 'pickup', pay: 'card', expectedTotalCents: 3000,
+    }, w.deps);
+    expect(r0.status).toBe(201);
+    const o = w.state.orders.at(-1)!;
+    Object.assign(o, { status: 'paid', payment_status: 'paid', amount_paid_cents: o.total_cents, stripe_payment_intent_id: `pi_${o.id}`, paid_at: new Date(START).toISOString() });
+    w.payments.refundOrder.mockRejectedValue(new Error('stripe down'));
+    const down = { on: true };
+    const other: Lane = { label: 'booking', open: async () => [], process: async () => ({ cancelled: false }), notCancelled: async () => { if (down.on) throw new Error('db down'); return []; } };
+    const report = vi.fn(async () => {});
+    const run = () => closeShopForDeletion(OWNER_USER, {
+      now: e.env.now, env: e.env, shopIdFor: async () => w.ids.shopId, reportOwed: report, owedRecorded: e.owedKeys,
+      lanes: (s, u) => [other, orderLane(w.deps, u, s, queries(w), e.env)],
+    });
+    expect(await run()).toMatchObject({ ok: false, ordersCancelled: 0, needsRefund: [] }); // the refund is pending
+    advance(6 * 3600_000 + 1000);
+    expect(await run()).toMatchObject({ ok: false, reason: 'cancel-failed', ordersCancelled: 1, needsRefund: [`order:${o.id}`] }); // let go: recorded, cancelled, emailed
+    expect(w.order(o.id)).toMatchObject({ status: 'cancelled', amount_refunded_cents: 0, refund_due_cents: o.total_cents });
+    expect(e.owed.size).toBe(1);
+    // Stripe recovers and the order refund retry sweep (any status) sends the refund.
+    w.payments.refundOrder.mockImplementation(async (_s: any, _o: any, c: number) => ({ refundedCents: c }));
+    advance(3 * 60_000);
+    expect((await retryPendingOrderRefunds(w.deps, e.clock.now)).refunded).toBe(1);
+    expect(w.order(o.id)).toMatchObject({ status: 'cancelled', amount_refunded_cents: o.total_cents });
+    down.on = false;
+    advance(60_000);
+    const last = await run();
+    expect(last).toMatchObject({ ok: true, ordersCancelled: 0, needsRefund: [], notCancelled: [], needsRefundAll: true });
+    expect(report).not.toHaveBeenCalled();
+    expect(e.owed.size).toBe(0);
+  });
+
+  it('review round 3: orderLane.refundedSince is true only when the order shows its money returned (the record is then taken back)', async () => {
+    const w = storeWorld();
+    const e = closureEnv(START);
+    const cash = await manualPaid(w);
+    const mk = async (over: Record<string, unknown>) => { const o = await manualPaid(w); Object.assign(o, { payment_method: 'card', stripe_payment_intent_id: `pi_${o.id}`, ...over }); return o; };
+    const done = await mk({ status: 'cancelled', cancelled_by: 'shop', amount_refunded_cents: 3000, refund_due_cents: 3000, payment_status: 'refunded' });
+    const pending = await mk({ status: 'cancelled', cancelled_by: 'shop', refund_due_cents: 3000 });
+    const hold = await mk({ status: 'cancelled', cancelled_by: 'customer', amount_paid_cents: 0, payment_status: 'none', stripe_payment_intent_id: null }); // paid at Stripe, never recorded
+    cash.status = 'cancelled';
+    const ids = { done: done.id, pending: pending.id, hold: hold.id, cash: cash.id, missing: randomUUID() };
+    for (const id of Object.values(ids)) await e.env.recordOwed({ row_kind: 'order', row_id: id, shop_id: w.ids.shopId, stripe_account_id: null, payment_intent_id: null, owed_cents: 1, reason: 'x' });
+    const lane = orderLane(w.deps, OWNER_USER, w.ids.shopId, queries(w), e.env);
+    const got: Record<string, boolean> = {};
+    for (const [k, id] of Object.entries(ids)) got[k] = await lane.refundedSince!(id);
+    expect(got).toEqual({ done: true, pending: false, hold: false, cash: false, missing: false });
+    expect([...e.owed.keys()].sort()).toEqual([ids.pending, ids.hold, ids.cash, ids.missing].map((id) => `order:${id}`).sort());
+    expect(await orderLane(w.deps, OWNER_USER, 'another-shop', queries(w), e.env).refundedSince!(done.id)).toBe(false);
   });
 
   it('a failed closure reads nothing and alerts nobody (the call that ends ok does)', async () => {

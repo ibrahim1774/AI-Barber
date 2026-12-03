@@ -40,6 +40,8 @@ export interface ClosureDone {
   notCancelled: string[];
   /** H135: the only reason this call stopped is that more is left than one call handles (CLOSE_CAP per lane): call again at once. */
   moreRemaining?: true;
+  /** DELETE_CLOSURE_V2 only (H110, review round 3): the closure finished and needsRefund is the whole list of who is still owed (ClosureOk.needsRefundAll). */
+  needsRefundAll?: true;
 }
 
 /**
@@ -53,9 +55,13 @@ function closureDone(c: Partial<ClosureResult> | null | undefined): { closure?: 
   const notCancelled = Array.isArray(c.notCancelled) ? c.notCancelled : [];
   const bookingsCancelled = c.bookingsCancelled ?? 0;
   const ordersCancelled = c.ordersCancelled ?? 0;
-  if (!(c.shopPaused === true || bookingsCancelled || ordersCancelled || needsRefund.length || notCancelled.length)) return {};
+  const all = c.ok === true && c.needsRefundAll === true; // only a finished closure reads the whole list (DELETE_CLOSURE_V2)
+  if (!(c.shopPaused === true || bookingsCancelled || ordersCancelled || needsRefund.length || notCancelled.length || all)) return {};
   const more = c.ok === false && (c as { reason?: string }).reason === 'more-remaining';
-  return { closure: { shopPaused: c.shopPaused === true, bookingsCancelled, ordersCancelled, needsRefund, notCancelled, ...(more ? { moreRemaining: true as const } : {}) } };
+  return { closure: {
+    shopPaused: c.shopPaused === true, bookingsCancelled, ordersCancelled, needsRefund, notCancelled,
+    ...(more ? { moreRemaining: true as const } : {}), ...(all ? { needsRefundAll: true as const } : {}),
+  } };
 }
 
 export async function deleteAccount(
@@ -117,7 +123,9 @@ export async function deleteAccount(
     console.error('[ios/delete-account] failed:', e?.message || e);
     return { status: 500, body: { error: 'delete-failed', ...closureDone(closure) } };
   }
-  if (closure && (closure.bookingsCancelled || closure.ordersCancelled || closure.needsRefund.length || closure.notCancelled.length)) {
+  // DELETE_CLOSURE_V2 (review round 3): with needsRefundAll the summary is sent even when it is all zeros and empty lists, so the app
+  // knows nobody is still owed and drops what earlier answers listed.
+  if (closure && (closure.bookingsCancelled || closure.ordersCancelled || closure.needsRefund.length || closure.notCancelled.length || (closure.ok && closure.needsRefundAll))) {
     const { ok: _ok, shopPaused: _paused, ...summary } = closure;
     return { status: 200, body: { deleted: true, ...summary } };
   }

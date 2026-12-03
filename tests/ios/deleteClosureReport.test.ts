@@ -206,7 +206,8 @@ describe('H110 review round 2: an answer the app never got (it gave up waiting) 
     const lost = await deleteAccount('Bearer jwt', deps());
     expect((lost.body as any).closure).toMatchObject({ moreRemaining: true, ordersCancelled: 1, needsRefund: ['order:o-cash'] });
     const r = await deleteAccount('Bearer jwt', deps());
-    expect(r).toEqual({ status: 200, body: { deleted: true, bookingsCancelled: 2, ordersCancelled: 0, needsRefund: ['order:o-cash'], notCancelled: [] } });
+    // Review round 3: the 200 also says its list is the whole delete's (needsRefundAll), so the app shows it alone.
+    expect(r).toEqual({ status: 200, body: { deleted: true, bookingsCancelled: 2, ordersCancelled: 0, needsRefund: ['order:o-cash'], notCancelled: [], needsRefundAll: true } });
   });
 
   it('switch off: the same delete answers exactly as before (the 200 lists only what its own call saw)', async () => {
@@ -215,5 +216,42 @@ describe('H110 review round 2: an answer the app never got (it gave up waiting) 
     await deleteAccount('Bearer jwt', deps());
     const r = await deleteAccount('Bearer jwt', deps());
     expect(r).toEqual({ status: 200, body: { deleted: true, bookingsCancelled: 2, ordersCancelled: 0, needsRefund: [], notCancelled: [] } });
+  });
+});
+
+describe('H110 review round 3: an answer whose list is the whole delete\'s says so (needsRefundAll), so the app can drop a customer refunded since', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const closeShop = (owed: () => Promise<string[]>) => (uid: string) =>
+    closeShopForDeletion(uid, { shopIdFor: async () => 'shop1', lanes: () => [], now: () => NOW, pauseShop: async () => {}, owedRecorded: owed });
+
+  it('DELETE_CLOSURE_V2=1: a last call that did nothing and lists nobody still answers the four fields with needsRefundAll', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const r = await deleteAccount('Bearer jwt', mkDeps({} as any, { closeShop: closeShop(async () => []) }));
+    expect(r).toEqual({ status: 200, body: { deleted: true, bookingsCancelled: 0, ordersCancelled: 0, needsRefund: [], notCancelled: [], needsRefundAll: true } });
+  });
+
+  it('DELETE_CLOSURE_V2=1, the records cannot be read: no needsRefundAll, and a call that did nothing answers exactly as before', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await deleteAccount('Bearer jwt', mkDeps({} as any, { closeShop: closeShop(async () => { throw new Error('db down'); }) }));
+    err.mockRestore();
+    expect(r).toEqual({ status: 200, body: { deleted: true } });
+  });
+
+  it('a later failure after a finished closure carries needsRefundAll in `closure`; a failed closure never does', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await deleteAccount('Bearer jwt', mkDeps({ ok: true, shopPaused: true, ...did, needsRefundAll: true } as any, { takeDown: vi.fn(async () => { throw new Error('vercel down'); }) }));
+    expect(r).toEqual({ status: 500, body: { error: 'delete-failed', closure: { shopPaused: true, ...did, needsRefundAll: true } } });
+    const t = await deleteAccount('Bearer jwt', mkDeps(async () => { throw Object.assign(new Error('stripe 500'), { closure: { ok: true, shopPaused: true, ...did, needsRefundAll: true } }); }));
+    expect(t).toEqual({ status: 500, body: { error: 'delete-failed', retryable: true, closure: { shopPaused: true, ...did, needsRefundAll: true } } });
+    const f = await deleteAccount('Bearer jwt', mkDeps({ ok: false, reason: 'cancel-failed', shopPaused: true, ...did, needsRefundAll: true } as any));
+    err.mockRestore();
+    expect(f).toEqual({ status: 500, body: { error: 'delete-failed', retryable: true, closure: { shopPaused: true, ...did } } });
+  });
+
+  it('switch off: a last call that did nothing answers { deleted: true } exactly as before', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '');
+    const r = await deleteAccount('Bearer jwt', mkDeps({} as any, { closeShop: closeShop(async () => []) }));
+    expect(r).toEqual({ status: 200, body: { deleted: true } });
   });
 });

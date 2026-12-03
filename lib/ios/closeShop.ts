@@ -37,7 +37,8 @@ export const CLOSE_CAP = 40;
 /**
  * DELETE_CLOSURE_V2=1 (batch H109): a card-paid order marked Ready for pickup (within READY_REFUND_WINDOW_MS) is refunded, cancelled and its
  * customer told (H111); a booking hold whose Checkout was already paid waits for its webhook instead of being cancelled as unpaid (H112); a
- * closure that ends ok lists in needsRefund every customer recorded as owed during the whole delete and, with someone owed or rows left as
+ * closure that ends ok lists in needsRefund every customer a closure of this shop recorded as owed (an earlier delete that was not finished
+ * included) whose booking or order does not show the money returned since, says so (needsRefundAll), and, with someone owed or rows left as
  * they were, tells the operator (H110, ClosureDeps.reportOwed). Read per call. Off: every lane behaves exactly as before.
  * Do not turn it on until the owner has approved the operator alert's subject and lines (lib/ios/closureAlert.ts, pinned in
  * tests/ios/closureAlert.test.ts) and the READY_REFUND_WINDOW_MS length: both are the builder's own, not from the plan.
@@ -110,6 +111,13 @@ export interface Lane {
   processCarried?(id: string): Promise<{ needsRefund: boolean; retryLater?: boolean }>;
   /** Ids this lane cannot cancel through the existing path (left as they are, reported). */
   notCancelled?(): Promise<string[]>;
+  /**
+   * DELETE_CLOSURE_V2 only (H110, review round 3): true when this row now shows its money returned (something refunded, and nothing paid or
+   * due left: the closure's later retry or the refund sweep sent the card refund). Its earlier closure_refund_owed record no longer counts and
+   * is taken back (a failure to remove it is logged). Positive evidence only: nothing refunded (a manual payment, a paid hold the webhook
+   * never recorded), a part left, a row of another shop or no row answers false. Throws when the row cannot be read (the record then counts).
+   */
+  refundedSince?(id: string): Promise<boolean>;
 }
 
 export interface ClosureOk {
@@ -120,6 +128,12 @@ export interface ClosureOk {
   notCancelled: string[];
   /** This call switched the shop's bookings and store off (H109). A failed delete reports it; the 200 leaves it out. */
   shopPaused?: boolean;
+  /**
+   * DELETE_CLOSURE_V2 only (H110, review round 3): set when this ok closure read the owed records, so needsRefund is the whole list of who is
+   * still owed (not only this call's), checked just now: the app shows it alone. Missing: the records were not read (switch off, no reader, or
+   * a failed or slow read) and needsRefund is this call's list only.
+   */
+  needsRefundAll?: true;
 }
 export interface ClosureFail extends Omit<ClosureOk, 'ok'> {
   ok: false;
@@ -138,32 +152,68 @@ export interface ClosureDeps {
   /** DELETE_CLOSURE_V2 only (H110): told once a closure ends ok with needsRefund or notCancelled non-empty. A failure is logged and ignored. */
   reportOwed?(shopId: string, result: ClosureOk): Promise<unknown>;
   /**
-   * DELETE_CLOSURE_V2 only (H110): `booking:<id>` / `order:<id>` of every closure_refund_owed record saved for this shop, by this call or an
-   * earlier one of the same delete (a call that fails never alerts). Read only when a closure ends ok, for the alert and (review round 2) the
-   * answer's needsRefund; a failure or no answer within OWED_READ_TIMEOUT_MS is logged and both go with this call's list alone.
+   * DELETE_CLOSURE_V2 only (H110): `booking:<id>` / `order:<id>` of every closure_refund_owed record saved for this shop, by this call, an
+   * earlier one of the same delete (a call that fails never alerts) or an earlier delete that was not finished. Read only when a closure ends
+   * ok, for the alert and (review round 2) the answer's needsRefund; review round 3: an earlier record whose row shows the money returned since
+   * is left out (Lane.refundedSince). A failure or no answer within OWED_READ_TIMEOUT_MS is logged and both go with this call's list alone.
    */
   owedRecorded?(shopId: string): Promise<string[]>;
 }
 
-/** H110: how long an ok closure waits for the owed records before it answers and alerts with this call's list alone. */
+/** H110: how long an ok closure waits for the owed records (and their rows) before it answers and alerts with this call's list alone. */
 const OWED_READ_TIMEOUT_MS = 2000;
 
-/** This call's needsRefund plus every owed record saved for the shop, each once (this call's first). Never throws. */
-async function owedSoFar(deps: ClosureDeps, shopId: string, mine: string[]): Promise<string[]> {
-  if (!deps.owedRecorded) return mine;
+/**
+ * This call's needsRefund plus every owed record saved for the shop, each once (this call's first). Never throws. `all`: the records were
+ * read, so the list is everyone still owed (review round 3: an earlier record whose row shows the money returned since is left out; this
+ * call's own flags are not checked again).
+ */
+async function owedSoFar(deps: ClosureDeps, shopId: string, mine: string[], lanes: Lane[]): Promise<{ list: string[]; all: boolean }> {
+  if (!deps.owedRecorded) return { list: mine, all: false };
+  const read = deps.owedRecorded;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const earlier = await Promise.race([
-      deps.owedRecorded(shopId),
+      (async () => {
+        const keys = (await read(shopId)).filter((k) => !mine.includes(k));
+        const owed = await Promise.all(keys.map((k) => stillOwed(k, lanes)));
+        return keys.filter((_, i) => owed[i]);
+      })(),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timed out')), OWED_READ_TIMEOUT_MS); }),
     ]);
-    return [...new Set([...mine, ...earlier])];
+    return { list: [...new Set([...mine, ...earlier])], all: true };
   } catch (e: any) {
     console.error("[ios/delete-account] reading the owed records failed (this call's list is used alone):", e?.message || e);
-    return mine;
+    return { list: mine, all: false };
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/** Review round 3: false only when the key's lane shows the money returned since. No lane or no check, or a failed check (logged): still owed. */
+async function stillOwed(key: string, lanes: Lane[]): Promise<boolean> {
+  const at = key.indexOf(':');
+  const lane = lanes.find((l) => l.label === key.slice(0, at));
+  if (!lane?.refundedSince) return true;
+  try {
+    return !(await lane.refundedSince(key.slice(at + 1)));
+  } catch (e: any) {
+    console.error(`[ios/delete-account] checking ${key} failed (still listed as owed):`, e?.message || e);
+    return true;
+  }
+}
+
+/** Review round 3: something was refunded and nothing paid or due is left. A row with nothing refunded never counts (a paid hold, a manual payment). */
+const moneyReturned = (r: { amount_paid_cents: number; amount_refunded_cents: number; refund_due_cents: number }) =>
+  r.amount_refunded_cents > 0 && r.amount_refunded_cents >= Math.max(r.amount_paid_cents, r.refund_due_cents);
+
+/** The key resolveOwed removes a record by (row kind and id); the other fields are not read. */
+const owedKey = (row_kind: OwedRecord['row_kind'], row_id: string, shop_id: string): OwedRecord =>
+  ({ row_kind, row_id, shop_id, stripe_account_id: null, payment_intent_id: null, owed_cents: 0, reason: 'refunded-since' });
+
+/** Take back the record of a row that shows its money returned. A failure is logged: the row is still not listed. */
+async function takeBack(env: LaneEnv, rec: OwedRecord): Promise<void> {
+  try { await env.resolveOwed(rec); } catch (e: any) { console.error(`[ios/delete-account] removing the owed record of ${rec.row_kind} ${rec.row_id} failed (ignored):`, e?.message || e); }
 }
 
 export async function closeShopForDeletion(userId: string, deps: ClosureDeps, opts: { cap?: number } = {}): Promise<ClosureResult> {
@@ -202,7 +252,8 @@ export async function closeShopForDeletion(userId: string, deps: ClosureDeps, op
     return { ok: false, reason: 'lookup-failed', ...out };
   }
   const sinceIso = new Date(startMs).toISOString();
-  for (const lane of deps.lanes(shopId, userId)) {
+  const lanes = deps.lanes(shopId, userId);
+  for (const lane of lanes) {
     const handled = new Set<string>();
     const handle = async (id: string) => {
       handled.add(id);
@@ -249,10 +300,14 @@ export async function closeShopForDeletion(userId: string, deps: ClosureDeps, op
   if (failure || capped) return { ok: false, reason: failure ?? 'more-remaining', ...out };
   const done: ClosureOk = { ok: true, ...out };
   if (deleteClosureV2On()) {
-    // H110: everyone recorded as owed for this shop during the whole delete, not only this call's flags (a call that failed never alerted).
+    // H110: everyone recorded as owed for this shop, not only this call's flags (a call that failed never alerted).
     // Review round 2: the answer carries the same full list, so a customer flagged in an earlier answer the app never got (it gave up
     // waiting) is still in the last one. The counts stay per call.
-    done.needsRefund = await owedSoFar(deps, shopId, out.needsRefund);
+    // Review round 3: a customer whose money went back since an earlier call recorded them (the closure's later retry, or the refund
+    // sweep) is left out, and needsRefundAll tells the app this list replaces what earlier answers listed.
+    const owed = await owedSoFar(deps, shopId, out.needsRefund, lanes);
+    done.needsRefund = owed.list;
+    if (owed.all) done.needsRefundAll = true;
     if (deps.reportOwed && (done.needsRefund.length || done.notCancelled.length)) {
       try { await deps.reportOwed(shopId, done); } catch (e: any) { console.error('[ios/delete-account] owed alert failed (ignored):', e?.message || e); }
     }
@@ -358,6 +413,12 @@ export function bookingLane(flow: FlowDeps, shopId: string, q: BookingQueries, e
       if (!(await giveUp(env, `booking:${id}:refund`, r.row.refund_stuck_at != null))) return { needsRefund: false, retryLater: true };
       await record(shop, r.row, r.row.refund_due_cents - r.row.amount_refunded_cents, 'refund-failed');
       return { needsRefund: true };
+    },
+    async refundedSince(id) {
+      const a = await flow.repo.appointmentById(id);
+      if (!a || a.shop_id !== shopId || !moneyReturned(a)) return false;
+      await takeBack(env, owedKey('booking', id, shopId));
+      return true;
     },
   };
 }
@@ -605,6 +666,12 @@ export function orderLane(deps: StoreOwnerDeps, userId: string, shopId: string, 
         payment_intent_id: o.stripe_payment_intent_id ?? null, owed_cents: o.amount_paid_cents - o.amount_refunded_cents, reason: 'manual-rail',
       });
       return { cancelled: true, needsRefund: manualOwed };
+    },
+    async refundedSince(id) {
+      const o = await deps.repo.orderById(id);
+      if (!o || o.shop_id !== shopId || !moneyReturned(o)) return false;
+      await takeBack(env, owedKey('order', id, shopId));
+      return true;
     },
   };
 }
