@@ -136,13 +136,19 @@ describe('H14: the Move probe answers move-blocked-web-account before "Move here
     vi.stubEnv('MOVE_BLOCK_BEFORE_CONFIRM', '1');
     vi.stubEnv('ONE_SITE_GUARD', '1');
     const other = { ...base, original_transaction_id: '3000000999', user_id: A, site_slug: 'a-site', published_at: '2026-10-01T00:00:00Z' };
-    const site = setup([...owned(), other], { kinds: { [A]: 'mixed' } });
+    // The guard WOULD refuse each receiver (mixed, web-account): only the account-has-site checks keep the probe at confirm-required, and the
+    // guard is never asked there, so nothing is recorded or alerted at the probe (review round 2).
+    const site = setup([...owned(), other], { kinds: { [A]: 'mixed' }, tie: { action: 'refuse', reason: 'mixed', slug: 'w' } });
     expect(confirmRequired(await site.call(PROBE))).toBe(true);
+    expect(site.tie).not.toHaveBeenCalled();
     expect(await site.call(CONF)).toEqual({ status: 409, body: { error: 'account-has-site', slug: 'a-site', reason: 'site' } });
-    const shop = setup(owned(), { kinds: { [A]: 'web' } });
+    expect(site.tie).not.toHaveBeenCalled();
+    const shop = setup(owned(), { kinds: { [A]: 'web' }, tie: { action: 'refuse', reason: 'web-account', slug: 'w' } });
     shop.shops[A] = { id: 'shop-a', ios_otid: null };
     expect(confirmRequired(await shop.call(PROBE))).toBe(true);
+    expect(shop.tie).not.toHaveBeenCalled();
     expect(await shop.call(CONF)).toEqual({ status: 409, body: { error: 'account-has-site', slug: '', reason: 'shop' } });
+    expect(shop.tie).not.toHaveBeenCalled();
   });
 
   it('on, ONE_SITE_GUARD=alert or off, or no guard dep: the probe reads no kind (the confirm step does not refuse there either)', async () => {
