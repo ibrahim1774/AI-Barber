@@ -126,7 +126,7 @@ export const WELCOME_RETRY_MIN_AGE_MS = 10 * 60_000;
 /** ... until this long after it: under Resend's 24 h idempotency window, so the same key can never send twice. */
 export const WELCOME_RETRY_WINDOW_MS = 23 * HOUR;
 
-export interface WelcomeRetrySummary { sent: number; skipped: number; errors: number; skippedReason?: 'off' }
+export interface WelcomeRetrySummary { sent: number; skipped: number; errors: number; skippedReason?: 'off' | 'no_table' }
 
 /**
  * The iOS sweep's welcome retry (H65). Only rows onAccountCreated marked (its send failed with IOS_WELCOME_RETRY=1), so turning the switch on
@@ -143,7 +143,10 @@ export async function retryIosWelcomes(deps: IosEmailDeps, opts: { deadlineMs?: 
   let lastSendAt = 0;
   let rows: AccountRow[];
   try { rows = await deps.welcomeRetryRows(iso(start - WELCOME_RETRY_WINDOW_MS), iso(start - WELCOME_RETRY_MIN_AGE_MS), 20); }
-  catch (e: any) { out.errors++; console.error('[ios email] welcome retry read failed', errTag(e)); return out; }
+  catch (e: any) {
+    if (missing(e)) return { ...out, skippedReason: 'no_table' }; // migration 037 not applied: behaves as off, quietly
+    out.errors++; console.error('[ios email] welcome retry read failed', errTag(e)); return out;
+  }
   for (const row of rows) {
     if (deps.now() - start >= deadline || out.sent >= maxSends) break;
     const uid = row.user_id;

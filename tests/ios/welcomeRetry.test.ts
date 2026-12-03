@@ -151,6 +151,11 @@ describe('retryIosWelcomes checks', () => {
     const g = fake({ welcomeRetryRows: vi.fn(async () => { throw new Error('db'); }) });
     expect(await retryIosWelcomes(g.d)).toEqual({ sent: 0, skipped: 0, errors: 1 });
   });
+  it('a missing table (migration 037 not applied) behaves as off: no error, no log', async () => {
+    const f = fake({ welcomeRetryRows: vi.fn(async () => { throw Object.assign(new Error('supabase 404'), { status: 404 }); }) });
+    expect(await retryIosWelcomes(f.d)).toEqual({ sent: 0, skipped: 0, errors: 0, skippedReason: 'no_table' });
+    expect(console.error).not.toHaveBeenCalled();
+  });
   it('stops at maxSends', async () => {
     const f = fake();
     marked(f); marked(f, { user_id: 'u2' }); marked(f, { user_id: 'u3' });
