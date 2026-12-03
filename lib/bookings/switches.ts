@@ -66,3 +66,11 @@ export const cancelAnswerOn = (env: Env = process.env): boolean => env.BOOK_CANC
  * paid is never cancelled: the answer is the hold, as before.
  */
 export const storeResubmitChangedOn = (env: Env = process.env): boolean => env.STORE_RESUBMIT_CHANGED === '1';
+
+/**
+ * H52 (store): GET /api/store/shop reports shipping.enabled false while the shop has pickup on and no way to pay for a
+ * shipped order (no card payments, no Cash App / Venmo / Zelle / PayPal handle; pay in the shop is pickup only), so the
+ * shop page offers only pickup instead of a shipping choice with no way to pay. With pickup off too, shipping stays shown
+ * and the page says the shop can't take orders online. The owner warning belongs to the app (Store settings).
+ */
+export const storeShipNeedsPayOn = (env: Env = process.env): boolean => env.STORE_SHIP_NEEDS_PAY === '1';

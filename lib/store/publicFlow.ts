@@ -38,7 +38,7 @@ import {
 } from './core.js';
 import type { NewOrder } from './repo.js';
 import { customerOrigin, siteField } from '../customerUrls.js';
-import { storeResubmitChangedOn } from '../bookings/switches.js';
+import { storeResubmitChangedOn, storeShipNeedsPayOn } from '../bookings/switches.js';
 import type { Fulfilment, OrderRow, OrderStatus, ShopStoreRow } from './types.js';
 
 type Params = Record<string, unknown>;
@@ -61,6 +61,10 @@ export async function getStoreShop(params: Params, deps: StoreDeps): Promise<Flo
   const site = siteField(shop);
   if (!(await storeOpen(deps.repo, shop))) return ok({ paused: true, shop: { name: shop.name }, ...site });
   const products = (await deps.repo.products(shop.id)).filter((p) => p.active && p.shop_id === shop.id);
+  // H52: a shipped order can be paid only by card or a manual handle (pay in the shop is pickup only). While pickup
+  // works, a shipping choice no one can pay for is not offered.
+  const shipPayable = cardEnabled(shop) || Object.keys(manualHandles(shop)).length > 0;
+  const shipOffered = shippingEnabled(shop) && !(storeShipNeedsPayOn() && !shipPayable && pickupEnabled(shop));
   return ok({
     paused: false,
     shop: {
@@ -70,7 +74,7 @@ export async function getStoreShop(params: Params, deps: StoreDeps): Promise<Flo
       phone: shop.phone ?? null,
       accent: shop.accent ?? null,
       pickup: { enabled: pickupEnabled(shop), note: shop.store_pickup_note ?? null },
-      shipping: { enabled: shippingEnabled(shop), flatCents: shop.shipping_flat_cents ?? 0, shipsWithinDays: shop.ships_within_days ?? null },
+      shipping: { enabled: shipOffered, flatCents: shop.shipping_flat_cents ?? 0, shipsWithinDays: shop.ships_within_days ?? null },
       pay: { inShop: inShopAllowed(shop), card: cardEnabled(shop), manual: manualHandles(shop) },
     },
     products: products.map(publicProductView),
