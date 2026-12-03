@@ -30,8 +30,8 @@ export interface DeleteAccountDeps {
    * through the existing paths) BEFORE anything is taken down or deleted. { ok: false } = retry later.
    */
   closeShop?(userId: string): Promise<ClosureResult>;
-  /** H25 (DELETE_DRAFT_PHOTOS=1 only): delete the account's own draft photo folders (lib/ios/draftPhotos.ts). Throws on a failure; absent = skipped. */
-  deleteDraftPhotos?(userId: string): Promise<void>;
+  /** H25 (DELETE_DRAFT_PHOTOS=1 only): delete the account's own draft photo folders (lib/ios/draftPhotos.ts); `purgedSlugs`: the sites this delete purged. Throws on a failure; absent = skipped. */
+  deleteDraftPhotos?(userId: string, purgedSlugs: string[]): Promise<void>;
 }
 
 /** The closure part of a failed delete's answer (H109). */
@@ -120,7 +120,7 @@ export async function deleteAccount(
     // 2. Then delete their content and release their domains.
     for (const s of sites) await deps.purge(s);
     // 2b. DELETE_DRAFT_PHOTOS=1 (H25): the draft photo folders, while the rows that name them still exist. Absent with the switch off.
-    if (deps.deleteDraftPhotos) await deps.deleteDraftPhotos(user.id);
+    if (deps.deleteDraftPhotos) await deps.deleteDraftPhotos(user.id, sites.map((s) => s.site_slug).filter((s): s is string => typeof s === 'string' && !!s));
     // 3. Then the account.
     await deps.deleteSites(user.id);
     await deps.deleteUser(user.id);
@@ -160,7 +160,7 @@ export function liveDeleteDeps(): DeleteAccountDeps {
     },
     closeShop: liveCloseShop(),
     // H25: only with the switch on (off: the key is absent and nothing new runs).
-    ...(deleteDraftPhotosOn() ? { deleteDraftPhotos: async (userId: string) => { await liveDeleteAccountDraftPhotos(userId); } } : {}),
+    ...(deleteDraftPhotosOn() ? { deleteDraftPhotos: async (userId: string, purgedSlugs: string[]) => { await liveDeleteAccountDraftPhotos(userId, purgedSlugs); } } : {}),
     takeDown: (site) => takeDown(site, remove),
     purge: (site) => purge(site, remove),
     async deleteSites(userId) {

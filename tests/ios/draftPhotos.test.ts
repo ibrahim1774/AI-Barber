@@ -53,7 +53,7 @@ vi.mock('../../lib/publishSite.js', () => ({
 }));
 vi.mock('../../lib/ios/removeSiteLive.js', async (orig) => {
   const real = await orig<typeof import('../../lib/ios/removeSiteLive.js')>();
-  return { ourObjectPath: real.ourObjectPath, pathsReferencedByOthers: real.pathsReferencedByOthers, liveRemoveDeps: () => ({}) };
+  return { ourObjectPath: real.ourObjectPath, pathsReferencedByOthers: real.pathsReferencedByOthers, siteRowIdsForSlug: real.siteRowIdsForSlug, liveRemoveDeps: () => ({}) };
 });
 
 import { deleteAccountDraftPhotos, liveDeleteAccountDraftPhotos, ownedDraftIds } from '../../lib/ios/draftPhotos.js';
@@ -110,11 +110,30 @@ describe('H25: the live draft photo cleanup', () => {
     expect(g.deleted.filter((k) => k.includes(A_OLD))).toEqual([]);
   });
 
-  it('a file another site\'s stored copy uses is kept; the rest of the folder goes', async () => {
+  it('one file of a folder used by a stored copy keeps the WHOLE folder (both of its prefixes); other folders still go', async () => {
     g.copies['pending-sites/other.json'] = { data: { imageUrlMap: { hero: url(`ios-drafts/${A_DRAFT}/hero.jpg`) } } };
     await liveDeleteAccountDraftPhotos(A);
-    expect(g.deleted).not.toContain(`ios-drafts/${A_DRAFT}/hero.jpg`);
-    expect(g.deleted).toContain(`ios-drafts/${A_DRAFT}/logo/l.png`);
+    expect(g.deleted.filter((k) => k.includes(A_DRAFT))).toEqual([]);
+    expect(g.deleted).toEqual([`ios-drafts/${A_OLD}/old.jpg`]);
+  });
+
+  it('cross-account: a signed-out Apple site (no row anywhere names its draft id) whose copy uses one file keeps every file, newer ones too', async () => {
+    const V = 'cccccccc-0000-4000-8000-00000000000c';
+    g.objects.push(`ios-drafts/${V}/published.jpg`, `ios-drafts/${V}/added-later.jpg`);
+    g.copies['pending-sites/victim.json'] = { data: { imageUrlMap: { hero: url(`ios-drafts/${V}/published.jpg`) } } };
+    g.tables.web_app_drafts.push({ user_id: A, draft_id: V }); // A saves a draft with the public id, then deletes
+    await liveDeleteAccountDraftPhotos(A);
+    expect(g.deleted.filter((k) => k.includes(V))).toEqual([]);
+  });
+
+  it('a sites row counts only with no live address or the address of a site this delete purged (an old site left live never gives its id)', async () => {
+    const L1 = 'dddddddd-0000-4000-8000-00000000000d'; const L2 = 'dddddddd-0000-4000-8000-00000000000e'; const L3 = 'dddddddd-0000-4000-8000-00000000000f';
+    g.objects.push(`${L1}/a.jpg`, `${L2}/a.jpg`, `${L3}/a.jpg`);
+    g.tables.sites.push({ id: L1, user_id: A, deployed_url: 'https://legacy-cuts.vercel.app' }, { id: L2, user_id: A, deployed_url: 'https://fresh-cuts.vercel.app' }, { id: L3, user_id: A, deployed_url: null });
+    await liveDeleteAccountDraftPhotos(A, ['fresh-cuts']);
+    expect(g.deleted).not.toContain(`${L1}/a.jpg`);
+    expect(g.deleted).toContain(`${L2}/a.jpg`);
+    expect(g.deleted).toContain(`${L3}/a.jpg`);
   });
 
   it('never a slug, a shared folder or the team fallback, whatever the rows say', async () => {
@@ -150,7 +169,7 @@ describe('H25: the pure rules', () => {
     await deleteAccountDraftPhotos(A, {
       ...base,
       list: async (p) => [`${p}ok.jpg`, `${p}../x.jpg`, p, `other/${p}`, `${p}a//b.jpg`],
-      referencedByCopies: async () => new Set(),
+      referencedByCopies: async () => new Set(['ios-drafts/other-folder/x.jpg']),
       remove: async (k) => { removed.push(k); },
     });
     expect(removed).toEqual([`ios-drafts/${A_DRAFT}/ok.jpg`, `${A_DRAFT}/ok.jpg`]);
@@ -170,13 +189,13 @@ describe('H25: wiring in deleteAccount', () => {
   };
 
   it('runs after the purge and before the rows and the user go, also for an account that never published', async () => {
-    const { deps, calls } = mk({ deleteDraftPhotos: async () => { calls.push('photos'); } });
+    const { deps, calls } = mk({ deleteDraftPhotos: async (_u, slugs) => { calls.push(`photos:${slugs.join(',')}`); } });
     expect((await deleteAccount('Bearer t', deps)).status).toBe(200);
-    expect(calls).toEqual(['photos', 'deleteSites', 'deleteUser']);
-    const two = mk({ listSites: async () => [{ original_transaction_id: 't', site_slug: 's', environment: 'Production', published_at: 'x' }] });
-    two.deps.deleteDraftPhotos = async () => { two.calls.push('photos'); };
+    expect(calls).toEqual(['photos:', 'deleteSites', 'deleteUser']);
+    const two = mk({ listSites: async () => [{ original_transaction_id: 't', site_slug: 's', environment: 'Production', published_at: 'x' }, { original_transaction_id: 'u', site_slug: null, environment: 'Production', published_at: null }] });
+    two.deps.deleteDraftPhotos = async (_u, slugs) => { two.calls.push(`photos:${slugs.join(',')}`); };
     await deleteAccount('Bearer t', two.deps);
-    expect(two.calls).toEqual(['takeDown', 'purge', 'photos', 'deleteSites', 'deleteUser']);
+    expect(two.calls).toEqual(['takeDown', 'takeDown', 'purge', 'purge', 'photos:s', 'deleteSites', 'deleteUser']);
   });
 
   it('a failure answers 500 delete-failed and keeps the account (a retry finishes it)', async () => {
