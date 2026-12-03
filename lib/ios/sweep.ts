@@ -25,7 +25,7 @@
 // that sit in billing grace rotate to the back instead of starving the rest.
 import type { PurchasesRepo, PurchaseRow } from './purchases.js';
 import { casPending, type PendingIO, type PendingSite, type PublishOutcome } from '../publishSite.js';
-import type { VerifiedTx } from './appleVerify.js';
+import type { EnvMiss, VerifiedTx } from './appleVerify.js';
 import { isActive } from './txStatus.js';
 import { isLapsed } from './lapse.js';
 import { withTimeout } from './timeout.js';
@@ -72,6 +72,11 @@ export interface IosSweepSummary {
   linksStripped: string[];
   /** M1: strip or redeploy failed; the row stays due and is retried next sweep. */
   linksFailed: string[];
+  /**
+   * H175 (closeUnresolvable, env UNRESOLVABLE_LAPSE_CLOSES=1): lapsed rows Apple no longer finds (see closesWhenGone) whose taken_down_at was
+   * stamped, so Bookings and the Store close; the website is left up. Present only when there are some (switch off: never).
+   */
+  unresolvableClosed?: string[];
 }
 
 export interface IosSweepDeps {
@@ -95,6 +100,11 @@ export interface IosSweepDeps {
    * back with the app's next publish. Best effort; absent = skipped.
    */
   stripPending?(slug: string, productId: string): Promise<boolean | void>;
+  /**
+   * H175, env UNRESOLVABLE_LAPSE_CLOSES=1 (default false: today's "no action, rotated to the back"). In the takedown pass only, a lapsed row
+   * Apple answers not-found for (closesWhenGone) gets taken_down_at stamped: its gates close, its website is left up.
+   */
+  closeUnresolvable?: boolean;
 }
 
 /**
@@ -117,6 +127,28 @@ export function makeStripPending(deps: PendingIO): (slug: string, productId: str
 
 /** Errors meaning Apple will never resolve this purchase as-is. */
 const PERMANENT_VERIFY_CODES = new Set(['not-found', 'bad-product', 'bad-bundle']);
+
+/** Notifications that say the subscription ended (purchases.ts stores the type in last_notification). */
+const ENDED_NOTIFICATIONS = new Set(['EXPIRED', 'GRACE_PERIOD_EXPIRED', 'REVOKE']);
+
+/**
+ * H175: may the takedown pass close the gates of a lapsed row that Apple no longer finds? Only for a not-found whose lookup in the row's OWN
+ * environment answered 404 (a 401, a bad or rotated key, never counts; nor does bad-product / bad-bundle, a setting mistake), on a row that
+ * is still lapsed by its stored expiry (or revoked) and not taken down. A Sandbox row (cleared Sandbox history, the usual cause) closes on
+ * that alone. A Production row also needs Apple's own word that it ended: a revocation or an ended notification (EXPIRED,
+ * GRACE_PERIOD_EXPIRED, REVOKE) as the last one stored, since a missed renewal notification leaves a stale expiry behind.
+ */
+export function closesWhenGone(row: PurchaseRow, err: unknown, now: number): boolean {
+  // Read by shape (a VerifyFailure from appleVerify.ts), so this file still imports no App Store library code.
+  const e = err as { code?: unknown; misses?: Partial<Record<string, EnvMiss>> } | null;
+  if (!e || e.code !== 'not-found') return false;
+  const env = row.environment;
+  if (env !== 'Production' && env !== 'Sandbox') return false;
+  if (e.misses?.[env] !== 404) return false;
+  if (row.taken_down_at != null || !isLapsed(row, now)) return false;
+  if (env === 'Sandbox') return true;
+  return row.revoked_at != null || ENDED_NOTIFICATIONS.has(row.last_notification ?? '');
+}
 
 /** An offline deploy that may have happened anyway: no HTTP response (timeout/network) from Vercel. */
 export function isIndefiniteDeployError(e: any): boolean {
@@ -173,7 +205,7 @@ export async function sweepIos(
    * Apple's verdict for this row: true active, false inactive, null couldn't ask
    * (the row is skipped). `stamp` records lapse_checked_at whatever the outcome.
    */
-  async function appleSaysActive(row: PurchaseRow, slug: string, stamp: boolean): Promise<{ active: boolean; tx: VerifiedTx } | null> {
+  async function appleSaysActive(row: PurchaseRow, slug: string, stamp: boolean, onUnresolvable?: (err: unknown) => void): Promise<{ active: boolean; tx: VerifiedTx } | null> {
     const otid = row.original_transaction_id;
     const checkedAt = now();
     let tx: VerifiedTx | null = null;
@@ -181,6 +213,7 @@ export async function sweepIos(
       tx = await withTimeout(deps.verify(otid), appleTimeoutMs, 'Apple verify');
     } catch (err: any) {
       if (PERMANENT_VERIFY_CODES.has(err?.code)) {
+        onUnresolvable?.(err);
         // Sandbox rows are expected to fail Apple lookups; log them quietly. Production rows keep the error.
         (row.environment === 'Sandbox' ? console.log : console.error)(`[Sweeper:iOS] Apple can't resolve ${slug} (${otid}): ${err.code}; no action, rotated to the back`);
         out.appleUnresolvable.push(slug);
@@ -286,8 +319,21 @@ export async function sweepIos(
       continue;
     }
     const otid = row.original_transaction_id;
-    const answer = await appleSaysActive(row, slug, true);
-    if (answer === null) continue;
+    let gone: unknown = null;
+    const answer = await appleSaysActive(row, slug, true, deps.closeUnresolvable === true ? (err) => { gone = err; } : undefined);
+    if (answer === null) {
+      // H175: the gates of a lapsed row Apple no longer finds close (the website stays up). Off: no action, as before.
+      if (gone !== null && closesWhenGone(row, gone, now())) {
+        try {
+          await deps.repo.markTakenDown(otid, now());
+          (row.environment === 'Sandbox' ? console.log : console.error)(`[Sweeper:iOS] ${row.environment} ${slug} (${otid}): lapsed and Apple no longer finds it; Bookings/Store closed, website left up`);
+          (out.unresolvableClosed ??= []).push(slug);
+        } catch (err: any) {
+          console.error(`[Sweeper:iOS] ${slug} (${otid}): closing an unresolvable lapsed row failed; retried next sweep:`, err?.message || err);
+        }
+      }
+      continue;
+    }
     if (answer.active) {
       out.stillActive.push(slug);
       continue;

@@ -39,7 +39,15 @@ export interface VerifiedTx {
 
 export type VerifyError = 'not-found' | 'bad-bundle' | 'bad-product' | 'apple-unavailable';
 
+/**
+ * H175: why a not-found environment was passed over: the HTTP status of its lookup (401 or 404), or 'decode' (the transaction did not
+ * verify for that environment). Informational only: no verify caller's answer depends on it.
+ */
+export type EnvMiss = 401 | 404 | 'decode';
+
 export class VerifyFailure extends Error {
+  /** H175, a 'not-found' from makeVerifier only: what each environment asked answered. Absent on every other failure. */
+  misses?: Partial<Record<IosEnv, EnvMiss>>;
   constructor(public code: VerifyError) {
     super(code);
     this.name = 'VerifyFailure';
@@ -133,6 +141,7 @@ export function makeVerifier(deps: {
 } & VerifierOptions) {
   const products = deps.products ?? IOS_PRODUCT_IDS;
   return async function verify(transactionId: string): Promise<VerifiedTx> {
+    const misses: Partial<Record<IosEnv, EnvMiss>> = {};
     for (const env of ENVS) {
       if (env === 'Production' && deps.productionUnverifiable) continue;
       let res: { status: number; signedTransactionInfo?: string };
@@ -141,7 +150,7 @@ export function makeVerifier(deps: {
       } catch {
         throw new VerifyFailure('apple-unavailable');
       }
-      if (res.status === 401 || res.status === 404) continue; // not in this environment
+      if (res.status === 401 || res.status === 404) { misses[env] = res.status; continue; } // not in this environment
       if (res.status !== 200 || !res.signedTransactionInfo) throw new VerifyFailure('apple-unavailable');
 
       let d: Awaited<ReturnType<AppleDecode>>;
@@ -149,7 +158,7 @@ export function makeVerifier(deps: {
         d = await deps.decode(env, res.signedTransactionInfo);
       } catch (e) {
         if (e instanceof VerifyFailure) {
-          if (e.code === 'not-found') continue; // not valid in this environment
+          if (e.code === 'not-found') { misses[env] = 'decode'; continue; } // not valid in this environment
           throw e;
         }
         throw new VerifyFailure('apple-unavailable');
@@ -218,7 +227,9 @@ export function makeVerifier(deps: {
       return out;
     }
     if (deps.productionUnverifiable) throw unavailable();
-    throw new VerifyFailure('not-found');
+    const notFound = new VerifyFailure('not-found');
+    notFound.misses = misses;
+    throw notFound;
   };
 }
 

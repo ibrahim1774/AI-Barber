@@ -35,6 +35,8 @@ export default async function handler(req: any, res: any) {
       },
       // App Review's sandbox site must never vanish; flipped on for our own device tests.
       takedownSandbox: process.env.IOS_TAKEDOWN_SANDBOX === '1',
+      // H175: a lapsed purchase Apple no longer finds closes its Bookings/Store gates (website left up). Off: no action, as before.
+      closeUnresolvable: process.env.UNRESOLVABLE_LAPSE_CLOSES === '1',
       // Apple is asked before every takedown and restore (lib/ios/sweep.ts).
       verify: lazyDefaultVerifier(),
       // A restore drops Book/Shop links the current plan doesn't cover (Phase 4 tiers).
