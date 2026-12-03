@@ -2,7 +2,8 @@
 // (liveSitesOfUser) before the ONE_SITE_GUARD guard was ever asked: a bare 409 account-has-site with no reason, no accountEmail, nothing
 // recorded and no letter, so the app could not say "cancel the new subscription". SECOND_APPLE_ID_ADVICE=1 makes that refusal ask the guard
 // (at ONE_SITE_GUARD=1 only): a guard refusal is recorded, alerted and emailed under the guard's own rules, and the 409 gains reason,
-// accountEmail and planLive. slug stays the old answer's. Off: today's body and the guard is not asked.
+// accountEmail and planLive. slug stays the old answer's. Off: today's body and the guard is not asked. A purchase with its own bound address
+// (an old accountless publish, maybe live) is never asked, on or off: today's body, nothing recorded, no letter.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runIosPublish, resetDifferentAppleIdAlerts, secondAppleIdAdviceOn, type PublishDeps } from '../../lib/ios/publishFlow.js';
 import { supabasePurchases } from '../../lib/ios/purchases.js';
@@ -177,5 +178,34 @@ describe('H12: the old one-site refusal of a second Apple ID asks the guard (SEC
     const t = world({ mode: 'enforce' });
     t.deps.tie = undefined;
     expect(await t.run()).toEqual(TODAY);
+  });
+
+  // Review round 3: a purchase that already has its OWN address (an old accountless publish, live, linked to no account) is not an unused
+  // subscription: it keeps that website online. It is never asked about (the same rule as the takeover's own-slug case), so it never gets
+  // "cancel it", no letter and no blocked_purchases record. Today's bare 409 at every guard mode, switch on or off.
+  it('a purchase with its own live address (not linked to any account) gets today\'s body at every guard mode, on or off: nothing asked, recorded, emailed or changed', async () => {
+    const OWN = 'b-cuts';
+    const ownLive = () => ({ ...oldSite(), original_transaction_id: NEW, site_slug: OWN, user_id: null, published_at: '2026-06-01T00:00:00Z' });
+    for (const on of [false, true]) {
+      if (on) vi.stubEnv('SECOND_APPLE_ID_ADVICE', '1'); else vi.unstubAllEnvs();
+      for (const mode of ['off', 'alert', 'enforce'] as GuardMode[]) {
+        for (const owner of [undefined, null, USER] as const) { // no bindingOwner dep; a site nobody has synced; the caller's own
+          resetDifferentAppleIdAlerts();
+          vi.mocked(reportBlocked).mockClear();
+          const label = `on=${on} ${mode} owner=${String(owner)}`;
+          const t = world({ mode, rows: [oldSite(), ownLive()] });
+          if (owner !== undefined) t.deps.bindingOwner = vi.fn(async () => owner);
+          expect(await t.run(), label).toEqual(TODAY);
+          expect(t.tie, label).not.toHaveBeenCalled();
+          expect(t.report, label).not.toHaveBeenCalled();
+          expect(reportBlocked, label).not.toHaveBeenCalled();
+          expect(t.deps.writePending, label).not.toHaveBeenCalled();
+          expect(t.deps.publish, label).not.toHaveBeenCalled();
+          expect(t.db.row(NEW), label).toMatchObject({ user_id: null, site_slug: OWN, published_at: '2026-06-01T00:00:00Z' });
+          expect(link(t.db.row(OLD)), label).toEqual({ user_id: USER, site_slug: SLUG });
+          expect(answerLine(t.alert), label).toBe('answer: 409 account-has-site. Nothing was linked or published, and the barber is not emailed.');
+        }
+      }
+    }
   });
 });

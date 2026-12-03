@@ -117,6 +117,7 @@ export const removedRepublishFreshOn = (): boolean => process.env.REMOVED_REPUBL
  * alerted and emailed under the guard's own rules (checkTie / reportBlocked: the letter only for a Production purchase, never for mixed), and the
  * 409 gains the guard's `reason`, the caller's OWN `accountEmail` (Production only) and `planLive` (web-account / mixed). `slug` stays the old
  * answer's. Off, the guard at alert or off, no tie dep, or a guard that allows, cannot decide or throws: today's body, and the guard is not asked.
+ * A purchase with its own bound address (an old accountless publish, which may be live) is never asked either: today's body, nothing recorded.
  */
 export const secondAppleIdAdviceOn = (): boolean => process.env.SECOND_APPLE_ID_ADVICE === '1';
 
@@ -526,7 +527,7 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
           console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: every other purchase of the account with a site is an ended Sandbox one; this Sandbox purchase takes over`);
         } else if (mine) {
           console.warn(`[ios/publish] ${otid}: account already owns a different site; refused`);
-          const advice = await secondAppleIdAdvice(deps, caller, otid, tx.environment);
+          const advice = await secondAppleIdAdvice(deps, caller, otid, tx.environment, row.site_slug);
           await alertDifferentAppleId(deps, caller, otid, tx.environment, mine, takeoverNoText(takeover as TakeoverNo), advice.reason);
           return { status: 409, body: { error: 'account-has-site', slug: mine.site_slug as string, ...advice } };
         }
@@ -816,10 +817,13 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
 /**
  * SECOND_APPLE_ID_ADVICE (H12, see secondAppleIdAdviceOn): the guard's refusal fields for the old one-site 409, or {} (today's body). Asked only
  * with the switch on and ONE_SITE_GUARD=1 (at alert the guard would record "tied as before", which is false here). Never throws, never a 503.
+ * `ownSlug`: the purchase's own bound address. A purchase that has one (for example an old accountless publish that is still live) is not an
+ * unused subscription, so it is never asked: {} (today's body, nothing recorded, no letter), the same rule as the takeover's own-slug case.
  */
 async function secondAppleIdAdvice(
-  deps: Pick<PublishDeps, 'tie' | 'emailOf' | 'guardMode'>, caller: string, otid: string, environment: string,
+  deps: Pick<PublishDeps, 'tie' | 'emailOf' | 'guardMode'>, caller: string, otid: string, environment: string, ownSlug: string | null,
 ): Promise<{ reason?: BlockReason; accountEmail?: string; planLive?: boolean }> {
+  if (ownSlug) return {};
   if (!secondAppleIdAdviceOn() || !deps.tie || (deps.guardMode ? deps.guardMode() : guardMode()) !== 'enforce') return {};
   try {
     const t = await deps.tie(caller, otid, 'ios/publish');
