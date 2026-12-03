@@ -11,6 +11,7 @@ import { expireSession, rememberSession, storedSessionId } from '../../lib/webAp
 import { APP_ORIGIN, callerFrom, sbRest, stripeCall, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
 import { newCheckoutMethodParams } from '../../lib/checkoutPaymentMethods.js';
 import { webCheckoutFixesOn } from '../../lib/webApp/checkoutFixes.js';
+import { returnOriginFor, webReturnOriginOn } from '../../lib/webApp/returnOrigin.js';
 
 export default async function handler(req: any, res: any) {
   if (webAppCors(req, res)) return;
@@ -143,6 +144,8 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     // After a decline the customer's Checkout page is usually still open: hand back that same URL (no second session, no second
     // subscription). A publish-with-checkout always goes on to make its own session, which links its immutable submission.
     // Reused only if it is exactly what was just asked for: same tier, interval and site, no publish submission, ours, and not about to expire.
+    // WEB_RETURN_ORIGIN (H129): Stripe returns to the host the customer is on (off: always APP_ORIGIN()).
+    const back = returnOriginFor(req);
     let declinedPrev: string | null = null;
     if (declined) {
       declinedPrev = await storedSessionId(caller.id, mode).catch(() => null);
@@ -151,7 +154,8 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
         const m = prev?.metadata ?? {};
         if (prev?.status === 'open' && prev.url && prev.mode === 'subscription' && m.tier === tier && m.interval === interval && (m.price_group ?? 'base') === group
           && (m.site_slug ?? '') === slug && !m.intent_id && m.app === WEB_APP_TAG && m.user_id === caller.id
-          && Number(prev.expires_at) > Math.floor(Date.now() / 1000) + 300) return res.status(200).json({ url: prev.url });
+          && Number(prev.expires_at) > Math.floor(Date.now() / 1000) + 300
+          && (!webReturnOriginOn() || prev.success_url === `${back}/app/edit?paid=1`)) return res.status(200).json({ url: prev.url });
       }
       // Not reused: close the old declined tab FIRST. An expired session cannot be paid afterwards, so nothing can complete behind the
       // recheck below; if it had already completed, the expire fails (swallowed) and the recheck sees it.
@@ -176,8 +180,8 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
       'line_items[0][quantity]': '1',
       ...newCheckoutMethodParams(),
       client_reference_id: caller.id,
-      success_url: `${APP_ORIGIN()}/app/edit?paid=1`,
-      cancel_url: `${APP_ORIGIN()}/app/edit?paid=0`,
+      success_url: `${back}/app/edit?paid=1`,
+      cancel_url: `${back}/app/edit?paid=0`,
       'subscription_data[description]': description,
       'custom_text[submit][message]': description,
       expires_at: String((window + 1) * 600 + 1800 + 120),
@@ -186,7 +190,10 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     // WEB_CHECKOUT_FIXES (H5): the key also names the customer mode, so a retry after a declined FIRST purchase (Stripe has made the
     // customer meanwhile: `customer` replaces `customer_email`) is not refused as a changed-parameter replay. A double click still shares one key.
     const customerPart = webCheckoutFixesOn() ? `:${customer ? 'c' + digest([customer]).slice(0, 8) : 'new'}` : '';
-    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}`;
+    // WEB_RETURN_ORIGIN (H129): a return host other than the default names its own key (the session's addresses differ, and Stripe refuses a
+    // replay with changed parameters). The default host keeps the key exactly as before.
+    const originPart = back !== APP_ORIGIN() ? `:o${digest([back]).slice(0, 6)}` : '';
+    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}${originPart}`;
     // Stripe replays the FIRST response for a repeated key, so that response can be stale: always read the session's real status.
     const createOrReplay = async (k: string) => {
       const made = await stripeCall('checkout/sessions', sessionBody, 'POST', { idempotencyKey: k }).catch((e: any) => { throw customer ? Object.assign(e, { customerAsked: customer }) : e; });

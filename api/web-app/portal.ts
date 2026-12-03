@@ -4,7 +4,8 @@
 // when it is missing the portal fails closed (500 portal_not_configured), it never falls back to the base configuration.
 import { PORTAL_CONFIG_ENV, isEntitledStatus, keyMode, portalConfigFor, tierForPriceId, type PriceGroup } from '../../lib/webApp/stripeCore.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
-import { callerFrom, sbRest, stripeCall, APP_ORIGIN, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
+import { callerFrom, sbRest, stripeCall, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
+import { returnOriginFor } from '../../lib/webApp/returnOrigin.js';
 
 export default async function handler(req: any, res: any) {
   if (webAppCors(req, res)) return;
@@ -46,7 +47,7 @@ export default async function handler(req: any, res: any) {
     if (stored !== group && (stored !== 'base' || group !== 'base')) { console.error(`[web-app portal] price_group_mismatch stored=${stored} subscription=${subGroup ?? 'unrecognised'}`); return res.status(409).json({ error: 'price_group_mismatch' }); }
     const config = portalConfigFor(group, process.env);
     if (!config) { console.error(`[web-app portal] portal_not_configured: ${PORTAL_CONFIG_ENV(group)} is not set`); return res.status(500).json({ error: 'portal_not_configured' }); }
-    const s = await stripeCall('billing_portal/sessions', { customer, configuration: config, return_url: `${APP_ORIGIN()}/app/edit` });
+    const s = await stripeCall('billing_portal/sessions', { customer, configuration: config, return_url: `${returnOriginFor(req)}/app/edit` }); // WEB_RETURN_ORIGIN (H129): the caller's own app host; off: APP_ORIGIN()
     return res.status(200).json({ url: s.url });
   } catch (e: any) {
     console.error('[web-app portal]', e.message);
