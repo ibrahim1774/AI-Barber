@@ -2,7 +2,8 @@
 // for a 24-hour limit. With SIGNUP_LIMIT_CODE=1 the cap answers 429 { error: 'signup-limit' } (the code the app already maps to its
 // "Too many accounts have been created with this purchase" text). The IP / email limiter keeps 429 `rate-limited`. Switch off: unchanged.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runSignup, signupLimitCodeOn, type SignupDeps } from '../../lib/ios/signup.js';
+import { readFileSync } from 'node:fs';
+import { EMAIL_LOOKUP_TIMEOUT_MS, MAX_EMAIL_LOOKUPS_PER_PURCHASE, runSignup, signupLimitCodeOn, type SignupDeps } from '../../lib/ios/signup.js';
 import type { VerifiedTx } from '../../lib/ios/appleVerify.js';
 import { memoryStore } from '../../lib/bookings/rateLimit.js';
 
@@ -116,6 +117,83 @@ describe('H32: per-purchase signup cap code (SIGNUP_LIMIT_CODE)', () => {
     const off = deps({ emailExists: never });
     expect(await runSignup(good, 'ip', off.d)).toEqual({ status: 200, body: { ok: true, email: 'sam@example.com' } });
     expect(never).not.toHaveBeenCalled();
+  });
+
+  // Round 2: the lookups themselves are counted per purchase (10 per 24 hours), so the "has this email an account?" answer stays bounded.
+  function lookupCounted(existing: string[], over: Partial<SignupDeps> = {}) {
+    const store = memoryStore();
+    const lookups = { counted: 0 };
+    const c = counted(existing, {
+      allowEmailLookup: async (otid) => { lookups.counted++; return store.hit(`signupLookup:${otid}`, MAX_EMAIL_LOOKUPS_PER_PURCHASE, 86_400_000, NOW); },
+      ...over,
+    });
+    const emailExists = vi.fn(c.d.emailExists!);
+    c.d.emailExists = emailExists;
+    return { ...c, lookups, emailExists };
+  }
+
+  it('on: past 10 lookups per purchase there is no lookup and today\'s order decides, so the answer no longer depends on the email', async () => {
+    vi.stubEnv('SIGNUP_LIMIT_CODE', '1');
+    expect(MAX_EMAIL_LOOKUPS_PER_PURCHASE).toBe(10);
+    const many = Array.from({ length: 10 }, (_, i) => `t${i}@example.com`);
+    const { d, created, hits, emailExists } = lookupCounted([...many, 'z@example.com']);
+    for (const e of many) expect(await tryEmail(d, e)).toEqual({ status: 409, body: { error: 'email-exists' } });
+    expect(emailExists).toHaveBeenCalledTimes(10);
+    expect(hits.n).toBe(0);
+    // The 11th try: no lookup; the cap is counted, then createUser answers email-exists (as before the switch).
+    expect(await tryEmail(d, 'z@example.com')).toEqual({ status: 409, body: { error: 'email-exists' } });
+    expect(emailExists).toHaveBeenCalledTimes(10);
+    expect(hits.n).toBe(1);
+    expect(await tryEmail(d, 'new1@example.com')).toEqual({ status: 200, body: { ok: true, email: 'new1@example.com' } });
+    expect(await tryEmail(d, 'new2@example.com')).toEqual({ status: 200, body: { ok: true, email: 'new2@example.com' } });
+    // The cap is used up: a taken email and a new one get the same answer.
+    expect(await tryEmail(d, 'z@example.com')).toEqual({ status: 429, body: { error: 'signup-limit' } });
+    expect(await tryEmail(d, 'new3@example.com')).toEqual({ status: 429, body: { error: 'signup-limit' } });
+    expect(created).toHaveLength(2);
+    expect(emailExists).toHaveBeenCalledTimes(10);
+  });
+
+  it('on: a lookup counts against the purchase whether or not the email has an account', async () => {
+    vi.stubEnv('SIGNUP_LIMIT_CODE', '1');
+    const { d, lookups } = lookupCounted(taken);
+    await tryEmail(d, 'a@example.com');
+    await tryEmail(d, 'new@example.com');
+    expect(lookups.counted).toBe(2);
+  });
+
+  it('on: a failed lookup count means no lookup and today\'s order; never a new 503', async () => {
+    vi.stubEnv('SIGNUP_LIMIT_CODE', '1');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { d, hits, emailExists } = lookupCounted(taken, { allowEmailLookup: async () => { throw new Error('store down'); } });
+    expect(await tryEmail(d, 'a@example.com')).toEqual({ status: 409, body: { error: 'email-exists' } });
+    expect(await tryEmail(d, 'new@example.com')).toEqual({ status: 200, body: { ok: true, email: 'new@example.com' } });
+    expect(emailExists).not.toHaveBeenCalled();
+    expect(hits.n).toBe(2);
+  });
+
+  it('on: a lookup slower than the cap counts as failed: today\'s order, no waiting on it', async () => {
+    vi.stubEnv('SIGNUP_LIMIT_CODE', '1');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      const { d, hits } = counted(taken, { emailExists: () => new Promise<boolean>(() => {}) });
+      const r = tryEmail(d, 'a@example.com');
+      await vi.advanceTimersByTimeAsync(EMAIL_LOOKUP_TIMEOUT_MS);
+      expect(await r).toEqual({ status: 409, body: { error: 'email-exists' } });
+      expect(hits.n).toBe(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('off: the lookup count is never asked', async () => {
+    const allowEmailLookup = vi.fn(async () => true);
+    const { d } = counted(taken, { allowEmailLookup });
+    expect(await tryEmail(d, 'a@example.com')).toEqual({ status: 409, body: { error: 'email-exists' } });
+    expect(allowEmailLookup).not.toHaveBeenCalled();
+  });
+
+  it('live wiring: each lookup is counted in the strict store per purchase', () => {
+    const src = readFileSync(new URL('../../api/ios/signup.ts', import.meta.url), 'utf8');
+    expect(src).toContain("strictStore.hit(`signupLookup:${createHash('sha256').update(otid).digest('hex')}`, MAX_EMAIL_LOOKUPS_PER_PURCHASE, PURCHASE_WINDOW_MS, Date.now())");
   });
 
   it('on: a cap store failure still refuses with 503 (fail closed), unchanged', async () => {

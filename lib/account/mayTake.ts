@@ -84,6 +84,12 @@ export interface MayTakeDeps {
   paidCardPlan?(uid: string, mode: StripeMode): Promise<boolean>;
   /** GUARD_CARD_FIRST (a) only: is a shop of this account already tied to this purchase? Throws on a read error. */
   shopTiedTo?(uid: string, otid: string): Promise<boolean>;
+  /**
+   * H85 addressStepFollows only, asked only for an UNPUBLISHED address row held by the web: is a web publish in progress for the account in this
+   * environment (lib/account/webInflight.ts, the same question the publish address step asks before it adopts such a row)? Absent or a throw:
+   * in progress.
+   */
+  webPublishInProgress?(uid: string, env: KindEnv): Promise<boolean>;
 }
 
 export interface MayTakeOptions {
@@ -99,8 +105,9 @@ export interface MayTakeOptions {
   sandboxIgnoreTestWeb?: boolean;
   /**
    * H85 only: the tie point is followed by an address step that can refuse (ios/publish, addressStepAt). When the account's Sandbox address row is held by the web
-   * and published, that step refuses whatever this decision says, so the decision is the switch-off one: the refusal comes before the purchase is
-   * linked. Without sandboxIgnoreTestWeb nothing changes and nothing new is read.
+   * and published, or unpublished while a web publish is in progress (the step adopts an unpublished web row only when none is), that step refuses
+   * whatever this decision says, so the decision is the switch-off one: at ONE_SITE_GUARD=1 a refusal then comes before the purchase is linked, as
+   * with the switch off. Without sandboxIgnoreTestWeb nothing changes and nothing new is read.
    */
   addressStepFollows?: boolean;
 }
@@ -119,6 +126,15 @@ function ignoresTestWeb(environment: string | null, deps: MayTakeDeps, opts: May
   if (opts.sandboxIgnoreTestWeb !== true || environment !== 'Sandbox' || !deps.stripeMode) return false;
   try { return deps.stripeMode() === 'live'; } catch { return false; }
 }
+/** H85 addressStepFollows: deps.webPublishInProgress, where absent or a throw (logged) counts as in progress (lib/account/webInflight.ts's own rule). */
+async function webPublishBusy(uid: string, env: KindEnv, deps: MayTakeDeps): Promise<boolean> {
+  if (!deps.webPublishInProgress) return true;
+  try { return await deps.webPublishInProgress(uid, env); }
+  catch (e: any) {
+    console.error('[one-site] SANDBOX_IGNORE_TEST_WEB: web publish lookup failed (treated as in progress):', e?.status ?? e?.message ?? e);
+    return true;
+  }
+}
 /** The kind readers for a decision: Free left out, and with H85 the Stripe test-mode web rows read as none. */
 function decisionKindDeps(deps: MayTakeDeps, ignoreTestWeb: boolean): KindDeps {
   const kd = withoutFree(deps.kindDeps);
@@ -136,10 +152,11 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   let ignoreTestWeb = ignoresTestWeb(environment, deps, opts);
   let rawRow: AddressRow | null | undefined;
   if (ignoreTestWeb && opts.addressStepFollows === true) {
-    // H85 at publish: a published Sandbox address held by the web refuses at the address step anyway, so it is decided as with the switch off
-    // (refused here, before the link, with planLive). The address row is read first only in this case.
+    // H85 at publish: a Sandbox address held by the web refuses at the address step anyway when it is published, or unpublished while a web
+    // publish is in progress (the step adopts it only when none is), so it is decided as with the switch off. The address row is read first
+    // only in this case; the in-progress lookup only for an unpublished web row.
     rawRow = await deps.address(uid, env);
-    if (rawRow?.holder === 'web' && rawRow.published_once) ignoreTestWeb = false;
+    if (rawRow?.holder === 'web' && (rawRow.published_once || (await webPublishBusy(uid, env, deps)))) ignoreTestWeb = false;
   }
   // Free alone never refuses a purchase: the decision reads the real web facts only (published address, card plan), so isFree is left out here.
   // A Free account with no site ties an Apple purchase exactly as before FREE_IS_WEB (it then becomes an Apple account).
@@ -388,6 +405,8 @@ export function liveMayTakeDeps(): MayTakeDeps {
     webSignal: (uid, mode) => liveWebSignal(uid, mode),
     paidCardPlan: (uid, mode) => livePaidCardPlan(uid, mode),
     shopTiedTo: (uid, otid) => liveShopTiedTo(uid, otid),
+    // H85 addressStepFollows only (an unpublished web-held Sandbox row at ios/publish). Loaded on first use: webInflight pulls in the web publish jobs.
+    webPublishInProgress: async (uid, env) => (await import('./webInflight.js')).webPublishInProgress(uid, env),
   };
 }
 /** `addressStep` (H85, see addressStepAt): set only by livePublishTie. `readers`: tests only (default: the live readers, made per decision as before). */
