@@ -82,3 +82,12 @@ export const storeShipNeedsPayOn = (env: Env = process.env): boolean => env.STOR
  * again, drops what is gone from the cart and says what changed. Off: 400 invalid as before, and the page never sees it.
  */
 export const storeShopChangedOn = (env: Env = process.env): boolean => env.STORE_SHOP_CHANGED === '1';
+
+/**
+ * H157 (part): the Stripe Connect webhook (/api/stripe/connect-webhook, bookings and store) ignores an event whose
+ * livemode differs from the mode of STRIPE_CONNECT_SECRET_KEY: answered 200 { outcome: 'ignored:other-mode' }, nothing
+ * written, not recorded. So a test-mode event (from trying the staging deployment) never changes the rows production
+ * shows, e.g. disconnects a shop's live Stripe or turns its card payments off. Unknown key mode or an event without a
+ * boolean livemode: handled as before.
+ */
+export const connectLivemodeCheckOn = (env: Env = process.env): boolean => env.CONNECT_LIVEMODE_CHECK === '1';

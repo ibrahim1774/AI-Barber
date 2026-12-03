@@ -8,6 +8,7 @@ import type { OrderWebhookDeps } from '../store/webhook.js';
 import type { StoreNotifyEvent } from '../store/notify.js';
 import { hasCurrentWebPlan, webReturnBaseOf, type WebPlanRow } from '../webApp/ownerNotify.js';
 import { keyMode } from '../webApp/stripeCore.js';
+import { connectLivemodeCheckOn } from './switches.js';
 import { APP_ORIGIN } from '../webApp/webAppServer.js';
 import { bookingManageUrl, bookingPageUrl as shopBookingPageUrl, type SiteBased } from '../customerUrls.js';
 
@@ -795,6 +796,7 @@ export interface StripeEvent {
   type: string;
   account?: string | null;
   created?: number;
+  livemode?: boolean;
   data: { object: any };
 }
 
@@ -809,8 +811,19 @@ const storeWebhook = () => import('../store/webhook.js');
  * error finishes whatever was left undone. Throws so the caller returns 500 and Stripe retries.
  * Notifications are sent after the work and the record, and never block or fail the response.
  */
+/** H157: the event says livemode true/false and STRIPE_CONNECT_SECRET_KEY is the other mode. Unknown either way: false. */
+function otherMode(event: StripeEvent): boolean {
+  if (typeof event.livemode !== 'boolean') return false;
+  const mode = keyMode(process.env.STRIPE_CONNECT_SECRET_KEY);
+  return mode !== null && event.livemode !== (mode === 'live');
+}
+
 export async function handleConnectEvent(event: StripeEvent, deps: WebhookDeps, orderDeps?: OrderWebhookDeps): Promise<string> {
   if (!event?.id || !event?.type) return 'ignored:malformed';
+  if (connectLivemodeCheckOn() && otherMode(event)) {
+    console.error('[stripe/connect-webhook] event from the other Stripe mode ignored:', event.type, event.id, `livemode=${event.livemode}`);
+    return 'ignored:other-mode';
+  }
   if (await deps.eventProcessed(event.id)) return 'duplicate';
   const r = await dispatch(event, deps, orderDeps);
   await deps.recordEvent(event.id, event.type, event.account ?? null);
