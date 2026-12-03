@@ -9,6 +9,12 @@
 //       released (Vercel says available), and the manual claim hands the old row over (state failed, 'moved-to-new-subscription', the
 //       same hand-over an own detached name gets) so the new order is not refused and refunded. A name still ours is flagged in the
 //       order mail as already on the Vercel team. Another site's ended name, or a name someone else registered, is refused as today.
+//  H160 a web domain whose yearly renewal payment failed (the Stripe subscription is past_due or unpaid) was shown as "Cancelled, works
+//       until <a past date>" and "Turn renewal back on" always failed. The web domain status (`POST /api/web-app/domain` `status`) now
+//       adds `paymentFailed: true` and, when Stripe has one, `payUrl` (the open renewal invoice's Stripe page, https://invoice.stripe.com
+//       only), for a live hand-set-up web domain whose paid year has run out while renewal is off but the customer did not turn it off;
+//       the state itself is unchanged (older clients keep reading it). `resume-renewal` on such a subscription answers 409
+//       'payment-failed' instead of 'not-resumable'. Read-only: no email, no write. A Stripe error leaves the fields out.
 import type { DomainRow, DomainsRepo } from '../ios/domainsRepo.js';
 import type { DomainFlowDeps, SearchResult } from '../ios/domainFlow.js';
 import { withTimeout } from '../ios/timeout.js';
@@ -42,6 +48,48 @@ export async function ownEndedName(
   if (pre === 'domain-taken' && !(flow.vercel && (await flow.vercel.owned(domain)))) return null;
   return row;
 }
+
+const PAY_URL = /^https:\/\/invoice\.stripe\.com\/[^\s]{1,1000}$/;
+const isPaymentFailed = (sub: any) => sub?.status === 'past_due' || sub?.status === 'unpaid';
+
+export interface PaymentFailedDeps {
+  /** GET the Stripe subscription (null = unknown to Stripe). Throws on an outage. */
+  getSubscription(id: string): Promise<any | null>;
+  /** The hosted page of the subscription's open invoice, or null. Throws on an outage. Optional: without it no payUrl. */
+  openInvoiceUrl?(subscriptionId: string): Promise<string | null>;
+}
+
+/**
+ * H160: { paymentFailed: true, payUrl? } for a hand-set-up web domain (manual_live) whose renewal payment failed, else {}. Stripe is asked
+ * only when the row already looks that way: renewal off (not by the customer), the paid year over, not refunded. Never throws.
+ */
+export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFailedDeps, now: number): Promise<{ paymentFailed?: true; payUrl?: string }> {
+  if (!webDomainFixesOn() || !row || row.source !== 'stripe' || row.state !== 'manual_live' || row.refunded_at || row.auto_renew) return {};
+  if (row.alerts_sent?.['renewal-off-customer']) return {};
+  const paidUntil = Date.parse(row.paid_until || '');
+  if (!Number.isFinite(paidUntil) || paidUntil > now) return {};
+  const subId = row.original_transaction_id.replace(/^stripe:/, '');
+  if (!subId) return {};
+  try {
+    const sub = await withTimeout(deps.getSubscription(subId), 6_000, 'subscription');
+    if (!isPaymentFailed(sub)) return {};
+    let payUrl: string | null = null;
+    if (deps.openInvoiceUrl) {
+      payUrl = await withTimeout(deps.openInvoiceUrl(subId), 6_000, 'open invoice').catch((e: any) => {
+        console.error(`[web-domain] ${row.original_transaction_id}: open invoice lookup failed (no pay link):`, e?.code || e?.message || e);
+        return null;
+      });
+    }
+    return { paymentFailed: true, ...(typeof payUrl === 'string' && PAY_URL.test(payUrl) ? { payUrl } : {}) };
+  } catch (e: any) {
+    console.error(`[web-domain] ${row.original_transaction_id}: subscription lookup for the payment-failed check failed (status as before):`, e?.code || e?.message || e);
+    return {};
+  }
+}
+
+/** H160: resume-renewal on a hand-set-up web domain whose subscription's renewal payment failed. Off: false. */
+export const resumeBlockedByFailedPayment = (row: Pick<DomainRow, 'state'>, sub: any): boolean =>
+  webDomainFixesOn() && row.state === 'manual_live' && isPaymentFailed(sub);
 
 /** H161: the search's results with every name an ios_domains row holds shown as taken. Off, or no repo: unchanged. Never throws. */
 export async function markHeldTaken(results: SearchResult[], repo: Pick<DomainsRepo, 'byDomain'> | undefined, env: Record<string, string | undefined> = process.env): Promise<SearchResult[]> {

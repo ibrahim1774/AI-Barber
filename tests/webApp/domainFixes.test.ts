@@ -130,3 +130,99 @@ describe('H161: a held-name lookup that cannot even start (no database settings)
     expect((r.body as any).results.find((x: any) => x.domain === 'freshcuts.com')).toMatchObject({ available: true });
   });
 });
+
+describe('H160: a web domain whose renewal payment failed is reported as such', () => {
+  const NOW = Date.parse('2027-11-10T00:00:00Z');
+  const PAST = '2027-11-01T00:00:00.000Z';
+  const INVOICE = 'https://invoice.stripe.com/i/acct_1/test_abc';
+  const liveRow = (over: any = {}) => blankRow({
+    original_transaction_id: 'stripe:sub_dom', source: 'stripe', site_slug: 'fresh-cuts', domain: 'freshcuts.com', state: 'manual_live',
+    auto_renew: false, paid_until: PAST, alerts_sent: { 'manual-origin': '2026-11-01T00:00:00.000Z' }, linked_at: '2026-11-02T00:00:00.000Z', ...over,
+  });
+  const pastDue = { id: 'sub_dom', customer: 'cus_1', status: 'past_due', cancel_at_period_end: false, current_period_end: Math.floor(Date.parse('2028-11-01T00:00:00Z') / 1000) };
+  const deps = (sub: any = pastDue, url: string | null | Error = INVOICE) => ({
+    getSubscription: vi.fn(async () => { if (sub instanceof Error) throw sub; return sub; }),
+    openInvoiceUrl: vi.fn(async () => { if (url instanceof Error) throw url; return url; }),
+  });
+  const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  it('off: nothing added and Stripe is not asked', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const d = deps();
+    const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
+    expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({});
+    expect(d.getSubscription).not.toHaveBeenCalled();
+  });
+
+  it('on: past_due or unpaid gives paymentFailed and the open invoice page', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
+    for (const status of ['past_due', 'unpaid']) {
+      const d = deps({ ...pastDue, status });
+      expect(await paymentFailedFields(liveRow(), d, NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
+      expect(d.getSubscription).toHaveBeenCalledWith('sub_dom');
+      expect(d.openInvoiceUrl).toHaveBeenCalledWith('sub_dom');
+    }
+  });
+
+  it('on: no pay link when there is no open invoice, it is not a Stripe invoice page, or the lookup fails', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    quiet();
+    const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
+    for (const url of [null, 'https://evil.example/pay', 'http://invoice.stripe.com/i/x', new Error('stripe 500')]) {
+      expect(await paymentFailedFields(liveRow(), deps(pastDue, url), NOW)).toEqual({ paymentFailed: true });
+    }
+    expect(await paymentFailedFields(liveRow(), { getSubscription: async () => pastDue }, NOW)).toEqual({ paymentFailed: true });
+  });
+
+  it('on: Stripe is not asked when the row does not look that way; a cancelled (plan-ended) or active sub adds nothing; a Stripe error adds nothing', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    quiet();
+    const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
+    const notAsked: any[] = [
+      { auto_renew: true }, { paid_until: '2027-12-01T00:00:00.000Z' }, { paid_until: null }, { state: 'live' }, { state: 'awaiting_setup' },
+      { refunded_at: PAST }, { source: 'apple', original_transaction_id: '1000' }, { alerts_sent: { 'renewal-off-customer': PAST } },
+    ];
+    for (const over of notAsked) {
+      const d = deps();
+      expect(await paymentFailedFields(liveRow(over), d, NOW)).toEqual({});
+      expect(d.getSubscription).not.toHaveBeenCalled();
+    }
+    expect(await paymentFailedFields(null, deps(), NOW)).toEqual({});
+    for (const sub of [{ ...pastDue, status: 'canceled' }, { ...pastDue, status: 'active' }, null, new Error('stripe 500')]) {
+      expect(await paymentFailedFields(liveRow(), deps(sub), NOW)).toEqual({});
+    }
+  });
+
+  const authorize = async (siteId: unknown, auth: unknown) =>
+    auth === 'Bearer owner' && siteId === 'fresh-cuts' ? { ok: true, target: 'fresh-cuts' } : { ok: false, status: 403 as const, error: 'not-authorized' };
+  const panel = (sub: any = pastDue) => {
+    const repo = fakeDomainsRepo([liveRow()]);
+    const setRenewal = vi.fn(async () => ({ ok: true, status: 200, data: {} }));
+    const d = deps(sub);
+    return { setRenewal, deps: { authorize, flow: { repo }, getSubscription: d.getSubscription, openInvoiceUrl: d.openInvoiceUrl, createPortalSession: vi.fn(), setRenewal, hasActivePlan: async () => true } as any };
+  };
+
+  it('status: off is today\'s body; on keeps the state and adds the two fields', async () => {
+    const { webDomainPanelStatus } = await import('../../lib/webDomains.js');
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const off = await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', panel().deps, () => NOW);
+    expect(off).toEqual({ status: 200, body: { domain: 'freshcuts.com', state: `cancelled-until:${PAST}`, paidUntil: PAST, autoRenew: false, url: 'https://freshcuts.com' } });
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const on = await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', panel().deps, () => NOW);
+    expect(on).toEqual({ status: 200, body: { ...off.body, paymentFailed: true, payUrl: INVOICE } });
+  });
+
+  it('resume-renewal: off is 409 not-resumable (today); on is 409 payment-failed; Stripe is never written', async () => {
+    const { webDomainRenewal } = await import('../../lib/webDomains.js');
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    let p = panel();
+    expect(await webDomainRenewal('resume-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW)).toEqual({ status: 409, body: { error: 'not-resumable' } });
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    p = panel();
+    expect(await webDomainRenewal('resume-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW)).toEqual({ status: 409, body: { error: 'payment-failed' } });
+    expect(p.setRenewal).not.toHaveBeenCalled();
+    // cancel-renewal keeps today's answer
+    expect(await webDomainRenewal('cancel-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW)).toEqual({ status: 409, body: { error: 'not-active' } });
+  });
+});

@@ -22,7 +22,7 @@ import type { DeployAuthResult } from './deployAuth.js';
 import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
-import { heldByOther, ownEndedName, webDomainFixesOn } from './webApp/domainFixes.js';
+import { heldByOther, ownEndedName, paymentFailedFields, resumeBlockedByFailedPayment, webDomainFixesOn } from './webApp/domainFixes.js';
 import {
   WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -569,6 +569,8 @@ export interface PanelDeps {
   /** Does the owner of this site have an active hosting plan right now? Resume needs one. Absent = no (fail closed). */
   hasActivePlan?(siteSlug: string): Promise<boolean>;
   setRenewal?(subscriptionId: string, cancelAtPeriodEnd: boolean, idempotencyKey: string): Promise<{ ok: boolean; status: number; data: any }>;
+  /** WEB_DOMAIN_FIXES (H160): the hosted page of the domain subscription's open invoice, or null. Optional (no pay link without it). */
+  openInvoiceUrl?(subscriptionId: string): Promise<string | null>;
 }
 
 /**
@@ -596,11 +598,17 @@ export async function webRowFor(slug: string, deps: Pick<PanelDeps, 'flow'>) {
 }
 
 /** { siteId } + the owner's bearer → the domain status for the dashboard (or state 'none'). */
-export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps): Promise<WebResult> {
+export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps, now: () => number = Date.now): Promise<WebResult> {
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
   const row = await webRowFor(auth.target, deps);
-  return { status: 200, body: { ...(row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row)), ...(row?.refunded_at ? { refunded: true } : {}) } };
+  return {
+    status: 200,
+    body: {
+      ...(row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row)), ...(row?.refunded_at ? { refunded: true } : {}),
+      ...(await paymentFailedFields(row, deps, now())), // WEB_DOMAIN_FIXES (H160): additive; off or not that case: nothing
+    },
+  };
 }
 
 /**
@@ -639,6 +647,8 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
   const sub = await deps.getSubscription(subId);
   if (!sub) return { status: 404, body: { error: 'no-domain-subscription' } };
   const cancel = action === 'cancel-renewal';
+  // WEB_DOMAIN_FIXES (H160): the renewal payment failed: turning renewal on cannot help, the open invoice must be paid.
+  if (!cancel && resumeBlockedByFailedPayment(row, sub)) return { status: 409, body: { error: 'payment-failed' } };
   const periodEnd = Number(sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? 0) * 1000;
   const active = sub.status === 'active' || sub.status === 'trialing';
   if (!active || (periodEnd && periodEnd <= now())) {
