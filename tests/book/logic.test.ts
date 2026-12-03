@@ -153,6 +153,20 @@ describe('checkout return and reschedule ids', () => {
   });
 });
 
+import { manageChangeNote } from '../../src/book/logic';
+describe('H46: manage page note when a change is not possible online', () => {
+  it('rescheduleUnavailable: the call-the-shop note, whatever else is allowed', () => {
+    expect(manageChangeNote({ canCancel: true, canReschedule: false, rescheduleUnavailable: true })).toBe('reschedule-unavailable');
+    expect(manageChangeNote({ canCancel: false, canReschedule: false, rescheduleUnavailable: true })).toBe('reschedule-unavailable');
+  });
+  it('without the field (older server, switch off) or false: as before', () => {
+    expect(manageChangeNote({ canCancel: false, canReschedule: false })).toBe('too-close');
+    expect(manageChangeNote({ canCancel: false, canReschedule: false, rescheduleUnavailable: false })).toBe('too-close');
+    expect(manageChangeNote({ canCancel: true, canReschedule: false })).toBeNull();
+    expect(manageChangeNote({ canCancel: true, canReschedule: true, rescheduleUnavailable: false })).toBeNull();
+  });
+});
+
 import { bookingErrorMessage, rescheduleErrorMessage, sentErrorMessage, manualMethods, payErrorMessage } from '../../src/book/logic';
 import { mockFetch } from '../../src/book/mock';
 import { createApi, ApiError } from '../../src/book/api';

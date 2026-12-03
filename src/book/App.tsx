@@ -4,7 +4,7 @@ import { DayPicker, TimePicker } from './pickers';
 import {
   bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, cardRowDetail, paymentRows, CARD_REQUIRED_NOTE, cardOnlyFor, forcedKey, cancelNote, cancelledMoneyNote, manualAmountCents, manualLink, manualMethods,
   METHOD_LABEL, nextStep, parseRoute, payOptions, prevStep, progress, serviceLabel, telUrl,
-  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap,
+  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap, manageChangeNote,
 } from './logic';
 import type { BookedAppointment, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
 import { applySite, homeHref, loadSiteSlug } from '../site/site';
@@ -383,7 +383,8 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
           {a.shop.address && <a className="btn ghost" href={directionsUrl(a.shop.address)} target="_blank" rel="noopener">Get directions</a>}
           {data.canReschedule && <button className="btn ghost" onClick={() => setMode('reschedule')}>Reschedule</button>}
           {data.canCancel && <button className="btn danger" onClick={() => setMode('cancel')}>Cancel booking</button>}
-          {!data.canCancel && !data.canReschedule && <p className="note">It's too close to your appointment to change it online.{a.shop.phone && <> Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
+          {manageChangeNote(data) === 'too-close' && <p className="note">It's too close to your appointment to change it online.{a.shop.phone && <> Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
+          {manageChangeNote(data) === 'reschedule-unavailable' && <p className="note">Rescheduling isn't available online. {a.shop.phone && <>Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
         </>}
       </> : null}
       {mode === 'cancel' && <CancelConfirm api={api} token={token} refundCents={data.refundCentsIfCancelled} paidCents={data.appointment.amountPaidCents}

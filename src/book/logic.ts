@@ -403,6 +403,16 @@ export function paymentConfirmed(paymentStatus: string): boolean {
 export function shouldKeepPolling(paymentStatus: string, elapsedMs: number): boolean {
   return !paymentConfirmed(paymentStatus) && elapsedMs < CHECKOUT_POLL_MAX_MS;
 }
+/**
+ * H46: the note under a live booking's buttons when it cannot be changed online. 'reschedule-unavailable' (the server's
+ * rescheduleUnavailable, absent from an older server or with the switch off): its barber can no longer take a new time.
+ * 'too-close': neither cancel nor reschedule is allowed any more.
+ */
+export function manageChangeNote(d: { canCancel: boolean; canReschedule: boolean; rescheduleUnavailable?: boolean }): 'reschedule-unavailable' | 'too-close' | null {
+  if (d.rescheduleUnavailable === true) return 'reschedule-unavailable';
+  return !d.canCancel && !d.canReschedule ? 'too-close' : null;
+}
+
 /** Ids for reschedule: prefer the API's, fall back to name matching when absent. */
 export function resolveIds(
   a: { serviceId?: string | null; memberId?: string; serviceName: string; memberName: string },

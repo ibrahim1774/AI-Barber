@@ -81,5 +81,7 @@ export type ManageResponse = {
   refundCentsIfCancelled: number;
   /** H155: an unpaid card booking that can go back to its payment page (POST action 'pay'). Absent from an older server or with the switch off. */
   canPay?: boolean;
+  /** H46: the booking's barber can no longer take a new time, so the page says to call the shop. Absent from an older server or with the switch off. */
+  rescheduleUnavailable?: boolean;
   site?: SiteInfo;
 };

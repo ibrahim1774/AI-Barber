@@ -26,3 +26,10 @@ export const holdQuietOn = (env: Env = process.env): boolean => env.BOOK_HOLD_QU
 
 /** H154: /api/book/days and /api/book/slots with a manage token do not let that booking hide the times around it. */
 export const rescheduleOwnSlotOn = (env: Env = process.env): boolean => env.BOOK_RESCHEDULE_OWN_SLOT === '1';
+
+/**
+ * H46: the reschedule screen's days and times (asked with the manage token) use the reschedule's own rule: the booking's
+ * service while active, bookable or not (a removed one lets any active barber take it), at the booking's length. The
+ * manage page stops offering Reschedule when the booking's barber can no longer take it (rescheduleUnavailable).
+ */
+export const rescheduleOwnServiceOn = (env: Env = process.env): boolean => env.BOOK_RESCHEDULE_OWN_SERVICE === '1';

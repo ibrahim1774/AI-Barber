@@ -63,7 +63,7 @@ import {
   type PaymentStatus,
   type ShopRow,
 } from './repo.js';
-import { customerLimitsOn, finishPaymentOn, rescheduleOwnSlotOn, retryOwnHoldOn } from './switches.js';
+import { customerLimitsOn, finishPaymentOn, rescheduleOwnServiceOn, rescheduleOwnSlotOn, retryOwnHoldOn } from './switches.js';
 
 type Params = Record<string, unknown>;
 
@@ -164,15 +164,53 @@ async function ownBookingId(deps: FlowDeps, shop: ShopRow, token: unknown): Prom
   return appt && appt.shop_id === shop.id && appt.status === 'booked' ? appt.id : undefined;
 }
 
+/**
+ * The barbers a reschedule of `appt` may use (`wanted`: a barber id or 'any'): those offering the booking's service while
+ * it is active, bookable or not; once the service is removed the booking keeps its snapshot and any active barber may take
+ * it. Null = that barber cannot take it (left, or no longer offers the service). postManage's rule; H46 shares it.
+ */
+function rescheduleCandidates(cat: Catalog, appt: AppointmentRow, wanted: unknown): MemberRow[] | null {
+  const service = appt.service_id ? cat.services.find((s) => s.id === appt.service_id && s.active) ?? null : null;
+  if (service) return candidateMembers(cat, service, wanted);
+  // Service since deleted: the booking keeps its snapshot; any active member may take it.
+  const candidates = wanted === 'any' ? cat.members : cat.members.filter((m) => m.id === wanted);
+  return candidates.length === 0 ? null : candidates;
+}
+
+type PickerResolved =
+  | { ok: true; shop: ShopRow; members: MemberRow[]; durationMin: number; excludeId: string | undefined }
+  | { ok: false; result: FlowResult };
+
+/**
+ * What days / slots list. H46 (BOOK_RESCHEDULE_OWN_SERVICE=1): with the manage token of a live booking of this shop, the
+ * reschedule's own rule (rescheduleCandidates, the booking's length; the serviceId sent is not used), so every time
+ * listed is one the reschedule accepts. Otherwise (switch off, no / bad / foreign / finished token) the public answer.
+ */
+async function resolvePicker(deps: FlowDeps, params: Params): Promise<PickerResolved> {
+  if (rescheduleOwnServiceOn() && isToken(params.token) && isSlugParam(params.slug)) {
+    const appt = await deps.repo.appointmentByToken(params.token);
+    const shop = appt && appt.status === 'booked' ? await deps.repo.shopBySlug(params.slug) : null;
+    if (appt && shop && shop.id === appt.shop_id) {
+      if (!(await bookingsOpen(deps.repo, shop))) return { ok: false, result: paused() };
+      const members = rescheduleCandidates(await loadCatalog(deps.repo, shop), appt, params.memberId);
+      if (!members) return { ok: false, result: invalid('memberId') };
+      return { ok: true, shop, members, durationMin: appt.duration_min, excludeId: rescheduleOwnSlotOn() ? appt.id : undefined };
+    }
+  }
+  const r = await resolve(deps, params.slug, params.serviceId, params.memberId);
+  if (r.ok === false) return r;
+  return { ok: true, shop: r.shop, members: r.members, durationMin: r.service.duration_min, excludeId: await ownBookingId(deps, r.shop, params.token) };
+}
+
 // ---------------------------------------------------------------------------
 // GET /api/book/days?slug=&serviceId=&memberId=&month=YYYY-MM[&token=]
 // ---------------------------------------------------------------------------
 export async function getDays(params: Params, deps: FlowDeps): Promise<FlowResult> {
   const month = typeof params.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month) ? params.month : null;
   if (!month) return invalid('month');
-  const r = await resolve(deps, params.slug, params.serviceId, params.memberId);
+  const r = await resolvePicker(deps, params);
   if (r.ok === false) return r.result;
-  const { shop, service, members } = r;
+  const { shop, members, durationMin } = r;
   const zone = shop.timezone;
   const nowMs = deps.now();
   const first = DateTime.fromISO(`${month}-01`, { zone: 'utc' });
@@ -186,10 +224,10 @@ export async function getDays(params: Params, deps: FlowDeps): Promise<FlowResul
   if (lo <= hi && members.length > 0) {
     const [rangeStart] = localDayBounds(lo.toISODate()!, zone);
     const [, rangeEnd] = localDayBounds(hi.toISODate()!, zone);
-    const scheds = await loadSchedules(deps.repo, members, rangeStart - DAY, rangeEnd + DAY, await ownBookingId(deps, shop, params.token));
+    const scheds = await loadSchedules(deps.repo, members, rangeStart - DAY, rangeEnd + DAY, r.excludeId);
     for (let d = lo; d <= hi; d = d.plus({ days: 1 })) {
       const date = d.toISODate()!;
-      if (daySlots(shop, service.duration_min, date, scheds, nowMs, publicRules(shop)).length > 0) days[date] = true;
+      if (daySlots(shop, durationMin, date, scheds, nowMs, publicRules(shop)).length > 0) days[date] = true;
     }
   }
   return ok({ days, timezone: zone });
@@ -201,12 +239,12 @@ export async function getDays(params: Params, deps: FlowDeps): Promise<FlowResul
 export async function getSlots(params: Params, deps: FlowDeps): Promise<FlowResult> {
   const date = typeof params.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : null;
   if (!date || !DateTime.fromISO(date, { zone: 'utc' }).isValid) return invalid('date');
-  const r = await resolve(deps, params.slug, params.serviceId, params.memberId);
+  const r = await resolvePicker(deps, params);
   if (r.ok === false) return r.result;
-  const { shop, service, members } = r;
+  const { shop, members, durationMin } = r;
   const [dayStart, dayEnd] = localDayBounds(date, shop.timezone);
-  const scheds = await loadSchedules(deps.repo, members, dayStart - DAY, dayEnd + DAY, await ownBookingId(deps, shop, params.token));
-  const slots = daySlots(shop, service.duration_min, date, scheds, deps.now(), publicRules(shop));
+  const scheds = await loadSchedules(deps.repo, members, dayStart - DAY, dayEnd + DAY, r.excludeId);
+  const slots = daySlots(shop, durationMin, date, scheds, deps.now(), publicRules(shop));
   return ok({ slots });
 }
 
@@ -614,13 +652,20 @@ export async function getManage(params: Params, deps: FlowDeps): Promise<FlowRes
   const nowMs = deps.now();
   const open = await bookingsOpen(deps.repo, shop);
   const name = await memberName(deps.repo, shop.id, appt.member_id);
+  const timeAllows = canReschedule(shop, appt, nowMs, open);
+  // H46 (BOOK_RESCHEDULE_OWN_SERVICE=1): the booking's barber can no longer take it (left, or no longer offers the
+  // service), so the reschedule would refuse every time: no Reschedule, and the page says to call the shop.
+  const unavailable = rescheduleOwnServiceOn() && timeAllows
+    && !rescheduleCandidates(await loadCatalog(deps.repo, shop), appt, appt.member_id);
   return ok({
     appointment: manageView(appt, name, shop),
     canCancel: canCancel(appt, nowMs),
-    canReschedule: canReschedule(shop, appt, nowMs, open),
+    canReschedule: timeAllows && !unavailable,
     refundCentsIfCancelled: appt.status === 'booked' ? refundIfCancelled(shop, appt, 'customer', nowMs) : 0,
     // H155 (BOOK_FINISH_PAYMENT=1, additive): the page may offer "Finish payment" (POST action 'pay'). Absent with the switch off.
     ...(finishPaymentOn() ? { canPay: canPay(appt) } : {}),
+    // H46 (BOOK_RESCHEDULE_OWN_SERVICE=1, additive): true only when the time rule allows a reschedule but the barber cannot take it.
+    ...(rescheduleOwnServiceOn() ? { rescheduleUnavailable: unavailable } : {}),
     ...siteField(shop),
   });
 }
@@ -681,16 +726,7 @@ export async function postManage(body: unknown, deps: FlowDeps): Promise<FlowRes
   if (!validZone(shop.timezone)) return paused();
 
   const cat = await loadCatalog(deps.repo, shop);
-  const service = appt.service_id ? cat.services.find((s) => s.id === appt.service_id && s.active) ?? null : null;
-  let candidates: MemberRow[] | null;
-  const wanted = body.memberId ?? appt.member_id;
-  if (service) {
-    candidates = candidateMembers(cat, service, wanted);
-  } else {
-    // Service since deleted: the booking keeps its snapshot; any active member may take it.
-    candidates = wanted === 'any' ? cat.members : cat.members.filter((m) => m.id === wanted);
-    if (candidates.length === 0) candidates = null;
-  }
+  const candidates = rescheduleCandidates(cat, appt, body.memberId ?? appt.member_id);
   if (!candidates) return invalid('memberId');
 
   // The same customer (phone) may not move onto a start where they already have a booking.
