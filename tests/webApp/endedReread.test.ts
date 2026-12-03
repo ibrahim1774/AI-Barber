@@ -8,7 +8,7 @@ const stripeCall = vi.hoisted(() => vi.fn(async (..._a: any[]): Promise<any> => 
 vi.mock('../../lib/webApp/webAppServer.js', async (orig) => ({ ...(await orig<any>()), sbRest, stripeCall }));
 
 import { sweepWebApp, type WebSweepDeps } from '../../lib/webApp/lapse.js';
-import { makeEndedReread, liveEndedRereadDeps, ENDED_GRACE_MS, ENDED_MAX_STRIPE_CALLS, type EndedRereadDeps, type StaleEntitledRow } from '../../lib/webApp/endedReread.js';
+import { makeEndedReread, liveEndedRereadDeps, ENDED_GRACE_MS, ENDED_MAX_STRIPE_CALLS, ENDED_CALL_TIMEOUT_MS, type EndedRereadDeps, type StaleEntitledRow } from '../../lib/webApp/endedReread.js';
 import type { WebSiteRow } from '../../lib/webApp/publishFlow.js';
 
 const NOW = Date.parse('2026-12-02T12:00:00Z');
@@ -158,5 +158,27 @@ describe('H98 live wiring', () => {
     const [path, init] = sbRest.mock.calls[1] as any[];
     expect(path).toBe('web_app_entitlements?stripe_subscription_id=eq.sub_1&environment=eq.live&status=in.(active,trialing,past_due)&current_period_end=eq.2026-11-30T00%3A00%3A00%2B00%3A00&select=stripe_subscription_id');
     expect(init.method).toBe('PATCH'); expect(Object.keys(init.body).sort()).toEqual(['status', 'updated_at']); expect(init.body.status).toBe('canceled');
+  });
+  it('a Stripe read that never answers is cut off at ENDED_CALL_TIMEOUT_MS: the re-read gives 0 and writes nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(NOW);
+      sbRest.mockResolvedValueOnce([{ stripe_subscription_id: 'sub_1', current_period_end: '2026-11-30T00:00:00+00:00', status: 'active' }]);
+      stripeCall.mockReturnValueOnce(new Promise(() => {}));
+      let settled = false; let result: number | undefined;
+      void makeEndedReread(liveEndedRereadDeps('live'))('u1').then((n) => { settled = true; result = n; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stripeCall).toHaveBeenCalledTimes(1);
+      expect(stripeCall).toHaveBeenCalledWith('subscriptions/sub_1', null, 'GET');
+      await vi.advanceTimersByTimeAsync(ENDED_CALL_TIMEOUT_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      expect(result).toBe(0);
+      expect(sbRest).toHaveBeenCalledTimes(1);
+      expect((console.warn as any).mock.calls.map((c: any[]) => c.map(String).join(' ')).join('\n')).toContain(`timed out after ${ENDED_CALL_TIMEOUT_MS} ms`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
