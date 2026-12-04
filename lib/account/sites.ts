@@ -197,7 +197,7 @@ export async function tryMarkPublishedOnce(uid: string, env: KindEnv, slug: stri
       // A site that just went live while the account's row belongs to the OTHER side (an Apple first publish got there first): two sites. Never silent:
       // recorded as `mixed` and the owner is alerted (no barber email), whatever the mode.
       if (again.status === 'refused' && again.existing && again.existing.holder !== ensure) {
-        await reportBlocked({ otid: `${ensure === 'web' ? 'web-publish' : 'apple-publish'}:${again.existing.slug}`, uid, reason: 'mixed', slug: again.existing.slug, environment: null, email: false, where: `${ensure} publish went live while the account's row is ${again.existing.holder}` });
+        await reportBlocked({ otid: `${ensure === 'web' ? 'web-publish' : 'apple-publish'}:${again.existing.slug}`, uid, reason: 'mixed', slug: again.existing.slug, environment: null, email: false, enforcing: mode === 'enforce', outcome: 'no refusal: the site had already gone live, recorded only', where: `${ensure} publish went live while the account's row is ${again.existing.holder}` });
       }
     }
   } catch (e: any) { if (!tableMissing(e)) console.error('[account sites] markPublishedOnce failed:', e?.status ?? e?.message ?? e); }

@@ -51,7 +51,8 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
         const { accountKindReading } = await import('../../lib/account/kind.js');
         const k = await accountKindReading(caller.id, mode === 'live' ? 'Production' : 'Sandbox');
         // Apple or mixed: refuse. Only say "active" when a counted Apple purchase is live; a lapsed, refunded or removed holder gets today's lapsed code.
-        if (k.kind === 'apple' || k.kind === 'mixed') return res.status(409).json({ error: k.liveApplePurchase ? 'ios_subscription_active' : 'ios_linked_lapsed' });
+        // OWNER_OFFLINE_NOT_ENDED=1 (H2): a purchase whose site its owner took offline while Apple still bills it is "active" too (appleOfflineByOwner, absent with the switch off).
+        if (k.kind === 'apple' || k.kind === 'mixed') return res.status(409).json({ error: (k.liveApplePurchase || k.appleOfflineByOwner === true) ? 'ios_subscription_active' : 'ios_linked_lapsed' });
       } catch (e: any) { console.error('[web-app checkout] account kind lookup failed:', e?.message || e); return res.status(503).json({ error: 'try_again' }); }
     } else if (appStore === 'linked') return res.status(409).json({ error: 'ios_linked_lapsed' });
 

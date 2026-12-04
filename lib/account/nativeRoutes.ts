@@ -9,7 +9,7 @@
 //   200 adds outcome { site, contentKept, otherSiteLive, domainDetached, domainReattachesOnPublish }: the site had a custom domain which the call detached;
 //   a later publish lifts the owner's removal for an Apple site always (the domain stays paid and the owner's, and comes back), for a web site only with SAFE_TAKE_OFFLINE=1.
 //   A web site's domain has no free way to be added again, and none in the app; what really happens to it is in docs/one-account-app-contract.md 6b (the two custom domain rows).
-import { safeTakeOfflineOn } from '../ios/removeSite.js';
+import { appleTakeOfflineKeepsContent, safeTakeOfflineOn } from '../ios/removeSite.js';
 import { sweepWatches } from '../ios/lapse.js';
 import { ATTACHED_STATES, domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, supabaseDomains, type DomainRow, type DomainsRepo } from '../ios/domainsRepo.js';
 import { closedWaitingOrder } from '../webApp/domainManual.js';
@@ -122,5 +122,5 @@ export const hasTransaction = (body: unknown): boolean => { const t = body && ty
 
 /** Which site a take-offline call takes down: web for kind web, or mixed with no transaction; apple otherwise. */
 export const takeOfflineSite = (kind: AccountKind, withTransaction: boolean): 'web' | 'apple' => (kind === 'web' || (kind === 'mixed' && !withTransaction) ? 'web' : 'apple');
-/** Would the Apple take offline purge the stored copy? (Today's rule: unless SAFE_TAKE_OFFLINE=1.) The web take offline never does. */
-export const applePurgesContent = (): boolean => !safeTakeOfflineOn();
+/** Would the Apple take offline purge the stored copy? Unless SAFE_TAKE_OFFLINE=1, and always with APPLE_OFFLINE_PURGES=1 (H122; the same rule takeSiteOffline follows). The web take offline never does. */
+export const applePurgesContent = (): boolean => !appleTakeOfflineKeepsContent();

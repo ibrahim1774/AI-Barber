@@ -38,6 +38,7 @@ export type PlanSource = 'apple' | 'stripe' | 'free';
 export type SiteHolder = 'apple' | 'web';
 import { siteModeFromKind, type SiteMode } from './siteMode.js';
 import { endedSandbox, sandboxTakeoverOn } from './sandboxTakeover.js';
+import { offlineByOwnerStillPaid } from './ownerOffline.js';
 export type { SiteMode };
 
 export interface AccountSite { slug: string; url: string; holder: SiteHolder }
@@ -65,8 +66,16 @@ export interface AccountPlan {
   site: AccountSite | null;
   /** `mixed` only: the web address. */
   webSite: AccountSite | null;
-  /** The purchase holding the Apple address has ended (not live). False when there is no Apple address. */
+  /**
+   * The purchase holding the Apple address has ended (not live). False when there is no Apple address. With OWNER_OFFLINE_NOT_ENDED=1 a
+   * purchase whose site its owner took offline counts as ended only once the subscription has ended (lib/account/ownerOffline.ts).
+   */
   holderPurchaseEnded: boolean;
+  /**
+   * OWNER_OFFLINE_NOT_ENDED=1 only (absent otherwise): the purchase holding the Apple address is not live because its owner took the site
+   * offline, and Apple still bills it (so holderPurchaseEnded is false).
+   */
+  holderOffline?: boolean;
   /** planFromFacts leaves `device`; accountPlan sets it from the kind and ACCOUNT_DRAFTS_IOS (lib/account/siteMode.ts): account / web-only / device. */
   siteMode: SiteMode;
   /** The alert case: an Apple account that also pays a card plan (A9). */
@@ -176,15 +185,19 @@ export function planFromFacts(f: PlanFacts): AccountPlan {
   const appleSite: AccountSite | null = holder?.site_slug ? { slug: holder.site_slug, url: siteUrlOf(holder.site_slug), holder: 'apple' } : null;
   const webSite: AccountSite | null = webRow ? { slug: webRow.slug, url: siteUrlOf(webRow.slug), holder: 'web' } : null;
   const mixed = reading.kind === 'mixed';
+  const holderDown = !!holder && !purchaseLive(holder, now);
+  // OWNER_OFFLINE_NOT_ENDED (f.ownerOffline, set only with the switch on): taken offline by the owner while Apple still bills is not ended.
+  const holderOffline = f.ownerOffline === true && holderDown && offlineByOwnerStillPaid(holder!, now);
   return {
     kind: reading.kind,
     source, tier, status, active, paymentProblem, appleGrace, appleRetry, test,
     legacy: f.legacy,
     site: mixed ? appleSite : appleSite ?? webSite,
     webSite: mixed ? webSite : null,
-    holderPurchaseEnded: !!holder && !purchaseLive(holder, now),
+    holderPurchaseEnded: holderDown && !holderOffline,
     siteMode: 'device',
     appleAlsoPaysCard: reading.appleAlsoPaysCard,
+    ...(f.ownerOffline === true ? { holderOffline } : {}),
   };
 }
 

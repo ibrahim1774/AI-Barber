@@ -13,7 +13,7 @@ import { entitlementActive, purchaseLive } from './lapse.js';
 import { supabasePurchases, type PurchaseRow } from './purchases.js';
 import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner } from './ownership.js';
 import { tierOf, type Tier } from './tiers.js';
-import { webAppEntitlementsOn } from '../webApp/entitlementGate.js';
+import { gateRow, planMatchesGateOn, webAppEntitlementsOn } from '../webApp/entitlementGate.js';
 import type { AccountPlan } from '../account/plan.js';
 import type { PlanSiteMode } from '../account/siteMode.js';
 import { linkedStillRefused, liveTie, refusedPlanLive, type TieCheck } from '../account/mayTake.js';
@@ -132,6 +132,47 @@ export function planView(shop: Pick<ShopRow, 'ios_otid'>, row: PurchaseRow | nul
   };
 }
 
+/**
+ * The view for a shop. PLAN_MATCHES_GATE=1 (H1, default off): when the shop's tied purchase is not live and the Bookings and Store gates
+ * fall back to the owner's live web plan (gateRow, which does so only with GATE_ANY_SOURCE=1), the answer is that web plan, in the same
+ * shape as for a shop with no Apple link (`linked: false`). Only a tied purchase that is not live is looked past, so GATE_BEST_SOURCE never
+ * changes this answer (contract 6d). Switch off, GATE_ANY_SOURCE off, no live web plan, or a failed web read (logged by gateRow): the tied
+ * purchase's view, exactly as before.
+ */
+async function shopPlanView(shop: Pick<ShopRow, 'ios_otid'>, row: PurchaseRow | null, now: number, userId: string, deps: PlanDeps): Promise<PlanView> {
+  const webOf = deps.webEntitlementOf;
+  if (planMatchesGateOn() && shop.ios_otid && webOf && !purchaseLive(row, now)) {
+    const g = await gateRow<PurchaseRow>({ purchase: async () => row, webEntitlementOf: (uid) => webOf(uid) }, { ios_otid: shop.ios_otid, owner_id: userId });
+    if (g && g !== row) return { ...planView({ ios_otid: g.original_transaction_id }, g, now, userId), linked: false };
+  }
+  return planView(shop, row, now, userId);
+}
+
+/**
+ * The GET view of an account with NO shop: the caller's OWN purchase (the newest live ios_purchases row with user_id = caller), else its web
+ * (Stripe) plan with WEB_APP_ENTITLEMENTS=1, else nothing. `linked` stays false: it means "the shop has a purchase", and there is no shop.
+ * Throws when a read fails (GET's behaviour); NO_SHOP_REFUSED_KEEPS_PLAN catches it.
+ */
+async function noShopView(userId: string, now: number, deps: PlanDeps): Promise<PlanView> {
+  const own = deps.purchasesOfUser ? await deps.purchasesOfUser(userId) : [];
+  const mine = own
+    .filter((r) => r.user_id === userId && purchaseLive(r, now))
+    .sort((x, y) => (Date.parse(y.expires_at ?? '') || 0) - (Date.parse(x.expires_at ?? '') || 0))[0] ?? null;
+  const web = !mine && webAppEntitlementsOn() && deps.webEntitlementOf ? await deps.webEntitlementOf(userId) : null;
+  const found = mine ?? web;
+  return found
+    ? { ...planView({ ios_otid: found.original_transaction_id }, found, now, userId), linked: false }
+    : planView({ ios_otid: null }, null, now, userId);
+}
+
+/**
+ * H130 NO_SHOP_REFUSED_KEEPS_PLAN=1 (read as === '1', default off): a POST /api/shop/plan whose tie the one-site guard REFUSED, for an account with
+ * no shop, answers the plan GET gives that account (noShopView: its own live purchase, else its web plan), not an empty plan, so the app keeps
+ * showing the plan the gates still apply. The blockedPurchase fields are added as before. A failed read keeps today's empty plan (logged), never a
+ * 5xx. Only the refusal changes: an allowed, undecidable or not-active purchase answers as before. Off: today's answer.
+ */
+export const noShopRefusedKeepsPlanOn = (env: Record<string, string | undefined> = process.env): boolean => env.NO_SHOP_REFUSED_KEEPS_PLAN === '1';
+
 const err = (status: number, error: string, extra: Record<string, unknown> = {}): FlowResult => ({ status, body: { error, ...extra } });
 const invalidTx = () => err(400, 'invalid', { field: 'transactionId' });
 
@@ -156,22 +197,13 @@ export async function getPlan(auth: Auth, deps: PlanDeps): Promise<FlowResult> {
     const web = !shop.ios_otid && webAppEntitlementsOn() && deps.webEntitlementOf ? await deps.webEntitlementOf(a.user.id) : null;
     view = web
       ? { ...planView({ ios_otid: web.original_transaction_id }, web, now, a.user.id), linked: false }
-      : planView(shop, row, now, a.user.id);
+      : await shopPlanView(shop, row, now, a.user.id, deps);
     if (view.purchaseAccount === 'other' && row) {
       const other = await otherAccountBody(deps.emailOf, row.user_id, row);
       view = { ...view, ownerHint: other.ownerHint, hasLiveSite: other.hasLiveSite };
     }
   } else {
-    const own = deps.purchasesOfUser ? await deps.purchasesOfUser(a.user.id) : [];
-    const mine = own
-      .filter((r) => r.user_id === a.user.id && purchaseLive(r, now))
-      .sort((x, y) => (Date.parse(y.expires_at ?? '') || 0) - (Date.parse(x.expires_at ?? '') || 0))[0] ?? null;
-    const web = !mine && webAppEntitlementsOn() && deps.webEntitlementOf ? await deps.webEntitlementOf(a.user.id) : null;
-    const found = mine ?? web;
-    // `linked` stays false: it means "the shop has a purchase", and there is no shop.
-    view = found
-      ? { ...planView({ ios_otid: found.original_transaction_id }, found, now, a.user.id), linked: false }
-      : planView({ ios_otid: null }, null, now, a.user.id);
+    view = await noShopView(a.user.id, now, deps);
   }
   // ACCOUNT_PLAN_V2 (default off): add the one-account fields. Off: this is null and nothing below differs from before.
   const v2 = process.env.ACCOUNT_PLAN_V2 === '1' && deps.accountPlan ? await planV2Fields(a.user.id, deps.accountPlan) : null;
@@ -290,7 +322,7 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
   // exactly as it was, and the current plan comes back.
   if (!isActive(tx, now())) {
     const current = shop.ios_otid ? (shop.ios_otid === otid ? row : await deps.purchase(shop.ios_otid)) : null;
-    return { status: 200, body: planView(shop, current, now(), user.id) };
+    return { status: 200, body: await shopPlanView(shop, current, now(), user.id, deps) };
   }
   // ONE_SITE_GUARD: asked before the shop link or the account link is written. Not allowed (or undecidable): nothing is tied and the
   // account's current plan comes back, exactly as for a purchase that is not live. An already-linked purchase is allowed, except with
@@ -302,7 +334,7 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
     if (t.action === 'unavailable') return err(503, 'temporarily-unavailable');
     if (t.action !== 'allow') {
       const current = shop.ios_otid ? (shop.ios_otid === otid ? row : await deps.purchase(shop.ios_otid)) : null;
-      return { status: 200, body: { ...planView(shop, current, now(), user.id), ...blockedPurchaseOf(t, user.email, tx.environment, otid) } };
+      return { status: 200, body: { ...(await shopPlanView(shop, current, now(), user.id, deps)), ...blockedPurchaseOf(t, user.email, tx.environment, otid) } };
     }
   }
   // The shop link first: when another shop already holds this purchase ('taken') nothing is linked.
@@ -332,7 +364,7 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
       console.error('[shop/plan] linking purchase to account failed:', e?.message || e);
     }
   }
-  return { status: 200, body: planView(shop, linkedRow, now(), user.id) };
+  return { status: 200, body: await shopPlanView(shop, linkedRow, now(), user.id, deps) };
 }
 
 /**
@@ -342,6 +374,7 @@ export async function refreshPlan(auth: Auth, body: unknown, deps: PlanDeps): Pr
  */
 async function refreshNoShop(userId: string, tx: VerifiedTx, row: PurchaseRow, nowMs: number, deps: PlanDeps, email: string | null = null): Promise<FlowResult> {
   let blocked: { blockedPurchase?: unknown } = {};
+  let refused = false;
   let mine = row.user_id === userId ? row : null;
   if (!mine && !row.user_id && isActive(tx, nowMs)) {
     if (row.site_slug && deps.bindingOwner) {
@@ -354,7 +387,7 @@ async function refreshNoShop(userId: string, tx: VerifiedTx, row: PurchaseRow, n
     // ONE_SITE_GUARD: not allowed (or undecidable): nothing is linked, the answer is the one a purchase that is not theirs gets.
     const t = deps.tie ? await deps.tie(userId, row.original_transaction_id, 'shop/plan (no shop)') : null;
     if (t?.action === 'unavailable') return err(503, 'temporarily-unavailable');
-    if (t && t.action === 'refuse') blocked = blockedPurchaseOf(t, email, tx.environment, tx.originalTransactionId);
+    if (t && t.action === 'refuse') { refused = true; blocked = blockedPurchaseOf(t, email, tx.environment, tx.originalTransactionId); }
     try {
       if (t && t.action !== 'allow') { /* tie nothing */ }
       else if (await deps.setUserIfUnlinked(row.original_transaction_id, userId)) mine = { ...row, user_id: userId };
@@ -370,9 +403,14 @@ async function refreshNoShop(userId: string, tx: VerifiedTx, row: PurchaseRow, n
       console.error('[shop/plan] linking purchase to account failed:', e?.message || e);
     }
   }
-  const view = mine && purchaseLive(mine, nowMs)
+  let view = mine && purchaseLive(mine, nowMs)
     ? { ...planView({ ios_otid: mine.original_transaction_id }, mine, nowMs, userId), linked: false }
     : planView({ ios_otid: null }, null, nowMs, userId);
+  // H130: a refused tie answers the account's plan as GET gives it, not an empty one (NO_SHOP_REFUSED_KEEPS_PLAN).
+  if (refused && noShopRefusedKeepsPlanOn()) {
+    try { view = await noShopView(userId, nowMs, deps); }
+    catch (e: any) { console.error('[shop/plan] refused tie: the account plan could not be read, answered empty as before:', e?.message || e); }
+  }
   return { status: 200, body: { ...view, ...blocked } };
 }
 

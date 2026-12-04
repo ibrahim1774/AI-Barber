@@ -523,3 +523,26 @@ describe('POST /api/ios/transfer', () => {
     expect(s.db.row(OTID)).toMatchObject({ published_at: null, taken_down_at: '2026-10-05T00:00:00Z' });
   });
 });
+
+describe('H3 SANDBOX_TIE_RULES (b): a Sandbox site never refuses a Production purchase at the link', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const sandboxSite = { ...base, original_transaction_id: '999', environment: 'Sandbox', user_id: A, ...liveSite, site_slug: 'mine' };
+  it('off: a caller holding a live Sandbox site is refused the Production purchase (409 account-has-site), as before', async () => {
+    const s = setup([{ ...base }, sandboxSite]);
+    expect(await call(s, { transactionId: '1' })).toEqual({ status: 409, body: { error: 'account-has-site', slug: 'mine', reason: 'site' } });
+    expect(s.db.row(OTID)!.user_id).toBeNull();
+  });
+  it('on: the Production purchase is linked; a Production site still refuses', async () => {
+    vi.stubEnv('SANDBOX_TIE_RULES', '1');
+    const s = setup([{ ...base }, sandboxSite]);
+    expect(await call(s, { transactionId: '1' })).toEqual({ status: 200, body: { moved: false, linked: true } });
+    expect(s.db.row(OTID)!.user_id).toBe(A);
+    const p = setup([{ ...base }, { ...sandboxSite, environment: 'Production' }]);
+    expect(await call(p, { transactionId: '1' })).toEqual({ status: 409, body: { error: 'account-has-site', slug: 'mine', reason: 'site' } });
+  });
+  it('on: a Sandbox purchase still counts the caller\'s Sandbox site', async () => {
+    vi.stubEnv('SANDBOX_TIE_RULES', '1');
+    const s = setup([{ ...base, environment: 'Sandbox' }, sandboxSite], { tx: { ...TX, environment: 'Sandbox' } });
+    expect(await call(s, { transactionId: '1' })).toEqual({ status: 409, body: { error: 'account-has-site', slug: 'mine', reason: 'site' } });
+  });
+});

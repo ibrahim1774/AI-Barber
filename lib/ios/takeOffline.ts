@@ -10,7 +10,7 @@
 // refunded subscription may still remove its own site.
 import { VerifyFailure, type VerifiedTx } from './appleVerify.js';
 import type { PurchasesRepo } from './purchases.js';
-import { purgeOffline, removeSite, safeTakeOfflineOn, takeDown, type RemoveSiteDeps } from './removeSite.js';
+import { appleTakeOfflineKeepsContent, purgeOffline, removeSite, takeDown, type RemoveSiteDeps } from './removeSite.js';
 
 export interface TakeOfflineDeps extends RemoveSiteDeps {
   verify(transactionId: string): Promise<VerifiedTx>;
@@ -95,8 +95,8 @@ export async function takeSiteOffline(body: unknown, deps: TakeOfflineDeps, ctx:
   const row = found.row!;
 
   try {
-    if (safeTakeOfflineOn()) {
-      // Keeps the stored copy and photos; the owner can publish again. markRemoved/markTakenDown still run first.
+    if (appleTakeOfflineKeepsContent()) {
+      // SAFE_TAKE_OFFLINE=1 (and APPLE_OFFLINE_PURGES not 1): keeps the stored copy and photos; the owner can publish again. markRemoved/markTakenDown still run first.
       await takeDown(row, deps);
       await purgeOffline(row, deps);
     } else {
