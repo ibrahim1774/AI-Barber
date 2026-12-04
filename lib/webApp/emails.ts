@@ -107,6 +107,21 @@ export function welcomeEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
   });
 }
 
+/**
+ * PLAN_EMAIL_PATHS (=== '1', default off): the plan emails name the screen that exists, "open Settings, then Manage subscription" (the web
+ * Settings row that opens the billing portal), instead of "Billing" / "Manage plan", which exist nowhere. Off: every email unchanged. Read per call.
+ */
+export const planEmailPathsOn = (): boolean => process.env.PLAN_EMAIL_PATHS === '1';
+
+/**
+ * The Settings row that opens the card plan, for the PLAN_EMAIL_PATHS wording. "Manage subscription" opens the billing portal for every
+ * card payer EXCEPT a view-only Apple account (WEB_APPLE_VIEW_ONLY=1, kind 'apple': it holds an Apple address and may also pay a card plan).
+ * There "Manage subscription" only says the plan is billed through the App Store, and the card plan is behind a separate "Manage card plan"
+ * row. These emails go out without reading the account's kind, so with WEB_APPLE_VIEW_ONLY=1 they name both rows. Read per call.
+ */
+export const manageCardPlanRow = (): string =>
+  process.env.WEB_APPLE_VIEW_ONLY === '1' ? 'Manage card plan (or Manage subscription if you do not see it)' : 'Manage subscription';
+
 /** Reply-To for customer and owner mail: WEB_APP_REPLY_TO when set, else support@davoxa.com. Read per call so tests and env changes apply. */
 export const replyToAddress = (): string => process.env.WEB_APP_REPLY_TO?.trim() || 'support@davoxa.com';
 
@@ -117,14 +132,16 @@ export const replyToAddress = (): string => process.env.WEB_APP_REPLY_TO?.trim()
 export function failedPaymentEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
   // Gmail filed the "payment didn't go through / Update payment method" version (link to invoice.stripe.com) as spam
   // while the welcome mail reached the inbox. So: no alarm words, and the one link goes to our own sign-in page, never
-  // to Stripe (the customer opens Billing in the app). i.updateUrl is accepted but deliberately not used.
+  // to Stripe (the customer opens Settings, then Manage subscription). i.updateUrl is accepted but deliberately not used.
   const reminder = (i.reminder ?? 0) > 0;
   const href = signInLink(origin);
   const first = firstOf(i.firstName);
   const subject = first ? `${first}, about your Prime Barber plan` : 'About your Prime Barber plan';
   const headline = reminder ? 'Your renewal still needs attention' : 'Your renewal needs attention';
   const planName = PLAN[i.tier] ?? 'barber site hosting';
-  const lead = `The renewal for your ${planName} didn't complete. To keep your site online, sign in and open Billing to check your details.`;
+  // PLAN_EMAIL_PATHS off: "open Billing", today's words (no such screen exists anywhere).
+  const path = planEmailPathsOn() ? `sign in, open Settings, then ${manageCardPlanRow()}` : 'sign in and open Billing';
+  const lead = `The renewal for your ${planName} didn't complete. To keep your site online, ${path} to check your details.`;
   const rows: Array<[string, string]> = [];
   if (i.siteUrl) rows.push(['Site', i.siteUrl.replace(/^https?:\/\//, '')]);
   rows.push(['Plan', TIER_NAME[i.tier] ?? i.tier]);
@@ -139,6 +156,44 @@ export function failedPaymentEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
 </body></html>`;
   const text = [headline, '', lead, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', `Sign in to Prime Barber: ${href}`, '', footer].join('\n');
   return { subject, html, text, replyTo: replyToAddress() };
+}
+
+/** TAKEDOWN_EMAIL (=== '1', default off): the "your website is offline" letters (lib/webApp/takedownMail.ts, lib/ios/emailFlows.ts onIosTakedown). Read per call. */
+export const takedownEmailOn = (env: Record<string, string | undefined> = process.env): boolean => env.TAKEDOWN_EMAIL === '1';
+
+/**
+ * TAKEDOWN_EMAIL (lib/webApp/takedownMail.ts): the lapse sweep took the site offline because the plan was not paid. Same plain, light
+ * layout as failedPaymentEmail: ONE link (our sign-in page), the site address as text, the same footer and Reply-To.
+ * PROPOSED wording, not yet approved by the owner: the switch stays off until it is.
+ */
+export function webOfflineEmail(i: {
+  firstName?: string | null; siteUrl?: string | null; /** Stripe left the plan 'unpaid' (not cancelled): a new checkout is refused, so the way back is the open invoice. */ unpaid?: boolean;
+  /** Ended plan only: checkout would refuse this account (an App Store plan, or no account to check), so "choose a plan" would be wrong. */ helpOnly?: boolean;
+}, origin = APP_ORIGIN()): Mail {
+  const href = signInLink(origin);
+  const first = firstOf(i.firstName);
+  const subject = first ? `${first}, your website is offline` : 'Your website is offline';
+  const headline = 'Your website is offline';
+  // 'unpaid': the subscription still exists and checkout answers already_subscribed, so "choose a plan" would be wrong: the real path (H6).
+  // Plain "Manage subscription" (not manageCardPlanRow): the taken-down web site keeps its published_at, so its account holds a web address
+  // and is never kind 'apple' (lib/account/kind.ts readKind), and never view-only.
+  // helpOnly: checkout answers 409 for an account with an App Store plan (api/web-app/checkout.ts), so the letter names no path and asks for a reply.
+  const lead = i.unpaid
+    ? "We couldn't renew your Prime Barber plan, so your website is offline. Your website is saved. To bring it back, sign in, open Settings, then Manage subscription to check your details."
+    : i.helpOnly
+      ? "We couldn't renew your Prime Barber plan, so it has ended and your website is offline. Your website is saved. To bring it back, reply to this email and we will help."
+      : "We couldn't renew your Prime Barber plan, so it has ended and your website is offline. Your website is saved. To bring it back, sign in and choose a plan.";
+  const rows: Array<[string, string]> = i.siteUrl ? [['Site', i.siteUrl.replace(/^https?:\/\//, '')]] : [];
+  const footer = 'You are getting this because you have a Prime Barber plan. Questions? Reply to this email.';
+  const factRows = rows.map(([k, v]) => `<tr><td style="padding:4px 12px 4px 0;color:#555;font-size:14px;vertical-align:top">${esc(k)}</td><td style="padding:4px 0;color:#111;font-size:14px">${esc(v)}</td></tr>`).join('');
+  const html = `<!doctype html><html><body style="margin:0;padding:16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#111">
+<p style="margin:0 0 12px;font-size:16px;font-weight:600">${esc(headline)}</p>
+<p style="margin:0 0 12px;font-size:15px;line-height:22px">${esc(lead)}</p>
+${factRows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px">${factRows}</table>\n` : ''}<p style="margin:0 0 16px;font-size:15px"><a href="${esc(href)}" style="color:#0b57d0">Sign in to Prime Barber</a></p>
+<p style="margin:0;font-size:12px;line-height:18px;color:#666">${esc(footer)}</p>
+</body></html>`;
+  const text = [headline, '', lead, '', ...(rows.length ? [...rows.map(([k, v]) => `${k}: ${v}`), ''] : []), `Sign in to Prime Barber: ${href}`, '', footer].join('\n');
+  return { subject, html, text, replyTo: replyToAddress(), tags: [{ name: 'kind', value: 'web_offline' }] };
 }
 
 export interface NudgeInput {
@@ -274,7 +329,7 @@ export function duplicateRefundEmail(i: EmailInput, origin = APP_ORIGIN()): Mail
     lead: `You were charged twice for Prime Barber, so we cancelled the second subscription and refunded it. Your plan stays active: <b style="color:#fff">${esc(plan)}</b>.`,
     facts: facts(i),
     cta: { label: 'Sign in', href: signInLink(origin) },
-    note: 'To change your plan, sign in and open Settings, then Manage plan.',
+    note: planEmailPathsOn() ? `To change your plan, sign in, open Settings, then ${manageCardPlanRow()}.` : 'To change your plan, sign in and open Settings, then Manage plan.',
     origin,
   });
 }
@@ -306,7 +361,7 @@ export function iosOverlapEmail(i: EmailInput, origin = APP_ORIGIN()): Mail {
     subject: 'You now pay for Prime Barber twice',
     preheader: 'You have an App Store plan and a web plan. Cancel the web plan to stop paying twice.',
     headline: 'You now pay for Prime Barber twice',
-    lead: 'You have a Prime Barber plan through the App Store and one on the web. Your shop now runs on your App Store plan, so the web plan no longer adds anything. To stop paying twice, cancel your web plan: sign in, open Settings, then Manage plan.',
+    lead: `You have a Prime Barber plan through the App Store and one on the web. Your shop now runs on your App Store plan, so the web plan no longer adds anything. To stop paying twice, cancel your web plan: sign in, open Settings, then ${planEmailPathsOn() ? manageCardPlanRow() : 'Manage plan'}.`,
     facts: facts(i),
     cta: { label: 'Manage web plan', href: signInLink(origin) },
     note: site ? `Note: your web site address ${esc(site)} goes offline when the web plan ends.` : undefined,

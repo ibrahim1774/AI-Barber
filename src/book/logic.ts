@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
-import type { ManualHandles, ManualMethod, Member, Service, Shop } from './types';
+import type { Api } from './api';
+import type { BookedAppointment, ManageAppointment, ManageResponse, ManualHandles, ManualMethod, Member, Service, Shop } from './types';
 
 /* ---------- routing ---------- */
 
@@ -22,6 +23,47 @@ export function parseRoute(pathname: string): Route {
 export function tokenFromManageUrl(url: string): string {
   const m = /\/book\/manage\/([^/?#]+)/.exec(url);
   return m ? decodeURIComponent(m[1]) : '';
+}
+
+/**
+ * H152 review round 4: the server gives a card hold back (its own open Checkout) only to a retry that sends the hold's
+ * manage token as holdToken. This tab keeps the token of the hold it sent to Checkout, per shop and start, in
+ * sessionStorage. Missing or failing storage only means no token is sent.
+ */
+type HoldStore = { getItem(k: string): string | null; setItem(k: string, v: string): void };
+const holdKey = (slug: string, start: string) => `pb-hold:${slug}:${start}`;
+
+export function rememberHold(store: HoldStore | null, slug: string, start: string, manageUrl: string): void {
+  const token = tokenFromManageUrl(manageUrl);
+  if (!store || !token) return;
+  try { store.setItem(holdKey(slug, start), token); } catch { /* private browsing: nothing kept */ }
+}
+
+export function recallHold(store: HoldStore | null, slug: string, start: string): string | undefined {
+  if (!store) return undefined;
+  try { return store.getItem(holdKey(slug, start)) || undefined; } catch { return undefined; }
+}
+
+type BookRequest = Parameters<Api['book']>[0];
+
+/**
+ * H152 review round 4 (round 1 of its review): the booking page's whole submit with the hold token, so it is tested. A card
+ * booking sends the manage token of the hold this tab sent to Checkout at this shop and time (recallHold); no other way to
+ * pay ever sends one. A card answer with a Checkout keeps the new hold's token for this tab (rememberHold) and returns
+ * where to go; anything else returns the booking to show. An error from the api is thrown as it came, nothing kept.
+ */
+export async function bookWithHold(
+  api: Pick<Api, 'book'>,
+  store: HoldStore | null,
+  req: Omit<BookRequest, 'holdToken'>,
+): Promise<{ checkoutUrl: string } | { appointment: BookedAppointment }> {
+  const holdToken = req.pay === 'card' ? recallHold(store, req.slug, req.start) : undefined;
+  const r = await api.book({ ...req, ...(holdToken ? { holdToken } : {}) });
+  if (req.pay === 'card' && r.checkoutUrl) {
+    rememberHold(store, req.slug, req.start, r.appointment.manageUrl);
+    return { checkoutUrl: r.checkoutUrl };
+  }
+  return { appointment: r.appointment };
 }
 
 /* ---------- money ---------- */
@@ -381,8 +423,29 @@ export function cancelNote(refundCents: number, amountPaidCents: number): string
   return amountPaidCents > 0 ? 'No payment will be refunded.' : null;
 }
 
-/** What a cancelled booking says about the customer's money: refunded, or the server's kept sentence, or nothing. The kept rule lives on the server only. */
-export function cancelledMoneyNote(i: { amountRefundedCents: number; keptNote: string | null | undefined }): string | null {
+/**
+ * H53: the refund to announce once a cancel went through: the cancel answer's refundedCents (what that cancel refunded),
+ * never the read made before it (the cutoff may have passed in between). An older server without the field: `earlierCents`.
+ */
+export function refundAfterCancel(answer: unknown, earlierCents: number): number {
+  return hasCancelAnswer(answer) ? answer.refundedCents : earlierCents;
+}
+
+/** H53: the cancel answer carries refundedCents (BOOK_CANCEL_ANSWER on). Only then does the page use the answer at all. */
+export function hasCancelAnswer(answer: unknown): answer is { refundedCents: number; appointment?: ManageAppointment } {
+  const r = (answer as { refundedCents?: unknown } | null | undefined)?.refundedCents;
+  return typeof r === 'number' && Number.isFinite(r) && r >= 0;
+}
+
+/** H53: read the booking again as the cancel step opens only when the server says its cancel answer is the new one. */
+export const rereadOnCancelOpen = (data: Pick<ManageResponse, 'cancelAnswer'>): boolean => data.cancelAnswer === true;
+
+/**
+ * What a cancelled booking says about the customer's money: a refund still being processed (H156, refundPendingCents,
+ * absent from an older server or with the switch off), refunded, or the server's kept sentence, or nothing. The kept rule lives on the server only.
+ */
+export function cancelledMoneyNote(i: { amountRefundedCents: number; keptNote: string | null | undefined; refundPendingCents?: number }): string | null {
+  if ((i.refundPendingCents ?? 0) > 0) return `Your refund of ${formatMoney(i.refundPendingCents!)} is being processed.`;
   if (i.amountRefundedCents > 0) return `You were refunded ${formatMoney(i.amountRefundedCents)}.`;
   return i.keptNote || null;
 }
@@ -403,6 +466,16 @@ export function paymentConfirmed(paymentStatus: string): boolean {
 export function shouldKeepPolling(paymentStatus: string, elapsedMs: number): boolean {
   return !paymentConfirmed(paymentStatus) && elapsedMs < CHECKOUT_POLL_MAX_MS;
 }
+/**
+ * H46: the note under a live booking's buttons when it cannot be changed online. 'reschedule-unavailable' (the server's
+ * rescheduleUnavailable, absent from an older server or with the switch off): its barber can no longer take a new time.
+ * 'too-close': neither cancel nor reschedule is allowed any more.
+ */
+export function manageChangeNote(d: { canCancel: boolean; canReschedule: boolean; rescheduleUnavailable?: boolean }): 'reschedule-unavailable' | 'too-close' | null {
+  if (d.rescheduleUnavailable === true) return 'reschedule-unavailable';
+  return !d.canCancel && !d.canReschedule ? 'too-close' : null;
+}
+
 /** Ids for reschedule: prefer the API's, fall back to name matching when absent. */
 export function resolveIds(
   a: { serviceId?: string | null; memberId?: string; serviceName: string; memberName: string },
@@ -416,14 +489,25 @@ export function resolveIds(
 
 /* ---------- friendly API error messages ---------- */
 
-export type ErrLike = { status: number; code: string; field?: string; serverMessage?: string };
+export type ErrLike = { status: number; code: string; field?: string; serverMessage?: string; body?: any };
 
 export const RATE_LIMITED_FALLBACK = 'Too many bookings right now. Please try again in a few minutes.';
+/** H152: the same start is held for this phone's unfinished card payment (no email was sent, so don't point at one). */
+export const UNPAID_HOLD_DUPLICATE = "That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.";
+/** H152 round 2: the hold is this customer's card payment from a few seconds ago; the server takes a retry after `sec`. */
+export function unpaidHoldJustStarted(sec: number): string {
+  const n = Math.max(1, Math.ceil(sec));
+  return `You just started a card payment for that time. Please try again in ${n} second${n === 1 ? '' : 's'}.`;
+}
 
 /** Plain-words message for a failed booking create, or null when the caller has special handling (paused, slot-taken). */
 export function bookingErrorMessage(e: ErrLike, opts: { cardOnly?: boolean } = {}): string {
   if (e.status === 429 || e.code === 'rate-limited') return e.serverMessage?.trim() || RATE_LIMITED_FALLBACK;
-  if (e.status === 409 && e.code === 'duplicate') return 'You already have a booking at that time. Check your email for the manage link.';
+  if (e.status === 409 && e.code === 'duplicate') {
+    const wait = e.body?.retryAfterSec;
+    if (e.body?.unpaid === true && typeof wait === 'number' && Number.isFinite(wait) && wait > 0) return unpaidHoldJustStarted(wait);
+    return e.body?.unpaid === true ? UNPAID_HOLD_DUPLICATE : 'You already have a booking at that time. Check your email for the manage link.';
+  }
   if (e.status === 409) return 'Sorry, that time was just taken.';
   if (e.status === 400 && e.code === 'card-required') return CARD_REQUIRED_ERROR;
   if (e.status === 400 && e.field === 'method') return 'Please choose how you want to send payment.';
@@ -444,6 +528,31 @@ export function rescheduleErrorMessage(e: ErrLike): string {
   if (e.status === 423) return 'Bookings are paused for now \u2014 call the shop.';
   if (e.status === 429) return 'Too many tries. Wait a minute and try again.';
   return 'Something went wrong. Please try again.';
+}
+
+/** H155: plain-words message for a failed "Finish payment". */
+export function payErrorMessage(e: ErrLike | null): string {
+  if (e && e.status === 409 && e.code === 'checkout-expired') return 'The time to pay ran out. Please book again.';
+  if (e && e.status === 409) return 'This booking was just changed. Reload to see the latest.';
+  if (e && e.status === 502) return "Card payments aren't available right now. Please try again in a few minutes.";
+  return 'Something went wrong. Please try again.';
+}
+
+/**
+ * H155: one tap on "Finish payment". Busy is cleared in every case, also once the page is sent to Checkout (as submit()
+ * does): a browser that restores the page with its Back button keeps its state, and the button must not stay on
+ * "Opening payment…". A second tap only reads the same Checkout again (action 'pay' writes nothing).
+ */
+export async function finishPaymentTap(io: {
+  pay: () => Promise<{ checkoutUrl: string }>;
+  go: (url: string) => void;
+  setBusy: (busy: boolean) => void;
+  failed: (e: unknown) => void;
+}): Promise<void> {
+  io.setBusy(true);
+  try { io.go((await io.pay()).checkoutUrl); }
+  catch (e) { io.failed(e); }
+  finally { io.setBusy(false); }
 }
 
 /** Plain-words message for a failed "I've sent it". */

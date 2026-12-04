@@ -252,9 +252,11 @@ export const squareAdapter: PlatformAdapter = {
     // ── Path C: Apify DOM scrape (fallback) ────────────────────────
     if (!shop || !shop.shopName) {
       if (!opts.apifyToken) {
-        throw new ScrapeError(
+        const noApify = new ScrapeError(
           "Couldn't read that Square booking link. Make sure it's the public booking URL the merchant uses (app.squareup.com/appointments/... or book.squareup.com/appointments/...) and that the booking page loads in an incognito browser without sign-in.",
         );
+        noApify.needsApify = true;
+        throw noApify;
       }
       const data = await runApifyWebScraper({ url, pageFunction: APIFY_PAGE_FUNCTION, token: opts.apifyToken, timeoutSec: 150, label: 'square' });
       if (data?.shopName) {

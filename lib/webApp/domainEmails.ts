@@ -22,6 +22,11 @@ export interface OrderFacts {
   priceNote: string;
   /** An own, detached name of this site: already on the Vercel team, just re-attach. */
   ownDetached: boolean;
+  /**
+   * H59: this site's own name kept on the Vercel team from an order ended by hand (its registration may be set not to renew):
+   * the registration as Vercel has it, or null when it could not be read. Absent: not this case.
+   */
+  ownEnded?: { expiresAt: string; renew: boolean } | null;
   paidUntil: string | null;
   /** The row's auto_renew: false = the customer already cancelled (the live mail must not promise a renewal). */
   autoRenew?: boolean;
@@ -46,11 +51,20 @@ const projectLink = (f: Pick<OrderFacts, 'teamSlug' | 'project'>) =>
   f.teamSlug ? `https://vercel.com/${encodeURIComponent(f.teamSlug)}/${encodeURIComponent(f.project)}/settings/domains` : 'https://vercel.com/dashboard';
 const utc = (iso: string) => `${iso.replace('T', ' ').replace(/\.\d+Z$/, '')} UTC`;
 
-function factLines(f: OrderFacts): string[] {
+/** `ask`: only the mails that ask to set the name up (order, reminder) ask to make sure it renews; a void mail says to let it lapse. */
+function endedLines(r: OrderFacts['ownEnded'], ask: boolean): string[] {
+  const head = 'Registration: still on the Vercel team from an earlier order of this site that was ended by hand.';
+  return [
+    r ? `${head} Ends ${utc(r.expiresAt)}, auto-renew ${r.renew ? 'on' : 'off'}.` : `${head} Its end date and auto-renew could not be read.`,
+    ...(!ask || r?.renew ? [] : ['Make sure the registration renews, or the name will lapse while the customer is paying.']),
+  ];
+}
+
+function factLines(f: OrderFacts, askRenew = false): string[] {
   return [
     `Domain: ${f.domain}`,
     `Vercel quote: ${f.priceNote}`,
-    ...(f.ownDetached ? ['This is a name of this same site that is already on the Vercel team (detached earlier): just re-attach it, nothing to buy.'] : []),
+    ...(f.ownEnded !== undefined ? endedLines(f.ownEnded, askRenew) : f.ownDetached ? ['This is a name of this same site that is already on the Vercel team (detached earlier): just re-attach it, nothing to buy.'] : []),
     `Customer: ${f.customerEmail ?? 'email unknown'}${f.shopName ? ` (${f.shopName})` : ''}`,
     `Site: ${f.slug}`,
     `Current address: ${f.liveUrl ?? '—'}`,
@@ -86,12 +100,12 @@ function steps(f: OrderFacts, links: OrderLinks | null): string[] {
 }
 
 export function orderEmail(f: OrderFacts, links: OrderLinks | null): Mail {
-  return textMail(`Domain order: ${f.domain} ($39 paid) - buy and attach`, [`A customer paid for a custom domain. Buy it and attach it.`, '', ...factLines(f), '', ...steps(f, links)]);
+  return textMail(`Domain order: ${f.domain} ($39 paid) - buy and attach`, [`A customer paid for a custom domain. Buy it and attach it.`, '', ...factLines(f, true), '', ...steps(f, links)]);
 }
 
 export function orderReminderEmail(f: OrderFacts, links: OrderLinks | null): Mail {
   return textMail(`Reminder: domain order ${f.domain} still waiting (48 hours)`, [
-    `The order for ${f.domain} has been waiting more than 48 hours. The customer was told ${FULFIL_PROMISE}.`, '', ...factLines(f), '', ...steps(f, links),
+    `The order for ${f.domain} has been waiting more than 48 hours. The customer was told ${FULFIL_PROMISE}.`, '', ...factLines(f, true), '', ...steps(f, links),
   ]);
 }
 

@@ -2,7 +2,7 @@
 // Google Sheet (Make webhook). Its own function and 300 s budget: it used to run at the end of /api/web-app/lapse, after four
 // other sweeps, and was skipped whenever they left under 20 s of the budget (no enrollment since 2026-11-08).
 // Gates: WEB_APP_ENTITLEMENTS=1 (like lapse), WEB_APP_NUDGES=1 + WEB_APP_NUDGES_SINCE (mails), MAKE_SIGNUP_WEBHOOK_URL +
-// MAKE_SIGNUP_SINCE (sheet). Answers 200 with the summaries so a skipped step is visible (skippedReason). See lib/webApp/signupNudges.ts.
+// MAKE_SIGNUP_SINCE (sheet; with the URL unset `sheet` is { skippedReason: 'off' }). Answers 200 with the summaries so a skipped step is visible (skippedReason). See lib/webApp/signupNudges.ts.
 import { authorizedStrict } from '../../lib/cronAuth.js';
 import { enrollSignups, liveSignupNudgeDeps, sweepSignupNudges } from '../../lib/webApp/signupNudges.js';
 import { liveSignupSheetDeps, sweepSignupSheet } from '../../lib/webApp/signupSheet.js';
@@ -39,6 +39,9 @@ export default async function handler(req: any, res: any) {
       // With the mails OFF, the sheet still needs a row per sign-up: enroll them stopped (as before_launch), never mailable.
       if (!nudgesOn) enrolled = await enrollSignups(liveSignupNudgeDeps(mode), { since: Number.POSITIVE_INFINITY, deadline: SHEET_DEADLINE_MS });
       sheet = await sweepSignupSheet(liveSignupSheetDeps(mode), { deadlineMs: Math.max(20_000, SHEET_DEADLINE_MS - (Date.now() - t0)) });
+    } else {
+      // H177: the sheet step is off on this deployment (MAKE_SIGNUP_WEBHOOK_URL unset). Say so in the run summary instead of a bare null.
+      sheet = { sent: 0, failed: 0, skipped: 0, skippedReason: 'off' };
     }
   } catch (e: any) { console.error('[web-app sheet] sweep threw', e?.message || e); sheet = { error: true }; }
   const summary = { ok: true, nudges, sheet, ...(enrolled ? { enrolled } : {}), ms: Date.now() - t0 };

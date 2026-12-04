@@ -602,3 +602,142 @@ describe('review B fixes', () => {
     expect(r.body).toMatchObject({ claimedOther: true });
   });
 });
+
+describe('H58: a buy that fails before any charge says so (charged: false), a possible charge never does', () => {
+  const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  it('a sign-in lookup outage (authorize 503), an ownership, card or subscription-list lookup failure: 503 charged false, no charge made', async () => {
+    quiet();
+    const cases: Array<[string, (w: ReturnType<typeof world>) => void]> = [
+      ['authorize', (w) => { w.deps.authorize = vi.fn(async () => ({ ok: false, status: 503 as const, error: 'temporarily-unavailable' })); }],
+      ['ownership', (w) => { w.deps.ownsWebSite = vi.fn(async () => { throw new Error('db down'); }); }],
+      ['plan', (w) => { w.deps.planOf = vi.fn(async () => { throw new Error('db down'); }); }],
+      ['card', (w) => { const base = w.deps.stripe; w.deps.stripe = async (m, p, o) => (m === 'GET' && p.startsWith('/v1/payment_methods/') ? { ok: false, status: 500, data: {} } : base(m, p, o)); }],
+      ['list', (w) => { const base = w.deps.stripe; w.deps.stripe = async (m, p, o) => (m === 'GET' && p.startsWith('/v1/subscriptions?') ? { ok: false, status: 500, data: {} } : base(m, p, o)); }],
+      ['list-throws', (w) => { const base = w.deps.stripe; w.deps.stripe = async (m, p, o) => { if (m === 'GET' && p.startsWith('/v1/subscriptions?')) throw new Error('timeout'); return base(m, p, o); }; }],
+    ];
+    for (const [name, setup] of cases) {
+      const w = world();
+      setup(w);
+      const r = await w.buy();
+      expect(r.status, name).toBe(503);
+      expect(r.body, name).toMatchObject({ charged: false });
+      expect(w.st.posts(), name).toHaveLength(0);
+      expect(w.rows(), name).toHaveLength(0);
+    }
+  });
+
+  it('the name check failing (503 "Could not check the domain right now") and missing config also say charged false', async () => {
+    quiet();
+    const w = world();
+    w.flow.vercel!.availability = vi.fn(async () => { throw new Error('vercel down'); });
+    const r = await w.buy();
+    expect(r).toMatchObject({ status: 503, body: { error: 'Could not check the domain right now', charged: false } });
+    const noContact = world({ flow: { contact: null } });
+    expect((await noContact.buy()).body).toMatchObject({ charged: false });
+  });
+
+  it('an unknown charge outcome (Stripe 5xx twice, a lost answer, a double tap) never says charged false', async () => {
+    quiet();
+    const five = world();
+    five.st.state.createMode = '5xx';
+    const r1 = await five.buy();
+    expect(r1.status).toBe(503);
+    expect(r1.body).not.toHaveProperty('charged');
+    const lost = world();
+    lost.st.state.createMode = 'lost';
+    const r2 = await lost.buy();
+    expect(r2.status).toBe(503);
+    expect(r2.body).not.toHaveProperty('charged');
+    const tap = world();
+    const base = tap.deps.stripe;
+    tap.deps.stripe = async (m, p, o) => (m === 'POST' && p === '/v1/subscriptions' ? { ok: false, status: 409, data: { error: { type: 'idempotency_error' } } } : base(m, p, o));
+    const r3 = await tap.buy();
+    expect(r3.status).toBe(503);
+    expect(r3.body).not.toHaveProperty('charged');
+  });
+
+  it('a paid subscription of an earlier attempt whose claim fails: 503 WITHOUT charged false (money was taken)', async () => {
+    quiet();
+    const w = world();
+    w.st.state.createMode = 'lost'; // Stripe created and charged it, the answer never arrived
+    expect((await w.buy()).status).toBe(503);
+    expect(w.st.subs.size).toBe(1);
+    w.st.state.createMode = 'ok';
+    w.repo.get = vi.fn(async () => { throw new Error('db down'); }); // the orphan check cannot read the row
+    const r = await w.buy();
+    expect(r.status).toBe(503);
+    expect(r.body).not.toHaveProperty('charged');
+    expect(w.st.subs.size).toBe(1); // still no second charge
+    expect(w.st.posts().every((p) => p.idem === w.st.posts()[0].idem)).toBe(true);
+  });
+});
+
+describe('H161 (WEB_DOMAIN_FIXES): a name another customer already paid for, still waiting to be set up, is not sold twice', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const seedWaiting = (w: ReturnType<typeof world>) => {
+    // the first customer's paid order: nothing registered at Vercel yet, so Vercel still shows the name as available
+    w.repo.rows.set('stripe:sub_first', blankRow({ original_transaction_id: 'stripe:sub_first', source: 'stripe', site_slug: 'first-shop', domain: 'freshcuts.com', state: 'awaiting_setup', auto_renew: true }));
+  };
+
+  it('off (today): the second buyer is charged $39 and refunded "was taken just before your payment went through"', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedWaiting(w);
+    const r = await w.buy();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.st.posts()).toHaveLength(1);
+    expect(w.cancelAndRefund).toHaveBeenCalledTimes(1);
+  });
+
+  it('on: one-click answers 409 "Domain is not available" before any Stripe write; nothing to refund', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedWaiting(w);
+    const r = await w.buy();
+    expect(r).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(w.st.calls).toHaveLength(0);
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.repo.rows.size).toBe(1);
+  });
+
+  it("on: the web Checkout (app: 'web') is refused the same way, no session made; the legacy dashboard's Checkout is unchanged", async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedWaiting(w);
+    const createStripeSession = vi.fn(async (_p: URLSearchParams) => ({ ok: true, status: 200, data: { url: 'https://checkout.stripe.com/x' } }));
+    const deps = { authorize, flow: w.flow, secret: SECRET, createStripeSession };
+    const web = { returnBase: 'https://www.primebarber.org', customerOf: vi.fn(async () => 'cus_plan0001') };
+    expect(await createDomainCheckout({ domain: 'freshcuts.com', siteId: 'fresh-cuts', app: 'web' }, 'https://x.example', OWNER, deps, web))
+      .toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(createStripeSession).not.toHaveBeenCalled();
+    expect((await createDomainCheckout({ domain: 'freshcuts.com', siteId: 'fresh-cuts' }, 'https://x.example', OWNER, deps)).status).toBe(200);
+  });
+});
+
+describe('H59 (WEB_DOMAIN_FIXES): one-click buy of the site\'s own manually ended name', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const seedEnded = (w: ReturnType<typeof world>) => {
+    w.repo.rows.set('stripe:sub_old', blankRow({ original_transaction_id: 'stripe:sub_old', source: 'stripe', site_slug: 'fresh-cuts', domain: 'freshcuts.com', state: 'transferred', transferred_by: 'manual-ended', auto_renew: false }));
+    w.reg.seed('freshcuts.com', 1, false); // still on the Vercel team
+  };
+
+  it('off (today): 409 "Domain is not available" before any charge', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedEnded(w);
+    expect(await w.buy()).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(w.st.posts()).toHaveLength(0);
+  });
+
+  it('on: one charge, a new waiting order, no refund', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    const r = await w.buy();
+    expect(r).toMatchObject({ status: 202, body: { domain: 'freshcuts.com', state: 'awaiting-setup' } });
+    expect(w.st.posts()).toHaveLength(1);
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.repo.rows.get('stripe:sub_old')!.state).toBe('failed');
+  });
+});

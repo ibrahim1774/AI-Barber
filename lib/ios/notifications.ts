@@ -4,6 +4,7 @@ import { grants, isDomainProduct } from './tiers.js';
 import { liveDomainNotificationSink } from './domainLive.js';
 import { liveIosEmailDeps, onSubscriptionNotice, type SubscriptionNotice } from './emailFlows.js';
 import { waitUntil } from '@vercel/functions';
+import { VerificationException, VerificationStatus } from '@apple/app-store-server-library';
 
 /** One App Store notification about the custom-domain subscription (lib/ios/domainFlow.ts). */
 export interface DomainNotification {
@@ -180,6 +181,34 @@ async function markDowngradedLinks(before: PurchaseRow | null, productId: string
   }
 }
 
+const verificationStatus = (e: unknown): number | null => (e instanceof VerificationException ? e.status : null);
+/** The payload's own app and bundle ids, read WITHOUT verifying (for the log line only; Apple's signature was already checked when this runs). */
+function claimedIds(signedPayload: string): string {
+  try {
+    const body = JSON.parse(Buffer.from(signedPayload.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    const d = body?.data ?? body?.summary ?? {};
+    return `appAppleId ${d.appAppleId ?? 'none'}, bundleId ${d.bundleId ?? 'none'}`;
+  } catch {
+    return 'ids unreadable';
+  }
+}
+
+/**
+ * H101: the log line for a genuine App Store notification refused only because this server's APPLE_APP_ID or APPLE_BUNDLE_ID does not match
+ * it, or null. The Production verifier answers INVALID_APP_IDENTIFIER only AFTER Apple's signature chain checked out (a forged or junk payload
+ * fails earlier, as VERIFICATION_FAILURE), and the Sandbox verifier then refused it for its environment or bundle. Purchases still work in that
+ * state (transactions are not checked against the app id), so without this line nothing shows that every Production refund, renewal and
+ * expiry is answered 400 and never recorded. Log only: the answer (400 bad-signature) is unchanged.
+ */
+export function appIdMismatchAlert(errs: Partial<Record<IosEnv, unknown>>, signedPayload: string, env: Record<string, string | undefined> = process.env): string | null {
+  if (verificationStatus(errs.Production) !== VerificationStatus.INVALID_APP_IDENTIFIER) return null;
+  const sandbox = verificationStatus(errs.Sandbox);
+  if (sandbox !== VerificationStatus.INVALID_ENVIRONMENT && sandbox !== VerificationStatus.INVALID_APP_IDENTIFIER) return null;
+  return `[ios/apple-notification] ALERT: an App Store notification signed by Apple was refused because it is for another app id or bundle id `
+    + `(notification: ${claimedIds(signedPayload)}; this server: APPLE_APP_ID ${env.APPLE_APP_ID || 'unset'}, APPLE_BUNDLE_ID ${env.APPLE_BUNDLE_ID || 'unset'}). `
+    + `Until both match the app in App Store Connect, Production refunds, renewals and expiries are not recorded.`;
+}
+
 export function liveNotificationDeps(): NotificationDeps {
   const bundleId = process.env.APPLE_BUNDLE_ID || '';
   return {
@@ -195,6 +224,7 @@ export function liveNotificationDeps(): NotificationDeps {
       toDecodedTransaction(await signedDataVerifierFor(env).verifyAndDecodeTransaction(signed)),
     async decodeNotification(p) {
       let firstErr: unknown;
+      const errs: Partial<Record<IosEnv, unknown>> = {};
       for (const env of ['Production', 'Sandbox'] as const) {
         try {
           const d = await signedDataVerifierFor(env).verifyAndDecodeNotification(p);
@@ -209,8 +239,12 @@ export function liveNotificationDeps(): NotificationDeps {
           };
         } catch (e) {
           firstErr ??= e;
+          errs[env] = e;
         }
       }
+      // H101: a setting mismatch is named (log only; the 400 answer is unchanged).
+      const alert = appIdMismatchAlert(errs, p);
+      if (alert) console.error(alert);
       throw firstErr;
     },
   };

@@ -153,7 +153,21 @@ describe('checkout return and reschedule ids', () => {
   });
 });
 
-import { bookingErrorMessage, rescheduleErrorMessage, sentErrorMessage, manualMethods } from '../../src/book/logic';
+import { manageChangeNote } from '../../src/book/logic';
+describe('H46: manage page note when a change is not possible online', () => {
+  it('rescheduleUnavailable: the call-the-shop note, whatever else is allowed', () => {
+    expect(manageChangeNote({ canCancel: true, canReschedule: false, rescheduleUnavailable: true })).toBe('reschedule-unavailable');
+    expect(manageChangeNote({ canCancel: false, canReschedule: false, rescheduleUnavailable: true })).toBe('reschedule-unavailable');
+  });
+  it('without the field (older server, switch off) or false: as before', () => {
+    expect(manageChangeNote({ canCancel: false, canReschedule: false })).toBe('too-close');
+    expect(manageChangeNote({ canCancel: false, canReschedule: false, rescheduleUnavailable: false })).toBe('too-close');
+    expect(manageChangeNote({ canCancel: true, canReschedule: false })).toBeNull();
+    expect(manageChangeNote({ canCancel: true, canReschedule: true, rescheduleUnavailable: false })).toBeNull();
+  });
+});
+
+import { bookingErrorMessage, rescheduleErrorMessage, sentErrorMessage, manualMethods, payErrorMessage } from '../../src/book/logic';
 import { mockFetch } from '../../src/book/mock';
 import { createApi, ApiError } from '../../src/book/api';
 
@@ -171,10 +185,61 @@ describe('friendly API errors', () => {
     expect(m).toBe('Please choose how you want to send payment.');
     expect(m).not.toMatch(/invalid|method/);
   });
+  it('H152: a duplicate that is an unfinished card payment never points at an email', () => {
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time. Check your email for the manage link.');
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate' } })).toBe('You already have a booking at that time. Check your email for the manage link.');
+    const m = bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate', unpaid: true } });
+    expect(m).toBe("That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.");
+    expect(m).not.toMatch(/email/i);
+    expect(bookingErrorMessage(new ApiError(409, 'duplicate', { error: 'duplicate', unpaid: true }))).toBe(m);
+  });
+  it('H152 round 2: a hold too young to release says when to try again, never 30 minutes', () => {
+    const young = (retryAfterSec: unknown) =>
+      bookingErrorMessage(new ApiError(409, 'duplicate', { error: 'duplicate', unpaid: true, retryAfterSec }));
+    expect(young(20)).toBe('You just started a card payment for that time. Please try again in 20 seconds.');
+    expect(young(1)).toBe('You just started a card payment for that time. Please try again in 1 second.');
+    expect(young(2.2)).toBe('You just started a card payment for that time. Please try again in 3 seconds.');
+    expect(young(20)).not.toMatch(/minute|email/i);
+    // No usable wait: the round 1 words.
+    for (const bad of [0, -5, '20', null, undefined, Number.NaN]) {
+      expect(young(bad)).toBe("That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.");
+    }
+    // retryAfterSec without unpaid (never sent today) is a plain duplicate.
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate', retryAfterSec: 20 } }))
+      .toBe('You already have a booking at that time. Check your email for the manage link.');
+  });
   it('reschedule 409 variants', () => {
     expect(rescheduleErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time.');
     expect(rescheduleErrorMessage({ status: 409, code: 'appointment-changed' })).toBe('This booking was just changed. Reload to see the latest.');
     expect(rescheduleErrorMessage({ status: 409, code: 'slot-taken' })).toBe('Sorry, that time was just taken.');
+  });
+  it('H155: Finish payment errors', () => {
+    expect(payErrorMessage({ status: 409, code: 'checkout-expired' })).toBe('The time to pay ran out. Please book again.');
+    expect(payErrorMessage({ status: 409, code: 'not-awaiting-payment' })).toBe('This booking was just changed. Reload to see the latest.');
+    expect(payErrorMessage({ status: 502, code: 'payment-unavailable' })).toBe("Card payments aren't available right now. Please try again in a few minutes.");
+    expect(payErrorMessage({ status: 500, code: 'error' })).toBe('Something went wrong. Please try again.');
+    expect(payErrorMessage(null)).toBe('Something went wrong. Please try again.');
+  });
+  it('H154: days and slots carry the manage token only when given', async () => {
+    const urls: string[] = [];
+    const api = createApi(async (url) => { urls.push(url); return new Response(JSON.stringify({ days: {}, slots: [], timezone: 'UTC' }), { status: 200 }); });
+    await api.days('demo', 's1', 'any', '2026-12');
+    await api.slots('demo', 's1', 'any', '2026-12-01');
+    await api.days('demo', 's1', 'm1', '2026-12', 'tok_123');
+    await api.slots('demo', 's1', 'm1', '2026-12-01', 'tok_123');
+    expect(urls).toEqual([
+      '/api/book/days?slug=demo&serviceId=s1&memberId=any&month=2026-12',
+      '/api/book/slots?slug=demo&serviceId=s1&memberId=any&date=2026-12-01',
+      '/api/book/days?slug=demo&serviceId=s1&memberId=m1&month=2026-12&token=tok_123',
+      '/api/book/slots?slug=demo&serviceId=s1&memberId=m1&date=2026-12-01&token=tok_123',
+    ]);
+  });
+  it('H155: api.pay posts the pay action to the manage route', async () => {
+    const calls: { url: string; init: any }[] = [];
+    const api = createApi(async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ checkoutUrl: 'https://checkout.stripe.com/c/cs_1' }), { status: 200 }); });
+    await expect(api.pay('tok')).resolves.toEqual({ checkoutUrl: 'https://checkout.stripe.com/c/cs_1' });
+    expect(calls[0].url).toBe('/api/book/manage');
+    expect(JSON.parse(calls[0].init.body)).toEqual({ token: 'tok', action: 'pay' });
   });
   it('sent not-awaiting-payment', () => {
     expect(sentErrorMessage({ status: 409, code: 'not-awaiting-payment' })).toBe("This booking doesn't need a payment sent.");

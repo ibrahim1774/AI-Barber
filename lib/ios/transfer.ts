@@ -26,6 +26,19 @@ import { timingSafeEqual } from 'node:crypto';
 import type { MoveIntents } from './moveIntent.js';
 import { hasLiveSite, otherAccountBody, siteUrlOf, type BindingOwner } from './ownership.js';
 import type { TieCheck, TieDecision } from '../account/mayTake.js';
+import { sitesCountedFor } from '../account/sandboxTieRules.js';
+import { guardMode } from '../account/sites.js';
+
+/**
+ * MOVE_BLOCK_BEFORE_CONFIRM=1 (H14, default off): the probe (no `confirm`) of a purchase linked to another account answers 409
+ * move-blocked-web-account itself whenever the confirmed call would, instead of 409 confirm-required (the app showed "Move here", then the
+ * refusal): GATE_ANY_SOURCE=1 with a web or mixed receiver or giver, or ONE_SITE_GUARD=1 (with a tie dep) with a web or mixed receiver that
+ * no account-has-site check answers first. For that guard case the kind is read first, and only for a web or mixed receiver is the confirm
+ * step's own guard asked (where 'ios/transfer move (probe)'): its web-account or mixed refusal is the answer, and it records and alerts the
+ * refusal as the confirmed call did (never emailed at ios/transfer, the app never sends the confirm after this answer). Any other guard answer,
+ * or a failed read: confirm-required as today (the confirm step decides).
+ */
+export const moveBlockBeforeConfirmOn = (): boolean => process.env.MOVE_BLOCK_BEFORE_CONFIRM === '1';
 
 export interface TransferDeps {
   verify(transactionId: string): Promise<VerifiedTx>;
@@ -50,6 +63,8 @@ export interface TransferDeps {
   kindOf?(userId: string, env: 'Production' | 'Sandbox'): Promise<{ kind: 'web' | 'apple' | 'mixed' | 'neither'; holdsWebAddress: boolean; holdsAppleAddress: boolean }>;
   /** ONE_SITE_GUARD: "may this account take this purchase?" (lib/account/mayTake.ts), asked before the purchase is linked or moved to the caller. Absent or off: today's behaviour. */
   tie?: TieCheck;
+  /** The same question for the Move probe only (no tie follows, so nothing is closed). Absent: `tie`. */
+  tieProbe?: TieCheck;
   /** Move intents (ab_events): recorded BEFORE the CAS; a retry finishes a move only when one exists. */
   intents: MoveIntents;
   /**
@@ -236,11 +251,33 @@ export async function runTransfer(input: unknown, deps: TransferDeps, ctx: { aut
       return { status: 200, body: { moved: false, linked: true } };
     }
 
-    const mine = async () => (await repo.liveSitesOfUser!(caller)).find((r) => r.original_transaction_id !== otid && r.site_slug);
+    // SANDBOX_TIE_RULES (H3 b): a Sandbox site never refuses a Production purchase. Off: every site counts, as before.
+    const mine = async () => sitesCountedFor(await repo.liveSitesOfUser!(caller), tx.environment).find((r) => r.original_transaction_id !== otid && r.site_slug);
     // The caller's own shop that is not this purchase's (one shop per account).
     const ownShop = async () => {
       const sh = deps.shopOf ? await deps.shopOf(caller) : null;
       return !!sh && sh.ios_otid !== otid;
+    };
+    // MOVE_BLOCK_BEFORE_CONFIRM (H14): would the confirmed call answer move-blocked-web-account? The confirm step's own order: webBlock (both
+    // accounts), then the account-has-site checks (they answer first, so the probe stays confirm-required for them), then the guard, which
+    // refuses a web or mixed receiver at ONE_SITE_GUARD=1. The kind read keeps the guard (which records) from being asked for any other
+    // receiver; for a web or mixed one the guard itself decides, so the probe never refuses a move the confirmed call would allow, and its
+    // refusal is recorded and alerted here as it was at the confirm step. A receiver the kind read does not see as web or mixed (for example an
+    // address row published by the web while the web site row says otherwise) still gets confirm-required, and the confirm step refuses it as today.
+    // Never throws: a failed read keeps today's confirm-required (the confirm step decides).
+    const blockedAtProbe = async (ownerId: string): Promise<boolean> => {
+      try {
+        if ((await webBlock(caller)) || (await webBlock(ownerId))) return true;
+        if (!deps.tie || !deps.kindOf || guardMode() !== 'enforce') return false;
+        if ((await mine()) || (await ownShop())) return false;
+        const k = await deps.kindOf(caller, tx.environment);
+        if (k.kind !== 'web' && k.kind !== 'mixed') return false;
+        const t = await (deps.tieProbe ?? deps.tie)(caller, otid, 'ios/transfer move (probe)');
+        return t.action === 'refuse' && (t.reason === 'web-account' || t.reason === 'mixed');
+      } catch (e: any) {
+        console.error(`ios-transfer ${tag} MOVE_BLOCK_BEFORE_CONFIRM: a read failed at the probe, confirm-required as today:`, e?.message || e);
+        return false;
+      }
     };
 
     // Unlinked: link it to the caller (the atomic setUserIfUnlinked decides a race).
@@ -269,6 +306,8 @@ export async function runTransfer(input: unknown, deps: TransferDeps, ctx: { aut
     // Linked to another account O.
     const ownerId = row.user_id;
     if (!confirm) {
+      // MOVE_BLOCK_BEFORE_CONFIRM (H14): a move the confirmed call would refuse as move-blocked-web-account is refused here, before "Move here".
+      if (moveBlockBeforeConfirmOn() && (await blockedAtProbe(ownerId))) return blocked;
       // Writes nothing (beyond Apple's refresh above). Tells the app what to say.
       const live = hasLiveSite(row);
       const hint = (await otherAccountBody(deps.emailOf, ownerId, row)).ownerHint;

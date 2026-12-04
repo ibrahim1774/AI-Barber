@@ -1,11 +1,11 @@
 // POST + Authorization: Bearer <supabase jwt> -> takes the caller's web-app site offline for good (the account and the
 // subscription stay). The web twin of /api/ios/take-offline. 404 unless WEB_APP_ENTITLEMENTS=1.
 // 200 { ok: true, contentKept }: contentKept says whether the published copy and photos were kept (true) or deleted (false). It follows the same rule as
-// removeWebSitesOf: kept for the native account-mode caller always, for a browser only with SAFE_TAKE_OFFLINE=1. It says nothing about the mobile number or the custom domain (docs/one-account-app-contract.md 6b).
-// DOMAIN_KEEP_ON_OFFLINE=1 adds domainOrderCancelled (docs 6f): a paid domain order still waiting to be set up was closed (the sweep refunds it).
+// removeWebSitesOf: kept for the native account-mode caller always, for a browser only with SAFE_TAKE_OFFLINE=1 or WEB_SAFE_TAKE_OFFLINE=1. It says nothing about the mobile number or the custom domain (docs/one-account-app-contract.md 6b).
+// DOMAIN_KEEP_ON_OFFLINE=1 adds domainOrderCancelled (docs 6g): a paid domain order still waiting to be set up was closed (the sweep refunds it).
 import { nativeDeleteGate, nativeSingleRoute } from '../../lib/account/siteMode.js';
 import { removeWebSitesOf } from '../../lib/webApp/deleteAccount.js';
-import { safeTakeOfflineOn } from '../../lib/ios/removeSite.js';
+import { webTakeOfflineKeepsContent } from '../../lib/ios/removeSite.js';
 import { callerFrom, webAppCors, webAppEntitlementsOn, authOutage } from '../../lib/webApp/webAppServer.js';
 import { domainKeepOnOfflineOn } from '../../lib/ios/domainsRepo.js';
 import { domainFacts, webSlugsOf } from '../../lib/account/nativeRoutes.js';
@@ -24,7 +24,7 @@ export default async function handler(req: any, res: any) {
     const gate = native ? await nativeDeleteGate(req, caller.id) : null;
     if (gate) return res.status(gate.status).json(gate.body);
     // The 1.2 app in account mode (the gate above passed for a native caller) never deletes the stored copy or photos; the web's own take offline is unchanged.
-    const contentKept = native || safeTakeOfflineOn(); // read before the removal, the same two inputs removeWebSitesOf decides on
+    const contentKept = native || webTakeOfflineKeepsContent(); // read before the removal, the same inputs removeWebSitesOf decides on (SAFE_TAKE_OFFLINE or WEB_SAFE_TAKE_OFFLINE, H134)
     // DOMAIN_KEEP_ON_OFFLINE=1 only (H57): does this call close a paid domain order that is still waiting to be set up? Read before the removal,
     // best effort: a failed read leaves the field out (unknown), never fails the take offline.
     let orderCancelled: boolean | undefined;

@@ -4,10 +4,15 @@ import { DayPicker, TimePicker } from './pickers';
 import {
   bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, cardRowDetail, paymentRows, CARD_REQUIRED_NOTE, cardOnlyFor, forcedKey, cancelNote, cancelledMoneyNote, manualAmountCents, manualLink, manualMethods,
   METHOD_LABEL, nextStep, parseRoute, payOptions, prevStep, progress, serviceLabel, telUrl,
-  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn,
+  tokenFromManageUrl, bookWithHold, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap, manageChangeNote, refundAfterCancel, hasCancelAnswer, rereadOnCancelOpen,
 } from './logic';
-import type { BookedAppointment, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
+import type { BookedAppointment, CancelAnswer, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
 import { applySite, homeHref, loadSiteSlug } from '../site/site';
+
+/** H152: this tab's sessionStorage (rememberHold / recallHold), or null where the browser refuses it. */
+function tabStore(): Storage | null {
+  try { return typeof window !== 'undefined' ? window.sessionStorage : null; } catch { return null; }
+}
 
 export function App({ api, pathname, search = '', loadSlug = () => loadSiteSlug() }: {
   api: Api; pathname: string; search?: string;
@@ -100,12 +105,13 @@ function Flow({ api, d, search = '', reload = () => {} }: { api: Api; d: Loaded;
     if (!service || !slot) return;
     setBusy(true); setProblem(null); setAlts([]);
     try {
-      const r = await api.book({
+      // H152: a card booking sends the manage token of the hold this tab made at this time, and keeps the new one (logic.ts).
+      const r = await bookWithHold(api, tabStore(), {
         slug: shop.slug, serviceId: service.id, memberId: memberId === 'any' ? 'any' : memberId,
         start: slot.start, customer: { name: cust.name.trim(), phone: cust.phone.trim(), email: cust.email.trim() },
         note: cust.note.trim() || undefined, pay, ...(pay === 'manual' && method ? { method } : {}),
       });
-      if (pay === 'card' && r.checkoutUrl) { window.location.assign(r.checkoutUrl); return; }
+      if ('checkoutUrl' in r) { window.location.assign(r.checkoutUrl); return; }
       setDone({ appt: r.appointment, method: pay === 'manual' ? method ?? null : null });
       setStep('confirmed');
     } catch (e) {
@@ -352,7 +358,7 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
   const a = data.appointment, tz = a.shop.timezone;
   const live = a.status === 'booked';
   // Cancelled after the cutoff: the deposit was kept (or, if a refund went out, how much). Nothing paid, nothing said.
-  const movedNote = cancelledMoneyNote({ amountRefundedCents: a.amountRefundedCents ?? 0, keptNote: a.keptNote });
+  const movedNote = cancelledMoneyNote({ amountRefundedCents: a.amountRefundedCents ?? 0, keptNote: a.keptNote, refundPendingCents: a.refundPendingCents });
 
   return (
     <Shell>
@@ -378,23 +384,56 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
           {a.shop.address && <div><span>Where</span><span>{a.shop.address}</span></div>}
         </div>
         {mode === 'view' && live && <>
+          {data.canPay && checkout !== 'success' && <FinishPayment api={api} token={token} onChanged={load} />}
           <button className="btn" onClick={() => downloadIcs({ id: a.id, start: a.start, end: a.end, summary: `${a.serviceName} at ${a.shop.name}`, location: a.shop.address })}>Add to calendar</button>
           {a.shop.address && <a className="btn ghost" href={directionsUrl(a.shop.address)} target="_blank" rel="noopener">Get directions</a>}
           {data.canReschedule && <button className="btn ghost" onClick={() => setMode('reschedule')}>Reschedule</button>}
-          {data.canCancel && <button className="btn danger" onClick={() => setMode('cancel')}>Cancel booking</button>}
-          {!data.canCancel && !data.canReschedule && <p className="note">It's too close to your appointment to change it online.{a.shop.phone && <> Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
+          {/* H53 (server switch BOOK_CANCEL_ANSWER): read again as the cancel step opens, so its refund line is not from a read made before the cutoff. */}
+          {data.canCancel && <button className="btn danger" onClick={() => { setMode('cancel'); if (rereadOnCancelOpen(data)) api.manage(token).then(setData).catch(() => {}); }}>Cancel booking</button>}
+          {manageChangeNote(data) === 'too-close' && <p className="note">It's too close to your appointment to change it online.{a.shop.phone && <> Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
+          {manageChangeNote(data) === 'reschedule-unavailable' && <p className="note">Rescheduling isn't available online. {a.shop.phone && <>Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
         </>}
       </> : null}
       {mode === 'cancel' && <CancelConfirm api={api} token={token} refundCents={data.refundCentsIfCancelled} paidCents={data.appointment.amountPaidCents}
-        onBack={() => setMode('view')} onDone={() => { setRefund(data.refundCentsIfCancelled); setMode('cancelled'); api.manage(token).then(setData).catch(() => {}); }}
+        onBack={() => setMode('view')} onDone={(answer) => {
+          // H53 (server switch BOOK_CANCEL_ANSWER): what the cancel answered (refundedCents, and the appointment with its kept
+          // sentence), never the earlier read. An answer without refundedCents (switch off, older server): as before.
+          setRefund(refundAfterCancel(answer, data.refundCentsIfCancelled));
+          if (hasCancelAnswer(answer) && answer.appointment) setData({ ...data, appointment: answer.appointment });
+          setMode('cancelled'); api.manage(token).then(setData).catch(() => {});
+        }}
         onTooLate={() => { setMode('view'); load(); }} />}
       {mode === 'reschedule' && <Reschedule api={api} token={token} data={data} onBack={() => setMode('view')} onDone={() => { setMode('view'); load(); }} />}
     </Shell>
   );
 }
 
+/** H155: back to the open payment page of an unpaid card booking. */
+function FinishPayment({ api, token, onChanged }: { api: Api; token: string; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <button className="btn" disabled={busy} onClick={() => {
+        setErr(null);
+        void finishPaymentTap({
+          pay: () => api.pay(token),
+          go: (url) => window.location.assign(url),
+          setBusy,
+          failed: (e) => {
+            const ae = e instanceof ApiError ? e : null;
+            setErr(payErrorMessage(ae));
+            if (ae?.status === 409 && ae.code !== 'checkout-expired') onChanged();
+          },
+        });
+      }}>{busy ? 'Opening payment…' : 'Finish payment'}</button>
+      {err && <p className="err" role="alert">{err}</p>}
+    </>
+  );
+}
+
 function CancelConfirm({ api, token, refundCents, paidCents, onBack, onDone, onTooLate }: {
-  api: Api; token: string; refundCents: number; paidCents: number; onBack: () => void; onDone: () => void; onTooLate: () => void;
+  api: Api; token: string; refundCents: number; paidCents: number; onBack: () => void; onDone: (answer: CancelAnswer | undefined) => void; onTooLate: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -405,7 +444,7 @@ function CancelConfirm({ api, token, refundCents, paidCents, onBack, onDone, onT
       {err && <p className="err" role="alert">{err}</p>}
       <button className="btn danger" disabled={busy} onClick={async () => {
         setBusy(true); setErr(null);
-        try { await api.cancel(token); onDone(); }
+        try { onDone(await api.cancel(token)); }
         catch (e) { if (e instanceof ApiError && e.status === 403) onTooLate(); else setErr('Could not cancel. Please try again.'); }
         finally { setBusy(false); }
       }}>{busy ? 'Cancelling…' : 'Yes, cancel booking'}</button>
@@ -454,8 +493,8 @@ function Reschedule({ api, token, data, onBack, onDone }: { api: Api; token: str
       {info === null && <Spinner />}
       {info === 'unavailable' && <p className="note warn">Rescheduling isn't available online. {a.shop.phone && <>Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
       {info && info !== 'unavailable' && shopData && (!date
-        ? <DayPicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} selected={null} onPick={setDate} />
-        : <TimePicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} date={date} onPick={pick} />)}
+        ? <DayPicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} selected={null} onPick={setDate} token={token} />
+        : <TimePicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} date={date} onPick={pick} token={token} />)}
       {busy && <Spinner />}
       {problem && <div className="note warn" role="alert"><p style={{ margin: 0 }}>{problem}</p>
         {alts.length > 0 && <div className="times" style={{ marginTop: 10 }}>{alts.map((s) => <button key={s.start} className="time" onClick={() => pick(s)}>{formatWhen(s.start, tz).replace(' at ', ' ')}</button>)}</div>}

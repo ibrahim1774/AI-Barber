@@ -30,7 +30,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Switch on: like the web handler, a delete that fails after the draft was suspended resumes it.
     let deletingUser: string | null = null;
     try {
-      const deps = withLegacyAlert(liveWebDeleteDeps({ allowNoStripe: true }));
+      // H95 (APP_DELETE_STRIPE_ONCE=1): Stripe is not asked twice when its first answer found nothing, and the later cancel calls have a timeout. Off: as before.
+      const deps = withLegacyAlert(liveWebDeleteDeps({ allowNoStripe: true, ...(process.env.APP_DELETE_STRIPE_ONCE === '1' ? { stripeOnce: true } : {}) }));
       const close = deps.closeShop!;
       deps.closeShop = async (uid) => { deletingUser = uid; return close(uid); };
       const r = await deleteAccount(auth, deps);

@@ -4,10 +4,12 @@ import { waitUntil } from '@vercel/functions';
 import { platformFeeCents } from './money.js';
 import { STORE_APP } from '../store/constants.js';
 import type { NotifyEvent } from './notify.js';
+import type { EmailResult } from './email.js';
 import type { OrderWebhookDeps } from '../store/webhook.js';
 import type { StoreNotifyEvent } from '../store/notify.js';
 import { hasCurrentWebPlan, webReturnBaseOf, type WebPlanRow } from '../webApp/ownerNotify.js';
 import { keyMode } from '../webApp/stripeCore.js';
+import { connectLivemodeCheckOn } from './switches.js';
 import { APP_ORIGIN } from '../webApp/webAppServer.js';
 import { bookingManageUrl, bookingPageUrl as shopBookingPageUrl, type SiteBased } from '../customerUrls.js';
 
@@ -365,6 +367,29 @@ export async function expireCheckoutSession(shop: PayShop, sessionId: string, op
   } catch (e: any) {
     console.warn('[bookings/payments] expire session failed:', e?.message || e);
     return false;
+  }
+}
+
+/** H155: where an unpaid hold's Checkout Session stands, and its URL while it can still be paid. */
+export interface CheckoutLink { state: 'open' | 'complete' | 'expired' | 'unknown'; url: string | null }
+
+/**
+ * H155: read an unpaid hold's Checkout Session (one GET on the connected account, read-only) so a customer who left it can
+ * go back to it. `url` only while Stripe reports it 'open' with an https URL. Never throws: anything Stripe does not answer
+ * clearly is 'unknown'.
+ */
+export async function checkoutSessionLink(shop: PayShop, sessionId: string, opts: StripeOpts = {}): Promise<CheckoutLink> {
+  if (!shop.stripe_account_id || !sessionId) return { state: 'unknown', url: null };
+  try {
+    const s = await stripeRequest('GET', `/checkout/sessions/${encodeURIComponent(sessionId)}`, {}, {
+      account: shop.stripe_account_id, fetch: opts.fetch,
+    });
+    if (s?.status === 'complete' || s?.status === 'expired') return { state: s.status, url: null };
+    if (s?.status === 'open' && typeof s.url === 'string' && /^https:\/\//.test(s.url)) return { state: 'open', url: s.url };
+    return { state: 'unknown', url: null };
+  } catch (e: any) {
+    console.error(`[bookings/payments] reading checkout session ${sessionId} failed:`, e?.message || e);
+    return { state: 'unknown', url: null };
   }
 }
 
@@ -772,6 +797,7 @@ export interface StripeEvent {
   type: string;
   account?: string | null;
   created?: number;
+  livemode?: boolean;
   data: { object: any };
 }
 
@@ -786,8 +812,19 @@ const storeWebhook = () => import('../store/webhook.js');
  * error finishes whatever was left undone. Throws so the caller returns 500 and Stripe retries.
  * Notifications are sent after the work and the record, and never block or fail the response.
  */
+/** H157: the event says livemode true/false and STRIPE_CONNECT_SECRET_KEY is the other mode. Unknown either way: false. */
+function otherMode(event: StripeEvent): boolean {
+  if (typeof event.livemode !== 'boolean') return false;
+  const mode = keyMode(process.env.STRIPE_CONNECT_SECRET_KEY);
+  return mode !== null && event.livemode !== (mode === 'live');
+}
+
 export async function handleConnectEvent(event: StripeEvent, deps: WebhookDeps, orderDeps?: OrderWebhookDeps): Promise<string> {
   if (!event?.id || !event?.type) return 'ignored:malformed';
+  if (connectLivemodeCheckOn() && otherMode(event)) {
+    console.error('[stripe/connect-webhook] event from the other Stripe mode ignored:', event.type, event.id, `livemode=${event.livemode}`);
+    return 'ignored:other-mode';
+  }
   if (await deps.eventProcessed(event.id)) return 'duplicate';
   const r = await dispatch(event, deps, orderDeps);
   await deps.recordEvent(event.id, event.type, event.account ?? null);
@@ -795,7 +832,9 @@ export async function handleConnectEvent(event: StripeEvent, deps: WebhookDeps, 
     // The booking confirmation goes out once (R-11): two concurrent deliveries of one completed
     // event both pass the processed-event check, and the second used to re-send it. A claim that
     // can't be checked (store error) sends anyway: a rare duplicate beats a lost confirmation.
-    // A send that fails gives its claim back, so a redelivery can still send it.
+    // The release below runs only when notify itself rejects (the live notify never does: it hands the
+    // work to waitUntil). The event is already recorded, so a redelivery stops at eventProcessed and a
+    // failed send is never retried from here. CONFIRMATION_RETRY=1 retries it from the cron instead (H165).
     let claimKey: string | null = null;
     if (n.kind === 'booking_created' && deps.claimOnce) {
       const key = `booking_created:${n.appointmentId}`;
@@ -1114,7 +1153,15 @@ export function liveWebhookDeps(db: SupabaseClient = serviceDb()): WebhookDeps {
     },
     refund: (shop, appt, amount, idempotencyKey) => refundAppointment(shop, appt, amount, { idempotencyKey }),
     // After the response, kept alive by waitUntil. Dynamic import: notify.ts imports this module.
-    notify: async (e) => { waitUntil(import('./notify.js').then((m) => m.notify(e))); },
+    // CONFIRMATION_RETRY=1: a booking confirmation is sent behind a pending row the reminders cron retries (lib/bookings/confirmRetry.ts). Off: as before.
+    notify: async (e) => {
+      if (e.kind === 'booking_created' && process.env.CONFIRMATION_RETRY === '1') {
+        waitUntil(import('./confirmRetry.js').then((c) => c.withPendingConfirm(c.livePendingStore(db), 'booking', e.appointmentId, new Date().toISOString(),
+          async () => { let r: EmailResult | undefined; await (await import('./notify.js')).notify(e, undefined, (x) => { r = x; }); return r; })));
+        return;
+      }
+      waitUntil(import('./notify.js').then((m) => m.notify(e)));
+    },
     async claimOnce(key) {
       const { error } = await db.from('ab_events').insert({ kind: 'once', dedupe_key: key.slice(0, 200), payload: { key } });
       if (!error) return true;

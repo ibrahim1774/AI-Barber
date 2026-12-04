@@ -16,6 +16,11 @@ export interface ViewOnly {
   tier: Tier | null;
   cardPlan: boolean;
   oldDraft: boolean;
+  /**
+   * OWNER_OFFLINE_NOT_ENDED=1 only (absent otherwise): the owner took the website offline and Apple still bills the plan. Then `planActive` is
+   * true and `site` is null (nothing is live at the address); Bookings and Store stay paused until the owner publishes again from the iPhone app.
+   */
+  siteOffline?: boolean;
 }
 
 export interface ViewOnlyDeps extends PlanDeps {
@@ -39,13 +44,15 @@ export async function viewOnlyOf(uid: string, env: KindEnv = defaultKindEnv(), d
 export async function viewOnlyFromPlan(plan: AccountPlan, uid: string, env: KindEnv = defaultKindEnv(), deps: Pick<ViewOnlyDeps, 'oldDraft'> = liveViewOnlyDeps()): Promise<ViewOnly | null> {
   if (plan.kind !== 'apple') return null;
   const oldDraft = await deps.oldDraft(uid, stripeModeOf(env));
+  const offline = plan.holderOffline === true; // only ever true with OWNER_OFFLINE_NOT_ENDED=1
   return {
     reason: 'apple',
-    site: plan.site ? { slug: plan.site.slug, url: plan.site.url } : null,
+    site: plan.site && !offline ? { slug: plan.site.slug, url: plan.site.url } : null,
     planActive: !plan.holderPurchaseEnded,
     tier: plan.tier,
     cardPlan: plan.appleAlsoPaysCard,
     oldDraft,
+    ...(plan.holderOffline !== undefined ? { siteOffline: offline } : {}),
   };
 }
 

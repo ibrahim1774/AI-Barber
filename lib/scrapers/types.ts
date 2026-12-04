@@ -66,6 +66,9 @@ export class ScrapeError extends Error {
   // Optional machine-readable reason (the website importer sets it: blocked_url, not_html, too_large, timeout,
   // fetch_failed, no_data). Booking adapters leave it unset.
   code?: string;
+  // Set by an adapter when the read failed only because no Apify token was given (the page can only be read through
+  // Apify). Never sent to the caller; api/import-scrape uses it when the daily Apify budget withheld the token (H75).
+  needsApify?: boolean;
   constructor(message: string, code?: string) {
     super(message);
     this.name = 'ScrapeError';

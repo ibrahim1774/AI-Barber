@@ -89,3 +89,19 @@ export function iosBillingEmail(kind: BillingKind, i: IosMailInput & { graceKept
     ],
   });
 }
+
+/**
+ * TAKEDOWN_EMAIL (lib/ios/emailFlows.ts onIosTakedown): the sweep took the website offline while Apple retries a failed renewal (billing retry).
+ * Same letter style and rules as iosBillingEmail. PROPOSED wording, not yet approved by the owner: the switch stays off until it is.
+ */
+export function iosOfflineEmail(i: IosMailInput): Mail {
+  const first = firstOf(i.firstName);
+  return letter(first ? `${first}, your website is offline` : 'Your website is offline', {
+    headline: 'Your website is offline', tag: 'ios_offline',
+    paragraphs: [
+      hi(first),
+      'Apple could not renew your Prime Barber plan, so your website is offline. We keep your website. To bring it back, update your payment method in your Apple ID subscription settings.',
+      APPLE_STEPS,
+    ],
+  });
+}

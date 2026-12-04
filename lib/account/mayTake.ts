@@ -1,7 +1,7 @@
 // "May this account take this purchase?" (one-account plan, lane C1, items 4). Every place that ties an Apple purchase to an account or a
 // shop asks first. NO when:
 //   - the account's kind is 'web' (it holds a web address, or pays a card plan and holds no Apple address): reason 'web-account'
-//   - the account's kind is 'mixed' (a web and an Apple address): reason 'mixed' (one alert to the owner, never emailed)
+//   - the account's kind is 'mixed' (a web and an Apple address): reason 'mixed' (one alert to the owner; emailed only with BLOCKED_EMAIL_MIXED=1, blocked.ts)
 //   - the account already holds an Apple address on a DIFFERENT purchase (a different Apple ID): reason 'other-apple-id'. "Holds" is the
 //     address row when the table has one (holder 'apple', its slug on another original_transaction_id; holder 'web' is the first case);
 //     with no row (not backfilled yet) the account's own Apple purchases with a slug decide, so the answer does not wait for the backfill.
@@ -45,6 +45,8 @@ import { guardMode, tableMissing, type AddressRow, type GuardMode } from './site
 import { reportBlocked, type BlockReason, type BlockedInfo } from './blocked.js';
 import { cardFirstOn, livePaidCardPlan, liveShopTiedTo, liveStripeMode, liveWebSignal } from './cardFirst.js';
 import { sandboxTakeoverOf, sandboxTakeoverOn } from './sandboxTakeover.js';
+import { closeCheckoutOnTie, webCheckoutFixesOn } from '../webApp/checkoutFixes.js';
+import { sandboxIgnoreTestWebOn, sandboxTieRulesOn } from './sandboxTieRules.js';
 
 export type MayTake =
   | { may: true }
@@ -72,7 +74,10 @@ export interface MayTakeDeps {
    * each with its environment (null = no row or unknown). Absent or a failed read: no takeover.
    */
   shopPurchases?(uid: string): Promise<{ original_transaction_id: string; environment: string | null }[]>;
-  /** GUARD_CARD_FIRST (b) only: the Stripe mode this deployment's key asks (null: no usable key). Stripe is asked only when it equals the purchase's mode. */
+  /**
+   * GUARD_CARD_FIRST (b): the Stripe mode this deployment's key asks (null: no usable key). Stripe is asked only when it equals the purchase's mode.
+   * Also read by SANDBOX_TIE_RULES (H3), which acts only when it is 'live'. Absent: neither acts.
+   */
   stripeMode?(): StripeMode | null;
   /** GUARD_CARD_FIRST (b) only: does the account have a web row in this Stripe mode (a Checkout session, a Stripe customer, or a price group)? A throw counts as none. */
   webSignal?(uid: string, mode: StripeMode): Promise<boolean>;
@@ -80,6 +85,12 @@ export interface MayTakeDeps {
   paidCardPlan?(uid: string, mode: StripeMode): Promise<boolean>;
   /** GUARD_CARD_FIRST (a) only: is a shop of this account already tied to this purchase? Throws on a read error. */
   shopTiedTo?(uid: string, otid: string): Promise<boolean>;
+  /**
+   * H85 addressStepFollows only, asked only for an UNPUBLISHED address row held by the web: is a web publish in progress for the account in this
+   * environment (lib/account/webInflight.ts, the same question the publish address step asks before it adopts such a row)? Absent or a throw:
+   * in progress.
+   */
+  webPublishInProgress?(uid: string, env: KindEnv): Promise<boolean>;
 }
 
 export interface MayTakeOptions {
@@ -89,6 +100,17 @@ export interface MayTakeOptions {
   guard?: GuardMode;
   /** SANDBOX_TAKEOVER=1 (sandboxTakeoverOn). Off or absent: today's decision. */
   sandboxTakeover?: boolean;
+  /** H3 SANDBOX_TIE_RULES=1 (sandboxTieRulesOn, lib/account/sandboxTieRules.ts): a Sandbox purchase on a live-key deployment is also judged against the account's Production web facts. Off or absent: today's decision. */
+  sandboxTieRules?: boolean;
+  /** H85 SANDBOX_IGNORE_TEST_WEB=1 (sandboxIgnoreTestWebOn): on a live-key deployment a Sandbox purchase's reading ignores Stripe test-mode web rows and a Sandbox address row held by the web. Off or absent: today's decision. */
+  sandboxIgnoreTestWeb?: boolean;
+  /**
+   * H85 only: the tie point is followed by an address step that can refuse (ios/publish, addressStepAt). When the account's Sandbox address row is held by the web
+   * and published, or unpublished while a web publish is in progress (the step adopts an unpublished web row only when none is), that step refuses
+   * whatever this decision says, so the decision is the switch-off one: at ONE_SITE_GUARD=1 a refusal then comes before the purchase is linked, as
+   * with the switch off. Without sandboxIgnoreTestWeb nothing changes and nothing new is read.
+   */
+  addressStepFollows?: boolean;
 }
 
 /** The page size of the kind facts' Apple purchases (lib/account/kind.ts liveKindDeps applePurchases, limit=50): a full page may hide a row, so it never takes over. */
@@ -97,18 +119,53 @@ export const APPLE_PURCHASES_PAGE = 50;
 /** A card plan Stripe shows but this server has not recorded yet (GUARD_CARD_FIRST (b)): counted like a recorded one by readKind. */
 const UNRECORDED_CARD_PLAN: EntitlementFact = { stripe_subscription_id: 'card-first:unrecorded', status: 'active' };
 
+/**
+ * H85 SANDBOX_IGNORE_TEST_WEB: true when this is a Sandbox purchase on a deployment whose Stripe key is live and the switch is on. A key reader that
+ * is absent, unknown or throws: false (today's reading).
+ */
+function ignoresTestWeb(environment: string | null, deps: MayTakeDeps, opts: MayTakeOptions): boolean {
+  if (opts.sandboxIgnoreTestWeb !== true || environment !== 'Sandbox' || !deps.stripeMode) return false;
+  try { return deps.stripeMode() === 'live'; } catch { return false; }
+}
+/** H85 addressStepFollows: deps.webPublishInProgress, where absent or a throw (logged) counts as in progress (lib/account/webInflight.ts's own rule). */
+async function webPublishBusy(uid: string, env: KindEnv, deps: MayTakeDeps): Promise<boolean> {
+  if (!deps.webPublishInProgress) return true;
+  try { return await deps.webPublishInProgress(uid, env); }
+  catch (e: any) {
+    console.error('[one-site] SANDBOX_IGNORE_TEST_WEB: web publish lookup failed (treated as in progress):', e?.status ?? e?.message ?? e);
+    return true;
+  }
+}
+/** The kind readers for a decision: Free left out, and with H85 the Stripe test-mode web rows read as none. */
+function decisionKindDeps(deps: MayTakeDeps, ignoreTestWeb: boolean): KindDeps {
+  const kd = withoutFree(deps.kindDeps);
+  return ignoreTestWeb ? { ...kd, webSites: async () => [], entitlements: async () => [] } : kd;
+}
+
 export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDeps = liveMayTakeDeps(), opts: MayTakeOptions = {}): Promise<MayTake> {
   const purchase = await deps.purchase(otid);
-  if (purchase?.user_id === uid) return opts.cardFirst === true && opts.guard === 'enforce' ? linkedOnCardAccount(uid, otid, purchase.environment, deps) : { may: true };
+  if (purchase?.user_id === uid) return opts.cardFirst === true && opts.guard === 'enforce' ? linkedOnCardAccount(uid, otid, purchase.environment, deps, ignoresTestWeb(purchase.environment, deps, opts)) : { may: true };
   const environment = purchase?.environment === 'Production' || purchase?.environment === 'Sandbox' ? purchase.environment : null;
   // The SAME environment tryTake uses for this purchase (tx.environment): a Sandbox purchase is judged against Sandbox rows, a Production one against
-  // Production rows. Web tables map Production -> live, Sandbox -> test inside loadKindFacts. No dependence on the deployment's Stripe key.
+  // Production rows. Web tables map Production -> live, Sandbox -> test inside loadKindFacts. No dependence on the deployment's Stripe key
+  // (except H85 SANDBOX_IGNORE_TEST_WEB and H3 SANDBOX_TIE_RULES, both off by default).
   const env: KindEnv = environment ?? deps.env();
+  let ignoreTestWeb = ignoresTestWeb(environment, deps, opts);
+  let rawRow: AddressRow | null | undefined;
+  if (ignoreTestWeb && opts.addressStepFollows === true) {
+    // H85 at publish: a Sandbox address held by the web refuses at the address step anyway when it is published, or unpublished while a web
+    // publish is in progress (the step adopts it only when none is), so it is decided as with the switch off. The address row is read first
+    // only in this case; the in-progress lookup only for an unpublished web row.
+    rawRow = await deps.address(uid, env);
+    if (rawRow?.holder === 'web' && (rawRow.published_once || (await webPublishBusy(uid, env, deps)))) ignoreTestWeb = false;
+  }
   // Free alone never refuses a purchase: the decision reads the real web facts only (published address, card plan), so isFree is left out here.
   // A Free account with no site ties an Apple purchase exactly as before FREE_IS_WEB (it then becomes an Apple account).
-  const facts = await loadKindFacts(uid, env, withoutFree(deps.kindDeps));
+  const facts = await loadKindFacts(uid, env, decisionKindDeps(deps, ignoreTestWeb));
   const reading = readKind(facts);
-  const row = await deps.address(uid, env);
+  if (rawRow === undefined) rawRow = await deps.address(uid, env);
+  // H85: a Sandbox address row held by the web (the staging web app) is not this deployment's; one held by an Apple purchase still counts.
+  const row = ignoreTestWeb && rawRow?.holder === 'web' ? null : rawRow;
   const webSlug = facts.webSites.find((s) => !!s.published_at)?.slug ?? (row?.holder === 'web' && row.published_once ? row.slug : null);
   const own = countedApplePurchases(facts.applePurchases, env).filter((p) => !!p.site_slug);
   const appleSlug = own[0]?.site_slug ?? (row?.holder === 'apple' ? row.slug : null);
@@ -121,6 +178,11 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   if (reading.kind === 'mixed') return { may: false, reason: 'mixed', kind: 'mixed', slug: webSlug ?? appleSlug, environment, planLive: await planLive() };
   // An unpublished web row (a first publish in flight or failed) is not a web account yet.
   if (reading.kind === 'web' || (row?.holder === 'web' && row.published_once)) return { may: false, reason: 'web-account', kind: reading.kind, slug: webSlug, environment, planLive: await planLive() };
+  // H3 SANDBOX_TIE_RULES (a): a Sandbox purchase on a live-key deployment, also judged by the account's Production web facts.
+  if (opts.sandboxTieRules === true && environment === 'Sandbox') {
+    const live = await productionWebRefusal(uid, facts, deps);
+    if (live) return live;
+  }
   // SANDBOX_TAKEOVER: asked only where 'other-apple-id' would be answered. The account's Apple rows, all environments (the filter is the rule's own),
   // never a full page (maybe more). A shop of the account tied to a purchase that is not Sandbox (one not linked to the account included) is never
   // moved off it. Only a purchase with no slug of its own takes over. Read last, and only then; a failed read means no takeover.
@@ -156,6 +218,34 @@ export async function mayTakePurchase(uid: string, otid: string, deps: MayTakeDe
   return { may: true };
 }
 
+/**
+ * H3 SANDBOX_TIE_RULES (a): a Sandbox purchase on a deployment whose Stripe key is live is refused when the account is a web or mixed account in
+ * the PRODUCTION reading (live web_app_sites and card plan, Production Apple rows, the Production address row), the same rules as above, with
+ * Free left out (withoutFree). Null (today's answer) on a test or unknown key, or when a read fails (logged): never a new 503.
+ */
+async function productionWebRefusal(uid: string, facts: Awaited<ReturnType<typeof loadKindFacts>>, deps: MayTakeDeps): Promise<Extract<MayTake, { may: false }> | null> {
+  let mode: StripeMode | null = null;
+  try { mode = deps.stripeMode ? deps.stripeMode() : null; } catch { mode = null; }
+  if (mode !== 'live') return null;
+  try {
+    const kd = withoutFree(deps.kindDeps);
+    const [webSites, entitlements, row] = await Promise.all([kd.webSites(uid, 'live'), kd.entitlements(uid, 'live'), deps.address(uid, 'Production')]);
+    const reading = readKind({ env: 'Production', webSites, applePurchases: facts.applePurchases, entitlements, now: facts.now });
+    const webSlug = webSites.find((s) => !!s.published_at)?.slug ?? (row?.holder === 'web' && row.published_once ? row.slug : null);
+    const planLive = async (): Promise<boolean> => {
+      if (reading.cardPlan) return true;
+      try { return deps.isFree ? await deps.isFree(uid) : true; } catch { return true; }
+    };
+    const appleSlug = countedApplePurchases(facts.applePurchases, 'Production').find((p) => !!p.site_slug)?.site_slug ?? (row?.holder === 'apple' ? row.slug : null);
+    if (reading.kind === 'mixed') return { may: false, reason: 'mixed', kind: 'mixed', slug: webSlug ?? appleSlug, environment: 'Sandbox', planLive: await planLive() };
+    if (reading.kind === 'web' || (row?.holder === 'web' && row.published_once)) return { may: false, reason: 'web-account', kind: reading.kind, slug: webSlug, environment: 'Sandbox', planLive: await planLive() };
+    return null;
+  } catch (e: any) {
+    console.error('[one-site] SANDBOX_TIE_RULES: the Production web facts could not be read, today\'s answer:', e?.status ?? e?.message ?? e);
+    return null;
+  }
+}
+
 /** GUARD_CARD_FIRST (b): the whole Stripe step is capped (stripeCall has no timeout of its own); past it, it throws like a Stripe error. */
 export const CARD_CHECK_TIMEOUT_MS = 8_000;
 function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -181,11 +271,11 @@ async function paidButUnrecorded(uid: string, env: KindEnv, deps: MayTakeDeps): 
 }
 
 /** GUARD_CARD_FIRST (a), ONE_SITE_GUARD=1: an already-linked purchase on a web account with a live card plan (local rows only). */
-async function linkedOnCardAccount(uid: string, otid: string, purchaseEnv: string | null, deps: MayTakeDeps): Promise<MayTake> {
+async function linkedOnCardAccount(uid: string, otid: string, purchaseEnv: string | null, deps: MayTakeDeps, ignoreTestWeb = false): Promise<MayTake> {
   const environment = purchaseEnv === 'Production' || purchaseEnv === 'Sandbox' ? purchaseEnv : null;
   if (!environment) return { may: true };
   let facts: Awaited<ReturnType<typeof loadKindFacts>>;
-  try { facts = await loadKindFacts(uid, environment, withoutFree(deps.kindDeps)); }
+  try { facts = await loadKindFacts(uid, environment, decisionKindDeps(deps, ignoreTestWeb)); }
   catch (e: any) {
     // Today's answer for a linked purchase: a failed account read gives no caller (an Apple-only one included) a new 503.
     console.error('[one-site] card-first: account unreadable, a linked purchase is allowed as before:', e?.status ?? e?.message ?? e);
@@ -278,7 +368,9 @@ export async function checkTie(uid: string, otid: string, where: string, deps: T
   }
   if (d.may === true) return { action: 'allow' };
   // A refused Move or transfer link records and alerts only: the barber is not emailed about it (the Move screen already answers them).
-  await deps.report({ otid, uid, reason: d.reason, slug: d.slug, environment: d.environment, planLive: d.planLive, email: mode === 'enforce' && !/^ios\/transfer/.test(where), where });
+  const email = mode === 'enforce' && !/^ios\/transfer/.test(where);
+  // H16: `enforcing` is passed only where it differs from `email` (a refused Move at '1'), so every other report is exactly as before.
+  await deps.report({ otid, uid, reason: d.reason, slug: d.slug, environment: d.environment, planLive: d.planLive, email, ...(mode === 'enforce' && !email ? { enforcing: true } : {}), where });
   return mode === 'enforce' ? { action: 'refuse', reason: d.reason, slug: d.slug ?? '', ...(d.planLive !== undefined ? { planLive: d.planLive } : {}) } : { action: 'allow' };
 }
 
@@ -314,10 +406,13 @@ export function liveMayTakeDeps(): MayTakeDeps {
     webSignal: (uid, mode) => liveWebSignal(uid, mode),
     paidCardPlan: (uid, mode) => livePaidCardPlan(uid, mode),
     shopTiedTo: (uid, otid) => liveShopTiedTo(uid, otid),
+    // H85 addressStepFollows only (an unpublished web-held Sandbox row at ios/publish). Loaded on first use: webInflight pulls in the web publish jobs.
+    webPublishInProgress: async (uid, env) => (await import('./webInflight.js')).webPublishInProgress(uid, env),
   };
 }
-export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
-  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn() }), report: (info) => reportBlocked(info) };
+/** `addressStep` (H85, see addressStepAt): set only by livePublishTie. `readers`: tests only (default: the live readers, made per decision as before). */
+export function liveTieDeps(opts: { sandboxTakeover?: boolean; addressStep?: boolean } = {}, readers?: MayTakeDeps): TieDeps {
+  return { mode: () => guardMode(), mayTake: (uid, otid, mode) => mayTakePurchase(uid, otid, readers ?? liveMayTakeDeps(), { cardFirst: cardFirstOn(), guard: mode, sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn(), sandboxTieRules: sandboxTieRulesOn(), sandboxIgnoreTestWeb: sandboxIgnoreTestWebOn(), ...(opts.addressStep === true ? { addressStepFollows: true } : {}) }), report: (info) => reportBlocked(info) };
 }
 
 /**
@@ -325,7 +420,34 @@ export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
  * neither moves the account's address row, which would stay on the old purchase's slug.
  */
 export const takeoverAt = (where: string): boolean => !/^ios\/(transfer|site)\b/.test(where);
+/** H85: the tie points followed by an address step that can refuse (only POST /api/ios/publish; see addressStepFollows). A Move's address carry (transferLive moveAddress) never refuses. */
+export const addressStepAt = (where: string): boolean => /^ios\/publish\b/.test(where);
 
 /** The dep flows take: (uid, otid, where) -> decision. Live wiring. */
-export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));
+export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => closeCheckoutAfterTie(checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) })), uid, otid);
+/**
+ * POST /api/ios/publish's live tie: liveTie, plus H85's addressStepFollows where the address step follows the decision (addressStepAt).
+ * Like liveTie, an 'allow' closes the account's open web Checkout page with WEB_CHECKOUT_FIXES=1 (H97: publish is a tie point too).
+ */
+export const livePublishTie = (uid: string, otid: string, where: string): Promise<TieDecision> => closeCheckoutAfterTie(checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where), addressStep: addressStepAt(where) })), uid, otid);
+/**
+ * The same questions asked only to word an answer (a probe), never followed by a tie: an 'allow' here ties nothing, so no web Checkout page is
+ * closed (H97 applies to real ties only). Used by SECOND_APPLE_ID_ADVICE (publish) and the Move probe (transfer).
+ */
+export const liveTieProbe = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));
+export const livePublishTieProbe = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where), addressStep: addressStepAt(where) }));
+
+/**
+ * WEB_CHECKOUT_FIXES=1 (H97): an 'allow' is the tie, so the account's open web Checkout page (opened before the Apple purchase) is closed
+ * (lib/webApp/checkoutFixes.ts closeCheckoutOnTie: best effort, capped, never throws, matching Stripe mode only). The decision is never
+ * changed. 'refuse' and 'unavailable' tie nothing and close nothing. Off: the decision as checkTie gave it, nothing else is read.
+ */
+export async function closeCheckoutAfterTie(decision: Promise<TieDecision>, uid: string, otid: string,
+  close: (uid: string, otid: string) => Promise<unknown> = closeCheckoutOnTie, on: () => boolean = webCheckoutFixesOn): Promise<TieDecision> {
+  const d = await decision;
+  if (d.action === 'allow' && on()) {
+    try { await close(uid, otid); } catch (e: any) { console.error('[one-site] closing the web Checkout page after a tie failed (best effort):', e?.message || e); }
+  }
+  return d;
+}
 export type TieCheck = (uid: string, otid: string, where: string) => Promise<TieDecision>;

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import { Settings } from 'luxon';
 import { freeSlots, freeSlotsAny, type AvailabilityRow, type SlotInput } from '../../lib/bookings/slots.js';
 
 const NY = 'America/New_York';
@@ -158,6 +159,14 @@ describe('freeSlots', () => {
 
   describe('DST, America/New_York (synthetic hours across 1-3 AM)', () => {
     const now = '2026-03-01T12:00:00Z';
+    // H49: luxon reads the offset of an ambiguous wall time from the current real time (Settings.now), so without
+    // BOOK_FALLBACK_FIRST the fall-back cases below depend on the date the suite runs on: they held only while New York
+    // was on daylight time. Their clock is pinned to the `now` they pass (daylight time), so they no longer change with
+    // the date. A standard-time clock, where the engine differs without the switch, is covered by
+    // tests/bookings/fallbackFirst.test.ts (H80).
+    const realNow = Settings.now;
+    const pinClock = (iso: string) => { Settings.now = () => Date.parse(iso); };
+    afterEach(() => { Settings.now = realNow; });
 
     it('spring forward (Sun 2026-03-08): 2:00 and 2:30 do not exist and are skipped', () => {
       const out = freeSlots(base({ date: '2026-03-08', now, availability: [{ weekday: 6, start_min: 0, end_min: h(4) }] }));
@@ -180,6 +189,7 @@ describe('freeSlots', () => {
     });
 
     it('fall back (Sun 2026-11-01): the repeated 1:00-2:00 hour is offered once, at its first occurrence', () => {
+      pinClock('2026-10-25T12:00:00Z');
       const out = freeSlots(base({ date: '2026-11-01', now: '2026-10-25T12:00:00Z', availability: [{ weekday: 6, start_min: 0, end_min: h(4) }] }));
       // 0:00-1:30 EDT (UTC-4) -> 04:00..05:30Z; 2:00-3:30 EST (UTC-5) -> 07:00..08:30Z. No 06:00Z / 06:30Z.
       expect(out).toEqual(['04:00', '04:30', '05:00', '05:30', '07:00', '07:30', '08:00', '08:30'].map((t) => `2026-11-01T${t}:00.000Z`));
@@ -187,6 +197,7 @@ describe('freeSlots', () => {
     });
 
     it('fall back: fit is measured in real time (1:30 EDT + 60 min = 1:30 EST, before a 2:00 close)', () => {
+      pinClock('2026-10-25T12:00:00Z');
       const out = freeSlots(base({
         date: '2026-11-01', now: '2026-10-25T12:00:00Z', availability: [{ weekday: 6, start_min: 0, end_min: h(2) }], durationMin: 60, stepMin: 30,
       }));
@@ -194,6 +205,7 @@ describe('freeSlots', () => {
     });
 
     it('fall back: an appointment in the second 1:00 hour blocks only real overlaps', () => {
+      pinClock('2026-10-25T12:00:00Z');
       const out = freeSlots(base({
         date: '2026-11-01', now: '2026-10-25T12:00:00Z', availability: [{ weekday: 6, start_min: 0, end_min: h(4) }],
         busy: [{ start: '2026-11-01T01:00:00-05:00', end: '2026-11-01T02:30:00-05:00' }], // 06:00Z-07:30Z

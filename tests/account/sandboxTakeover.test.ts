@@ -414,7 +414,7 @@ describe('the other tie points (they ask the same mayTake)', () => {
     expect(takeoverAt('ios/site')).toBe(false); // Restore (review round 1)
     for (const w of ['ios/publish', 'shop/plan', 'shop/plan (no shop)', 'shop/setup', 'bookings/live link']) expect(takeoverAt(w)).toBe(true);
     const src = readFileSync(new URL('../../lib/account/mayTake.ts', import.meta.url), 'utf8');
-    expect(src).toContain('export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));');
+    expect(src).toContain('export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => closeCheckoutAfterTie(checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) })), uid, otid);');
     expect(src).toContain("sandboxTakeover: opts.sandboxTakeover !== false && sandboxTakeoverOn()");
   });
 });

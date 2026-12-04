@@ -11,8 +11,10 @@
  *   node scripts/backfill-site-owners.mjs [--env .env.local] [--yes] [--since 2025-01-01]
  *
  * Env: STRIPE_SECRET_KEY (the web checkout account), SUPABASE_URL (or VITE_SUPABASE_URL),
- * SUPABASE_SERVICE_ROLE_KEY. Also EMAIL_PROOF_FOR_CLAIM (H27): read from this env file, not from
- * Vercel, so pull the file again after the switch goes on in production (the dry run prints it).
+ * SUPABASE_SERVICE_ROLE_KEY. Also EMAIL_PROOF_FOR_CLAIM (H27) and CLAIM_NEEDS_EMAIL_PROOF (H78): read from
+ * this env file, not from Vercel, so pull the file again after a switch goes on in production (the dry run
+ * prints both). With CLAIM_NEEDS_EMAIL_PROOF on, the plan lists each owner row it gives to an account without
+ * the owner's hand proof: decide each before --yes (contract section 8 step 14a).
  */
 import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -99,9 +101,15 @@ for (let from = 0; ; from += 1000) {
 // 3. The plan.
 const plan = planBackfill(sessions, { accountByEmail, owned, appSlugs, claimantsBySlug });
 console.log(`EMAIL_PROOF_FOR_CLAIM is ${process.env.EMAIL_PROOF_FOR_CLAIM === '1' ? 'on' : 'off'} in this env (on: accounts the server made without proof of their email are not made owners).`);
+console.log(`CLAIM_NEEDS_EMAIL_PROOF is ${process.env.CLAIM_NEEDS_EMAIL_PROOF === '1' ? 'on' : 'off'} in this env (on: each owner row given to an account without hand proof is listed below; a confirmed email is no proof).`);
 console.log(`${sessions.length} complete sessions; ${plan.ignoredSessions} not site checkouts.`);
 console.log(`${plan.insert.length} owner row(s) to write:`);
-for (const r of plan.insert) console.log(`  ${r.slug.padEnd(40)} ${r.user_id ? 'account (confirmed email)' : 'email to claim'}`);
+const unproven = new Set((plan.needsPayerCheck ?? []).map((c) => c.slug));
+for (const r of plan.insert) console.log(`  ${r.slug.padEnd(40)} ${r.user_id ? (unproven.has(r.slug) ? 'account (confirmed email, NO hand proof: decide before --yes)' : 'account (confirmed email)') : 'email to claim'}`);
+if (plan.needsPayerCheck?.length) {
+  console.log(`${plan.needsPayerCheck.length} of them make an account without hand proof (app_metadata.email_proven) the owner. Its email matches the checkout by construction, and anyone can register an address, so that is no proof: give each the hand proof (contract section 2c) or have the owner decide it before --yes:`);
+  for (const c of plan.needsPayerCheck ?? []) console.log(`  ${c.slug.padEnd(40)} account ${c.userId} (${c.email})`);
+}
 if (plan.skipped.length) {
   console.log(`${plan.skipped.length} skipped:`);
   for (const s of plan.skipped) console.log(`  ${s.slug.padEnd(40)} ${s.reason}${s.reason === 'several-emails' || s.reason === 'claimant-differs' ? ` (resolve with set-web-owner): ${s.detail}` : ''}`);

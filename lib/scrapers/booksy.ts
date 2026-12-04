@@ -79,6 +79,17 @@ async function pageFunction(context) {
 }
 `.trim();
 
+// The app shows a server message only when it is short (src/lib/api.ts isReadable, at most 140 characters); a longer one became
+// "Couldn't do that right now. Try again in a moment.", which no retry fixes. Every message here stays under that.
+export const BOOKSY_NOT_PUBLIC = "That shop isn't public on Booksy right now. Use your own shop's link, or tap “I don't have a link”.";
+export const BOOKSY_HOMEPAGE = "That link opens Booksy's home page. Paste your shop's own page, like booksy.com/en-us/12345_your-shop.";
+export const BOOKSY_UNREADABLE = "Couldn't read that Booksy page. Copy your shop's link from the address bar on Booksy and try again.";
+
+/** Booksy sends a shop that is not public (closed, hidden) to its search page with this flag. */
+function isNotPublic(finalUrl: string): boolean {
+  return /[?&]do=showBusinessPubliclyUnavailableModal(&|$)/i.test(finalUrl);
+}
+
 function isHomepage(finalUrl: string): boolean {
   try {
     const u = new URL(finalUrl);
@@ -137,12 +148,9 @@ export const booksyAdapter: PlatformAdapter = {
       }
     }
 
-    if (!ld?.name && isHomepage(finalUrl)) {
-      throw new ScrapeError('That link redirected to the Booksy homepage. Copy the full URL from your shop page on Booksy — it should look like booksy.com/en-us/12345_your-shop-name.');
-    }
-    if (!ld?.name) {
-      throw new ScrapeError('Could not pull shop data from that Booksy URL. Open your shop on Booksy in a browser, copy the URL from the address bar after the page fully loads, and try again.');
-    }
+    if (!ld?.name && isNotPublic(finalUrl)) throw new ScrapeError(BOOKSY_NOT_PUBLIC);
+    if (!ld?.name && isHomepage(finalUrl)) throw new ScrapeError(BOOKSY_HOMEPAGE);
+    if (!ld?.name) throw new ScrapeError(BOOKSY_UNREADABLE);
 
     const base = ldToScrapedShop(ld);
     let shop: ScrapedShop = {

@@ -7,13 +7,14 @@
 // TAKE OFFLINE (api/ios/take-offline.ts): body { transactionId?, expect? }. kind web, or mixed with no transaction: the web site goes offline, content and phone kept, live address forgotten.
 //   apple / neither / mixed with a transaction (or a web account whose transaction Apple confirms is bound to a site it may remove): today's Apple flow, its own checks (400/404/403) before confirm-purge. expect 'keep' when the action would purge: 409 confirm-purge, nothing done.
 //   200 adds outcome { site, contentKept, otherSiteLive, domainDetached, domainReattachesOnPublish }: the site had a custom domain which the call detached;
-//   a later publish lifts the owner's removal for an Apple site always (the domain stays paid and the owner's, and comes back), for a web site only with SAFE_TAKE_OFFLINE=1.
+//   a later publish lifts the owner's removal for an Apple site always (the domain stays paid and the owner's, and comes back), for a web site only with SAFE_TAKE_OFFLINE=1 or WEB_SAFE_TAKE_OFFLINE=1 (H134).
 //   A web site's domain has no free way to be added again, and none in the app; what really happens to it is in docs/one-account-app-contract.md 6b (the two custom domain rows).
-import { safeTakeOfflineOn } from '../ios/removeSite.js';
+import { appleTakeOfflineKeepsContent, webTakeOfflineKeepsContent } from '../ios/removeSite.js';
 import { sweepWatches } from '../ios/lapse.js';
 import { ATTACHED_STATES, domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, supabaseDomains, type DomainRow, type DomainsRepo } from '../ios/domainsRepo.js';
 import { closedWaitingOrder } from '../webApp/domainManual.js';
 import { sbRest } from '../webApp/webAppServer.js';
+import { webSitesEnvFilter, webSitesEnvFilterOrNone } from '../webApp/sitesByEnv.js';
 import type { AccountKind } from './kind.js';
 
 const enc = encodeURIComponent;
@@ -57,13 +58,14 @@ export async function otherSiteLive(uid: string, tookDown: 'web' | 'apple'): Pro
     const rows: any[] = (await sbRest(`ios_purchases?user_id=eq.${enc(uid)}&site_slug=not.is.null&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=original_transaction_id&limit=1`)) ?? [];
     return rows.length > 0;
   }
-  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1`)) ?? [];
+  // H125: with WEB_SITES_BY_ENV=1 this environment's rows only; an unusable key reads with no filter (as before), so an Apple take offline never fails on the web key.
+  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}${webSitesEnvFilterOrNone()}&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1`)) ?? [];
   return rows.length > 0;
 }
 
-/** The slugs of the account's web sites (any state). THROWS on a failed read. */
+/** The slugs of the account's web sites (any state; with WEB_SITES_BY_ENV=1 this environment's only, H125). THROWS on a failed read. */
 export async function webSlugsOf(uid: string): Promise<string[]> {
-  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}&select=slug`)) ?? [];
+  const rows: any[] = (await sbRest(`web_app_sites?user_id=eq.${enc(uid)}${webSitesEnvFilter()}&select=slug`)) ?? [];
   return rows.map((r) => String(r.slug)).filter(Boolean);
 }
 
@@ -71,7 +73,7 @@ export async function webSlugsOf(uid: string): Promise<string[]> {
  * What a take offline does to the site's custom domain, told BEFORE the action (THROWS on a failed read: nothing is done yet).
  *  - domainDetached: the site has a custom domain row (not failed, not transferred); a take offline detaches it from the project. An Apple site's domain stays paid and stays the
  *    owner's. A web site's connected domain keeps billing, and a web order still waiting to be set up is closed and refunded by the sweep (the field is true for it too).
- *  - domainReattachesOnPublish: a later publish lifts the owner-removed mark. Apple sites: always. Web sites: only with SAFE_TAKE_OFFLINE=1, and then the sweep puts back only a
+ *  - domainReattachesOnPublish: a later publish lifts the owner-removed mark. Apple sites: always. Web sites: only with SAFE_TAKE_OFFLINE=1 or WEB_SAFE_TAKE_OFFLINE=1, and then the sweep puts back only a
  *    connected name bought through the server's Vercel team. Otherwise a web site's domain stays detached: there is no free way to add it again (the web only sells the name again;
  *    the app's domain claim needs App Store purchases). Facts and wording rules: docs/one-account-app-contract.md 6b.
  */
@@ -89,9 +91,10 @@ export async function domainFacts(
     // after a failed or lost answer must still say so).
     if (rows.some((r) => r.state === 'awaiting_setup' || closedWaitingOrder(r, now))) waiting = true;
   }
-  // DOMAIN_KEEP_ON_OFFLINE=1, web site: a publish puts back exactly the domains the take offline keeps (docs 6f), whatever SAFE_TAKE_OFFLINE says.
+  // DOMAIN_KEEP_ON_OFFLINE=1, web site: a publish puts back exactly the domains the take offline keeps (docs 6g), whatever SAFE_TAKE_OFFLINE
+  // or WEB_SAFE_TAKE_OFFLINE says. Off: SAFE_TAKE_OFFLINE or WEB_SAFE_TAKE_OFFLINE (H134).
   const keepOn = domainKeepOnOfflineOn();
-  const webReattaches = keepOn ? kept : safeTakeOfflineOn();
+  const webReattaches = keepOn ? kept : webTakeOfflineKeepsContent();
   const out = { domainDetached: has, domainReattachesOnPublish: has && (site === 'apple' || webReattaches) };
   // H57 (switch on only; the key is absent otherwise): a paid domain order still waiting to be set up is closed by this call and refunded by the sweep.
   return keepOn ? { ...out, domainOrderCancelled: waiting } : out;
@@ -122,5 +125,5 @@ export const hasTransaction = (body: unknown): boolean => { const t = body && ty
 
 /** Which site a take-offline call takes down: web for kind web, or mixed with no transaction; apple otherwise. */
 export const takeOfflineSite = (kind: AccountKind, withTransaction: boolean): 'web' | 'apple' => (kind === 'web' || (kind === 'mixed' && !withTransaction) ? 'web' : 'apple');
-/** Would the Apple take offline purge the stored copy? (Today's rule: unless SAFE_TAKE_OFFLINE=1.) The web take offline never does. */
-export const applePurgesContent = (): boolean => !safeTakeOfflineOn();
+/** Would the Apple take offline purge the stored copy? Unless SAFE_TAKE_OFFLINE=1, and always with APPLE_OFFLINE_PURGES=1 (H122; the same rule takeSiteOffline follows). The web take offline never does. */
+export const applePurgesContent = (): boolean => !appleTakeOfflineKeepsContent();

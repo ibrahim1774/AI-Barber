@@ -91,6 +91,8 @@ export interface OrderNotifyDeps {
   ownerHasWebPlan?(ownerId: string): Promise<boolean>;
   /** GATE_ANY_SOURCE only: does the owner's account have a live plan from any source? Absent: the live lookup (lib/account/plan.ts). */
   ownerHasLivePlan?(ownerId: string): Promise<boolean>;
+  /** GATE_ANY_SOURCE + OWNER_EMAIL_APPLE_PUSH_ONLY only: is the App Store purchase the shop is tied to live? Absent: the live lookup (lib/webApp/ownerNotify.ts). */
+  linkedAppleLive?(otid: string): Promise<boolean>;
   now(): number;
 }
 
@@ -243,7 +245,7 @@ export function orderCancelledEmail(ctx: OrderNotifyContext, refundedCents: numb
 /** Additive web-app owner email; a no-op unless isWebShop (iOS shops, flag off, no current web plan, lookup error) or deps lack emailOwner/ownerHasWebPlan. Never throws. */
 async function emailOwner(ctx: OrderNotifyContext, deps: OrderNotifyDeps, event: OwnerEvent): Promise<void> {
   if (!deps.emailOwner) return;
-  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan);
+  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan, deps.linkedAppleLive);
 }
 
 async function emailCustomer(ctx: OrderNotifyContext, deps: OrderNotifyDeps, build: () => EmailMessage): Promise<EmailResult> {
@@ -251,7 +253,18 @@ async function emailCustomer(ctx: OrderNotifyContext, deps: OrderNotifyDeps, bui
   return deps.sendEmail(build());
 }
 
-export async function notifyOrder(event: StoreNotifyEvent, deps?: OrderNotifyDeps): Promise<void> {
+/**
+ * Never throws; resolves with nothing, as before. `onCustomerResult` (only the CONFIRMATION_RETRY wrapper, lib/bookings/confirmRetry.ts,
+ * passes it) is told the customer email's result: 'sent' | 'skipped' | 'failed', undefined when this event sends the customer nothing,
+ * and 'failed' when the event could not be handled at all.
+ */
+export async function notifyOrder(event: StoreNotifyEvent, deps?: OrderNotifyDeps, onCustomerResult?: (r: EmailResult | undefined) => void): Promise<void> {
+  const r = await notifyOrderRun(event, deps);
+  try { onCustomerResult?.(r); } catch { /* a reporter must never make notify throw */ }
+}
+
+async function notifyOrderRun(event: StoreNotifyEvent, deps?: OrderNotifyDeps): Promise<EmailResult | undefined> {
+  let customer: Promise<EmailResult> | undefined;
   try {
     const d = deps ?? liveOrderNotifyDeps();
     const ctx = await d.loadContext(event.orderId);
@@ -276,21 +289,21 @@ export async function notifyOrder(event: StoreNotifyEvent, deps?: OrderNotifyDep
           totalCents: o.total_cents, fulfilment: o.fulfilment, orderLabel: orderNo(o),
           ...(o.fulfilment === 'shipping' ? { shipTo: addressLine(o.shipping_address) } : {}),
         }));
-        jobs.push(emailCustomer(ctx, d, () => orderConfirmationEmail(ctx)));
+        jobs.push(customer = emailCustomer(ctx, d, () => orderConfirmationEmail(ctx)));
         break;
       }
       case 'order_ready':
-        jobs.push(emailCustomer(ctx, d, () => orderReadyEmail(ctx)));
+        jobs.push(customer = emailCustomer(ctx, d, () => orderReadyEmail(ctx)));
         break;
       case 'order_shipped':
-        jobs.push(emailCustomer(ctx, d, () => orderShippedEmail(ctx)));
+        jobs.push(customer = emailCustomer(ctx, d, () => orderShippedEmail(ctx)));
         break;
       case 'order_tracking_updated':
-        jobs.push(emailCustomer(ctx, d, () => orderTrackingUpdatedEmail(ctx)));
+        jobs.push(customer = emailCustomer(ctx, d, () => orderTrackingUpdatedEmail(ctx)));
         break;
       case 'order_cancelled': {
         const refunded = event.refundedCents ?? o.amount_refunded_cents ?? 0;
-        jobs.push(emailCustomer(ctx, d, () => orderCancelledEmail(ctx, refunded, event.closed === true, event.owedCents ?? 0)));
+        jobs.push(customer = emailCustomer(ctx, d, () => orderCancelledEmail(ctx, refunded, event.closed === true, event.owedCents ?? 0)));
         break;
       }
       case 'order_says_paid':
@@ -305,8 +318,10 @@ export async function notifyOrder(event: StoreNotifyEvent, deps?: OrderNotifyDep
     }
     const results = await Promise.allSettled(jobs);
     for (const r of results) if (r.status === 'rejected') console.error('[store/notify] job failed:', (r.reason as any)?.message || r.reason);
+    return customer ? await customer.catch((): EmailResult => 'failed') : undefined;
   } catch (e: any) {
     console.error('[store/notify] failed:', event?.kind, e?.message || e);
+    return 'failed';
   }
 }
 

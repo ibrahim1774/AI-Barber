@@ -14,12 +14,14 @@ import { alertOwner } from '../lib/webApp/emails.js';
 // publish after Stripe). Reads { ok, deploymentUrl }.
 //
 // Every deploy is authorised first (lib/deployAuth.ts): who may deploy, and to which slug.
-// The body never picks the target by itself. 401 sign-in-required, 403 not-authorized,
+// The body never picks the target by itself. 401 sign-in-required, 403 not-authorized (with
+// DEPLOY_DENY_OWN_PROJECTS=1 also the product's own project names, for anyone: lib/ownProjectDeny.ts),
 // 403 checkout-not-valid, 403 new-site-needs-checkout (a new Vercel project without checkout),
 // 403 owner-not-set (LEGACY_DEPLOY_OWNER_ROWS=1 only: a web site with no site_owners row, a paid
 // checkout naming a live slug with no owner row, or a rename from an address the caller does not
-// own; the owner is alerted, lib/legacyDeployOwner.ts), 429 rate-limited, 503 temporarily-unavailable
-// (a lookup failed: fail closed).
+// own; the owner is alerted, lib/legacyDeployOwner.ts), 403 web-app-site (LEGACY_DEPLOY_REFUSE_WEB_APP=1
+// only: a site made by the new web app, which publishes through /api/web-app/publish;
+// lib/legacyDeployWebApp.ts), 429 rate-limited, 503 temporarily-unavailable (a lookup failed: fail closed).
 // An app site that is taken down or revoked gets 402 { ok:false, error:'subscription-inactive' }
 // (lib/ios/webDeployGate.ts), and only its verified owner's edit refreshes its stored copy.
 //

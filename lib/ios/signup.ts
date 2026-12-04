@@ -26,6 +26,23 @@ import { VerifyFailure, isActive, type VerifiedTx } from './appleVerify.js';
 import type { PurchaseRow } from './purchases.js';
 
 export const MAX_SIGNUPS_PER_PURCHASE = 3;
+/** H32: email lookups before the cap, per purchase per 24 hours (SignupDeps.allowEmailLookup). Past it, today's order (no lookup). */
+export const MAX_EMAIL_LOOKUPS_PER_PURCHASE = 10;
+/** H32: the email lookup is capped; past it, it counts as failed (today's order). */
+export const EMAIL_LOOKUP_TIMEOUT_MS = 3_000;
+
+/**
+ * H32 SIGNUP_LIMIT_CODE=1 (read as === '1', default off): the per-purchase cap (MAX_SIGNUPS_PER_PURCHASE per 24 hours) answers
+ * 429 { error: 'signup-limit' }, the code every app build maps to its "Too many accounts have been created with this purchase" text, instead of
+ * the IP / email limiter's 429 rate-limited ("wait a minute"). And an email that already has an account answers 409 email-exists BEFORE the cap
+ * is counted (SignupDeps.emailExists), so only tries that can create an account use the cap up. Each lookup is counted against the purchase
+ * first (SignupDeps.allowEmailLookup, MAX_EMAIL_LOOKUPS_PER_PURCHASE per 24 hours); once those are used up, or the counter fails, there is no
+ * lookup and the order is today's (cap, then createUser). So one active purchase can learn whether an email has an account at most
+ * MAX_EMAIL_LOOKUPS_PER_PURCHASE + MAX_SIGNUPS_PER_PURCHASE times a day (before: MAX_SIGNUPS_PER_PURCHASE), and past the lookups the answer does
+ * not depend on the email. A failed or slow lookup (EMAIL_LOOKUP_TIMEOUT_MS) counts as unknown: the cap is counted first, as before.
+ * Off: 429 rate-limited for both, no lookup and no lookup count, as before.
+ */
+export const signupLimitCodeOn = (env: Record<string, string | undefined> = process.env): boolean => env.SIGNUP_LIMIT_CODE === '1';
 
 export interface SignupInput { transactionId?: unknown; name?: unknown; email?: unknown; phone?: unknown; password?: unknown }
 
@@ -35,7 +52,7 @@ export type SignupResult =
   | { status: 400; body: { error: 'weak-password'; minLength: number } }
   | { status: 400 | 402 | 404 | 409 | 503; body: { error: string; reason?: string } }
   | { status: 409; body: { error: 'email-exists' } }
-  | { status: 429; body: { error: 'rate-limited' } }
+  | { status: 429; body: { error: 'rate-limited' | 'signup-limit' } }
   | { status: 503; body: { error: 'temporarily-unavailable' } };
 
 export interface SignupDeps {
@@ -49,6 +66,16 @@ export interface SignupDeps {
   getPurchase(originalTransactionId: string): Promise<PurchaseRow | null>;
   /** Count one account creation against this purchase; false once MAX_SIGNUPS_PER_PURCHASE is used. Throws -> fail CLOSED (503). */
   allowForPurchase(originalTransactionId: string): Promise<boolean>;
+  /**
+   * H32 (SIGNUP_LIMIT_CODE=1 only; never called with it off): does an account with this (lowercased) email already exist? true answers 409
+   * email-exists without counting the per-purchase cap. Absent, or a throw (logged): unknown, so the cap is counted first as before.
+   */
+  emailExists?(email: string): Promise<boolean>;
+  /**
+   * H32 (SIGNUP_LIMIT_CODE=1 only, asked before each emailExists): count one email lookup against this purchase; false once
+   * MAX_EMAIL_LOOKUPS_PER_PURCHASE are used in 24 hours. false or a throw (logged): no lookup, today's order. Absent: not counted.
+   */
+  allowEmailLookup?(originalTransactionId: string): Promise<boolean>;
   now(): number;
   /**
    * Optional, fire-and-forget: called once after a NEW account was created (never for 409). The response does not wait
@@ -125,8 +152,18 @@ export async function runSignup(input: SignupInput | null, ip: string, deps: Sig
     return { status: 503, body: { error: 'temporarily-unavailable' } };
   }
 
+  // H32: an email that already has an account never uses the per-purchase cap up (switch on only). The lookups are counted per purchase; once
+  // they are used up, or the count or the lookup fails or is slow, today's order is kept.
+  const limitCode = signupLimitCodeOn();
+  if (limitCode && deps.emailExists && (await emailLookupAllowed(otid, deps))) {
+    let exists = false;
+    try { exists = await withinMs(deps.emailExists(email), EMAIL_LOOKUP_TIMEOUT_MS); }
+    catch (e: any) { console.error('[ios/signup] SIGNUP_LIMIT_CODE: email lookup failed, the cap is counted first as before:', e?.message || e); }
+    if (exists) return { status: 409, body: { error: 'email-exists' } };
+  }
+
   try {
-    if (!(await deps.allowForPurchase(otid))) return { status: 429, body: { error: 'rate-limited' } };
+    if (!(await deps.allowForPurchase(otid))) return { status: 429, body: { error: limitCode ? 'signup-limit' : 'rate-limited' } };
   } catch (e: any) {
     console.error('[ios/signup] purchase cap check failed, refusing (fail closed):', e?.message || e);
     return { status: 503, body: { error: 'temporarily-unavailable' } };
@@ -146,4 +183,20 @@ export async function runSignup(input: SignupInput | null, ip: string, deps: Sig
     console.error('[ios/signup] createUser failed:', e?.message || e);
     return { status: 503, body: { error: 'temporarily-unavailable' } };
   }
+}
+
+/** H32: one lookup counted against the purchase. Absent: allowed. false or a throw (logged): no lookup. */
+async function emailLookupAllowed(otid: string, deps: SignupDeps): Promise<boolean> {
+  if (!deps.allowEmailLookup) return true;
+  try { return await deps.allowEmailLookup(otid); }
+  catch (e: any) {
+    console.error('[ios/signup] SIGNUP_LIMIT_CODE: email lookup count failed, no lookup (the cap is counted first as before):', e?.message || e);
+    return false;
+  }
+}
+
+function withinMs<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms); })])
+    .finally(() => { if (timer) clearTimeout(timer); });
 }

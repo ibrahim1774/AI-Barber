@@ -9,11 +9,13 @@ import { sbRest, stripeCall } from './webAppServer.js';
 import { isFree } from './priceGroup.js';
 import type { WebSiteRow } from './publishFlow.js';
 import { appStoreStateOf, type AppStoreState } from './appStoreGuard.js';
-import { alertOwner, iosOverlapEmail, overlapV2Email, sendMail, type OverlapV2Letter } from './emails.js';
+import { alertOwner, iosOverlapEmail, overlapV2Email, sendMail, takedownEmailOn, type OverlapV2Letter } from './emails.js';
 import { contactFor } from './dunning.js';
 import { stampedSiteUrl } from '../ios/siteUrlFor.js';
 import { purchaseLive } from '../ios/lapse.js';
+import { withTimeout } from '../ios/timeout.js';
 import { tierOf, type Tier } from '../ios/tiers.js';
+import { lapseRereadEndedOn, liveEndedRereadDeps, makeEndedReread } from './endedReread.js';
 import { countedApplePurchases, kindEnvOf, liveKindDeps, readKind, type AccountKind, type ApplePurchaseFact } from '../account/kind.js';
 
 export interface WebSweepDeps {
@@ -34,10 +36,26 @@ export interface WebSweepDeps {
   clearTakenDown(slug: string): Promise<void>;
   deployOffline(slug: string): Promise<void>;
   publish(slug: string, opts: { force: boolean }): Promise<PublishOutcome>;
+  /**
+   * WEB_DOWNGRADE_STRIP_LINKS (H7): the restore publish, without the Book / Shop links the plan the site comes back on does not cover
+   * (lib/webApp/downgradeLinks.ts restoreWithoutLapsedLinks). Absent (switch off): `publish(slug, { force: true })` exactly as before.
+   */
+  restorePublish?(row: WebSiteRow): Promise<PublishOutcome>;
   /** Best effort, never throws: the plan has ended, so the site's domain stops renewing (lib/webApp/domainPlanEnd.ts). */
   planEnded?(row: WebSiteRow): Promise<void>;
   /** Best effort, never throws: a restored (re-subscribed) site's domain renews again where the plan ending turned it off. */
   planResumed?(row: WebSiteRow): Promise<void>;
+  /**
+   * TAKEDOWN_EMAIL=1 only (absent otherwise): called once after the offline deploy of a takedown landed, for the "your website is offline"
+   * letter (lib/webApp/takedownMail.ts, which decides whether one is due). Best effort: a failure is logged and changes nothing.
+   */
+  takenDownMail?(row: WebSiteRow): Promise<unknown>;
+  /**
+   * LAPSE_REREAD_ENDED=1 only (absent otherwise), H98: for a user about to be skipped as still entitled, re-read from Stripe the entitled
+   * rows whose period ended over an hour ago and store Stripe's status where Stripe says the plan ended (lib/webApp/endedReread.ts).
+   * Returns how many rows it set to ended. Throws only when it could not look; the site is then left up.
+   */
+  rereadEnded?(userId: string): Promise<number>;
   now(): number;
 }
 
@@ -52,6 +70,8 @@ export interface WebSweepSummary {
   restored: string[];
   restoreFailed: string[];
   deferred: string[];
+  /** LAPSE_REREAD_ENDED=1 only: slugs whose owner's stale entitled row was set to Stripe's ended status this run (then checked for takedown as usual). */
+  endedReread?: string[];
 }
 
 export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; deadlineMs?: number } = {}): Promise<WebSweepSummary> {
@@ -60,6 +80,7 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
   const start = deps.now();
   const outOfTime = () => deps.now() - start >= deadline;
   const out: WebSweepSummary = { checked: 0, takenDown: [], takedownFailed: [], takedownUncertain: [], stillActive: [], skipped: [], stripeUnavailable: [], restored: [], restoreFailed: [], deferred: [] };
+  if (deps.rereadEnded) out.endedReread = [];
 
   // Restore pass first: a re-subscribed owner gets the site back as soon as possible.
   const restores = (await deps.restoreCandidates(limit)).filter((r) => r.published_at && !r.removed_at && r.taken_down_at);
@@ -70,7 +91,7 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
     try {
       if (await deps.iosOwnsSlug(row.slug)) { out.skipped.push(row.slug); continue; }
       if (!(await deps.hasEntitledRow(row.user_id))) continue;
-      const o = await deps.publish(row.slug, { force: true });
+      const o = deps.restorePublish ? await deps.restorePublish(row) : await deps.publish(row.slug, { force: true });
       if (o.ok) {
         await deps.clearTakenDown(row.slug); out.restored.push(row.slug);
         await deps.planResumed?.(row).catch((e: any) => console.error(`[Sweeper:web] domain renewal resume for ${row.slug}:`, e?.message || e));
@@ -89,7 +110,15 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
     await deps.stampChecked(row.slug).catch(() => {});
     try {
       if (await deps.iosOwnsSlug(row.slug)) { out.skipped.push(row.slug); continue; }
-      if (await deps.hasEntitledRow(row.user_id)) { out.stillActive.push(row.slug); continue; }
+      if (await deps.hasEntitledRow(row.user_id)) {
+        // LAPSE_REREAD_ENDED=1 (H98): a lost cancellation webhook leaves the row entitled past its period end. When Stripe says the
+        // plan ended, the row is corrected and, if the user has no other entitled row, the site goes on to the Stripe check below.
+        const fixed = deps.rereadEnded
+          ? await deps.rereadEnded(row.user_id).catch((e: any) => { console.warn(`[Sweeper:web] ended re-read for ${row.slug} failed; no action:`, e?.message || e); return 0; })
+          : 0;
+        if (fixed > 0) out.endedReread?.push(row.slug);
+        if (!(fixed > 0) || (await deps.hasEntitledRow(row.user_id))) { out.stillActive.push(row.slug); continue; }
+      }
       let status: string;
       try {
         status = await deps.subscriptionStatus(row.stripe_subscription_id);
@@ -108,6 +137,8 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
         await deps.deployOffline(row.slug);
         console.log(`[Sweeper:web] TAKEN DOWN ${row.slug}: subscription ${status}`);
         out.takenDown.push(row.slug);
+        // Never rejects (even a synchronous throw), so a mail problem can never reach the takedown-failed path below.
+        if (deps.takenDownMail) await Promise.resolve().then(() => deps.takenDownMail!(row)).catch((e: any) => console.error(`[Sweeper:web] takedown mail for ${row.slug}:`, e?.message || e));
       } catch (e: any) {
         if (isIndefiniteDeployError(e)) {
           console.error(`[Sweeper:web] takedown of ${row.slug} has an UNKNOWN outcome; flag kept:`, e?.message || e);
@@ -163,6 +194,13 @@ export async function liveWebSweepDeps(): Promise<WebSweepDeps> {
       await deployRenderedSite({ siteId: slug, html: offlineHtml(), gone: true, subpages: shop ? { mode: 'manage-only' } : null });
     },
     publish: (slug, opts) => publishSite(slug, opts),
+    // WEB_DOWNGRADE_STRIP_LINKS (H7): off = absent, the restore publishes exactly as before.
+    ...(process.env.WEB_DOWNGRADE_STRIP_LINKS === '1' ? {
+      restorePublish: async (row: WebSiteRow) => {
+        const { liveLinkStripDeps, restoreWithoutLapsedLinks } = await import('./downgradeLinks.js');
+        return restoreWithoutLapsedLinks(row, { ...(await liveLinkStripDeps(env)), publishPlain: (slug) => publishSite(slug, { force: true }) });
+      },
+    } : {}),
     planEnded: async (row) => {
       const { livePlanEndDeps, onPlanEnded } = await import('./domainPlanEnd.js');
       await onPlanEnded(row.slug, row.user_id ?? null, await livePlanEndDeps(env));
@@ -171,8 +209,29 @@ export async function liveWebSweepDeps(): Promise<WebSweepDeps> {
       const { livePlanEndDeps, onPlanResumed } = await import('./domainPlanEnd.js');
       await onPlanResumed(row.slug, await livePlanEndDeps(env));
     },
+    // TAKEDOWN_EMAIL (=== '1'): the "your website is offline" letter after a takedown, cut off after 15 s. Off: no such step at all.
+    ...(takedownEmailOn() ? { takenDownMail: webTakedownMailStep() } : {}),
+    // LAPSE_REREAD_ENDED (=== '1', H98): stale entitled rows are re-read from Stripe before a site is kept up. Off: no such step at all.
+    ...(lapseRereadEndedOn() ? { rereadEnded: makeEndedReread(liveEndedRereadDeps(env)) } : {}),
     now: () => Date.now(),
   };
+}
+
+/** Longest the takedown letter may hold one row of the web sweep. */
+export const TAKEDOWN_MAIL_MS = 15_000;
+
+/** The live "your website is offline" letter (lib/webApp/takedownMail.ts). Its Stripe, Supabase and Resend calls set no request timeout. */
+async function liveWebTakedownLetter(row: WebSiteRow): Promise<unknown> {
+  const { liveWebTakedownMailDeps, onWebTakedown } = await import('./takedownMail.js');
+  return onWebTakedown(liveWebTakedownMailDeps(), row);
+}
+
+/**
+ * The sweep's takedown mail step (TAKEDOWN_EMAIL=1): the letter, cut off after `ms`, so a hanging Stripe, Supabase or Resend call can hold
+ * one row for at most that long (the late result is ignored). A synchronous throw becomes a rejection. `letter` is injectable for tests.
+ */
+export function webTakedownMailStep(letter: (row: WebSiteRow) => Promise<unknown> = liveWebTakedownLetter, ms: number = TAKEDOWN_MAIL_MS): (row: WebSiteRow) => Promise<unknown> {
+  return (row) => withTimeout(Promise.resolve().then(() => letter(row)), ms, 'takedown mail');
 }
 
 // ---- web subscriber who later bought on iOS: ALERT ONLY, once per subscription ----

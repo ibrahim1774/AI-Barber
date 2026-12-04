@@ -9,6 +9,7 @@ vi.mock('../../lib/webApp/webAppServer.js', () => ({
   sbRest: async (...args: any[]) => { state.writes.push(args[0]); return state.rest(...args); },
   stripeCall: async (...args: any[]) => state.stripe(...args),
   readRawBody: async (req: any) => req.body,
+  authOutage: () => false, // H21: the publish route's catch is reached (a refused draft); no auth outage in these tests
 }));
 vi.mock('../../lib/webApp/stripeCore.js', async (orig) => ({ ...(await orig<any>()), verifyStripeSignature: () => true }));
 vi.mock('../../lib/webApp/emails.js', () => ({ sendMail: vi.fn(async () => {}), welcomeEmail: () => ({}), alertOwner: vi.fn(async () => {}) }));
@@ -309,6 +310,30 @@ describe('S5 checkout snapshot links', () => {
     const r = await checkoutWith();
     expect(r.code).toBe(400); expect(r.body.error).toBe('invalid_draft'); expect(r.body.reason).toBe('logo-folder');
     expect(keys()).toHaveLength(0);
+  });
+});
+
+describe('H21 a refused drafted publish says why', () => {
+  const publishDrafted = () => call(publishApi, { draftId: 'draft', revision: 1 });
+  it('a logo outside a draft folder: 400 invalid_draft with reason logo-folder (as checkout does)', async () => {
+    await save(); await entitle();
+    vi.mocked(validateWebSnapshot).mockImplementationOnce(() => { throw new Error('logo-folder'); });
+    const r = await publishDrafted();
+    expect(r.code).toBe(400); expect(r.body).toEqual({ error: 'invalid_draft', reason: 'logo-folder' });
+    expect((await intents()).length).toBe(0);
+  });
+  it('any other render refusal: 400 invalid_draft with reason invalid_snapshot', async () => {
+    await save(); await entitle();
+    vi.mocked(validateWebSnapshot).mockImplementationOnce(() => { throw new Error('invalid_snapshot'); });
+    const r = await publishDrafted();
+    expect(r.code).toBe(400); expect(r.body).toEqual({ error: 'invalid_draft', reason: 'invalid_snapshot' });
+  });
+  it('a 400 that is not a draft refusal (a database 400) keeps the old body with no reason', async () => {
+    await save(); await entitle();
+    const real = state.rest;
+    state.rest = async (path: string, init: any) => { if (path.startsWith('web_app_publish_intents?id=eq.')) throw Object.assign(new Error('supabase 400'), { status: 400 }); return real(path, init); };
+    const r = await publishDrafted();
+    expect(r.code).toBe(400); expect(r.body).toEqual({ error: 'invalid_draft' });
   });
 });
 

@@ -153,6 +153,9 @@ function pickPhone(list: Array<[PhoneSource, string | null]>): { phone: string; 
   return null;
 }
 
+/** H178 switch (read at each build of the list, off when unset): the users_profile Stripe link is ignored. */
+export const dropProfileLinkOn = (env: Record<string, string | undefined> = process.env) => env.ADMIN_DROP_PROFILE_LINK === '1';
+
 /** True when any source failed or was cut short: the UI shows a banner and the rows may be incomplete. */
 export function isDegraded(status: SourceStatus): boolean {
   return Object.values(status || {}).some((v) => v === 'error' || v === 'partial');
@@ -285,7 +288,10 @@ export async function buildCustomerRows(src: CustomerSources): Promise<CustomerR
   const link = (cus: unknown, uid: unknown) => { if (typeof cus === 'string' && cus && typeof uid === 'string' && uid && !custToUser.has(cus)) custToUser.set(cus, uid); };
   for (const e of m.webEntitlements || []) link(e.stripe_customer_id, e.user_id);
   for (const c of m.webCustomers || []) link(c.stripe_customer_id, c.user_id);
-  for (const p of m.usersProfile || []) link(p.stripe_customer_id, p.id ?? p.user_id);
+  // users_profile.stripe_customer_id is written by no server code and, until migration 043 is applied, any signed-in
+  // user may set it on their own row (H178): with ADMIN_DROP_PROFILE_LINK=1 it links nothing, so such a customer is
+  // joined by email like any other. Off: as before.
+  if (!dropProfileLinkOn()) for (const p of m.usersProfile || []) link(p.stripe_customer_id, p.id ?? p.user_id);
   // Pro's Stripe customers belong to the Pro project: they never attach to a main account by email
   // and never become Stripe-only rows.
   const proCust = new Set<string>();

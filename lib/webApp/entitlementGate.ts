@@ -12,8 +12,16 @@ import { isEntitledStatus, keyMode, type EntitlementRow, type Interval, type Tie
 import { freeEntitlementOf } from './priceGroup.js';
 import { purchaseLive } from '../ios/lapse.js';
 import { tierOf } from '../ios/tiers.js';
+import { webSitesByEnvOn } from './sitesByEnv.js';
 
 export const webAppEntitlementsOn = (): boolean => process.env.WEB_APP_ENTITLEMENTS === '1';
+
+/**
+ * PLAN_MATCHES_GATE=1 (H1, default off): the plan answer (GET and POST /api/shop/plan) and the `appStore` field of /api/web-app/me follow the
+ * rules the gates and checkout use under GATE_ANY_SOURCE=1, for a shop tied to an Apple purchase that is not live. It changes nothing while
+ * GATE_ANY_SOURCE is off.
+ */
+export const planMatchesGateOn = (): boolean => process.env.PLAN_MATCHES_GATE === '1';
 
 /** The iOS product id whose tier/entitlements match (lib/ios/tiers.ts). `website` is `hosting` there. */
 export function webProductId(tier: Tier, interval: Interval): string {
@@ -72,7 +80,10 @@ export async function fetchWebEntitlementOf(db: SupabaseClient, userId: string):
     }
   }
   if (!row) return null;
-  const { data: site, error: e2 } = await db.from('web_app_sites').select('taken_down_at').eq('stripe_subscription_id', row.stripe_subscription_id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  // H125, WEB_SITES_BY_ENV=1: this mode's site only (a Free account's 'free:<uid>' names a row in each environment). Off: as before.
+  let siteQ = db.from('web_app_sites').select('taken_down_at').eq('stripe_subscription_id', row.stripe_subscription_id);
+  if (webSitesByEnvOn()) siteQ = siteQ.eq('environment', mode);
+  const { data: site, error: e2 } = await siteQ.order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (e2) throw new Error(`web_app_sites lookup failed: ${e2.message}`);
   return synthPurchaseRow(row, (site as { taken_down_at: string | null } | null) ?? null);
 }

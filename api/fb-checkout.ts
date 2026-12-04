@@ -1,5 +1,8 @@
 import { buildUserData, extractClientIp } from './_buildUserData.js';
 import { priceGroupField } from '../lib/priceGroupField.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { AD_LIMITED, adEventGuardOn, adEventLimit } from '../lib/adEventGuard.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Facebook Conversions API — InitiateCheckout event. Mirrors
 // fb-purchase.ts. Browser fires
@@ -23,6 +26,10 @@ export default async function handler(req: any, res: any) {
     return;
   }
   if (req.method !== 'POST') return res.status(405).end();
+
+  // H174: AD_EVENT_GUARD=1 (lib/adEventGuard.ts) limits each address; off = as before.
+  const refused = adEventGuardOn() ? await adEventLimit('fb-checkout', clientIp(req.headers)) : null;
+  if (refused) return sendLimited(res, refused, AD_LIMITED);
 
   try {
     const {

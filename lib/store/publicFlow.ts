@@ -38,6 +38,7 @@ import {
 } from './core.js';
 import type { NewOrder } from './repo.js';
 import { customerOrigin, siteField } from '../customerUrls.js';
+import { storeResubmitChangedOn, storeShipNeedsPayOn, storeShopChangedOn } from '../bookings/switches.js';
 import type { Fulfilment, OrderRow, OrderStatus, ShopStoreRow } from './types.js';
 
 type Params = Record<string, unknown>;
@@ -48,6 +49,12 @@ const CLIENT_KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
 export const storePaused = () => err(423, 'store-paused');
 const checkoutExpired = () => err(409, 'checkout-expired');
+/**
+ * H104: the order no longer fits the shop because the owner changed it (STORE_SHOP_CHANGED=1: 409 shop-changed, so the
+ * page reads the shop again); off, 400 invalid as before.
+ */
+const shopChanged = (field: 'items' | 'fulfilment' | 'pay' | 'method') =>
+  storeShopChangedOn() ? err(409, 'shop-changed', { field }) : invalid(field);
 
 // ---------------------------------------------------------------------------
 // GET /api/store/shop?slug=
@@ -60,6 +67,10 @@ export async function getStoreShop(params: Params, deps: StoreDeps): Promise<Flo
   const site = siteField(shop);
   if (!(await storeOpen(deps.repo, shop))) return ok({ paused: true, shop: { name: shop.name }, ...site });
   const products = (await deps.repo.products(shop.id)).filter((p) => p.active && p.shop_id === shop.id);
+  // H52: a shipped order can be paid only by card or a manual handle (pay in the shop is pickup only). While pickup
+  // works, a shipping choice no one can pay for is not offered.
+  const shipPayable = cardEnabled(shop) || Object.keys(manualHandles(shop)).length > 0;
+  const shipOffered = shippingEnabled(shop) && !(storeShipNeedsPayOn() && !shipPayable && pickupEnabled(shop));
   return ok({
     paused: false,
     shop: {
@@ -69,7 +80,7 @@ export async function getStoreShop(params: Params, deps: StoreDeps): Promise<Flo
       phone: shop.phone ?? null,
       accent: shop.accent ?? null,
       pickup: { enabled: pickupEnabled(shop), note: shop.store_pickup_note ?? null },
-      shipping: { enabled: shippingEnabled(shop), flatCents: shop.shipping_flat_cents ?? 0, shipsWithinDays: shop.ships_within_days ?? null },
+      shipping: { enabled: shipOffered, flatCents: shop.shipping_flat_cents ?? 0, shipsWithinDays: shop.ships_within_days ?? null },
       pay: { inShop: inShopAllowed(shop), card: cardEnabled(shop), manual: manualHandles(shop) },
     },
     products: products.map(publicProductView),
@@ -151,6 +162,77 @@ async function repeatResponse(deps: StoreDeps, shop: ShopStoreRow, order: OrderR
   return checkoutExpired();
 }
 
+/** What a submit asks for, to compare a repeated clientKey against the order it made. */
+type Ask = {
+  pay: Pay;
+  fulfilment: Fulfilment;
+  lines: { productId: string; quantity: number }[];
+  expectedTotalCents: number;
+  email: string;
+  /** The parsed shipping address ({} from an older client that sent none); null for pickup. */
+  shippingAddress: Record<string, unknown> | null;
+};
+
+const ADDRESS_KEYS = ['name', 'line1', 'line2', 'city', 'state', 'postal_code'] as const;
+const addrPart = (a: Record<string, unknown> | null | undefined, k: string) =>
+  a && a[k] != null ? String(a[k]).trim().toUpperCase() : '';
+
+/**
+ * H50: true when a repeated clientKey asks for something other than its live unpaid card hold: another way to pay,
+ * pickup or shipping, items or total, or (review round 1) a corrected email or typed shipping address. The hold's
+ * Checkout was opened prefilled with the old email and address and the order row keeps them, so a correction must
+ * not get the old Checkout back. Email is compared trimmed and case-insensitively, the address field by field the
+ * same way (an empty second line equals none); a submit with no typed address (older clients) is not a change.
+ * Name, phone and note are not compared.
+ */
+async function differsFromHold(deps: StoreDeps, hold: OrderRow, ask: Ask): Promise<boolean> {
+  if (!(hold.payment_method === 'card' && hold.status === 'new' && isUnpaidCardHold(hold))) return false;
+  if (ask.pay !== 'card' || ask.fulfilment !== hold.fulfilment || ask.expectedTotalCents !== hold.total_cents) return true;
+  if (ask.email.trim().toLowerCase() !== String(hold.customer_email ?? '').trim().toLowerCase()) return true;
+  const typed = ask.shippingAddress;
+  if (ask.fulfilment === 'shipping' && typed && Object.keys(typed).length > 0) {
+    const held = isObj(hold.shipping_address) ? (hold.shipping_address as Record<string, unknown>) : null;
+    if (ADDRESS_KEYS.some((k) => addrPart(typed, k) !== addrPart(held, k))) return true;
+  }
+  const key = (l: { productId: string; quantity: number }) => `${l.productId.toLowerCase()}:${l.quantity}`;
+  const held = (await deps.repo.orderItems(hold.id)).map((i) => key({ productId: i.product_id, quantity: i.quantity })).sort();
+  const asked = ask.lines.map(key).sort();
+  return held.length !== asked.length || held.some((k, i) => k !== asked[i]);
+}
+
+/**
+ * H50: release a live unpaid card hold whose clientKey came back with a different order. Its Checkout is closed first;
+ * a Checkout Stripe reports as paid is left for the webhook and the hold is answered as before. Otherwise the hold is
+ * cancelled (compare-and-set on a live hold, so a payment that landed meanwhile is never overwritten; a payment on a
+ * Checkout that could not be closed is refunded by the webhook's paid-after-cancel path) and the answer is 409
+ * checkout-expired: the page makes a new clientKey and sends the order again.
+ */
+async function releaseChangedHold(deps: StoreDeps, shop: ShopStoreRow, hold: OrderRow): Promise<FlowResult> {
+  let o = hold;
+  for (let step = 0; step < 3; step++) {
+    if (o.stripe_checkout_session_id) {
+      let closed: 'expired' | 'complete' | 'unknown' = 'unknown';
+      try {
+        closed = await deps.payments.closeCheckoutSession(shop, o.stripe_checkout_session_id);
+      } catch (e: any) {
+        console.error(`[store] closing checkout for changed order hold ${o.id} failed:`, e?.message || e);
+      }
+      if (closed === 'complete') return repeatResponse(deps, shop, o);
+    }
+    // No session yet (its first request is still in Stripe): cancel only while none is stored. That request's guarded
+    // store then misses and expires its own session (createOrder), so its URL is never handed out.
+    const guard = o.stripe_checkout_session_id ? LIVE_HOLD : { ...LIVE_HOLD, sessionNull: true };
+    const upd = await deps.repo.updateOrder(o.id, expiredHoldPatch(deps.now()), guard);
+    if (upd.ok) return checkoutExpired();
+    const cur = await deps.repo.orderById(o.id);
+    if (!cur) return checkoutExpired();
+    // Paid or cancelled meanwhile: answer from the row as it is now. A session stored meanwhile: close it, then cancel.
+    if (!(cur.payment_method === 'card' && cur.status === 'new' && isUnpaidCardHold(cur))) return repeatResponse(deps, shop, cur);
+    o = cur;
+  }
+  return checkoutExpired();
+}
+
 export async function createOrder(body: unknown, deps: StoreDeps): Promise<FlowResult> {
   // Shape (no reads).
   if (!isObj(body)) return invalid('body');
@@ -191,28 +273,32 @@ export async function createOrder(body: unknown, deps: StoreDeps): Promise<FlowR
   const shop = await deps.repo.shopBySlug(slug);
   if (!shop) return notFound();
   if (!(await storeOpen(deps.repo, shop))) return storePaused();
-  if (fulfilment === 'pickup' ? !pickupEnabled(shop) : !shippingEnabled(shop)) return invalid('fulfilment');
-  if (pay === 'shop' && !inShopAllowed(shop)) return invalid('pay');
-  if (pay === 'manual' && Object.keys(manualHandles(shop)).length === 0) return invalid('pay');
-  if (pay === 'card' && !cardEnabled(shop)) return invalid('pay');
+  if (fulfilment === 'pickup' ? !pickupEnabled(shop) : !shippingEnabled(shop)) return shopChanged('fulfilment');
+  if (pay === 'shop' && !inShopAllowed(shop)) return shopChanged('pay');
+  if (pay === 'manual' && Object.keys(manualHandles(shop)).length === 0) return shopChanged('pay');
+  if (pay === 'card' && !cardEnabled(shop)) return shopChanged('pay');
   // The manual rail is fixed at order time: the one named, else the shop's only handle. With
   // several handles and none named it stays null, and "I've sent it" is refused for the order.
   let manualMethod: ManualMethod | null = null;
   if (pay === 'manual') {
     const offered = Object.keys(manualHandles(shop)) as ManualMethod[];
-    if (method != null && !offered.includes(method as ManualMethod)) return invalid('method');
+    if (method != null && !offered.includes(method as ManualMethod)) return shopChanged('method');
     manualMethod = (method as ManualMethod | undefined) ?? (offered.length === 1 ? offered[0] : null);
   }
 
   // A resubmit of an order that was already created answers from the stored order (before the
   // cart checks, so a retry after a product sold out still gets its order; not rate-counted).
   const prior = await deps.repo.orderByClientKey(shop.id, clientKey);
-  if (prior) return repeatResponse(deps, shop, prior);
+  if (prior) {
+    const ask: Ask = { pay: pay as Pay, fulfilment: fulfilment as Fulfilment, lines, expectedTotalCents, email, shippingAddress };
+    if (storeResubmitChangedOn() && (await differsFromHold(deps, prior, ask))) return releaseChangedHold(deps, shop, prior);
+    return repeatResponse(deps, shop, prior);
+  }
 
   // Cart (server is authoritative).
   const products = await deps.repo.productsByIds(shop.id, lines.map((l) => l.productId));
   const priced = priceCart(shop, products, lines, fulfilment as Fulfilment);
-  if ('invalid' in priced) return invalid('items');
+  if ('invalid' in priced) return shopChanged('items');
   if ('soldOut' in priced) return err(409, 'sold-out', { productIds: priced.soldOut });
   if (priced.total !== expectedTotalCents) {
     const byId = new Map(products.map((p) => [p.id, p]));

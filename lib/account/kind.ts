@@ -22,6 +22,7 @@
 import { purchaseLive, type GateFields } from '../ios/lapse.js';
 import { isEntitledStatus } from '../webApp/stripeCore.js';
 import { sbRest } from '../webApp/webAppServer.js';
+import { offlineByOwnerStillPaid, ownerOfflineNotEndedOn } from './ownerOffline.js';
 
 export type AccountKind = 'web' | 'apple' | 'mixed' | 'neither';
 export type KindEnv = 'Production' | 'Sandbox';
@@ -69,6 +70,8 @@ export interface KindFacts {
    * Not named `free`: PlanFacts has its own `free` and planFromFacts passes those facts here, which would change the kind with the switch off.
    */
   freeIsWeb?: boolean;
+  /** Set ONLY when OWNER_OFFLINE_NOT_ENDED=1 (loadKindFacts; lib/account/ownerOffline.ts), otherwise undefined. Never changes the kind. */
+  ownerOffline?: boolean;
 }
 
 /** FREE_IS_WEB=1: a Free account with no Apple address is a web account (default off). */
@@ -82,6 +85,11 @@ export interface KindReading {
   liveApplePurchase: boolean;
   cardPlan: boolean;
   appleAlsoPaysCard: boolean;
+  /**
+   * OWNER_OFFLINE_NOT_ENDED=1 only (absent otherwise): no counted Apple purchase is live, but one whose site its owner took offline is still
+   * paid (lib/account/ownerOffline.ts). Checkout and /me then say the App Store plan is active, not ended. Never changes the kind.
+   */
+  appleOfflineByOwner?: boolean;
 }
 
 const isFreeId = (id: unknown) => typeof id === 'string' && id.startsWith('free:');
@@ -105,7 +113,9 @@ export function readKind(f: KindFacts): KindReading {
   // A live Apple purchase with no address only decides when nothing else does: a card plan with no address on either side makes a web account.
   else if (holdsAppleAddress || (liveApplePurchase && !holdsWebAddress && !cardPlan)) kind = 'apple';
   else if (holdsWebAddress || cardPlan || f.freeIsWeb === true) kind = 'web';
-  return { kind, holdsWebAddress, holdsAppleAddress, liveApplePurchase, cardPlan, appleAlsoPaysCard: kind === 'apple' && cardPlan };
+  const reading: KindReading = { kind, holdsWebAddress, holdsAppleAddress, liveApplePurchase, cardPlan, appleAlsoPaysCard: kind === 'apple' && cardPlan };
+  if (f.ownerOffline === true) reading.appleOfflineByOwner = !liveApplePurchase && apple.some((p) => !purchaseLive(p, f.now) && offlineByOwnerStillPaid(p, f.now));
+  return reading;
 }
 
 /** Everything the kind and plan modules read. Each reader throws on a lookup error (callers decide fail open / closed). */
@@ -127,6 +137,7 @@ export async function loadKindFacts(uid: string, env: KindEnv, deps: KindDeps, p
   const [webSites, applePurchases, entitlements, freeIsWeb] = await Promise.all([deps.webSites(uid, mode), deps.applePurchases(uid), deps.entitlements(uid, mode), readFree]);
   const facts: KindFacts = { env, webSites, applePurchases, entitlements, now: (deps.now ?? Date.now)() };
   if (readFree) facts.freeIsWeb = freeIsWeb;
+  if (ownerOfflineNotEndedOn(procEnv)) facts.ownerOffline = true;
   return facts;
 }
 
