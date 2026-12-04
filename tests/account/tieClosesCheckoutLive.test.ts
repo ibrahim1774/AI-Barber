@@ -14,7 +14,7 @@ vi.mock('../../lib/webApp/webAppServer.js', () => ({
   stripeCall: async (path: string, _body: any, method = 'POST') => { io.stripe.push({ path, method }); return {}; },
 }));
 
-import { liveTie } from '../../lib/account/mayTake.js';
+import { livePublishTie, liveTie } from '../../lib/account/mayTake.js';
 
 beforeEach(() => {
   io.sb = []; io.stripe = []; io.stored = 'cs_open'; io.env = 'Production';
@@ -46,6 +46,16 @@ describe('liveTie with WEB_CHECKOUT_FIXES', () => {
     expect(await liveTie('u1', 'otid1', 'shop/setup')).toEqual({ action: 'allow' });
     expect(io.stripe).toEqual([]);
     expect(io.sb.some((p) => p.startsWith('ios_purchases'))).toBe(false);
+  });
+
+  it('on: POST /api/ios/publish\'s livePublishTie (H85) closes the stored session too; off: nothing read (Release 2 merge)', async () => {
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '1');
+    expect(await livePublishTie('u1', 'otid1', 'ios/publish')).toEqual({ action: 'allow' });
+    expect(io.stripe).toEqual([{ path: 'checkout/sessions/cs_open/expire', method: 'POST' }]);
+    vi.stubEnv('WEB_CHECKOUT_FIXES', '');
+    io.sb = []; io.stripe = [];
+    expect(await livePublishTie('u1', 'otid1', 'ios/publish')).toEqual({ action: 'allow' });
+    expect(io.sb).toEqual([]); expect(io.stripe).toEqual([]);
   });
 
   it('off (unset, or not "1"): nothing is read and nothing is expired', async () => {

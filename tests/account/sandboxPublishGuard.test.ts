@@ -73,8 +73,9 @@ describe('live wiring (source pins)', () => {
     const pub = readFileSync(new URL('../../lib/ios/publishFlow.ts', import.meta.url), 'utf8');
     expect(pub.slice(pub.indexOf('export function liveDeps'), pub.indexOf('export async function liveUserOf'))).toContain('tie: livePublishTie,');
     const may = readFileSync(new URL('../../lib/account/mayTake.ts', import.meta.url), 'utf8');
-    expect(may).toContain('export const livePublishTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where), addressStep: addressStepAt(where) }));');
-    expect(may).toContain('export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));');
+    // Release 2 merge: both are wrapped in H97's closeCheckoutAfterTie (WEB_CHECKOUT_FIXES; a no-op with it off), so publish still closes the web Checkout page.
+    expect(may).toContain('export const livePublishTie = (uid: string, otid: string, where: string): Promise<TieDecision> => closeCheckoutAfterTie(checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where), addressStep: addressStepAt(where) })), uid, otid);');
+    expect(may).toContain('export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => closeCheckoutAfterTie(checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) })), uid, otid);');
     // Round 2: the live readers ask the same in-progress question as the address step (absent would count every unpublished web row as in progress).
     expect(may.slice(may.indexOf('export function liveMayTakeDeps'), may.indexOf('export function liveTieDeps'))).toContain("webPublishInProgress: async (uid, env) => (await import('./webInflight.js')).webPublishInProgress(uid, env),");
   });

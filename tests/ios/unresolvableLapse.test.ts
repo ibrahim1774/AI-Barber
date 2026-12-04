@@ -166,6 +166,18 @@ describe('H175: the takedown pass', () => {
     expect(w.repo.clearTakenDown).not.toHaveBeenCalled();
   });
 
+  it('on, with TAKEDOWN_EMAIL\'s onTakenDown wired (Release 2 merge): an unresolvable Production takedown sends no letter (no Apple answer, not a failed payment) and nothing is logged as a mail failure', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onTakenDown = vi.fn(async () => 'sent');
+    const w = world([lapsedRow('o2', 'pr', { environment: 'Production', last_notification: 'EXPIRED' })]);
+    const out = await run(w, async () => { throw CLEAN_SANDBOX_404; }, { closeUnresolvable: true, onTakenDown });
+    expect(out.takenDown).toEqual(['pr']);
+    expect(out.unresolvableClosed).toEqual(['pr']);
+    expect(onTakenDown).not.toHaveBeenCalled();
+    expect(err.mock.calls.flat().join(' ')).not.toMatch(/takedown mail/);
+  });
+
   it('on: a Production row whose offline deploy fails has its stamp cleared (retried next sweep); an unknown outcome keeps it', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
