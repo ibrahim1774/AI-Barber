@@ -2563,7 +2563,7 @@ describe('H56G: a kept domain paid inside the registrar grace window gets its ex
       expect(w.notifySupport).toHaveBeenCalledTimes(1);
     });
 
-    it(`switch on, ${kind}: a subscription that never lapsed while Vercel's own renewal has not landed yet: nothing is turned on and nobody is told (unchanged)`, async () => {
+    it(`switch on, ${kind}: a subscription that never lapsed while Vercel's own renewal has not landed yet: auto-renew is PATCHed on once and support is told once (sentence A; review round 2)`, async () => {
       keepOn();
       const w = world({ hand, renewLagMs: 30 * DAY });
       await w.takeOffline();
@@ -2572,8 +2572,8 @@ describe('H56G: a kept domain paid inside the registrar grace window gets its ex
       while (w.clock() < T0 + 400 * DAY) { w.tick(13 * 3600_000); await w.sweep(); } // expired at T0 + 365 days, renewed 30 days later
       expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: true });
       expect(w.renewsAtVercel()).toBe(true);
-      expect(renewOnCalls(w)).toBe(0);
-      expect(w.notifySupport).not.toHaveBeenCalled();
+      expect(renewOnCalls(w)).toBe(1); // review round 2 (was 0): Vercel's flag is not trusted while the name reads expired
+      expect(renewAlerts(w)).toEqual([[SUBJECT, body(A)]]); // review round 2 (was: nobody told)
       expect(expiresAt(w)).toBe(T0 + 730 * DAY); // Vercel renewed it by itself
     });
 
@@ -2664,4 +2664,127 @@ describe('H56G: a kept domain paid inside the registrar grace window gets its ex
     expect(renewOnCalls(w)).toBe(0);
     expect(renewAlerts(w)).toEqual([]);
   });
+
+  // ─── H56G review round 2: Vercel's auto-renew flag is not trusted ───
+
+  const daily = async (w: ReturnType<typeof world>, until: number) => { while (w.clock() < until) { w.tick(DAY); await w.sweep(); } };
+  const PAID1 = T0 + 372 * DAY; // the renewal at T0 + 200 days paid the period to here (past the registration's expiry at T0 + 365 days)
+  /** Vercel refuses auto-renew OFF (domain_not_renewable, swallowed as gone by the usual rule), and ON too when `onFails`. */
+  function refuseAtVercel(w: ReturnType<typeof world>, onFails: boolean) {
+    const impl = vi.mocked(w.reg.api.setAutoRenew).getMockImplementation()!;
+    vi.mocked(w.reg.api.setAutoRenew).mockImplementation(async (d: string, on: boolean) => {
+      if (!on || onFails) throw new VercelApiError(400, 'domain_not_renewable');
+      return impl(d, on);
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  }
+
+  for (const { hand, kind } of kinds) {
+    it(`switch on, ${kind}: never lapsed, Vercel auto-renew on but its renewal never lands before the release: support is told once (sentence A), not left 'disconnected' in silence`, async () => {
+      keepOn();
+      const w = world({ hand, renewLagMs: 200 * DAY });
+      await w.takeOffline();
+      w.tick(200 * DAY);
+      w.subs.sub_k1 = mkSub({ current_period_end: PAID_UNTIL / 1000 }); // renewed normally, never past due
+      await daily(w, T0 + 380 * DAY);
+      expect(w.renewsAtVercel()).toBe(true);
+      expect(await w.reg.api.owned(DOMAIN)).toBeNull();
+      expect(renewOnCalls(w)).toBe(1);
+      expect(renewAlerts(w)).toEqual([[SUBJECT, body(A)]]);
+      expect(keys(w)).toEqual(expect.arrayContaining([`kept-renew-asked:${REG_EXPIRED}`, `kept-renew-on:${REG_EXPIRED}`]));
+      expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: true, auto_renew_synced: true, registration_expires_at: REG_EXPIRED });
+      expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+      await daily(w, T0 + 409 * DAY); // up to the 45-day release: not PATCHed again, not told again
+      expect(renewOnCalls(w)).toBe(1);
+      expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    });
+
+    for (const onFails of [false, true]) {
+      it(`switch on, ${kind}: expired with Vercel auto-renew on, then past due (OFF refused: domain_not_renewable), then paid: ${onFails ? 'ON refused too: support is told once (sentence B), the row stays unsynced' : 'auto-renew ON and support is told once (sentence A)'}`, async () => {
+        keepOn();
+        const w = world({ hand, renewLagMs: 200 * DAY });
+        await w.takeOffline();
+        refuseAtVercel(w, onFails);
+        w.tick(200 * DAY);
+        w.subs.sub_k1 = mkSub({ current_period_end: PAID1 / 1000 });
+        await daily(w, T0 + 373 * DAY);
+        w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: PAID1 / 1000 });
+        await daily(w, T0 + 379 * DAY);
+        expect(w.renewsAtVercel()).toBe(true); // the OFF for the lapse was refused
+        w.subs.sub_k1 = mkSub({ current_period_end: (PAID1 + 365 * DAY) / 1000 }); // paid after all
+        await daily(w, T0 + 409 * DAY);
+        const mails = renewAlerts(w);
+        expect(mails).toHaveLength(1);
+        expect(mails[0][1]).toContain(` ${onFails ? B : A} `);
+        expect(mails[0][1]).toContain(`Registration expired: ${REG_EXPIRED}`);
+        expect(w.notifySupport).toHaveBeenCalledTimes(1);
+        expect(renewOnCalls(w)).toBeGreaterThanOrEqual(1);
+        expect(keys(w)).toContain(`kept-renew-asked:${REG_EXPIRED}`);
+        expect(w.row()).toMatchObject({ state: 'detached', failure_reason: OWNER_REMOVED, auto_renew: true, auto_renew_synced: !onFails });
+        expect(statusBody(w.row(), w.clock()).state).toBe('disconnected');
+      });
+    }
+
+    it(`switch on, ${kind}: expired with Vercel auto-renew on (turned on, told once), then past due (OFF accepted), then paid: auto-renew is turned on again, not told again`, async () => {
+      keepOn();
+      const w = world({ hand, renewLagMs: 200 * DAY });
+      await w.takeOffline();
+      w.tick(200 * DAY);
+      w.subs.sub_k1 = mkSub({ current_period_end: PAID1 / 1000 });
+      await daily(w, T0 + 373 * DAY);
+      expect(renewOnCalls(w)).toBe(1);
+      expect(keys(w)).toContain(`kept-renew-on:${REG_EXPIRED}`);
+      w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: PAID1 / 1000 });
+      await daily(w, T0 + 379 * DAY);
+      expect(w.renewsAtVercel()).toBe(false); // the OFF for the lapse went through
+      w.subs.sub_k1 = mkSub({ current_period_end: (PAID1 + 365 * DAY) / 1000 }); // paid after all
+      await daily(w, T0 + 409 * DAY);
+      expect(renewOnCalls(w)).toBe(2);
+      expect(w.renewsAtVercel()).toBe(true);
+      expect(await w.reg.api.owned(DOMAIN)).toBeNull();
+      expect(renewAlerts(w)).toHaveLength(1);
+      expect(w.notifySupport).toHaveBeenCalledTimes(1);
+      expect(w.row()).toMatchObject({ state: 'detached', auto_renew: true, auto_renew_synced: true });
+    });
+
+    it(`switch on, ${kind}: past due before the expiry (OFF refused: domain_not_renewable, Vercel auto-renew stays on), expired while past due, then paid: auto-renew ON and support is told once (sentence A)`, async () => {
+      keepOn();
+      const w = world({ hand, renewLagMs: 200 * DAY });
+      await w.takeOffline();
+      refuseAtVercel(w, false);
+      w.tick(200 * DAY);
+      const PAID0 = T0 + 355 * DAY;
+      w.subs.sub_k1 = mkSub({ current_period_end: PAID0 / 1000 });
+      await daily(w, PAID0 + DAY);
+      w.subs.sub_k1 = mkSub({ status: 'past_due', current_period_end: PAID0 / 1000 });
+      await daily(w, T0 + 375 * DAY); // expired at T0 + 365 days while past due: nothing to say yet (not paid)
+      expect(w.renewsAtVercel()).toBe(true);
+      expect(await w.reg.api.owned(DOMAIN)).toBeNull();
+      expect(renewAlerts(w)).toEqual([]);
+      w.subs.sub_k1 = mkSub({ current_period_end: (PAID0 + 365 * DAY) / 1000 }); // paid after all
+      await daily(w, T0 + 405 * DAY);
+      expect(renewOnCalls(w)).toBe(1);
+      const mails = renewAlerts(w);
+      expect(mails).toHaveLength(1);
+      expect(mails[0][1]).toContain(` ${A} `);
+      expect(w.notifySupport).toHaveBeenCalledTimes(1);
+      expect(w.row()).toMatchObject({ state: 'detached', auto_renew: true, auto_renew_synced: true });
+    });
+
+    it(`switch on, ${kind}: never lapsed but set to end, Vercel's renewal not landed at the expiry: auto-renew is not turned on by this rule and support is told once (sentence C)`, async () => {
+      keepOn();
+      const w = world({ hand, renewLagMs: 200 * DAY });
+      await w.takeOffline();
+      w.tick(200 * DAY);
+      w.subs.sub_k1 = mkSub({ current_period_end: PAID_UNTIL / 1000, cancel_at_period_end: true });
+      await daily(w, T0 + 360 * DAY);
+      const before = renewOnCalls(w);
+      await daily(w, T0 + 400 * DAY);
+      expect(renewOnCalls(w)).toBe(before); // nothing turned on after the expiry
+      expect(await w.reg.api.owned(DOMAIN)).toBeNull();
+      expect(renewAlerts(w)).toEqual([[SUBJECT, body(C)]]);
+      expect(keys(w)).toContain(`kept-renew-asked:${REG_EXPIRED}:end`);
+      expect(w.notifySupport).toHaveBeenCalledTimes(1);
+    });
+  }
 });

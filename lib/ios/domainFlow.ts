@@ -841,24 +841,25 @@ export async function syncAutoRenew(row: DomainRow, deps: DomainFlowDeps): Promi
  * `kept-renew-asked:<registration expiry ISO>`: the mail after auto-renew was turned back on (or failed to be), once per registration
  * expiry. `kept-renew-asked:<registration expiry ISO>:end`: the mail for a subscription set to end (auto-renew not turned on), its own key,
  * so a later turn back to renewing for the same expiry still tells support (once) that auto-renew is on and the name not registered yet.
- * `kept-renew-on:<registration expiry ISO>`: the server turned Vercel auto-renew back on for that expiry, so later passes still check the
- * name and tell support (a failed read right after, a failed mail), although Vercel then already shows auto-renew on.
+ * `kept-renew-on:<registration expiry ISO>`: the server turned Vercel auto-renew back on for that expiry, so later passes do not PATCH it
+ * again; they still check the name and tell support (a failed read right after, a failed mail).
  */
 export const KEPT_RENEW_ASKED = 'kept-renew-asked';
 const KEPT_RENEW_ON = 'kept-renew-on';
 
 /**
  * H56G (DOMAIN_KEEP_ON_OFFLINE=1): a KEPT website domain (machine-bought or set up by hand) that reads paid, whose name Vercel no longer
- * shows as ours (owned() null) because its registration on the Vercel team expired inside the registry grace window (not released), while
- * Vercel auto-renew is OFF (the server turned it off when the subscription lapsed or was set to end). Without this nothing ever renews it:
- * the row reads 'disconnected' while billed and the name is released 45 days after the expiry. One whose Vercel auto-renew is already on
- * (a subscription that never lapsed, Vercel's own renewal not landed yet) is left to the usual rule, as before.
- * - Subscription still renewing (auto_renew): Vercel auto-renew back on, then read again; registered again = the usual rule. Still not
- *   registered, or the PATCH failed (any error, domain_not_renewable included: never read as gone): support is told once per expiry. A failed
- *   PATCH leaves the row unsynced, so the sweep retries it.
+ * shows as ours (owned() null) because its registration on the Vercel team expired inside the registry grace window (not released).
+ * Without this nothing ever renews it: the row reads 'disconnected' while billed and the name is released 45 days after the expiry. Vercel's
+ * own auto-renew flag is not trusted here (review round 2): it may read on because an OFF sent on a lapse was refused (domain_not_renewable,
+ * taken as gone), or because Vercel's own renewal failed at the expiry; either way the name is not registered.
+ * - Subscription still renewing (auto_renew): Vercel auto-renew turned on (PATCHed even if it already reads on, unless the server already
+ *   turned it on for this expiry and it still reads on; PATCHed again whenever it reads off), then read
+ *   again; registered again = the usual rule. Still not registered, or the PATCH failed (any error, domain_not_renewable included: never
+ *   read as gone): support is told once per expiry. A failed PATCH leaves the row unsynced, so the sweep retries it.
  * - Subscription set to end (auto_renew off): auto-renew is NOT turned on (no renewal fee is spent on it); support is told once per expiry
  *   (not when it was already told to renew it by hand for that expiry), then the usual rule runs.
- * null = not this case (registered, not on the team, auto-renew already on, or released over 45 days ago), or the case set to end after its
+ * null = not this case (registered, not on the team, or released over 45 days ago), or the case set to end after its
  * alert: the usual rule runs. A failed Vercel read returns the row unsynced (retried by the sweep) and never alerts.
  */
 async function renewKeptExpired(row: DomainRow, deps: DomainFlowDeps, markSynced: (extra?: Partial<DomainRow>) => Promise<DomainRow>): Promise<DomainRow | null> {
@@ -879,9 +880,6 @@ async function renewKeptExpired(row: DomainRow, deps: DomainFlowDeps, markSynced
   const expired = iso(reg.expiresAt);
   const askedKey = `${KEPT_RENEW_ASKED}:${expired}`;
   const onKey = `${KEPT_RENEW_ON}:${expired}`;
-  // Vercel auto-renew already on: not turned off by the server for this expiry (a lapse or an end), unless the server turned it back on
-  // itself (onKey).
-  if (reg.renew && !row.alerts_sent?.[onKey]) return null;
   const tell = (key: string, sentence: string) => alertOnce(row, key, `Paid domain expired at the registrar, renew it: ${row.domain}`,
     `A website custom domain whose owner took the site offline was paid again after its renewal failed, but its registration on the server's Vercel team has expired (it is not released yet). ${sentence} Vercel may not renew an expired name by itself: renew it by hand in Vercel now. The domain stays off the website until its owner publishes again; the next publish tries to put it back. If it cannot be renewed, refund the payment and cancel the subscription in Stripe.\n\n`
     + `Domain: ${row.domain}\nSite: ${row.site_slug}\nSubscription: ${otid.replace(/^stripe:/, '')}\nPaid until: ${row.paid_until}\nRegistration expired: ${expired}`, deps);
@@ -891,7 +889,9 @@ async function renewKeptExpired(row: DomainRow, deps: DomainFlowDeps, markSynced
     }
     return null;
   }
-  if (!reg.renew) {
+  // Not skipped just because Vercel reads auto-renew on (review round 2): skipped only when it reads on AND the server already turned it on
+  // for this expiry (so a later pass does not PATCH it again).
+  if (!reg.renew || !row.alerts_sent?.[onKey]) {
     try {
       await v.setAutoRenew(row.domain, true);
     } catch (e) {
