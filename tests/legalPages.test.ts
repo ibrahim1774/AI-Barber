@@ -60,3 +60,31 @@ describe('policy pages (Apple audit rows 2, 4, 6, 8)', () => {
     expect(support).toContain('<li class="web-only"><strong>Bought on primebarber.org:</strong>')
   })
 })
+
+// H87: the in-app Terms listed only the Website plan price. They now name every iOS plan without prices (prices change);
+// the price and period are on Apple's purchase screen. Never a yearly price as a per-month amount.
+describe('terms: iOS subscriptions (H87)', () => {
+  const terms = readFileSync(join(process.cwd(), 'public', 'terms.html'), 'utf8')
+  const ios = terms.match(/<li><strong>In the iOS app,<\/strong>[\s\S]*?<\/li>/)?.[0] ?? ''
+
+  it('names every auto-renewing iOS plan and the yearly custom domain', () => {
+    expect(ios).toContain('auto-renewing subscriptions')
+    for (const p of ['Website Hosting', 'Bookings', 'Store', 'monthly or yearly', 'yearly Custom Domain']) expect(ios).toContain(p)
+  })
+  it('says the price and period are shown on the purchase screen, and shows no amount', () => {
+    expect(ios).toContain('The price and period of each plan are shown on the purchase screen before you confirm.')
+    expect(ios).not.toMatch(/\$\s*\d/)
+    expect(terms).not.toMatch(/\$\s*\d/) // no price anywhere on the page, so never a yearly price as a per-month amount
+  })
+  it('keeps the Apple renewal, cancel and refund wording', () => {
+    for (const s of [
+      'Payment is charged to your Apple ID when you confirm the purchase.',
+      'Your subscription renews automatically at the end of each period unless you cancel at least 24 hours before it ends.',
+      'You can manage or cancel it in your Apple ID settings (Settings → your name → Subscriptions).',
+      "Refunds are handled by Apple under Apple's policies.",
+    ]) expect(ios).toContain(s)
+  })
+  it('has no em dash', () => {
+    expect(terms).not.toMatch(/—|&mdash;/)
+  })
+})
