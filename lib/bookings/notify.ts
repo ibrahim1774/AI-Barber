@@ -93,6 +93,8 @@ export interface NotifyDeps {
   ownerHasWebPlan?(ownerId: string): Promise<boolean>;
   /** GATE_ANY_SOURCE only: does the owner's account have a live plan from any source? Absent: the live lookup (lib/account/plan.ts). */
   ownerHasLivePlan?(ownerId: string): Promise<boolean>;
+  /** GATE_ANY_SOURCE + OWNER_EMAIL_APPLE_PUSH_ONLY only: is the App Store purchase the shop is tied to live? Absent: the live lookup (lib/webApp/ownerNotify.ts). */
+  linkedAppleLive?(otid: string): Promise<boolean>;
   now(): number;
 }
 
@@ -318,7 +320,7 @@ const pushRecipients = (ctx: NotifyContext) => [ctx.shop.owner_id, ctx.memberUse
 /** Additive web-app owner email; a no-op unless isWebShop (iOS shops, flag off, no current web plan, lookup error) or deps lack emailOwner/ownerHasWebPlan. Never throws. */
 async function emailOwner(ctx: NotifyContext, deps: NotifyDeps, event: OwnerEvent): Promise<void> {
   if (!deps.emailOwner) return;
-  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan);
+  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan, deps.linkedAppleLive);
 }
 
 async function emailCustomer(ctx: NotifyContext, deps: NotifyDeps, build: () => EmailMessage): Promise<EmailResult> {
@@ -326,7 +328,18 @@ async function emailCustomer(ctx: NotifyContext, deps: NotifyDeps, build: () => 
   return deps.sendEmail(build());
 }
 
-export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<void> {
+/**
+ * Never throws; resolves with nothing, as before. `onCustomerResult` (only the CONFIRMATION_RETRY wrapper, lib/bookings/confirmRetry.ts,
+ * passes it) is told the customer email's result: 'sent' | 'skipped' | 'failed', undefined when this event sends the customer nothing,
+ * and 'failed' when the event could not be handled at all.
+ */
+export async function notify(event: NotifyEvent, deps?: NotifyDeps, onCustomerResult?: (r: EmailResult | undefined) => void): Promise<void> {
+  const r = await notifyRun(event, deps);
+  try { onCustomerResult?.(r); } catch { /* a reporter must never make notify throw */ }
+}
+
+async function notifyRun(event: NotifyEvent, deps?: NotifyDeps): Promise<EmailResult | undefined> {
+  let customer: Promise<EmailResult> | undefined;
   try {
     const d = deps ?? liveNotifyDeps();
     const ctx = await d.loadContext(event.appointmentId);
@@ -349,7 +362,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
           }));
           jobs.push(emailOwner(ctx, d, ownerEvent('booking_created', ctx)));
         }
-        jobs.push(emailCustomer(ctx, d, () => confirmationEmail(ctx, now)));
+        jobs.push(customer = emailCustomer(ctx, d, () => confirmationEmail(ctx, now)));
         break;
       }
       case 'booking_cancelled': {
@@ -361,7 +374,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
           }));
           jobs.push(emailOwner(ctx, d, ownerEvent('booking_cancelled', ctx, refunded)));
         }
-        jobs.push(emailCustomer(ctx, d, () => cancellationEmail(ctx, event.by, refunded, now, event.closed === true)));
+        jobs.push(customer = emailCustomer(ctx, d, () => cancellationEmail(ctx, event.by, refunded, now, event.closed === true)));
         break;
       }
       case 'booking_rescheduled': {
@@ -372,7 +385,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
           }));
           jobs.push(emailOwner(ctx, d, ownerEvent('booking_rescheduled', ctx)));
         }
-        jobs.push(emailCustomer(ctx, d, () => rescheduleEmail(ctx, now)));
+        jobs.push(customer = emailCustomer(ctx, d, () => rescheduleEmail(ctx, now)));
         break;
       }
       case 'customer_says_paid': {
@@ -388,7 +401,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
         break;
       }
       case 'reminder': {
-        jobs.push(emailCustomer(ctx, d, () => reminderEmail(ctx)));
+        jobs.push(customer = emailCustomer(ctx, d, () => reminderEmail(ctx)));
         break;
       }
       default:
@@ -396,8 +409,10 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
     }
     const results = await Promise.allSettled(jobs);
     for (const r of results) if (r.status === 'rejected') console.error('[bookings/notify] job failed:', (r.reason as any)?.message || r.reason);
+    return customer ? await customer.catch((): EmailResult => 'failed') : undefined;
   } catch (e: any) {
     console.error('[bookings/notify] failed:', event?.kind, e?.message || e);
+    return 'failed';
   }
 }
 

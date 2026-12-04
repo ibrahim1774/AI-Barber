@@ -3,6 +3,7 @@ import { waitUntil } from '@vercel/functions';
 import { paymentRefundedCents, refundKey, serviceDb, StripeApiError, type PayShop, type StripeEvent } from '../bookings/payments.js';
 import { refundOrder, orderShippingFromSession, STORE_APP, type PayOrder, type OrderAddress } from './payments.js';
 import type { StoreNotifyEvent } from './notify.js';
+import type { EmailResult } from '../bookings/email.js';
 
 /**
  * The order branch of the Connect webhook (api/stripe/connect-webhook.ts → handleConnectEvent).
@@ -349,7 +350,15 @@ export function liveOrderWebhookDeps(db: SupabaseClient = serviceDb()): OrderWeb
     },
     refund: (shop, order, amount, idempotencyKey) => refundOrder(shop, order, amount, { idempotencyKey }),
     // After the response, kept alive by waitUntil. Dynamic import, as the booking notify does.
-    notify: async (e) => { waitUntil(import('./notify.js').then((m) => m.notifyOrder(e))); },
+    // CONFIRMATION_RETRY=1: an order confirmation is sent behind a pending row the reminders cron retries (lib/bookings/confirmRetry.ts). Off: as before.
+    notify: async (e) => {
+      if (e.kind === 'order_created' && process.env.CONFIRMATION_RETRY === '1') {
+        waitUntil(import('../bookings/confirmRetry.js').then((c) => c.withPendingConfirm(c.livePendingStore(db), 'order', e.orderId, new Date().toISOString(),
+          async () => { let r: EmailResult | undefined; await (await import('./notify.js')).notifyOrder(e, undefined, (x) => { r = x; }); return r; })));
+        return;
+      }
+      waitUntil(import('./notify.js').then((m) => m.notifyOrder(e)));
+    },
     now: () => Date.now(),
     refundedOnStripe: (shop, pi) => paymentRefundedCents(shop, pi),
     async claimOnce(key) {

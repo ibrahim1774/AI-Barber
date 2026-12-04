@@ -14,6 +14,7 @@ import { userExists } from '../../lib/webApp/userExists.js';
 import { draftPath } from '../../lib/webApp/reliability.js';
 import { livePlanEndDeps, onPlanEnded, onPlanResumed } from '../../lib/webApp/domainPlanEnd.js';
 import { sendServerPurchase } from '../../lib/webApp/serverPurchase.js';
+import { WELCOME_FAILED_MARK, webWelcomeRetryOn, welcomeStillDue } from '../../lib/webApp/welcomeRetry.js';
 
 import { waitUntil } from '@vercel/functions';
 
@@ -110,7 +111,8 @@ export default async function handler(req: any, res: any) {
     }
     if (row.status === 'active' || row.status === 'trialing') await resetDunning(row.stripe_subscription_id);
     // Welcome email: once per subscription. The claim (welcome_sent_at is null -> now) is atomic, so two
-    // deliveries can't both send; a failed send releases the claim and 500s so Stripe retries.
+    // deliveries can't both send. A failed send never fails the webhook (no 500): WEB_WELCOME_RETRY off, the claim is
+    // released to null and the next subscription event tries again; WEB_WELCOME_RETRY=1, the row is marked for the lapse cron.
     if (row.status === 'active' || row.status === 'trialing') {
       const claimed = await sbRest(`web_app_entitlements?stripe_subscription_id=eq.${encodeURIComponent(row.stripe_subscription_id)}&welcome_sent_at=is.null`, { method: 'PATCH', body: { welcome_sent_at: new Date().toISOString() }, prefer: 'return=representation' });
       if (claimed?.length) {
@@ -121,14 +123,20 @@ export default async function handler(req: any, res: any) {
           await sendServerPurchase(sub, { email: who.email ?? null, userId: row.user_id ?? null }, { live: mode === 'live' });
         })().catch((e: any) => console.error('[web-app webhook purchase]', e?.message || e));
         try { waitUntil(purchase); } catch { /* not on Vercel */ }
-        try {
+        // WEB_WELCOME_RETRY=1 (H166): only a young plan (under a day, active or trialing, not set to end) is welcomed, and a failed send is
+        // marked for the lapse cron instead of released to the next unrelated event. An old plan's claim stays: no late welcome. Off: as before.
+        const welcomeRetry = webWelcomeRetryOn();
+        if (welcomeRetry && !welcomeStillDue(sub, Date.now())) {
+          console.info('[web-app webhook welcome email] not sent: the plan is over a day old, not active, or set to end', { subscription: row.stripe_subscription_id });
+        } else try {
           const { email: to, firstName } = await contactFor(row.user_id, row.stripe_customer_id);
           if (to) await sendMail(to, welcomeEmail({ email: to, firstName, siteUrl: await liveSiteUrlFor(row.site_slug, row.user_id, row.environment), tier: row.tier }));
         } catch (e: any) {
-          // Best effort: release the claim so a later event retries, but never fail the webhook over an email
-          // (Stripe would retry for days and could disable the endpoint, stopping entitlement updates).
+          // Best effort. WEB_WELCOME_RETRY off: the claim is released to null, so the next subscription event retries.
+          // WEB_WELCOME_RETRY=1: the row gets WELCOME_FAILED_MARK and the lapse cron retries while the plan is young.
+          // Never fail the webhook over an email (Stripe would retry for days and could disable the endpoint, stopping entitlement updates).
           console.error('[web-app webhook welcome email]', e?.message || e);
-          await sbRest(`web_app_entitlements?stripe_subscription_id=eq.${encodeURIComponent(row.stripe_subscription_id)}`, { method: 'PATCH', body: { welcome_sent_at: null } }).catch(() => {});
+          await sbRest(`web_app_entitlements?stripe_subscription_id=eq.${encodeURIComponent(row.stripe_subscription_id)}`, { method: 'PATCH', body: { welcome_sent_at: welcomeRetry ? WELCOME_FAILED_MARK : null } }).catch(() => {});
         }
         await withTimeout(purchase, PURCHASE_STEP_TIMEOUT_MS, undefined);
       }

@@ -95,7 +95,16 @@ export interface IosSweepDeps {
    * back with the app's next publish. Best effort; absent = skipped.
    */
   stripPending?(slug: string, productId: string): Promise<boolean | void>;
+  /**
+   * TAKEDOWN_EMAIL=1 only (absent otherwise): called once after the offline deploy of a takedown landed (never for a Sandbox row whose
+   * website is left up), with the row and Apple's answer, for the "your website is offline" letter (lib/ios/emailFlows.ts onIosTakedown,
+   * which decides whether one is due). Cut off after TAKEDOWN_MAIL_MS; a failure is logged and changes nothing.
+   */
+  onTakenDown?(row: PurchaseRow, tx: VerifiedTx): Promise<unknown>;
 }
+
+/** Longest the takedown letter may hold one row of the iOS sweep. */
+export const TAKEDOWN_MAIL_MS = 10_000;
 
 /**
  * stripPending over the pending-file store: rewrites it only when a link is removed, and
@@ -312,6 +321,11 @@ export async function sweepIos(
       await deps.deployOffline(slug);
       console.log(`[Sweeper:iOS] TAKEN DOWN ${slug} (${otid}): subscription inactive per Apple`);
       out.takenDown.push(slug);
+      // Never rejects (even a synchronous throw), so a mail problem can never reach the takedown-failed path below.
+      if (deps.onTakenDown) {
+        await withTimeout(Promise.resolve().then(() => deps.onTakenDown!(row, answer.tx)), TAKEDOWN_MAIL_MS, 'takedown mail')
+          .catch((e: any) => console.error(`[Sweeper:iOS] takedown mail for ${slug} (${otid}):`, e?.message || e));
+      }
     } catch (err: any) {
       if (isIndefiniteDeployError(err)) {
         console.error(`[Sweeper:iOS] takedown of ${slug} (${otid}) has an UNKNOWN outcome; flag kept:`, err?.message || err);

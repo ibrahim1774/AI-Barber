@@ -34,6 +34,12 @@ export interface ContinueDeps {
   isPaid(userId: string, email: string): Promise<boolean>;
   /** App Store state, an ios_purchases row, or a legacy aibarber.org site: not a web-app customer, never auto sign in. Throws on error. */
   isNotWeb(userId: string): Promise<boolean>;
+  /**
+   * NUDGE_LINK_FREE_LIVE=1 only (absent otherwise), H64: the account is on the Free plan or has a live web site (a draft with a
+   * deployed_url, or a published web site of this mode that is not removed or taken down), the same rules the sweep stops on.
+   * Never auto sign in then. Throws on error.
+   */
+  isFreeOrLive?(userId: string): Promise<boolean>;
   markPaid(userId: string): Promise<void>;
   stampLinkUsed(userId: string, step: 1 | 2 | 3, row: ContinueRow, nowIso: string): Promise<void>;
   /** Admin magic link -> hashed token (nothing is emailed). */
@@ -69,6 +75,8 @@ export async function performContinue(token: unknown, deps: ContinueDeps): Promi
     // A token for an unsent step never exists: no row, or no mail for that step, means this is not a link we sent.
     if (!row || !(row as any)[`step${step}_sent_at`]) return { kind: 'page', state: 'expired' };
     if (row.stop_reason && NO_AUTO_SIGN_IN.has(row.stop_reason)) return { kind: 'redirect', location: SIGN_IN_PATH, cookies: [] };
+    // NUDGE_LINK_FREE_LIVE=1 (H64): a row the sweep stopped as Free is treated like paid / live.
+    if (deps.isFreeOrLive && row.stop_reason === 'free') return { kind: 'redirect', location: SIGN_IN_PATH, cookies: [] };
     const first = row.links_used?.[String(step)];
     if (first && deps.now() - Date.parse(first) > USED_GRACE_MS) return { kind: 'page', state: 'used' };
 
@@ -81,6 +89,8 @@ export async function performContinue(token: unknown, deps: ContinueDeps): Promi
       await deps.markPaid(userId).catch(() => {});
       return { kind: 'redirect', location: SIGN_IN_PATH, cookies: [] };
     }
+    // NUDGE_LINK_FREE_LIVE=1 (H64): Free or a live web site now (the link is valid 7 days; the row may not say so yet).
+    if (deps.isFreeOrLive && (await deps.isFreeOrLive(userId))) return { kind: 'redirect', location: SIGN_IN_PATH, cookies: [] };
     const session = await deps.consume(await deps.generateLink(email));
     if (!session.refreshToken || !session.userId || session.userId !== userId) return { kind: 'page', state: 'unavailable' };
     // The first click starts the grace window; a refresh inside it keeps the original stamp.
@@ -139,6 +149,9 @@ export function liveContinueDeps(mode: Mode, secret: string, rest: typeof sbRest
     async isPaid(uid, email) { return (await nd.isEntitled(uid)) || (await nd.stripePaid(email, uid)); },
     async isNotWeb(uid) { return !!(await nd.appStoreState(uid)) || (await nd.hasIosPurchase(uid)) || (await nd.hasLegacySite(uid)); },
     markPaid: (uid) => nd.stop(uid, 'paid', new Date().toISOString()),
+    ...(process.env.NUDGE_LINK_FREE_LIVE === '1' ? {
+      async isFreeOrLive(uid: string) { return (await nd.isFree(uid)) || !!(await nd.draftInfo(uid))?.deployedUrl || (await nd.isPublished(uid)); },
+    } : {}),
     async stampLinkUsed(uid, step, row, nowIso) {
       await rest(`web_app_signup_nudges?user_id=eq.${enc(uid)}&environment=eq.${mode}`, { method: 'PATCH', prefer: 'return=minimal', body: { links_used: { ...(row.links_used ?? {}), [String(step)]: nowIso } } });
     },

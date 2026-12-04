@@ -14,6 +14,9 @@ export const config = { maxDuration: 300 };
 /** The link-strip backstop starts only when the run so far took less than this (its one redeploy can take minutes). */
 const LINK_STRIP_START_BEFORE_MS = 60_000;
 
+/** The welcome retry step stops starting new rows after this long. */
+export const WELCOME_RETRY_STEP_MS = 30_000;
+
 export default async function handler(req: any, res: any) {
   // Flag first: with WEB_APP_ENTITLEMENTS off this answers exactly as before, secret or not.
   if (!webAppEntitlementsOn()) return res.status(200).json({ skipped: true });
@@ -44,6 +47,12 @@ export default async function handler(req: any, res: any) {
     const domainRenewal = mode ? await import('../../lib/webApp/domainPlanEnd.js').then(async (m) => m.sweepDomainRenewal(await m.livePlanEndDeps(mode))).catch((e: any) => { console.error('[web-app domain renewal backstop]', e?.message || e); return null; }) : null;
     // Once-a-day account clean-ups (address rows when ONE_SITE_GUARD is on; expired kept copies), throttled by maintenance_runs. The answer keeps today's shape while the guard is off.
     const accountMaintenance = await runAccountMaintenance().catch((e: any) => { console.error('[web-app account maintenance]', e?.message || e); return null; });
+    // WEB_WELCOME_RETRY=1 (H166): welcome emails whose send failed, inside the plan's first day (20 per run, never a Purchase). Off: not loaded, not in the answer.
+    const welcomeRetry = process.env.WEB_WELCOME_RETRY === '1'
+      ? (mode ? await import('../../lib/webApp/welcomeRetry.js').then(async (m) => m.retryWebWelcomes(await m.liveWelcomeRetryDeps(), mode, Date.now(), { deadline: Date.now() + WELCOME_RETRY_STEP_MS }))
+        .catch((e: any) => { console.error('[web-app welcome retry]', e?.message || e); return null; }) : null)
+      : undefined;
+    // The welcome retry runs first: it is bounded (WELCOME_RETRY_STEP_MS); the link strip below then still starts only while the run is under a minute.
     // WEB_DOWNGRADE_STRIP_LINKS (=== '1', default off; H99): accounts with a plan row updated in the last day (any update, renewals too; every
     // row of the window is read, up to 1000 accounts) are re-checked for Book / Shop links the plan no longer covers (the webhook's own strip
     // failed or was cut short); no check starts after 45 s of it, at most one strip per run (plus one more redeploy when the plan went up during
@@ -54,7 +63,7 @@ export default async function handler(req: any, res: any) {
         ? await import('../../lib/webApp/downgradeLinks.js').then(async (m) => m.sweepDowngradedLinks(await m.liveLinkStripDeps(mode))).catch((e: any) => { console.error('[web-app link strip backstop]', e?.message || e); return null; })
         : { skipped: 'late' as const })
       : undefined;
-    return res.status(200).json({ ok: true, ...summary, dunning, duplicates, iosOverlap, domainRenewal, ...(accountMaintenance && guardMode() !== 'off' ? { accountMaintenance } : {}), ...(periodReread !== undefined ? { periodReread } : {}), ...(linkStrip !== undefined ? { linkStrip } : {}) });
+    return res.status(200).json({ ok: true, ...summary, dunning, duplicates, iosOverlap, domainRenewal, ...(accountMaintenance && guardMode() !== 'off' ? { accountMaintenance } : {}), ...(periodReread !== undefined ? { periodReread } : {}), ...(welcomeRetry !== undefined ? { welcomeRetry } : {}), ...(linkStrip !== undefined ? { linkStrip } : {}) });
   } catch (err: any) {
     console.error('[Sweeper:web] threw:', err?.message || err);
     return res.status(500).json({ error: err?.message || 'web-app sweep failed' });

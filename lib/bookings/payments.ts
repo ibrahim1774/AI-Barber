@@ -4,6 +4,7 @@ import { waitUntil } from '@vercel/functions';
 import { platformFeeCents } from './money.js';
 import { STORE_APP } from '../store/constants.js';
 import type { NotifyEvent } from './notify.js';
+import type { EmailResult } from './email.js';
 import type { OrderWebhookDeps } from '../store/webhook.js';
 import type { StoreNotifyEvent } from '../store/notify.js';
 import { hasCurrentWebPlan, webReturnBaseOf, type WebPlanRow } from '../webApp/ownerNotify.js';
@@ -795,7 +796,9 @@ export async function handleConnectEvent(event: StripeEvent, deps: WebhookDeps, 
     // The booking confirmation goes out once (R-11): two concurrent deliveries of one completed
     // event both pass the processed-event check, and the second used to re-send it. A claim that
     // can't be checked (store error) sends anyway: a rare duplicate beats a lost confirmation.
-    // A send that fails gives its claim back, so a redelivery can still send it.
+    // The release below runs only when notify itself rejects (the live notify never does: it hands the
+    // work to waitUntil). The event is already recorded, so a redelivery stops at eventProcessed and a
+    // failed send is never retried from here. CONFIRMATION_RETRY=1 retries it from the cron instead (H165).
     let claimKey: string | null = null;
     if (n.kind === 'booking_created' && deps.claimOnce) {
       const key = `booking_created:${n.appointmentId}`;
@@ -1114,7 +1117,15 @@ export function liveWebhookDeps(db: SupabaseClient = serviceDb()): WebhookDeps {
     },
     refund: (shop, appt, amount, idempotencyKey) => refundAppointment(shop, appt, amount, { idempotencyKey }),
     // After the response, kept alive by waitUntil. Dynamic import: notify.ts imports this module.
-    notify: async (e) => { waitUntil(import('./notify.js').then((m) => m.notify(e))); },
+    // CONFIRMATION_RETRY=1: a booking confirmation is sent behind a pending row the reminders cron retries (lib/bookings/confirmRetry.ts). Off: as before.
+    notify: async (e) => {
+      if (e.kind === 'booking_created' && process.env.CONFIRMATION_RETRY === '1') {
+        waitUntil(import('./confirmRetry.js').then((c) => c.withPendingConfirm(c.livePendingStore(db), 'booking', e.appointmentId, new Date().toISOString(),
+          async () => { let r: EmailResult | undefined; await (await import('./notify.js')).notify(e, undefined, (x) => { r = x; }); return r; })));
+        return;
+      }
+      waitUntil(import('./notify.js').then((m) => m.notify(e)));
+    },
     async claimOnce(key) {
       const { error } = await db.from('ab_events').insert({ kind: 'once', dedupe_key: key.slice(0, 200), payload: { key } });
       if (!error) return true;

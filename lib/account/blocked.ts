@@ -10,7 +10,7 @@
 // Missing table (migration 039 not applied): no ledger, so no email; the alert goes to the log only.
 import { isInternalTestEmail, liveSignupNudgeDeps, type AdminUser } from '../webApp/signupNudges.js';
 import { alertOwner, sendMail, type Mail } from '../webApp/emails.js';
-import { isSuppressed } from '../webApp/suppressions.js';
+import { isBounced, isSuppressed, moneyMailBounceOnlyOn } from '../webApp/suppressions.js';
 import { sbRest } from '../webApp/webAppServer.js';
 import { blockedPurchaseEmail } from './blockedEmails.js';
 
@@ -44,6 +44,8 @@ export interface BlockedDeps {
   release(field: Stamp, otid: string, uid: string, stamp: string): Promise<void>;
   adminUser(uid: string): Promise<AdminUser | null>;
   isSuppressed(email: string): Promise<boolean>;
+  /** MONEY_MAIL_BOUNCE_ONLY=1 only: the address hard-bounced (lib/webApp/suppressions.ts isBounced). Absent: isSuppressed is read, as with the switch off. */
+  isBounced?(email: string): Promise<boolean>;
   send(to: string, mail: Mail, idempotencyKey: string): Promise<string>;
   alert(subject: string, lines: string[]): Promise<void>;
 }
@@ -101,7 +103,8 @@ export async function reportBlocked(info: BlockedInfo, deps: BlockedDeps = liveB
     // Email, once per pair. Every stop condition is checked BEFORE the claim, so a held email can still go out later.
     const user = await deps.adminUser(info.uid);
     const to = user?.email?.trim();
-    if (!to || isInternalTestEmail(to) || (await deps.isSuppressed(to))) return;
+    // A money letter: with MONEY_MAIL_BOUNCE_ONLY=1 only a hard bounce stops it (a reminder opt-out or complaint does not). Off: any row on the list, as before.
+    if (!to || isInternalTestEmail(to) || (await (moneyMailBounceOnlyOn() && deps.isBounced ? deps.isBounced(to) : deps.isSuppressed(to)))) return;
     const eStamp = new Date(deps.now()).toISOString();
     if (!(await deps.claim('emailed_at', info.otid, info.uid, eStamp))) return;
     try {
@@ -136,6 +139,7 @@ export function liveBlockedDeps(rest: typeof sbRest = sbRest): BlockedDeps {
     },
     adminUser: (uid) => liveSignupNudgeDeps('live', rest).adminUser(uid),
     isSuppressed: (email) => isSuppressed(email, rest),
+    isBounced: (email) => isBounced(email, rest),
     send: (to, mail, key) => sendMail(to, mail, fetch, key),
     alert: alertOwner,
   };

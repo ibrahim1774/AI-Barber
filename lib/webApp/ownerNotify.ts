@@ -1,12 +1,17 @@
-// Email notifications to WEB-APP shop owners (barbers): the web counterpart of the iOS owner push.
-// iOS shops (ios_otid set) keep getting Expo pushes only; this module is additive and only runs for a
-// web shop (see isWebShop: flag on, no iOS link AND a current-mode, entitled web_app_entitlements row).
-// A shop with neither an iOS link nor a web plan (pre-web-app shops) never gets these emails.
+// Email notifications to shop owners (barbers) for booking and order events, next to the iOS owner push.
+// Who gets them is isWebShop:
+//  - GATE_ANY_SOURCE off: a web shop only (flag on, no iOS link AND a current-mode, entitled web_app_entitlements row).
+//    iOS shops (ios_otid set) get Expo pushes only.
+//  - GATE_ANY_SOURCE=1 (on in production): any shop whose account has a live plan from any source (Apple, card or Free), so a
+//    shop paid through Apple gets these emails as well as the push. With OWNER_EMAIL_APPLE_PUSH_ONLY=1 (H94, default off) a shop
+//    tied to a live App Store purchase gets the push only again; on a live Stripe key a Sandbox purchase does not count.
+// A shop with no live plan (pre-web-app shops) never gets these emails. The button opens the web app (APP_ORIGIN/app).
 // Everything here swallows its own errors: a mail problem must never fail or delay a booking/order
 // flow. No password is ever included.
 import { firstOf, esc, sendMail, replyToAddress, type Mail } from './emails.js';
 import { APP_ORIGIN, webAppEntitlementsOn, sbRest } from './webAppServer.js';
 import { isEntitledStatus, keyMode } from './stripeCore.js';
+import { purchaseLive, type GateFields } from '../ios/lapse.js';
 
 export type OwnerEvent =
   | { kind: 'booking_created' | 'booking_cancelled' | 'booking_rescheduled'; customerName: string | null; service: string; whenShort: string; whenLong: string; /** "Deposit paid $22.50 · $22.50 due" (booking_created) / the payment on a cancelled booking. Absent = no Payment row (as before). */ paid?: string; /** booking_cancelled only: ['Deposit kept', '$22.50'] or ['Refunded', '$10']. Absent = no row. */ settled?: [string, string] }
@@ -51,15 +56,32 @@ export async function ownerHasWebPlan(ownerId: string, rest: typeof sbRest = sbR
 export type WebPlanLookup = (ownerId: string) => Promise<boolean>;
 
 /**
- * A web-app shop, for any behaviour change keyed on "web shop" (owner emails, Stripe return URL):
- * no iOS link, WEB_APP_ENTITLEMENTS=1, a known Stripe mode, AND the owner has an entitled
- * web_app_entitlements row in that mode. Fails closed: no lookup given, or a lookup error => false.
- * An iOS-linked shop is decided before any lookup, so it never touches the database.
+ * A web-app shop, for any behaviour change keyed on "web shop" (owner emails, Stripe return URL).
+ * GATE_ANY_SOURCE off (isWebShopToday): no iOS link, WEB_APP_ENTITLEMENTS=1, a known Stripe mode, AND the owner has an
+ * entitled web_app_entitlements row in that mode; an iOS-linked shop is decided before any lookup, so it never touches the database,
+ * and no hasWebPlan lookup given => false.
+ * GATE_ANY_SOURCE=1: the account has a live plan from any source (one lookup, for iOS-linked shops too). With
+ * OWNER_EMAIL_APPLE_PUSH_ONLY=1 an iOS-linked shop first reads its tied ios_purchases row: live there means false (push only).
+ * A lookup not given here uses the live one (anyLivePlan, linkedAppleLive).
+ * Fails closed in both: a lookup error => false.
  */
-export async function isWebShop(shop: { owner_id: string; ios_otid?: string | null }, hasWebPlan?: WebPlanLookup, anyLivePlan?: WebPlanLookup): Promise<boolean> {
+export async function isWebShop(shop: { owner_id: string; ios_otid?: string | null }, hasWebPlan?: WebPlanLookup, anyLivePlan?: WebPlanLookup, linkedAppleLive?: LinkedAppleLookup): Promise<boolean> {
   // GATE_ANY_SOURCE (default off): the shop's owner emails follow the account's plan, whichever source pays it (Apple, Stripe or Free).
   // One boolean, so one email per event even for an account holding both a live Apple purchase and a card plan. Fails closed.
   if (process.env.GATE_ANY_SOURCE === '1') {
+    // OWNER_EMAIL_APPLE_PUSH_ONLY (=== '1', default off; H94): a shop tied to a live App Store purchase is push only, as before
+    // GATE_ANY_SOURCE. A lapsed tie falls through to the any-source rule. A failed lookup sends no email (fails closed, like the rest).
+    if (process.env.OWNER_EMAIL_APPLE_PUSH_ONLY === '1' && shop.ios_otid) {
+      try {
+        if ((await (linkedAppleLive ?? liveLinkedAppleLive)(shop.ios_otid)) === true) {
+          console.info('[web-app owner notify] shop tied to a live App Store purchase: push only, no owner email');
+          return false;
+        }
+      } catch (e: any) {
+        console.error('[web-app owner notify] tied App Store purchase lookup failed, no owner email:', e?.message || e);
+        return false;
+      }
+    }
     try {
       return (await (anyLivePlan ?? liveAnyPlan)(shop.owner_id)) === true;
     } catch (e: any) {
@@ -72,6 +94,25 @@ export async function isWebShop(shop: { owner_id: string; ios_otid?: string | nu
 
 /** The account has a live plan from any source: the lean check (lib/account/plan.ts hasLivePlan), never the full plan answer. */
 const liveAnyPlan: WebPlanLookup = async (ownerId) => (await import('../account/plan.js')).hasLivePlan(ownerId);
+
+/** Is the App Store purchase a shop is tied to live? Throws on a lookup error. */
+export type LinkedAppleLookup = (otid: string) => Promise<boolean>;
+
+/**
+ * Pure: the tied purchase row is live (lib/ios/lapse.ts purchaseLive) and counts on this deployment: a Production purchase always,
+ * a Sandbox one only on a test Stripe key (staging). On a live or unknown key a Sandbox row never changes the decision.
+ */
+export function linkedAppleRowLive(row: (GateFields & { environment?: string | null }) | null | undefined, mode: 'live' | 'test' | null, now: number): boolean {
+  if (!row) return false;
+  if (row.environment !== 'Production' && !(mode === 'test' && row.environment === 'Sandbox')) return false;
+  return purchaseLive(row, now);
+}
+
+const liveLinkedAppleLive: LinkedAppleLookup = async (otid) => {
+  const rows = await sbRest(`ios_purchases?original_transaction_id=eq.${encodeURIComponent(otid)}&select=product_id,revoked_at,taken_down_at,expires_at,site_slug,published_at,environment&limit=1`);
+  if (rows != null && !Array.isArray(rows)) throw new Error('ios_purchases lookup returned a non-array');
+  return linkedAppleRowLive((rows ?? [])[0] ?? null, currentMode(), Date.now());
+};
 
 /** Today's rule, unchanged. Also the fallback webReturnBaseOf uses for kinds neither and mixed when GATE_ANY_SOURCE is on. */
 export async function isWebShopToday(shop: { owner_id: string; ios_otid?: string | null }, hasWebPlan?: WebPlanLookup): Promise<boolean> {
@@ -254,9 +295,10 @@ export async function maybeEmailOwner(
   send: (ownerId: string, e: OwnerEvent) => Promise<unknown>,
   hasWebPlan: WebPlanLookup | undefined,
   anyLivePlan?: WebPlanLookup,
+  linkedAppleLive?: LinkedAppleLookup,
 ): Promise<void> {
   try {
-    if (!(await isWebShop(shop, hasWebPlan, anyLivePlan))) return;
+    if (!(await isWebShop(shop, hasWebPlan, anyLivePlan, linkedAppleLive))) return;
     const outcome = await send(shop.owner_id, event);
     console.info('[web-app owner notify] handed off', { kind: event.kind, outcome: typeof outcome === 'string' ? outcome : 'n/a' });
   } catch (e: any) {
