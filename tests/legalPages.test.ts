@@ -107,6 +107,17 @@ describe('privacy: every processor the code sends personal data to is named (H12
   it('names Resend for the emails the server sends', () => {
     expect(item('Resend')).toContain('emails')
   })
+  // H87 review round 1: owner booking/order notices (lib/webApp/ownerNotify.ts -> sendMail -> api.resend.com) carry the
+  // client's name, the booking or order details and the ship-to address; client booking and order emails
+  // (lib/bookings/notify.ts, lib/store/notify.ts -> lib/bookings/email.ts SMTP) go to the client's own address.
+  it('the Resend item covers booking and order emails to clients and notices to the owner, with what they carry', () => {
+    const resend = item('Resend')
+    for (const s of ['booking and order emails to your clients', 'new booking and order notices to you', "your client's name", 'shipping address']) expect(resend).toContain(s)
+  })
+  it('"Your clients\' information" names who delivers booking and order emails', () => {
+    const clients = privacy.match(/<h2>Your clients' information<\/h2>[\s\S]*?<h2>/)?.[0] ?? ''
+    expect(clients).toContain('Booking and order emails to you and your clients are delivered by Resend')
+  })
   it('the "only the service providers named" sentence lists email delivery and sign-up records', () => {
     expect(privacy).toMatch(/only with the service providers named in this policy \([^)]*email delivery[^)]*sign-up records[^)]*\)/)
   })
