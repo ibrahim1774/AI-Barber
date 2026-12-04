@@ -13,6 +13,28 @@ export type CheckoutCloseResult = 'expired' | 'complete' | 'unknown';
 const statusOf = (s: any): CheckoutCloseResult =>
   s?.status === 'expired' ? 'expired' : s?.status === 'complete' ? 'complete' : 'unknown';
 
+/**
+ * What a complete Checkout charged (amount_total) and its payment intent: one GET on the connected account. Null when the session is not
+ * complete, shows no amount, or Stripe cannot be asked. Never throws. Used by the account-delete closure's owed record (H112).
+ */
+export async function paidCheckout(
+  shop: PayShop,
+  sessionId: string,
+  opts: { fetch?: FetchLike } = {},
+): Promise<{ amountCents: number; paymentIntentId: string | null } | null> {
+  if (!shop.stripe_account_id || !sessionId) return null;
+  try {
+    const s: any = await stripeRequest('GET', `/checkout/sessions/${encodeURIComponent(sessionId)}`, {}, { account: shop.stripe_account_id, fetch: opts.fetch });
+    const amount = Number(s?.amount_total);
+    if (s?.status !== 'complete' || !Number.isInteger(amount) || amount <= 0) return null;
+    const pi = typeof s.payment_intent === 'string' ? s.payment_intent : typeof s.payment_intent?.id === 'string' ? s.payment_intent.id : null;
+    return { amountCents: amount, paymentIntentId: pi };
+  } catch (e: any) {
+    console.error(`[store] checkout session ${sessionId}: reading what it charged failed:`, e?.message || e);
+    return null;
+  }
+}
+
 /** Expire the session; if Stripe refuses (already complete or expired), read its status. Never throws. */
 export async function closeCheckoutSession(
   shop: PayShop,

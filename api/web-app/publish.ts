@@ -106,6 +106,9 @@ export default async function handler(req: any, res: any) {
   } catch (e: any) {
     if (authOutage(res, e)) return;
     console.error('[web-app/publish] handler error:', e?.message || e);
+    // H21 (additive): a saved draft the server refuses to render says why (`reason`: logo-folder | invalid_snapshot, set by planIntent), as checkout does.
+    // Any other 400 (a database answer) has no reason and keeps the old body.
+    if (e?.status === 400 && typeof e?.reason === 'string') return res.status(400).json({ error: 'invalid_draft', reason: e.reason });
     return res.status(e?.status === 409 ? 409 : e?.status === 400 ? 400 : 503).json({ error: e?.status === 409 ? 'publish_in_progress_or_draft_changed' : e?.status === 400 ? 'invalid_draft' : 'temporarily-unavailable' });
   }
 }
