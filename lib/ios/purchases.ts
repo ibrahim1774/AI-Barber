@@ -255,7 +255,9 @@ export function supabasePurchases(client?: SupabaseClient): PurchasesRepo {
         environment: tx.environment,
         verified_at: new Date().toISOString(),
       };
-      if (tx.revoked) payload.revoked_at = new Date().toISOString();
+      // Stamped with the caller's check time (when Apple was asked), not the wall clock at write time, so a
+      // purchase made after that check (SUBSCRIBED, clearRevokedBefore) is newer than the stamp and clears it (H81).
+      if (tx.revoked) payload.revoked_at = iso(opts?.checkedAt ?? Date.now());
       const row = await writeRow('upsertVerified', tx.originalTransactionId, !!cur, payload,
         { productId: tx.productId, purchasedAt: tx.productPurchasedAt }, tx.expiresAt);
 
