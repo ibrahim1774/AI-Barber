@@ -63,6 +63,36 @@ export function emailCountsForClaim(
   return !(emailProofForClaimOn(env) && u.emailProven === false);
 }
 
+// H78 (2026-12-01 review): the mark above covers only accounts the server makes. Every password sign-up made by the
+// clients (supabase.auth.signUp, web and app) is confirmed at once with no email sent while Supabase "Confirm email" is
+// off, carries no mark, and so still counts as proof under EMAIL_PROOF_FOR_CLAIM: whoever registers a waiting checkout
+// email (or a deleted owner's email, which the 013 trigger keeps claimable) claims that site on their first sign-in.
+//
+// CLAIM_NEEDS_EMAIL_PROOF=1 (off when unset; independent of EMAIL_PROOF_FOR_CLAIM): a site_owners row waiting for an
+// email is claimed by a sign-in (lib/siteOwners.ts canClaim) only when the account carries the owner's hand proof,
+// app_metadata.email_proven === true (contract section 2c). Every other rule that reads a confirmed email (the admin's
+// set-web-owner and grant-free, the backfill, the /recover email lookup) is unchanged. Review round 2: a waiting row
+// has one remedy, the hand-proof steps of contract section 2c for the account whose email it waits for, after which
+// that account claims the row itself. The checkout email equals that account's email by construction, so it is no
+// check of who paid; set-web-owner makes any confirmed account the owner at once, so it is only for an account that
+// already has the hand proof or a payer checked by something other than the email, never on the email match alone.
+// Review round 1: the backfill's rows are unchanged, but its plan lists
+// each owner row that goes to an account without hand proof (lib/siteOwnersBackfill.ts needsPayerCheck), and a
+// checkout the switch alone refuses is logged (lib/checkoutGuard.ts; review round 3: not mailed, and a rename the switch
+// alone refuses sends no H76 owner alert, lib/legacyDeployOwner.ts). The signed-in buyer's own first checkout deploy is ownership by payment,
+// not a claim by email, only with RECOVER_SITE_V2=1: then it also takes the row that same checkout's webhook wrote first
+// (lib/siteOwners.ts recordCheckoutOwner). Review round 2: with RECOVER_SITE_V2 off the session id is no proof of
+// payment, so that deploy makes the buyer the owner only with the hand proof (a webhook-first row is then claimed at the
+// account's next call); otherwise the email waits.
+// Off: nothing reads the field and every answer is as before.
+
+export const claimNeedsEmailProofOn = (env: Record<string, string | undefined> = process.env): boolean => env.CLAIM_NEEDS_EMAIL_PROOF === '1';
+
+/** The owner's hand proof of the address: app_metadata.email_proven === true (set by hand, contract section 2c). */
+export function emailHandProvenOf(u: AuthUserForProof | null | undefined): boolean {
+  return u?.app_metadata?.email_proven === true;
+}
+
 /** The switch is on and this confirmed account has not proven its email (the refusal callers word on their own). */
 export const emailProofMissing = (
   u: { emailConfirmed?: boolean; emailProven?: boolean } | null | undefined,

@@ -1,11 +1,13 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { scrapeBookingUrl, scrapeWebsiteUrl, ScrapeError } from '../lib/scrapers/index.js';
+import { detectPlatform, scrapeBookingUrl, scrapeWebsiteUrl, ScrapeError } from '../lib/scrapers/index.js';
 import { createHash } from 'node:crypto';
 import { clientIp, supabaseRateStore, withFallback } from '../lib/bookings/rateLimit.js';
 import { serviceClient } from '../lib/bookings/repo.js';
 import { webAppCors } from '../lib/webApp/webAppServer.js';
 import { logoDataUrlOf } from '../lib/scrapers/logoDataUrl.js';
 import { placesKey, searchPlacesForEnrichment } from '../lib/gbp/gbpPlaces.js';
+import { APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, IMPORT_LIMITED_DAY_WEBSITE, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Generic booking-platform scrape endpoint. Replaces api/booksy-scrape.
 // Dispatches to the right adapter based on URL hostname:
@@ -58,13 +60,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Retry-After', '60');
     return res.status(429).json({ error: 'Too many imports. Wait a minute and try again.', code: 'rate_limited' });
   }
+  // H75: LOOKUP_LIMITS=1 (lib/lookupLimits.ts; off = nothing counted, everything as before). Booking links get a
+  // per-address limit of their own, and any import a booking-platform adapter handles (also a website import of a
+  // booking-platform address, which the website budget above never sees) uses Apify only within the daily budget.
+  // A website import of a booking-platform address goes to that same adapter, so it counts against the booking
+  // limit too (one count per address for both kinds), before the budget is counted. A plain shop site does not.
+  // Over the day limit a website import gets the day sentence with no code (review round 3): the web app shows its
+  // own "Wait a minute" text for code 'rate_limited' there and hides the manual form.
+  const limits = lookupLimitsOn();
+  const bookingAdapter = limits && !!detectPlatform(url).adapter;
+  const refused = limits && (!isWebsite || bookingAdapter) ? await lookupLimit('bookingImport', clientIp(req.headers as any)) : null;
+  if (refused) return sendLimited(res, refused, IMPORT_LIMITED, isWebsite ? IMPORT_LIMITED_DAY_WEBSITE : IMPORT_LIMITED_DAY);
+  let apifyToken = process.env.APIFY_TOKEN;
+  let apifyWithheld = false;
+  if (limits && apifyToken && bookingAdapter && !(await allowLookupApify('import-scrape', clientIp(req.headers as any)))) {
+    console.warn('[Import] Apify budget refused (daily cap, or this address used its own allowance): booking import without Apify');
+    apifyToken = undefined;
+    apifyWithheld = true;
+  }
 
   console.log('[Import] Scraping', isWebsite ? '(website)' : '', url);
 
   try {
     const scrape = isWebsite ? scrapeWebsiteUrl : scrapeBookingUrl;
     const { platform, shop } = await scrape(url, {
-      apifyToken: process.env.APIFY_TOKEN,
+      apifyToken,
       apifyTestEventCode: process.env.APIFY_TEST_EVENT_CODE,
       // One Google Places Text Search at most, only for fields the page lacked; absent key = no lookup.
       apifyAllow: isWebsite ? (u) => allowApifyFallback(u) : undefined,
@@ -79,6 +99,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ ...shop, _platform: platform });
   } catch (error: any) {
     if (error instanceof ScrapeError) {
+      // H75: the page could only be read through Apify and the daily budget withheld it. The adapter's own message
+      // would blame the barber's link, so say what happened and point to typing the details in.
+      if (apifyWithheld && error.needsApify) return res.status(422).json(APIFY_BUDGET_IMPORT);
       return res.status(422).json(error.code ? { error: error.message, code: error.code } : { error: error.message });
     }
     console.error('[Import] Unexpected error:', error?.message || error);

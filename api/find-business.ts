@@ -1,6 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { runApifyActor } from '../lib/gbp/util.js';
 import { findCandidatesViaPlaces, placesKey } from '../lib/gbp/gbpPlaces.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { SEARCH_LIMITED, SEARCH_LIMITED_DAY, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // "Find my business" — first phase of the typed-name flow on the
 // homepage importer. Runs a SEARCH-ONLY pass of the Google Places
@@ -30,6 +33,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // GET = warm-up ping from the importer page.
   if (req.method === 'GET') return res.status(200).json({ ok: true, warm: true });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+  // H75: LOOKUP_LIMITS=1 limits each address (lib/lookupLimits.ts); off = nothing counted.
+  const limited = lookupLimitsOn();
+  const refused = limited ? await lookupLimit('findBusiness', clientIp(req.headers as any)) : null;
+  if (refused) return sendLimited(res, refused, SEARCH_LIMITED, SEARCH_LIMITED_DAY);
 
   const body = (req.body || {}) as { query?: string; near?: string };
   const query = String(body.query || '').trim();
@@ -70,7 +78,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // ── Fallback: the existing Apify path, unchanged ──────────────────
   const apifyToken = process.env.APIFY_TOKEN || '';
-  if (!apifyToken) {
+  // With LOOKUP_LIMITS=1 a refused unit of the daily Apify budget (the cap, or this address's own allowance) answers
+  // exactly as a missing token does.
+  if (!apifyToken || (limited && !(await allowLookupApify('find-business', clientIp(req.headers as any))))) {
+    if (apifyToken) console.warn('[find-business] Apify budget refused (daily cap, or this address used its own allowance): manual form');
     return res.status(503).json({
       error: "Business search is temporarily unavailable. Use the manual form below and we'll build your site from what you type.",
     });

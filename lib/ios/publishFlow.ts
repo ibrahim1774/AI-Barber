@@ -38,7 +38,7 @@ import { createClient } from '@supabase/supabase-js';
 import { chooseSlug, makeIsTaken, urlServes, vercelProjectExists } from './slug.js';
 import { buildImageUrlMap, toPendingSiteData } from './pendingData.js';
 import { stripLapsedLinks } from './tiers.js';
-import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner, type OtherAccountBody } from './ownership.js';
+import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner, type BindingOwnerOptions, type OtherAccountBody } from './ownership.js';
 import { isDraftLogoFolder, logoProblem, configuredBucket } from '../logoUrl.js';
 import { searchPagesOn } from '../pagesV2.js';
 import { seoProblem, seoSanitize } from '../render/seoText.js';
@@ -126,8 +126,9 @@ export interface PublishDeps {
    * Legacy / unlinked purchases (user_id null): which account owns the shop or site bound to the
    * purchase (an id, 'ambiguous', or null when nothing is attached). Absent: treated as null for a
    * publish, and as "not proven" for a site lookup (which never discloses a site without proof).
+   * `opts.signedOut`: the signed-out compat publish (BINDING_OWNER_NO_SITES, lib/ios/ownership.ts).
    */
-  bindingOwner?(row: PurchaseRow): Promise<BindingOwner>;
+  bindingOwner?(row: PurchaseRow, opts?: BindingOwnerOptions): Promise<BindingOwner>;
   /** Finish this account's unfinished business move (moveIntent.ts). Best effort. */
   finishMove?(userId: string): Promise<unknown>;
   /**
@@ -464,7 +465,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       // republished only by that account (a bare transactionId proves nothing). A true first publish
       // (no slug, or nobody attached) still fresh-binds below.
       if (row.site_slug && deps.bindingOwner) {
-        const owner = await deps.bindingOwner(row);
+        // H115: signed out, a `sites` row still counts (BINDING_OWNER_NO_SITES drops it for signed-in callers only).
+        const owner = await deps.bindingOwner(row, { signedOut: true });
         if (owner) {
           console.warn(`[ios/publish] ${otid}: bound slug belongs to an account, request has none; refused`);
           return { status: 401, body: { error: 'unauthorized' } };

@@ -387,6 +387,19 @@ describe('runIosPublish', () => {
     expect(f.rows.get(OTID)!.user_id).toBeNull();
   });
 
+  it('H115: the signed-out compat publish asks the binding owner with signedOut (sites rows keep counting there); a signed-in publish asks without it', async () => {
+    const owner = vi.fn(async (..._args: unknown[]) => OTHER);
+    const a = withAuth(fakes({ existing: row({ site_slug: 'fade-lab' }) }));
+    (a.deps as any).bindingOwner = owner;
+    a.deps.allowAccountlessPublish = true;
+    expect(await runIosPublish(input(), a.deps)).toEqual({ status: 401, body: { error: 'unauthorized' } });
+    expect(owner.mock.lastCall).toEqual([expect.objectContaining({ site_slug: 'fade-lab' }), { signedOut: true }]);
+    const b = withAuth(fakes({ existing: row({ site_slug: 'fade-lab' }) }));
+    (b.deps as any).bindingOwner = owner;
+    expect((await runIosPublish(input(), b.deps, { authorization: 'Bearer tok-user' })).status).toBe(409);
+    expect(owner.mock.lastCall).toEqual([expect.objectContaining({ site_slug: 'fade-lab' })]);
+  });
+
   it('a verified bearer of another account never re-points a linked purchase (409, nothing written)', async () => {
     const f = withAuth(fakes({ existing: row({ user_id: USER }) }));
     const r = await runIosPublish(input(), f.deps, { authorization: 'Bearer tok-other' });
