@@ -86,6 +86,8 @@ export function siteWorld() {
   const audits: AuditEvent[] = [];
   const emails = new Map<string, string>();
   const shopOwners = new Map<string, string>();
+  /** Set by strict(): the Bearer a publish carries when the test passes no `authorization` of its own. */
+  let publishAuth: string | undefined;
 
   const publishDeps: PublishDeps = {
     verify: (id) => apple.verify(id),
@@ -156,8 +158,17 @@ export function siteWorld() {
 
   return {
     clock, apple, db, repo, audits, emails, shopOwners, adminTokens, publishDeps,
+    /**
+     * The strict production state (H83): IOS_ALLOW_ACCOUNTLESS_PUBLISH off, and every publish carries `authorization`
+     * (default USER_A's Bearer) unless the test passes its own ctx.authorization (an explicit undefined sends none).
+     */
+    strict: (authorization = 'Bearer jwt-a') => {
+      publishDeps.allowAccountlessPublish = false;
+      publishAuth = authorization;
+    },
     publish: (transactionId: string, sd: WebsiteData = siteData(), extra: Record<string, unknown> = {}, ctx: { authorization?: string } = {}) =>
-      runIosPublish({ transactionId, siteData: sd, ...extra } as any, publishDeps, ctx),
+      runIosPublish({ transactionId, siteData: sd, ...extra } as any, publishDeps,
+        publishAuth !== undefined && !('authorization' in ctx) ? { ...ctx, authorization: publishAuth } : ctx),
     lookup: (transactionId: string, authorization?: string) => runIosSiteLookup(transactionId, publishDeps, { authorization }),
     notify: (signedPayload: string) =>
       handleAppleNotification(signedPayload, {

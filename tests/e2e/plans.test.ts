@@ -1,11 +1,13 @@
 // E2E: each of the six products (Website / Bookings / Store × monthly / yearly) through the real
 // iOS publish flow, site lookup, tier link strip, and the bookings + store gates.
+// Every test runs twice (H83): in the rollout state the suite defaults to (vitest.config.ts turns
+// IOS_ALLOW_ACCOUNTLESS_PUBLISH on), and once more in the strict production state (switch off, a Bearer on every publish).
 vi.mock('@google-cloud/storage', async () => (await import('./harness/gcs.js')).storageModule);
 vi.mock('../../lib/deploySite.js', async () => (await import('./harness/vercel.js')).deploySiteModule);
 vi.mock('../../lib/siteSubpages.js', async (orig) => (await import('./harness/subpages.js')).subpagesModule(await orig()));
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { AI_BOOK, AI_SHOP, BOOKSY, NOW, normHtml, resetBoundaries, siteData, siteWorld, type SiteWorld } from './harness/world.js';
+import { AI_BOOK, AI_SHOP, BOOKSY, NOW, USER_A, normHtml, resetBoundaries, siteData, siteWorld, type SiteWorld } from './harness/world.js';
 import { PRODUCTS, periodOf } from './harness/apple.js';
 import { pendingOf } from './harness/gcs.js';
 import { deploysOf, vercel } from './harness/vercel.js';
@@ -37,6 +39,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function suite() {
 describe.each(PLANS)('$name', (plan) => {
   it('first publish binds a slug, stores v1, deploys the rendered copy and stamps published_at', async () => {
     const { otid, transactionId } = w.apple.buy(plan.product);
@@ -193,4 +196,20 @@ describe('Book-link matrix (server half)', () => {
     await w.publish(transactionId, siteData({ bookingUrl: 'https://aibarber.org:443/book/fade-lab' }));
     expect(pendingOf('fade-lab').siteData).not.toHaveProperty('bookingUrl');
   });
+});
+} // suite
+
+suite();
+
+describe('strict production state (IOS_ALLOW_ACCOUNTLESS_PUBLISH off, a Bearer on every publish)', () => {
+  beforeEach(() => w.strict());
+
+  it('a publish is made by the signed-in account and links the purchase to it; without a Bearer it is 401', async () => {
+    const { otid, transactionId } = w.apple.buy(PRODUCTS.storeMonthly);
+    expect((await w.publish(transactionId, siteData(), {}, { authorization: undefined })).status).toBe(401);
+    expect((await w.publish(transactionId)).status).toBe(200);
+    expect(w.row(otid)).toMatchObject({ user_id: USER_A, site_slug: 'fade-lab' });
+  });
+
+  suite();
 });
