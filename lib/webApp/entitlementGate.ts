@@ -4,14 +4,24 @@
 // would ask Apple about it and take the site down). Instead, when WEB_APP_ENTITLEMENTS=1 and a
 // shop has no iOS link (ab_shops.ios_otid null), the gates read the owner's web_app_entitlements
 // row and see it through a synthesized, in-memory PurchaseRow. Flag off, or a shop with an iOS
-// link: exactly the iOS lookup, nothing else is consulted.
+// link: exactly the iOS lookup, nothing else is consulted, unless GATE_ANY_SOURCE or
+// GATE_BEST_SOURCE is on (see gateRow).
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PurchaseRow } from '../ios/purchases.js';
 import { isEntitledStatus, keyMode, type EntitlementRow, type Interval, type Tier } from './stripeCore.js';
 import { freeEntitlementOf } from './priceGroup.js';
 import { purchaseLive } from '../ios/lapse.js';
+import { tierOf } from '../ios/tiers.js';
+import { webSitesByEnvOn } from './sitesByEnv.js';
 
 export const webAppEntitlementsOn = (): boolean => process.env.WEB_APP_ENTITLEMENTS === '1';
+
+/**
+ * PLAN_MATCHES_GATE=1 (H1, default off): the plan answer (GET and POST /api/shop/plan) and the `appStore` field of /api/web-app/me follow the
+ * rules the gates and checkout use under GATE_ANY_SOURCE=1, for a shop tied to an Apple purchase that is not live. It changes nothing while
+ * GATE_ANY_SOURCE is off.
+ */
+export const planMatchesGateOn = (): boolean => process.env.PLAN_MATCHES_GATE === '1';
 
 /** The iOS product id whose tier/entitlements match (lib/ios/tiers.ts). `website` is `hosting` there. */
 export function webProductId(tier: Tier, interval: Interval): string {
@@ -70,14 +80,22 @@ export async function fetchWebEntitlementOf(db: SupabaseClient, userId: string):
     }
   }
   if (!row) return null;
-  const { data: site, error: e2 } = await db.from('web_app_sites').select('taken_down_at').eq('stripe_subscription_id', row.stripe_subscription_id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  // H125, WEB_SITES_BY_ENV=1: this mode's site only (a Free account's 'free:<uid>' names a row in each environment). Off: as before.
+  let siteQ = db.from('web_app_sites').select('taken_down_at').eq('stripe_subscription_id', row.stripe_subscription_id);
+  if (webSitesByEnvOn()) siteQ = siteQ.eq('environment', mode);
+  const { data: site, error: e2 } = await siteQ.order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (e2) throw new Error(`web_app_sites lookup failed: ${e2.message}`);
   return synthPurchaseRow(row, (site as { taken_down_at: string | null } | null) ?? null);
 }
 
+/** Website < Bookings < Store. Only called on live rows, whose product is always one of the three tiers. */
+const TIER_RANK: Record<string, number> = { website: 0, bookings: 1, store: 2 };
+const tierRank = (row: unknown): number => TIER_RANK[tierOf((row as { product_id?: string | null } | null)?.product_id) ?? ''] ?? -1;
+
 /**
- * The purchase row behind a shop's gates. A shop with an iOS link always uses iOS. Without one, and
- * only with the flag on, the owner's web subscription. Flag off: exactly the old lookup.
+ * The purchase row behind a shop's gates. A shop with an iOS link uses iOS (with GATE_ANY_SOURCE or
+ * GATE_BEST_SOURCE, the owner's web plan can win; see below). Without one, and only with the flag on,
+ * the owner's web subscription. Every switch off: exactly the old lookup.
  */
 export async function gateRow<R>(
   repo: { purchase(otid: string): Promise<R | null>; webEntitlementOf?(userId: string): Promise<R | null> },
@@ -92,6 +110,16 @@ export async function gateRow<R>(
         if (web && purchaseLive(web as never)) return web;
       } catch (e: any) {
         console.error('[gateRow] web plan lookup failed, keeping the linked purchase (gate stays as it was):', e?.message || e);
+      }
+    }
+    // GATE_BEST_SOURCE (default off): a live linked purchase no longer hides a live web plan (Stripe, or Free) of a HIGHER tier.
+    // A tie, a web plan that is not live, or a failed read keeps the linked purchase. A linked Store purchase cannot be beaten, so nothing is read.
+    if (process.env.GATE_BEST_SOURCE === '1' && purchaseLive(ios as never) && tierOf((ios as { product_id?: string | null }).product_id) !== 'store' && webAppEntitlementsOn() && repo.webEntitlementOf) {
+      try {
+        const web = await repo.webEntitlementOf(shop.owner_id);
+        if (web && purchaseLive(web as never) && tierRank(web) > tierRank(ios)) return web;
+      } catch (e: any) {
+        console.error('[gateRow] web plan lookup failed, keeping the linked purchase (best plan check skipped):', e?.message || e);
       }
     }
     return ios;

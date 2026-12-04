@@ -3,11 +3,12 @@
 // (customer, shop, time-off conflicts) goes through.
 import { DateTime, IANAZone } from 'luxon';
 import { freeSlotsAny, type AnySlot, type MemberSchedule } from './slots.js';
-import { depositCents, refundOnCancel } from './money.js';
+import { depositCents, dollars, keptCents, keptSentence, refundOnCancel } from './money.js';
 import { refundKey, type Notify, type Payments } from './deps.js';
 import { REFUND_5XX_EVENT, alreadyRefundedBeforeRetry, isStripe5xx, withRefundAttempt } from './payments.js';
 import { entitlementActive } from '../ios/lapse.js';
 import { gateRow } from '../webApp/entitlementGate.js';
+import { holdQuietOn, refundOwedOn } from './switches.js';
 import {
   MANUAL_METHODS,
   type AppointmentRow,
@@ -33,6 +34,13 @@ export interface FlowDeps {
 export interface FlowLimits {
   /** Count one online booking for the shop; false when over its hourly cap. Never throws. */
   shopBooking(shopId: string): Promise<boolean>;
+  /** H153 (BOOK_CUSTOMER_LIMITS=1): count one online booking for this normalized phone and this email; false when either is over its hourly cap. Never throws. */
+  customerBooking?(phoneKey: string, email: string): Promise<boolean>;
+  /**
+   * H153 (BOOK_CUSTOMER_LIMITS=1): count one booking the shop's last-hour count let through after shopBooking said over;
+   * false when over its own hourly cap (an atomic bound on a burst that all read that count at once). Never throws.
+   */
+  shopBookingOverflow?(shopId: string): Promise<boolean>;
 }
 
 export interface FlowResult {
@@ -149,8 +157,22 @@ export const cardEnabled = (shop: ShopRow) => !!shop.stripe_charges_enabled && !
  * were switched off. Used by both /api/book/shop (pay.inShop) and the booking create, so the
  * booking page and the server always agree.
  */
-export const inShopAllowed = (shop: ShopRow) =>
-  !!shop.pay_in_shop || (!cardEnabled(shop) && Object.keys(manualHandles(shop)).length === 0);
+export const inShopAllowed = (shop: ShopRow, nowMs?: number) =>
+  !!shop.pay_in_shop
+  || (!cardEnabled(shop) && Object.keys(manualHandles(shop)).length === 0)
+  // Inside the failed-checkout window pay in shop opens only when the shop has no other non-card way (the same rule as above);
+  // with manual handles those reopen instead (cardRequired is false) and pay in shop stays as the owner set it.
+  || (nowMs != null && cardCheckoutRecentlyFailed(shop, nowMs) && Object.keys(manualHandles(shop)).length === 0);
+
+/** How long a failed card checkout (Stripe still reporting cards on) opens a require_card shop's other pay options. */
+export const CARD_FAILURE_WINDOW_MS = 10 * 60_000;
+
+/** A require_card shop whose card checkout failed within the window: its other ways to pay are open so it is never unbookable. */
+export function cardCheckoutRecentlyFailed(shop: ShopRow, nowMs: number): boolean {
+  if (!shop.require_card || !shop.card_checkout_failed_at) return false;
+  const at = Date.parse(shop.card_checkout_failed_at);
+  return Number.isFinite(at) && nowMs - at >= 0 && nowMs - at < CARD_FAILURE_WINDOW_MS;
+}
 
 // ---------------------------------------------------------------------------
 // Bookings gate
@@ -259,13 +281,33 @@ export const serviceDeposit = (service: ServiceRow, price: number | null) =>
 export const effectiveDeposit = (shop: ShopRow, service: ServiceRow, price: number | null) =>
   cardEnabled(shop) ? serviceDeposit(service, price) : 0;
 
-/** Each member's availability, time off and busy times overlapping [fromMs, toMs). */
+/** Stripe's minimum card charge. */
+export const STRIPE_MIN_CENTS = 50;
+
+/**
+ * Is this service card-only for the shop? Only when the shop turned on `require_card` (042), card payments are live, and the
+ * card charge (the deposit, else the price) reaches Stripe's minimum. Unpriced services and anything under the minimum keep
+ * today's options, and with cards off the setting does nothing, so a shop never becomes unbookable. For CARD_FAILURE_WINDOW_MS after a
+ * card checkout failed (cards still reported on) it is also false, so the other options reopen. `price` is the price the
+ * booking will use (a barber's own price when there is one).
+ */
+export function cardRequired(shop: ShopRow, service: ServiceRow, price: number | null, nowMs: number = Date.now()): boolean {
+  if (!shop.require_card || !cardEnabled(shop)) return false;
+  if (cardCheckoutRecentlyFailed(shop, nowMs)) return false;
+  const dep = serviceDeposit(service, price);
+  return (dep > 0 ? dep : price ?? 0) >= STRIPE_MIN_CENTS;
+}
+
+/**
+ * Each member's availability, time off and busy times overlapping [fromMs, toMs). `excludeAppointmentId`: appointment(s)
+ * that do not count as busy (one id, or a list for H152's release of a customer's own holds).
+ */
 export async function loadSchedules(
   repo: BookingRepo,
   members: MemberRow[],
   fromMs: number,
   toMs: number,
-  excludeAppointmentId?: string,
+  excludeAppointmentId?: string | readonly string[],
 ): Promise<MemberSchedule[]> {
   const ids = members.map((m) => m.id);
   if (ids.length === 0) return [];
@@ -274,12 +316,13 @@ export async function loadSchedules(
     repo.timeOff(ids, iso(fromMs), iso(toMs)),
     repo.busy(ids, iso(fromMs), iso(toMs)),
   ]);
+  const skip = new Set<string>(typeof excludeAppointmentId === 'string' ? [excludeAppointmentId] : excludeAppointmentId ?? []);
   return members.map((m) => ({
     id: m.id,
     availability: avail.filter((a) => a.member_id === m.id),
     timeOff: off.filter((t) => t.member_id === m.id).map((t) => ({ start: t.start_at, end: t.end_at })),
     busy: busy
-      .filter((b) => b.member_id === m.id && b.id !== excludeAppointmentId)
+      .filter((b) => b.member_id === m.id && !skip.has(b.id))
       .map((b) => ({ start: b.start_at, end: b.end_at })),
   }));
 }
@@ -330,7 +373,7 @@ export async function membersFreeAt(
   startMs: number,
   nowMs: number,
   rules: Rules,
-  excludeAppointmentId?: string,
+  excludeAppointmentId?: string | readonly string[],
 ): Promise<MemberRow[]> {
   const date = localDate(startMs, shop.timezone);
   const [dayStart, dayEnd] = localDayBounds(date, shop.timezone);
@@ -383,6 +426,17 @@ export async function alternatives(
 export const manageUrl = (baseUrl: string, token: string) =>
   `${baseUrl.replace(/\/+$/, '')}/book/manage/${encodeURIComponent(token)}`;
 
+/** The "deposit kept" sentence for a cancelled booking, or null. Same rule the emails use. */
+export function keptNoteFor(appt: AppointmentRow, shop: ShopRow): string | null {
+  const kept = keptCents({
+    cancelledBy: appt.cancelled_by, paymentMethod: appt.payment_method, paymentStatus: appt.payment_status,
+    shopRescheduledAt: appt.shop_rescheduled_at, refundDueCents: appt.refund_due_cents,
+    amountPaidCents: appt.amount_paid_cents, amountRefundedCents: appt.amount_refunded_cents,
+    startAt: appt.start_at, cancelledAt: appt.cancelled_at, cutoffMin: shop.cancel_cutoff_min,
+  });
+  return kept > 0 ? keptSentence(kept, shop.cancel_cutoff_min, appt.payment_status, appt.price_cents, appt.amount_paid_cents) : null;
+}
+
 export function manageView(appt: AppointmentRow, memberName: string, shop: ShopRow) {
   return {
     id: appt.id,
@@ -395,10 +449,21 @@ export function manageView(appt: AppointmentRow, memberName: string, shop: ShopR
     memberName,
     priceCents: appt.price_cents,
     amountPaidCents: appt.amount_paid_cents,
+    amountRefundedCents: appt.amount_refunded_cents,
     paymentStatus: appt.payment_status,
     shop: { name: shop.name, slug: shop.slug, address: shop.address, phone: shop.phone, timezone: shop.timezone },
+    /** Cancelled too late for a refund: the one sentence to show (see keptCents). Null = say nothing. */
+    keptNote: keptNoteFor(appt, shop),
+    // H156 (BOOK_REFUND_OWED=1, additive): a cancel refund still owed that the sweep is retrying (0 when none, stuck, or
+    // without a payment intent the sweep could retry: the same test as the cancel email's).
+    ...(refundOwedOn() ? { refundPendingCents: refundRetried(appt) ? appt.refund_due_cents - appt.amount_refunded_cents : 0 } : {}),
   };
 }
+
+/** A cancel refund still owed that the retry sweep has not given up on (the store's order rule, lib/store/core.ts). */
+const refundPendingOf = (a: AppointmentRow) => a.refund_due_cents > a.amount_refunded_cents && a.refund_stuck_at == null;
+/** H156: pending and the retry sweep can act on it (it skips a row with no payment intent): what a customer is told. */
+const refundRetried = (a: AppointmentRow) => refundPendingOf(a) && !!a.stripe_payment_intent_id;
 
 export function ownerView(appt: AppointmentRow, memberName: string) {
   return {
@@ -419,6 +484,12 @@ export function ownerView(appt: AppointmentRow, memberName: string) {
     customer: { name: appt.customer_name, phone: appt.customer_phone, email: appt.customer_email },
     note: appt.note,
     cancelledBy: appt.cancelled_by,
+    // H156 (BOOK_REFUND_OWED=1, additive), as store orders: the cancel refund is still being retried / the sweep gave up
+    // on it after REFUND_GIVE_UP_HOURS (the barber must refund it by hand).
+    ...(refundOwedOn() ? {
+      refundPending: refundPendingOf(appt),
+      refundStuck: appt.refund_stuck_at != null && appt.refund_due_cents > appt.amount_refunded_cents,
+    } : {}),
   };
 }
 
@@ -496,13 +567,21 @@ export async function cancelAppointment(
     return { appt: cur, refundedCents: 0, alreadyFinal: true };
   }
   let row = claim.row;
+  // H158 (BOOK_HOLD_QUIET=1): the cancel of an unpaid hold is told to nobody only when Stripe says its Checkout is closed
+  // now, so no payment can land. A session that is complete (paid, webhook still on its way), unknown, or never stored
+  // keeps every message, as with the switch off: that customer may have paid and will be refunded.
+  let holdClosed = false;
   if (isUnpaidCardHold(row) && row.stripe_checkout_session_id) {
-    // Nothing was paid: close the Checkout so it can't be paid now (S2's webhook still
-    // refunds in full if a payment slips through, because the booking is cancelled).
-    try {
-      await deps.payments.expireCheckoutSession(shop, row.stripe_checkout_session_id);
-    } catch (e: any) {
-      console.error(`[bookings] expiring checkout for ${row.id} failed:`, e?.message || e);
+    if (holdQuietOn()) {
+      holdClosed = (await closeHoldCheckout(deps, shop, row.stripe_checkout_session_id)) === 'expired';
+    } else {
+      // Nothing was paid: close the Checkout so it can't be paid now (S2's webhook still
+      // refunds in full if a payment slips through, because the booking is cancelled).
+      try {
+        await deps.payments.expireCheckoutSession(shop, row.stripe_checkout_session_id);
+      } catch (e: any) {
+        console.error(`[bookings] expiring checkout for ${row.id} failed:`, e?.message || e);
+      }
     }
   }
   // What the cancel owes, from the row the claim returned (never an earlier read). Recorded
@@ -522,7 +601,14 @@ export async function cancelAppointment(
     refunded = r.refunded;
     row = r.row;
   }
-  await safeNotify(deps, { kind: 'booking_cancelled', appointmentId: row.id, by, refundedCents: refunded });
+  // H156 (BOOK_REFUND_OWED=1): the refund is still owed and the sweep will retry it (the due amount was recorded and there
+  // is a payment intent): the cancel email says it is being processed instead of saying nothing about the money.
+  const pending = toRefund > 0 && refundOwedOn() && refundRetried(row)
+    ? row.refund_due_cents - row.amount_refunded_cents : 0;
+  await safeNotify(deps, {
+    kind: 'booking_cancelled', appointmentId: row.id, by, refundedCents: refunded,
+    ...(holdClosed ? { holdClosed: true } : {}), ...(pending > 0 ? { refundPendingCents: pending } : {}),
+  });
   return { appt: row, refundedCents: refunded, alreadyFinal: false };
 }
 
@@ -601,6 +687,8 @@ export const REFUND_RETRY_BATCH = 25;
 export interface RefundSweepDeps {
   repo: BookingRepo;
   payments: Pick<Payments, 'refundAppointment'> & Partial<Pick<Payments, 'refundedOnStripe'>>;
+  /** H156 (BOOK_REFUND_OWED=1): the operator alert when a refund is given up on (api/book/reminders passes alertOwner). */
+  alert?: (subject: string, lines: string[]) => Promise<void>;
 }
 
 /**
@@ -634,6 +722,13 @@ export async function retryPendingRefunds(
           owedCents: owed, paymentIntent: row.stripe_payment_intent_id, cancelledAt: row.cancelled_at,
         });
         console.error(`[bookings] refund for ${row.id} still owed ${REFUND_GIVE_UP_HOURS} h after the cancel; giving up (refund_stuck)`);
+        // H156: once per row (only the run that marked it gets here); a failing alert never stops the sweep.
+        if (refundOwedOn() && deps.alert) {
+          await deps.alert('Prime Barber: booking refund stuck', [
+            `appointment: ${row.id}`, `shop: ${row.shop_id}`, `owed: ${dollars(owed)}`, `payment intent: ${row.stripe_payment_intent_id ?? '(none)'}`,
+            `cancelled at: ${row.cancelled_at ?? '(unknown)'}`, `Stripe refused this refund for ${REFUND_GIVE_UP_HOURS} hours. Refund it by hand in Stripe.`,
+          ]).catch((e: any) => console.error(`[bookings] refund_stuck alert for ${row.id} failed:`, e?.message || e));
+        }
         out.stuck++;
         continue;
       }
@@ -685,7 +780,7 @@ export interface SweepDeps {
 }
 
 /** Ask Stripe to close the hold's session; never throws. Without closeCheckoutSession (older fakes), a refused expire is 'unknown'. */
-async function closeHoldCheckout(deps: SweepDeps, shop: ShopRow, sessionId: string): Promise<HoldCheckoutState> {
+export async function closeHoldCheckout(deps: SweepDeps, shop: ShopRow, sessionId: string): Promise<HoldCheckoutState> {
   try {
     if (deps.payments.closeCheckoutSession) return await deps.payments.closeCheckoutSession(shop, sessionId);
     return (await deps.payments.expireCheckoutSession(shop, sessionId)) ? 'expired' : 'unknown';

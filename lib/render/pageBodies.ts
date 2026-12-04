@@ -24,7 +24,8 @@ import { printable } from './markers.js';
 import { safeHref } from './safeHref.js';
 import { isSiteBookLink } from './subpages.js';
 import { isStockImage } from '../stockImages.js';
-import { servicesLineHtml, type GuidePlan } from './guidePages.js';
+import { guideHref, guideLinksForService, guideTitleOf, seoGuidesOf, servicesLineHtml, type GuidePlan } from './guidePages.js';
+import { GUIDE_UI_V2 } from './guideLibraryV2.js';
 
 const esc = escapeAttr;
 
@@ -163,7 +164,7 @@ export function renderPageBody(ctx: BodyCtx, file: PageFile): PageBody {
     });
     return {
       heading: heading(), description: generic,
-      body: `<section class="ab-sec"><div class="ab-wrap"><h1 class="ab-h1">${title()}</h1><div class="ab-grid">${cards.join('')}</div>${servicesLineHtml(d, ctx.guides ?? null)}${bookBtn ? `<div class="ab-actions">${bookBtn}</div>` : ''}</div></section>`,
+      body: `<section class="ab-sec"><div class="ab-wrap"><h1 class="ab-h1">${title()}</h1><div class="ab-grid">${cards.join('')}</div>${servicesLineHtml(d, ctx.guides ?? null, copyEnv)}${bookBtn ? `<div class="ab-actions">${bookBtn}</div>` : ''}</div></section>`,
     };
   }
   if (file.key === 'services' && file.child) {
@@ -212,6 +213,11 @@ export function renderPageBody(ctx: BodyCtx, file: PageFile): PageBody {
       : '';
     const guideShown = !pageSectionsOf(d, 'service').find((x) => x.id === 'guide')?.hidden;
     const aiMeta = ai && guideShown && ai.metaDescription ? validSeoText('description', ai.metaDescription) ?? '' : '';
+    // Stamped sites only (guidePages.ts guideLinksForService): up to 3 related guides for this service. Empty for every other site.
+    const relatedGuides = guideLinksForService(d, ctx.guides, file.child.index, copyEnv);
+    const relatedGuidesHtml = relatedGuides.length
+      ? `<h2 class="ab-h2" style="margin-top:32px">${esc(GUIDE_UI_V2.relatedGuides)}</h2><div class="ab-chips">${relatedGuides.map((g) => `<a class="ab-chip" href="${esc(g.href)}">${esc(g.label)}</a>`).join('')}</div>`
+      : '';
     const guideBlock = (aboutBs.length ? `<h2 class="ab-h2" style="margin-top:32px">${L('pgGuideHeading')}</h2>${blocksHtml(aboutBs)}` : '') + aiHtml + (visitB ? blocksHtml([visitB]) : '');
     const parts: Record<string, string> = {
       hero: heroHtml(file, plainText(s.title)),
@@ -225,7 +231,7 @@ export function renderPageBody(ctx: BodyCtx, file: PageFile): PageBody {
       heading: plainText(s.title),
       title: place ? clip(`${plainText(s.title)} in ${place} · ${plainText(d.shopName)}`, 120) : undefined,
       description: (pageSectionsOf(d, 'service').find((x) => x.id === 'description')?.hidden ? '' : clip(s.description || '', 155)) || aiMeta || generic,
-      body: `<section class="ab-sec"><div class="ab-wrap"><a class="ab-back" href="/services/">${L('pgBackServices')}</a>${eyebrow}<h1 class="ab-h1">${esc(s.title)}</h1>${price ? `<p class="ab-price">${esc(price)}</p>` : ''}${meta ? `<div class="ab-meta">${esc(meta)}</div>` : ''}${composeSections(d, 'service', parts)}${alsoSee()}</div></section>`,
+      body: `<section class="ab-sec"><div class="ab-wrap"><a class="ab-back" href="/services/">${L('pgBackServices')}</a>${eyebrow}<h1 class="ab-h1">${esc(s.title)}</h1>${price ? `<p class="ab-price">${esc(price)}</p>` : ''}${meta ? `<div class="ab-meta">${esc(meta)}</div>` : ''}${composeSections(d, 'service', parts)}${relatedGuidesHtml}${alsoSee()}</div></section>`,
     };
   }
 
@@ -336,11 +342,15 @@ export function renderPageBody(ctx: BodyCtx, file: PageFile): PageBody {
       rating: agg ? `<div class="ab-rating" style="margin-top:32px"><span class="ab-stars">★</span>${customRating !== null ? `<span>${esc(customRating)}</span>` : `<span><b>${esc(defaultRatingLine(agg))}</b></span>`}</div>` : '',
     };
     const sections = composeSections(d, 'location', { map, hours: hoursBlock, ...extra });
+    // Stamped sites only: a link to the first-visit guide when that guide is a page of this site.
+    const firstVisitGuide = ctx.guides && seoGuidesOf(d) && ctx.guides.shown.includes('first-visit-in-place')
+      ? `<p class="ab-muted" style="margin-top:24px"><a href="${esc(guideHref('first-visit-in-place'))}">${esc(guideTitleOf(d, 'first-visit-in-place', copyEnv))}</a></p>`
+      : '';
     return {
       heading: heading(),
       title: place ? clip(`${niche.industry} in ${place} · ${shop}`, 120) : clip(`${shop} — ${niche.noun} at ${address}`, 110),
       description: clip(`${shop}, ${address}.`, 155),
-      body: `<section class="ab-sec"><div class="ab-wrap"><h1 class="ab-h1">${title()}</h1><dl class="ab-facts">${facts}</dl><div class="ab-actions"><a class="ab-btn ab-btn-solid" href="${esc(directions)}" target="_blank" rel="noopener noreferrer">${L('pgDirectionsCta')}</a>${bookBtn}</div>${sections}${alsoSee()}</div></section>`,
+      body: `<section class="ab-sec"><div class="ab-wrap"><h1 class="ab-h1">${title()}</h1><dl class="ab-facts">${facts}</dl><div class="ab-actions"><a class="ab-btn ab-btn-solid" href="${esc(directions)}" target="_blank" rel="noopener noreferrer">${L('pgDirectionsCta')}</a>${bookBtn}</div>${sections}${firstVisitGuide}${alsoSee()}</div></section>`,
     };
   }
 

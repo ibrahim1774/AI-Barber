@@ -2,12 +2,17 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ApiError, type Api } from './api';
 import { DayPicker, TimePicker } from './pickers';
 import {
-  bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, shownDeposit, cancelNote, manualAmountCents, manualLink, manualMethods,
+  bookingErrorMessage, buildIcs, NO_WAY_TO_PAY, directionsUrl, rescheduleErrorMessage, sentErrorMessage, eligibleMembers, barberFromSearch, preferredFor, formatMoney, formatWhen, priceWithDeposit, cardRowDetail, paymentRows, CARD_REQUIRED_NOTE, cardOnlyFor, forcedKey, cancelNote, cancelledMoneyNote, manualAmountCents, manualLink, manualMethods,
   METHOD_LABEL, nextStep, parseRoute, payOptions, prevStep, progress, serviceLabel, telUrl,
-  tokenFromManageUrl, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn,
+  tokenFromManageUrl, bookWithHold, type Step, formatDay, parseCheckout, shouldKeepPolling, resolveIds, CHECKOUT_POLL_MS, type CheckoutReturn, payErrorMessage, finishPaymentTap, manageChangeNote, refundAfterCancel, hasCancelAnswer, rereadOnCancelOpen,
 } from './logic';
-import type { BookedAppointment, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
+import type { BookedAppointment, CancelAnswer, ManageResponse, ManualMethod, Member, PayChoice, Service, Shop, ShopResponse, SiteInfo, Slot } from './types';
 import { applySite, homeHref, loadSiteSlug } from '../site/site';
+
+/** H152: this tab's sessionStorage (rememberHold / recallHold), or null where the browser refuses it. */
+function tabStore(): Storage | null {
+  try { return typeof window !== 'undefined' ? window.sessionStorage : null; } catch { return null; }
+}
 
 export function App({ api, pathname, search = '', loadSlug = () => loadSiteSlug() }: {
   api: Api; pathname: string; search?: string;
@@ -45,7 +50,7 @@ type Loaded = Extract<ShopResponse, { paused: false }>;
 function BookPage({ api, slug, loadSlug, search }: { api: Api; slug: string | null; loadSlug: () => Promise<string | null>; search: string }) {
   const [data, setData] = useState<ShopResponse | null>(null);
   const [error, setError] = useState<'not-found' | 'failed' | null>(null);
-  useEffect(() => {
+  const load = (quiet = false) => {
     // On the barber's own site (/book) the slug comes from the site's config.
     (slug ? Promise.resolve(slug) : loadSlug()).then((s) => {
       if (!s) { setError('not-found'); return; }
@@ -54,16 +59,17 @@ function BookPage({ api, slug, loadSlug, search }: { api: Api; slug: string | nu
         applySite(d.site, d.paused ? null : (d as Loaded).shop.accent, 'book');
         if (!d.paused) document.title = `Book at ${(d as Loaded).shop.name}`;
       });
-    }).catch((e) => setError(e instanceof ApiError && e.status === 404 ? 'not-found' : 'failed'));
-  }, [slug]);
+    }).catch((e) => { if (!quiet) setError(e instanceof ApiError && e.status === 404 ? 'not-found' : 'failed'); });
+  };
+  useEffect(() => { load(); }, [slug]);
   if (error === 'not-found') return <Shell><Message title="Shop not found" body="This booking link isn't active." /></Shell>;
   if (error) return <Shell><Message title="Something went wrong" body="Please refresh and try again." /></Shell>;
   if (!data) return <Shell><Spinner /></Shell>;
   if (data.paused) return <Shell><Message title={data.shop.name} body="Bookings are paused for now — call the shop." /></Shell>;
-  return <Shell><Flow api={api} d={data as Loaded} search={search} /></Shell>;
+  return <Shell><Flow api={api} d={data as Loaded} search={search} reload={() => load(true)} /></Shell>;
 }
 
-function Flow({ api, d, search = '' }: { api: Api; d: Loaded; search?: string }) {
+function Flow({ api, d, search = '', reload = () => {} }: { api: Api; d: Loaded; search?: string; reload?: () => void }) {
   const { shop, services, members } = d;
   // ?barber=<uuid> from a team card: only a member of this shop counts, else 'any'.
   const preferred = useMemo(() => barberFromSearch(search, members), [search, members]);
@@ -81,9 +87,14 @@ function Flow({ api, d, search = '' }: { api: Api; d: Loaded; search?: string })
   const [done, setDone] = useState<{ appt: BookedAppointment; method: ManualMethod | null } | null>(null);
 
   const elig = eligibleMembers(members, service?.id ?? null);
-  const options = payOptions(shop.pay, service);
+  // A card-required refusal from the server marks this service + barber card-only for the rest of the visit, so the
+  // customer is never stuck on options the server will refuse. Keyed by service AND barber (another barber may differ).
+  const [forcedCard, setForcedCard] = useState<string[]>([]);
+  const cardOnly = !!service && cardOnlyFor(service, memberId, forcedCard.includes(forcedKey(service.id, memberId)));
+  const options = payOptions(shop.pay, service ? { ...service, cardOnly } : service);
   // One payment row per manual method, so a shop with several handles always reaches the payment step.
-  const mm = manualMethods(shop.pay.manual);
+  // Card-only services hide the manual rows (options then has no 'manual').
+  const mm = options.includes('manual') ? manualMethods(shop.pay.manual) : [];
   const rowCount = options.filter((o) => o !== 'manual').length + mm.length;
   const ctx = { barberCount: elig.length, payOptionCount: rowCount };
   const go = (s: Step) => { setProblem(null); setAlts([]); setStep(s); };
@@ -94,12 +105,13 @@ function Flow({ api, d, search = '' }: { api: Api; d: Loaded; search?: string })
     if (!service || !slot) return;
     setBusy(true); setProblem(null); setAlts([]);
     try {
-      const r = await api.book({
+      // H152: a card booking sends the manage token of the hold this tab made at this time, and keeps the new one (logic.ts).
+      const r = await bookWithHold(api, tabStore(), {
         slug: shop.slug, serviceId: service.id, memberId: memberId === 'any' ? 'any' : memberId,
         start: slot.start, customer: { name: cust.name.trim(), phone: cust.phone.trim(), email: cust.email.trim() },
         note: cust.note.trim() || undefined, pay, ...(pay === 'manual' && method ? { method } : {}),
       });
-      if (pay === 'card' && r.checkoutUrl) { window.location.assign(r.checkoutUrl); return; }
+      if ('checkoutUrl' in r) { window.location.assign(r.checkoutUrl); return; }
       setDone({ appt: r.appointment, method: pay === 'manual' ? method ?? null : null });
       setStep('confirmed');
     } catch (e) {
@@ -109,8 +121,24 @@ function Flow({ api, d, search = '' }: { api: Api; d: Loaded; search?: string })
         setProblem('Sorry, that time was just taken.'); setAlts(e.alternatives);
         if (!e.alternatives.length) setStep('time');
       } else {
-        setProblem(bookingErrorMessage(e));
-        if (e.status === 400) setStep(e.field === 'method' ? 'payment' : 'details');
+        // cardOff / payOtherWay: the server found cards off at Stripe, or opened the other ways to pay for a few minutes.
+        const cardOff = e.status === 502 && (e.body?.cardOff === true || e.body?.payOtherWay === true);
+        // cardOff: the server found card payments switched off at Stripe: the other ways to pay are open again.
+        setProblem(bookingErrorMessage(e, { cardOnly: cardOnly && !cardOff }));
+        const key = forcedKey(service.id, memberId);
+        if (e.code === 'card-required') {
+          setForcedCard((f) => (f.includes(key) ? f : [...f, key]));
+          if (!shop.pay.card) reload(); // stale payload (card is off now): fetch the current options
+          setStep('payment');
+        } else if (cardOff) {
+          setForcedCard((f) => f.filter((k) => k !== key)); // the reloaded payload decides again
+          reload(); setStep('payment');
+        } else if (e.status === 400 && e.field === 'pay') {
+          // The server refused this way to pay for this barber (e.g. their own price is under the card minimum): start the
+          // payment step over with everything the payload allows.
+          setForcedCard((f) => f.filter((k) => k !== key));
+          setStep('payment');
+        } else if (e.status === 400) setStep(e.field === 'method' ? 'payment' : 'details');
       }
     } finally { setBusy(false); }
   }
@@ -183,6 +211,7 @@ function Flow({ api, d, search = '' }: { api: Api; d: Loaded; search?: string })
       {step === 'details' && service && slot && <>
         <h2>Your details</h2>
         <Summary service={service} slot={slot} tz={tz} members={members} memberId={memberId} cardOn={shop.pay.card} />
+        {cardOnly && options.includes('card') && <p className="note" role="status">{CARD_REQUIRED_NOTE}</p>}
         {options.length > 0 && <DetailsForm cust={cust} setCust={setCust} busy={busy}
           submitLabel={ctx.payOptionCount > 1 ? 'Continue' : options[0] === 'card' ? 'Continue to payment' : 'Book'}
           onSubmit={() => { ctx.payOptionCount > 1 ? go('payment') : submit(options[0], options[0] === 'manual' ? mm[0] : undefined); }} />}
@@ -192,7 +221,7 @@ function Flow({ api, d, search = '' }: { api: Api; d: Loaded; search?: string })
         <h2>How would you like to pay?</h2>
         <Summary service={service} slot={slot} tz={tz} members={members} memberId={memberId} cardOn={shop.pay.card} />
         {options.includes('shop') && <button className="row" disabled={busy} onClick={() => submit('shop')}><span className="grow"><div className="t">Pay in shop</div><div className="m">Settle up at your appointment</div></span></button>}
-        {options.includes('card') && <button className="row" disabled={busy} onClick={() => submit('card')}><span className="grow"><div className="t">Pay online by card</div><div className="m">{shownDeposit(service, shop.pay.card) > 0 ? `${formatMoney(shownDeposit(service, shop.pay.card))} deposit` : 'Card or Apple Pay'}, secure checkout</div></span></button>}
+        {options.includes('card') && <button className="row" disabled={busy} onClick={() => submit('card')}><span className="grow"><div className="t">Pay online by card</div><div className="m">{cardRowDetail(service, shop.pay.card)}</div></span></button>}
         {options.includes('manual') && manualMethods(shop.pay.manual).map((m) => <button key={m} className="row" disabled={busy} onClick={() => submit('manual', m)}><span className="grow"><div className="t">{METHOD_LABEL[m]}</div><div className="m">Book now, then send payment</div></span></button>)}
         {busy && <Spinner />}
         {altsBlock}
@@ -328,6 +357,8 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
   if (!data) return <Shell><Spinner /></Shell>;
   const a = data.appointment, tz = a.shop.timezone;
   const live = a.status === 'booked';
+  // Cancelled after the cutoff: the deposit was kept (or, if a refund went out, how much). Nothing paid, nothing said.
+  const movedNote = cancelledMoneyNote({ amountRefundedCents: a.amountRefundedCents ?? 0, keptNote: a.keptNote, refundPendingCents: a.refundPendingCents });
 
   return (
     <Shell>
@@ -339,7 +370,8 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
           : <div className="note" role="status"><strong>Payment received.</strong> Thank you!</div>)}
       {checkout === 'cancelled' && mode === 'view' && status === 'awaiting' && live &&
         <div className="note warn" role="status">Payment wasn't completed. This time is held for 30 minutes, then released.</div>}
-      {mode === 'cancelled' && <div className="note" role="status"><strong>Booking cancelled.</strong>{refund > 0 && <> {formatMoney(refund)} will be refunded to your card.</>}</div>}
+      {mode === 'cancelled' && <div className="note" role="status"><strong>Booking cancelled.</strong>{refund > 0 ? <> {formatMoney(refund)} will be refunded to your card.</> : movedNote && <> {movedNote}</>}</div>}
+      {mode !== 'cancelled' && !live && a.status === 'cancelled' && movedNote && <div className="note" role="status">{movedNote}</div>}
       {mode === 'view' || mode === 'cancelled' ? <>
         <div className="summary">
           <div><span>Status</span><span>{mode === 'cancelled' ? 'cancelled' : a.status}</span></div>
@@ -347,27 +379,61 @@ function ManagePage({ api, token, checkout }: { api: Api; token: string; checkou
           <div><span>When</span><span>{formatWhen(a.start, tz)}</span></div>
           <div><span>Barber</span><span>{a.memberName}</span></div>
           {a.priceCents != null && <div><span>Price</span><span>{formatMoney(a.priceCents)}</span></div>}
-          {a.amountPaidCents > 0 && <div><span>Paid</span><span>{formatMoney(a.amountPaidCents)}</span></div>}
+          {paymentRows({ status: mode === 'cancelled' ? 'cancelled' : a.status, paymentStatus: a.paymentStatus, priceCents: a.priceCents, amountPaidCents: a.amountPaidCents, amountRefundedCents: a.amountRefundedCents })
+            .map(([k, v]) => <div key={k}><span>{k}</span><span>{v}</span></div>)}
           {a.shop.address && <div><span>Where</span><span>{a.shop.address}</span></div>}
         </div>
         {mode === 'view' && live && <>
+          {data.canPay && checkout !== 'success' && <FinishPayment api={api} token={token} onChanged={load} />}
           <button className="btn" onClick={() => downloadIcs({ id: a.id, start: a.start, end: a.end, summary: `${a.serviceName} at ${a.shop.name}`, location: a.shop.address })}>Add to calendar</button>
           {a.shop.address && <a className="btn ghost" href={directionsUrl(a.shop.address)} target="_blank" rel="noopener">Get directions</a>}
           {data.canReschedule && <button className="btn ghost" onClick={() => setMode('reschedule')}>Reschedule</button>}
-          {data.canCancel && <button className="btn danger" onClick={() => setMode('cancel')}>Cancel booking</button>}
-          {!data.canCancel && !data.canReschedule && <p className="note">It's too close to your appointment to change it online.{a.shop.phone && <> Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
+          {/* H53 (server switch BOOK_CANCEL_ANSWER): read again as the cancel step opens, so its refund line is not from a read made before the cutoff. */}
+          {data.canCancel && <button className="btn danger" onClick={() => { setMode('cancel'); if (rereadOnCancelOpen(data)) api.manage(token).then(setData).catch(() => {}); }}>Cancel booking</button>}
+          {manageChangeNote(data) === 'too-close' && <p className="note">It's too close to your appointment to change it online.{a.shop.phone && <> Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
+          {manageChangeNote(data) === 'reschedule-unavailable' && <p className="note">Rescheduling isn't available online. {a.shop.phone && <>Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
         </>}
       </> : null}
       {mode === 'cancel' && <CancelConfirm api={api} token={token} refundCents={data.refundCentsIfCancelled} paidCents={data.appointment.amountPaidCents}
-        onBack={() => setMode('view')} onDone={() => { setRefund(data.refundCentsIfCancelled); setMode('cancelled'); }}
+        onBack={() => setMode('view')} onDone={(answer) => {
+          // H53 (server switch BOOK_CANCEL_ANSWER): what the cancel answered (refundedCents, and the appointment with its kept
+          // sentence), never the earlier read. An answer without refundedCents (switch off, older server): as before.
+          setRefund(refundAfterCancel(answer, data.refundCentsIfCancelled));
+          if (hasCancelAnswer(answer) && answer.appointment) setData({ ...data, appointment: answer.appointment });
+          setMode('cancelled'); api.manage(token).then(setData).catch(() => {});
+        }}
         onTooLate={() => { setMode('view'); load(); }} />}
       {mode === 'reschedule' && <Reschedule api={api} token={token} data={data} onBack={() => setMode('view')} onDone={() => { setMode('view'); load(); }} />}
     </Shell>
   );
 }
 
+/** H155: back to the open payment page of an unpaid card booking. */
+function FinishPayment({ api, token, onChanged }: { api: Api; token: string; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <button className="btn" disabled={busy} onClick={() => {
+        setErr(null);
+        void finishPaymentTap({
+          pay: () => api.pay(token),
+          go: (url) => window.location.assign(url),
+          setBusy,
+          failed: (e) => {
+            const ae = e instanceof ApiError ? e : null;
+            setErr(payErrorMessage(ae));
+            if (ae?.status === 409 && ae.code !== 'checkout-expired') onChanged();
+          },
+        });
+      }}>{busy ? 'Opening payment…' : 'Finish payment'}</button>
+      {err && <p className="err" role="alert">{err}</p>}
+    </>
+  );
+}
+
 function CancelConfirm({ api, token, refundCents, paidCents, onBack, onDone, onTooLate }: {
-  api: Api; token: string; refundCents: number; paidCents: number; onBack: () => void; onDone: () => void; onTooLate: () => void;
+  api: Api; token: string; refundCents: number; paidCents: number; onBack: () => void; onDone: (answer: CancelAnswer | undefined) => void; onTooLate: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -378,7 +444,7 @@ function CancelConfirm({ api, token, refundCents, paidCents, onBack, onDone, onT
       {err && <p className="err" role="alert">{err}</p>}
       <button className="btn danger" disabled={busy} onClick={async () => {
         setBusy(true); setErr(null);
-        try { await api.cancel(token); onDone(); }
+        try { onDone(await api.cancel(token)); }
         catch (e) { if (e instanceof ApiError && e.status === 403) onTooLate(); else setErr('Could not cancel. Please try again.'); }
         finally { setBusy(false); }
       }}>{busy ? 'Cancelling…' : 'Yes, cancel booking'}</button>
@@ -427,8 +493,8 @@ function Reschedule({ api, token, data, onBack, onDone }: { api: Api; token: str
       {info === null && <Spinner />}
       {info === 'unavailable' && <p className="note warn">Rescheduling isn't available online. {a.shop.phone && <>Please <a href={telUrl(a.shop.phone)} style={{ color: 'var(--accent)' }}>call the shop</a>.</>}</p>}
       {info && info !== 'unavailable' && shopData && (!date
-        ? <DayPicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} selected={null} onPick={setDate} />
-        : <TimePicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} date={date} onPick={pick} />)}
+        ? <DayPicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} selected={null} onPick={setDate} token={token} />
+        : <TimePicker api={api} slug={a.shop.slug} serviceId={info.serviceId} memberId={info.memberId} tz={tz} date={date} onPick={pick} token={token} />)}
       {busy && <Spinner />}
       {problem && <div className="note warn" role="alert"><p style={{ margin: 0 }}>{problem}</p>
         {alts.length > 0 && <div className="times" style={{ marginTop: 10 }}>{alts.map((s) => <button key={s.start} className="time" onClick={() => pick(s)}>{formatWhen(s.start, tz).replace(' at ', ' ')}</button>)}</div>}

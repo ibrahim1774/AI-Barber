@@ -3,7 +3,9 @@
 // What is emitted, and only from data the barber really gave us AND the page really shows:
 //   Home, Location, Contact   one LocalBusiness node (HairSalon / NailSalon / LocalBusiness by niche)
 //   each indexable service    a Service node (+ offer only for a real single numeric price) and a BreadcrumbList
-//   every other page          nothing
+//   a stamped site's guide     a WebPage (isPartOf the site; `about` the business @id only when that node exists) and a BreadcrumbList Home > Guides > Guide;
+//   page (indexable only)      guideJsonLd, called by site.ts for pages that carry the seoGuides stamp. No FAQPage, HowTo, Article, author, rating or date.
+//   every other page           nothing
 // Never emitted, whatever the data holds: aggregateRating, review, AggregateOffer, FAQPage, priceRange, sameAs, hasMap,
 // makesOffer. Thin (`noindex`) service pages get nothing. Every optional property goes through a strict whitelist (the
 // spliceable gates plus the parsers below) and is OMITTED when the value does not pass: nothing is repaired or guessed.
@@ -291,4 +293,22 @@ export function jsonLdHtml(c: JsonLdContext, file: PageFile): string {
   }
   const nodes = serviceNodes(c, file);
   return nodes ? jsonLdScript({ '@context': 'https://schema.org', '@graph': nodes }) : '';
+}
+
+/**
+ * The JSON-LD `<script>` of a guide page (or the hub) of a STAMPED site, or '' (no public base). A WebPage that is part of the site, `about` the business node only when
+ * that node exists (name and a parsable street address), and the breadcrumb Home > Guides > Guide. Nothing else: no FAQPage, HowTo, Article, author, rating or date.
+ * `name` is the page's own title as printed; `hubTitle` the hub's. Both are library text or an owner text that already passed checkPlainLine (plain text under the SEO text
+ * rules, guidePages.ts guideOverrides); the label whitelist (1 to 3 words) is too narrow for a title, so they are not run through it. JSON escaping is jsonLdString's.
+ */
+export function guideJsonLd(c: JsonLdContext, href: string, name: string, hubTitle: string): string {
+  if (!c.base || !name.trim()) return '';
+  const url = `${c.base}${href}`;
+  const hubHref = '/guides/';
+  const crumbs: JsonNode[] = [{ '@type': 'ListItem', position: 1, name: labelOf(c.homeLabel) ?? 'Home', item: `${c.base}/` }];
+  if (href !== hubHref) crumbs.push({ '@type': 'ListItem', position: 2, name: hubTitle.trim() || 'Guides', item: `${c.base}${hubHref}` });
+  crumbs.push({ '@type': 'ListItem', position: crumbs.length + 1, name: name.trim(), item: url });
+  const page: JsonNode = { '@type': 'WebPage', '@id': `${url}#webpage`, url, name: name.trim(), isPartOf: { '@type': 'WebSite', url: `${c.base}/` } };
+  if (nameOf(c.d.shopName) && parseAddress(c.d.contact?.address)) page.about = { '@id': businessId(c.base) };
+  return jsonLdScript({ '@context': 'https://schema.org', '@graph': [page, { '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`, itemListElement: crumbs }] });
 }

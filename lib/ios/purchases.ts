@@ -93,6 +93,11 @@ export interface PurchasesRepo {
   ofUser?(userId: string): Promise<PurchaseRow[]>;
   /** Purchases linked to this account that hold a live (not removed) site: the one-site-per-account check. */
   liveSitesOfUser?(userId: string): Promise<PurchaseRow[]>;
+  /**
+   * SANDBOX_TAKEOVER only (lib/account/sandboxTakeover.ts): every purchase linked to this account, with a slug or not, removed or not, at most
+   * ALL_OF_USER_LIMIT (50) rows (a full page means "maybe more": no takeover). Optional for older fakes (absent: no takeover).
+   */
+  allOfUser?(userId: string): Promise<PurchaseRow[]>;
   /** 019: unclaimed rows (no user, no slug, not revoked/removed) whose claim_expires_at has passed. */
   expiredUnclaimed?(limit: number, now: number): Promise<PurchaseRow[]>;
   /** 014 (M1): stamp links_due_at (the product stopped covering Book/Shop links). Optional for older fakes. */
@@ -104,6 +109,11 @@ export interface PurchasesRepo {
 }
 
 const TABLE = 'ios_purchases';
+/**
+ * allOfUser's page size (SANDBOX_TAKEOVER): a full page may hide a row, so it never allows a takeover. The same page as the shared account
+ * check's (lib/account/mayTake.ts APPLE_PURCHASES_PAGE, the kind facts' limit=50), so publish's own check and the tie never disagree.
+ */
+export const ALL_OF_USER_LIMIT = 50;
 const iso = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString());
 
 function fail(op: string, error: { message?: string } | null): never {
@@ -143,7 +153,13 @@ export function expiryGuard(at: string, dated: { purchasedAt: string; productId:
 /** What the never-backwards rules read before writing. */
 const STORED_COLS = 'original_transaction_id';
 
-export function supabasePurchases(client?: SupabaseClient): PurchasesRepo {
+/**
+ * `opts.now` (tests): the clock that stamps revoked_at when a live verify says revoked. Absent: the wall clock, as always.
+ * The stamp is the moment of the write, after Apple answered, so it is never earlier than any overlapping verify's
+ * checkedAt whose "active" answer came before the refund: that verify's clear (revoked_at < checkedAt) never matches (H81).
+ */
+export function supabasePurchases(client?: SupabaseClient, opts: { now?: () => number } = {}): PurchasesRepo {
+  const clock = opts.now ?? Date.now;
   let sb = client;
   const db = () => (sb ??= createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } }));
 
@@ -245,7 +261,8 @@ export function supabasePurchases(client?: SupabaseClient): PurchasesRepo {
         environment: tx.environment,
         verified_at: new Date().toISOString(),
       };
-      if (tx.revoked) payload.revoked_at = new Date().toISOString();
+      // Stamped at write time (after Apple answered), never with the caller's checkedAt: see `opts.now` above (H81).
+      if (tx.revoked) payload.revoked_at = iso(clock());
       const row = await writeRow('upsertVerified', tx.originalTransactionId, !!cur, payload,
         { productId: tx.productId, purchasedAt: tx.productPurchasedAt }, tx.expiresAt);
 
@@ -318,6 +335,13 @@ export function supabasePurchases(client?: SupabaseClient): PurchasesRepo {
       const { data, error } = await db().from(TABLE).select('*')
         .eq('user_id', userId).not('site_slug', 'is', null).is('removed_at', null);
       if (error) fail('liveSitesOfUser', error);
+      return (data as PurchaseRow[]) ?? [];
+    },
+
+    async allOfUser(userId) {
+      const { data, error } = await db().from(TABLE).select('*')
+        .eq('user_id', userId).limit(ALL_OF_USER_LIMIT);
+      if (error) fail('allOfUser', error);
       return (data as PurchaseRow[]) ?? [];
     },
 

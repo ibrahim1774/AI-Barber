@@ -10,6 +10,60 @@ a & b",
 }
 `;
 
+exports[`golden email output (env unset) > double payment, OVERLAP_EMAIL_V2 letters (a) and (b) > overlap v2 apple holder 1`] = `
+{
+  "from": "Ibrahim from Prime Barber <support@davoxa.com>",
+  "html": "<!doctype html><html><body>
+<p>Hi Jake, your website runs on your App Store subscription, and you also have a plan on the web. The web plan adds nothing now.</p>
+<p>To stop paying twice, cancel the web plan: sign in at primebarber.org, open Settings, then Manage card plan. Your website stays live.</p>
+<p>Ibrahim from Prime Barber</p>
+</body></html>",
+  "replyTo": "support@davoxa.com",
+  "subject": "You are paying for Prime Barber twice",
+  "text": "Hi Jake, your website runs on your App Store subscription, and you also have a plan on the web. The web plan adds nothing now.
+
+To stop paying twice, cancel the web plan: sign in at primebarber.org, open Settings, then Manage card plan. Your website stays live.
+
+Ibrahim from Prime Barber",
+}
+`;
+
+exports[`golden email output (env unset) > double payment, OVERLAP_EMAIL_V2 letters (a) and (b) > overlap v2 web holder 1`] = `
+{
+  "from": "Ibrahim from Prime Barber <support@davoxa.com>",
+  "html": "<!doctype html><html><body>
+<p>Hi Jake, you have a Prime Barber plan on the web and one through the App Store. Your website runs on your web plan, so the App Store subscription adds nothing.</p>
+<p>To stop paying twice, cancel it on your iPhone: Settings, then your name, then Subscriptions. Keep your web plan, or your website goes offline.</p>
+<p>Ibrahim from Prime Barber</p>
+</body></html>",
+  "replyTo": "support@davoxa.com",
+  "subject": "You now pay for Prime Barber twice",
+  "text": "Hi Jake, you have a Prime Barber plan on the web and one through the App Store. Your website runs on your web plan, so the App Store subscription adds nothing.
+
+To stop paying twice, cancel it on your iPhone: Settings, then your name, then Subscriptions. Keep your web plan, or your website goes offline.
+
+Ibrahim from Prime Barber",
+}
+`;
+
+exports[`golden email output (env unset) > double payment, OVERLAP_EMAIL_V2 letters (a) and (b) > overlap v2 web holder no name 1`] = `
+{
+  "from": "Ibrahim from Prime Barber <support@davoxa.com>",
+  "html": "<!doctype html><html><body>
+<p>Hi there, you have a Prime Barber plan on the web and one through the App Store. Your website runs on your web plan, so the App Store subscription adds nothing.</p>
+<p>To stop paying twice, cancel it on your iPhone: Settings, then your name, then Subscriptions. Keep your web plan, or your website goes offline.</p>
+<p>Ibrahim from Prime Barber</p>
+</body></html>",
+  "replyTo": "support@davoxa.com",
+  "subject": "You now pay for Prime Barber twice",
+  "text": "Hi there, you have a Prime Barber plan on the web and one through the App Store. Your website runs on your web plan, so the App Store subscription adds nothing.
+
+To stop paying twice, cancel it on your iPhone: Settings, then your name, then Subscriptions. Keep your web plan, or your website goes offline.
+
+Ibrahim from Prime Barber",
+}
+`;
+
 exports[`golden email output (env unset) > duplicate refund and iOS overlap > ios overlap no site 1`] = `
 {
   "html": "<!doctype html><html><body style="margin:0;padding:0;background:#f3f1ec">

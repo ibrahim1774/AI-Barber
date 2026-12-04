@@ -6,6 +6,8 @@ import portal from '../../api/web-app/portal.js';
 import checkout from '../../api/web-app/checkout.js';
 import me from '../../api/web-app/me.js';
 import keptCopy from '../../api/account/kept-copy.js';
+import webDelete from '../../api/web-app/delete-account.js';
+import iosDelete from '../../api/ios/delete-account.js';
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 const setup = (authStatus: number | 'network', on: boolean) => {
@@ -38,6 +40,7 @@ describe('endpoints through an auth outage', () => {
   const calls: [string, (q: any, r: any) => Promise<any>, any][] = [
     ['draft GET', draft, { method: 'GET' }], ['draft PUT', draft, { method: 'PUT', body: {} }], ['take-offline', takeOffline, { method: 'POST' }],
     ['portal', portal, { method: 'POST' }], ['checkout', checkout, { method: 'POST', body: {} }], ['me', me, { method: 'GET' }], ['kept-copy', keptCopy, { method: 'POST', body: {} }],
+    ['delete-account', webDelete, { method: 'POST' }], // (fix A7: a browser's delete used to answer 401 in an outage even with the switch on)
   ];
   for (const [name, h, req] of calls) {
     it(`${name}: outage answers 503 temporarily-unavailable with the switch on, 401 for a bad token, and today's answer with the switch off`, async () => {
@@ -53,6 +56,32 @@ describe('endpoints through an auth outage', () => {
       setup(500, false);
       r = res(); await h({ headers: { authorization: A }, ...req }, r);
       expect(r.code, 'switch off, auth 500').toBe(401);
+    });
+  }
+});
+
+// Fix A7 is for the web delete only. The iOS delete route shares deleteAccount and its sign-in check, and must answer exactly as before whatever AUTH_OUTAGE_503 says.
+describe('POST /api/ios/delete-account is left alone by AUTH_OUTAGE_503', () => {
+  const UNAUTH = [401, { error: 'unauthorized' }];
+  const BUSY = [503, { error: 'temporarily-unavailable' }];
+  // The single route asks the sign-in service itself before anything else and already answers 503 when it cannot be reached (lib/ios/publishFlow.ts liveUserOf).
+  const modes: [string, Record<string, string>, Record<string, string>, Record<string, unknown[]>][] = [
+    ['today (no header)', {}, {}, { 500: UNAUTH, 429: UNAUTH, network: UNAUTH, 401: UNAUTH, 403: UNAUTH }],
+    ['APP_DELETE_CANCELS_WEB=1', { APP_DELETE_CANCELS_WEB: '1' }, {}, { 500: UNAUTH, 429: UNAUTH, network: UNAUTH, 401: UNAUTH, 403: UNAUTH }],
+    ['the single route (ACCOUNT_PLAN_V2=1 and X-PB-Build)', { ACCOUNT_PLAN_V2: '1', APP_DELETE_CANCELS_WEB: '1' }, { 'x-pb-build': '66' }, { 500: BUSY, 429: UNAUTH, network: BUSY, 401: UNAUTH, 403: UNAUTH }],
+  ];
+  afterEach(() => { vi.restoreAllMocks(); });
+  for (const [name, env, headers, want] of modes) {
+    it(`${name}: the same answer with the switch on and off, for an outage, a network error and a bad token`, async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      for (const auth of [500, 429, 'network', 401, 403] as const) {
+        for (const on of [false, true]) {
+          setup(auth, on);
+          for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+          const r = res(); await iosDelete({ method: 'POST', headers: { authorization: A, ...headers }, body: {} } as any, r);
+          expect([r.code, r.body], `${name}, auth ${auth}, switch ${on ? 'on' : 'off'}`).toEqual(want[String(auth)]);
+        }
+      }
     });
   }
 });

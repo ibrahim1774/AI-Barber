@@ -141,6 +141,28 @@ describe('getPlan with ACCOUNT_PLAN_V2 on', () => {
     for (const k of ['web', 'apple', 'mixed', 'neither'] as const) for (const env of [{}, { ACCOUNT_DRAFTS_IOS: 'all' }]) expect(siteModeFromKind(k, UID, env)).not.toBe('unknown');
     await expect(siteModeOf(UID, { kind: async () => { throw new Error('x'); } })).rejects.toThrow();
   });
+  it('H56: a two-site (mixed) account also gets its web address, kept while that site is offline; other kinds get no webSite', async () => {
+    vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '1');
+    const mixed = planFromFacts(facts({ name: 'x', apple: [appleSite()], sites: [webSite()], cards: [card('active')] }));
+    const on: any = await getPlan('Bearer x', base({ accountPlan: async () => mixed }));
+    expect(on.body).toMatchObject({ kind: 'mixed', site: { slug: 'fresh-cuts', holder: 'apple' }, webSite: { slug: 'web-cuts', url: 'https://web-cuts.vercel.app', holder: 'web' } });
+    const offline = planFromFacts(facts({ name: 'x', apple: [appleSite()], sites: [webSite({ removed_at: iso(NOW - DAY) })], cards: [card('active')] }));
+    const off: any = await getPlan('Bearer x', base({ accountPlan: async () => offline }));
+    expect(off.body.kind).toBe('mixed');
+    expect(off.body.webSite).toMatchObject({ slug: 'web-cuts', holder: 'web' });
+    for (const one of [planFromFacts(facts({ name: 'x', apple: [appleSite()] })), planFromFacts(facts({ name: 'x', sites: [webSite()], cards: [card('active')] }))]) {
+      const r: any = await getPlan('Bearer x', base({ purchase: async () => null, accountPlan: async () => one }));
+      expect('webSite' in r.body).toBe(false);
+    }
+    vi.stubEnv('ACCOUNT_PLAN_V2', '');
+    const sw: any = await getPlan('Bearer x', base({ accountPlan: async () => mixed }));
+    expect('webSite' in sw.body).toBe(false);
+    // DOMAIN_KEEP_ON_OFFLINE off (its only reader): the mixed answer is exactly as before, no webSite.
+    vi.stubEnv('ACCOUNT_PLAN_V2', '1'); vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '');
+    const keepOff: any = await getPlan('Bearer x', base({ accountPlan: async () => mixed }));
+    expect(keepOff.body.kind).toBe('mixed');
+    expect('webSite' in keepOff.body).toBe(false);
+  });
   it('a stray ios_otid on a web account still reads web', async () => {
     const plan = planFromFacts(facts({ name: 'x', sites: [webSite()], cards: [card('active')] }));
     const on: any = await getPlan('Bearer x', base({ purchase: async () => null, accountPlan: async () => plan }));

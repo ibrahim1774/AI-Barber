@@ -16,8 +16,16 @@
 // - A confirmed account with exactly that email becomes the owner. Otherwise (no account, or
 //   one whose email is unconfirmed) the email is stored to be claimed at a confirmed sign-in:
 //   an unconfirmed account may be someone who pre-registered the buyer's address.
+// - H78 review round 1 (CLAIM_NEEDS_EMAIL_PROOF=1, lib/emailProof.ts): the rows written are unchanged, but a
+//   confirmed email is no proof (a password sign-up is confirmed with no email sent), so each owner row that goes to
+//   an account without the owner's hand proof (app_metadata.email_proven === true) is also listed in
+//   needsPayerCheck, to be decided before the write run (its email matches the checkout by construction, so only the
+//   hand-proof steps of contract section 2c tell the payer from whoever registered the address). Writing such rows as
+//   waiting rows instead is an owner decision (every such backfilled customer would then wait for the hand proof).
+//   Off: no new field.
 import { slugify } from './publishSite.js';
 import { normEmail, type SiteOwnerRow } from './siteOwners.js';
+import { claimNeedsEmailProofOn, emailCountsForClaim, emailHandProvenOf, emailProvenOf, type AuthUserForProof } from './emailProof.js';
 
 export interface BackfillSession {
   id: string;
@@ -31,13 +39,33 @@ export interface BackfillSession {
   created: number;
 }
 
-export interface BackfillAccount { id: string; emailConfirmed: boolean }
+/**
+ * emailProven (H27): false for an account the server created without proof of the address (lib/emailProof.ts emailProvenOf).
+ * emailHandProven (H78): app_metadata.email_proven === true; set by backfillAccountOf only with CLAIM_NEEDS_EMAIL_PROOF=1.
+ */
+export interface BackfillAccount { id: string; emailConfirmed: boolean; emailProven?: boolean; emailHandProven?: boolean }
+
+/**
+ * A Supabase auth user (admin listUsers) -> the planner's account. H27 review round 2: the script's own mapping lives
+ * here so that it is tested; dropping emailProven would let an unproven server-made account be written as the owner.
+ */
+export function backfillAccountOf(u: AuthUserForProof & { id: string; email_confirmed_at?: string | null }): BackfillAccount {
+  return {
+    id: u.id, emailConfirmed: !!u.email_confirmed_at, emailProven: emailProvenOf(u),
+    ...(claimNeedsEmailProofOn() ? { emailHandProven: emailHandProvenOf(u) } : {}),
+  };
+}
 
 export interface BackfillPlan {
   insert: SiteOwnerRow[];
   skipped: { slug: string; reason: 'already-owned' | 'app-site' | 'several-emails' | 'no-email' | 'claimant-differs'; detail?: string }[];
   /** Sessions that are not site checkouts (counted, not listed). */
   ignoredSessions: number;
+  /**
+   * H78 review round 1, present only with CLAIM_NEEDS_EMAIL_PROOF=1: the rows in `insert` that make an account without
+   * the owner's hand proof the owner. Decide each before the write run (contract section 8 step 14a).
+   */
+  needsPayerCheck?: { slug: string; userId: string; email: string }[];
 }
 
 export function planBackfill(
@@ -61,6 +89,8 @@ export function planBackfill(
     bySlug.set(slug, [...(bySlug.get(slug) ?? []), s]);
   }
   const plan: BackfillPlan = { insert: [], skipped: [], ignoredSessions: ignored };
+  const proofOn = claimNeedsEmailProofOn();
+  if (proofOn) plan.needsPayerCheck = [];
   for (const slug of [...bySlug.keys()].sort()) {
     const list = bySlug.get(slug)!.sort((a, b) => a.created - b.created);
     if (ctx.owned.has(slug)) { plan.skipped.push({ slug, reason: 'already-owned' }); continue; }
@@ -79,14 +109,17 @@ export function planBackfill(
       continue;
     }
     const first = list[0];
+    // H27: with EMAIL_PROOF_FOR_CLAIM=1 an unproven server-made account is treated like an unconfirmed one.
+    const owns = !!account && emailCountsForClaim(account);
     plan.insert.push({
       slug,
-      user_id: account?.emailConfirmed ? account.id : null,
-      claim_email: account?.emailConfirmed ? null : email,
-      owner_email: account?.emailConfirmed ? email : null,
+      user_id: owns ? account!.id : null,
+      claim_email: owns ? null : email,
+      owner_email: owns ? email : null,
       source: 'backfill',
       checkout_session_id: first.id,
     });
+    if (proofOn && owns && account!.emailHandProven !== true) plan.needsPayerCheck!.push({ slug, userId: account!.id, email });
   }
   return plan;
 }

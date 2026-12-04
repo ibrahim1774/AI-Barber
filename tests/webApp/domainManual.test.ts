@@ -1085,3 +1085,327 @@ describe('S2: alerts_sent is merged, never overwritten from a stale read', () =>
     expect(w.repo.rows.get(KEY)!.alerts_sent).toMatchObject({ 'alert:other': 'x', 'customer-live': expect.any(String) });
   });
 });
+
+describe('H59 (WEB_DOMAIN_FIXES): a web site can order its own manually ended name again', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const OLD = 'stripe:sub_old';
+  /** The site's earlier order, closed by the operator's Mark ended: still holds the name in ios_domains. */
+  const seedEnded = (w: W, over: any = {}) => {
+    w.repo.rows.set(OLD, blankRow({
+      original_transaction_id: OLD, source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'transferred', transferred_by: 'manual-ended',
+      transferred_at: new Date(T0 - DAY).toISOString(), auto_renew: false, alerts_sent: { 'manual-origin': new Date(T0 - 400 * DAY).toISOString() }, ...over,
+    }));
+  };
+
+  it('off (today): the name is still on the Vercel team, so the paid order is refused and refunded', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.cancelAndRefund).toHaveBeenCalledWith('sub_m1');
+    expect(w.repo.rows.get(OLD)!.state).toBe('transferred');
+  });
+
+  it('off (today): the name was released, Vercel says available, but the old row still holds it: refused and refunded', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const w = world();
+    seedEnded(w);
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+  });
+
+  it('on, name still ours: a new waiting order; the old row hands the name over; the order mail gives the registration as Vercel has it', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 202, body: { domain: DOMAIN, state: 'awaiting-setup' } });
+    expect(w.row()).toMatchObject({ state: 'awaiting_setup', site_slug: SLUG, domain: DOMAIN });
+    expect(w.row().last_error).toMatch(/^own ended name/);
+    expect(w.repo.rows.get(OLD)).toMatchObject({ state: 'failed', failure_reason: 'moved-to-new-subscription', last_error: `name handed over to ${KEY}` });
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/nothing to buy/);
+    expect(text).toContain(`${ENDED_ON_TEAM} Ends 2028-01-15 08:00:00 UTC, auto-renew off.`);
+    expect(text).toContain(MAKE_SURE);
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+    expect(w.reg.api.buy).not.toHaveBeenCalled();
+  });
+
+  // Review round 3: the operator was told to let this registration lapse (ended mail, step 2); a re-order days later must not be
+  // mailed as "just re-attach it, nothing to buy", or the name lapses right after the customer paid for a year.
+  const ENDED_ON_TEAM = 'Registration: still on the Vercel team from an earlier order of this site that was ended by hand.';
+  const MAKE_SURE = 'Make sure the registration renews, or the name will lapse while the customer is paying.';
+  const expiringInDays = (w: W, days: number, renew: boolean) => {
+    w.reg.seed(DOMAIN, 1, renew);
+    w.reg.registered.get(DOMAIN)!.expiresAt = T0 + days * DAY;
+  };
+
+  it('on, registration set not to renew and ending in 3 days: the claim mail says so and never "nothing to buy"', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    expiringInDays(w, 3, false);
+    expect((await w.claim()).status).toBe(202);
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/nothing to buy|detached earlier/);
+    expect(text).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew off.`);
+    expect(text).toContain(MAKE_SURE);
+  });
+
+  it('on, the same through the webhook and the sweep, and the 48 hour reminder carries the registration as it is then', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    expiringInDays(w, 3, false);
+    await w.event('customer.subscription.created', w.subs.sub_m1);
+    expect(w.row()).toMatchObject({ state: 'awaiting_setup', last_error: expect.stringMatching(/^own ended name/) });
+    await w.sweep();
+    expect(w.fm.toOrders()).toHaveLength(1);
+    expect(w.fm.toOrders()[0].mail.text).not.toMatch(/nothing to buy/);
+    expect(w.fm.toOrders()[0].mail.text).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew off.`);
+    w.reg.registered.get(DOMAIN)!.renew = true; // the operator turned renewal back on
+    w.tick(49 * HOUR);
+    await w.sweep();
+    const reminder = w.fm.toOrders().find((o) => o.key === `domain-order-reminder:${KEY}`)!.mail.text;
+    expect(reminder).not.toMatch(/nothing to buy/);
+    expect(reminder).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew on.`);
+    expect(reminder).not.toContain(MAKE_SURE);
+  });
+
+  it('on, the registration cannot be read when the mail is built: the mail still goes out, says so, and never "nothing to buy"', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    expiringInDays(w, 3, false);
+    w.reg.api.lookup = vi.fn(async () => { throw new Error('vercel 500'); });
+    expect((await w.claim()).status).toBe(202);
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/nothing to buy/);
+    expect(text).toContain(`${ENDED_ON_TEAM} Its end date and auto-renew could not be read.`);
+    expect(text).toContain(MAKE_SURE);
+  });
+
+  it('on, the re-order is void (cancelled, or the owner removed the site): the void mail never asks to renew (cancelled: it keeps the fact line)', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    for (const how of ['cancelled', 'owner-removed'] as const) {
+      const w = world();
+      seedEnded(w);
+      expiringInDays(w, 3, false);
+      expect((await w.claim()).status).toBe(202);
+      if (how === 'cancelled') { w.cancelSub(); w.tick(13 * HOUR); } else await w.repo.update(KEY, null, { state: 'detached', failure_reason: 'owner-removed' });
+      await w.sweep(); await w.sweep();
+      const v = w.fm.sent.filter((s) => /^Domain order void/.test(s.mail.subject));
+      expect(v).toHaveLength(1);
+      // owner-removed: the refund's REFUNDED note replaces last_error before the void mail, so that mail has no registration line
+      if (how === 'cancelled') expect(v[0].mail.text).toContain(`${ENDED_ON_TEAM} Ends 2027-01-18 08:00:00 UTC, auto-renew off.`);
+      expect(v[0].mail.text).not.toContain(MAKE_SURE);
+      expect(v[0].mail.text).not.toMatch(/nothing to buy/);
+    }
+  });
+
+  it('on, name released (lookup finds nothing) between the claim and the mail: the plain buy mail, no registration line', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    await w.event('customer.subscription.created', w.subs.sub_m1);
+    expect(w.row().last_error).toMatch(/^own ended name/);
+    w.reg.registered.delete(DOMAIN);
+    await w.sweep();
+    const text = w.fm.toOrders()[0].mail.text;
+    expect(text).not.toMatch(/Registration:|nothing to buy/);
+  });
+
+  it('on, name released (available at Vercel): a new waiting order for a fresh registration (no "already on the team" flag)', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    const r = await w.claim();
+    expect(r.status).toBe(202);
+    expect(w.row().state).toBe('awaiting_setup');
+    expect(w.row().last_error).toBeNull();
+    expect(w.repo.rows.get(OLD)!.state).toBe('failed');
+    expect(w.cancelAndRefund).not.toHaveBeenCalled();
+  });
+
+  it('on: someone else registered the name meanwhile (taken, not ours): refused and refunded as today; the old row is left alone', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.api.availability = vi.fn(async (ds: string[]) => new Map(ds.map((d) => [d, false])));
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.repo.rows.get(OLD)!.state).toBe('transferred');
+  });
+
+  it("on: another site's ended name, or a name really transferred out (not manual-ended), is never handed over", async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    for (const over of [{ site_slug: 'other-shop' }, { transferred_by: 'support' }]) {
+      const w = world();
+      seedEnded(w, over);
+      w.reg.seed(DOMAIN, 1, false);
+      const r = await w.claim();
+      expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+      expect(w.repo.rows.get(OLD)!.state).toBe('transferred');
+    }
+  });
+
+  it('the web sale lets its own ended name through before the charge only with the switch on; the legacy sale never', async () => {
+    const { domainSaleRefusal } = await import('../../lib/webDomains.js');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toBeNull();
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    expect(await domainSaleRefusal(w.flow, 'other-shop', DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+    // released: Vercel says available; the H161 check leaves its own ended row to the claim
+    w.reg.registered.delete(DOMAIN);
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toBeNull();
+    expect(await domainSaleRefusal(w.flow, 'other-shop', DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available' } });
+  });
+});
+
+describe('H160 (WEB_DOMAIN_FIXES): a real failed renewal, through the webhook and the sweep, then paid', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const YEAR = 365 * DAY;
+  const authorize = async () => ({ ok: true, target: SLUG });
+  const INVOICE = 'https://invoice.stripe.com/i/acct_1/test_renew';
+
+  async function liveForAYear(w: W) {
+    expect((await w.claim()).status).toBe(202);
+    // the operator's Mark live (its checks are tested above): the row is live by hand
+    await w.repo.update(KEY, ['awaiting_setup'], { state: 'manual_live', linked_at: new Date(T0).toISOString(), payer_checked_at: new Date(T0).toISOString() });
+    w.tick(YEAR + DAY); // the paid year is over; Stripe tried the renewal and the card failed
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'past_due', current_period_end: (T0 + 2 * YEAR) / 1000 };
+  }
+  const status = async (w: W, plan = true) => {
+    const { webDomainPanelStatus } = await import('../../lib/webDomains.js');
+    const deps = { authorize, flow: { repo: w.repo }, getSubscription: w.getSubscription, openInvoiceUrl: async () => INVOICE, createPortalSession: vi.fn(), hasActivePlan: async () => plan } as any;
+    return (await webDomainPanelStatus({ siteId: SLUG }, 'Bearer owner', deps, w.flow.now)).body as any;
+  };
+  const endedMails = (w: W) => w.fm.sent.filter((s) => /^Domain period ended/.test(s.mail.subject));
+
+  it('webhook: past_due makes renewal off with a past paid date; on adds paymentFailed and the invoice; paid again: live, no flag', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    await liveForAYear(w);
+    await w.event('customer.subscription.updated', w.subs.sub_m1);
+    expect(w.row()).toMatchObject({ state: 'manual_live', auto_renew: false });
+    const failed = await status(w);
+    expect(failed.state).toMatch(/^cancelled-until:/);
+    expect(failed).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
+
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'active' }; // the customer paid the open invoice
+    await w.event('customer.subscription.updated', w.subs.sub_m1);
+    const paid = await status(w);
+    expect(paid).toMatchObject({ state: 'live', autoRenew: true });
+    expect(paid).not.toHaveProperty('paymentFailed');
+  });
+
+  it('sweep: the 12-hour payer refresh reaches the same state; with the switch off the status is today\'s', async () => {
+    const w = world();
+    await liveForAYear(w);
+    await w.sweep();
+    expect(w.row()).toMatchObject({ state: 'manual_live', auto_renew: false });
+    vi.stubEnv('WEB_DOMAIN_FIXES', '');
+    const off = await status(w);
+    expect(off.state).toMatch(/^cancelled-until:/);
+    expect(off).not.toHaveProperty('paymentFailed');
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    expect(await status(w)).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
+  });
+
+  // Stripe moves the period forward and drafts the renewal invoice about an hour before it charges, while the subscription is still
+  // 'active'. If an event (or the sweep) reads it then, paid_until moves a year ahead and stays there when the charge then fails.
+  async function rolledOverThenFailed(w: W, via: 'webhook' | 'sweep') {
+    expect((await w.claim()).status).toBe(202);
+    await w.repo.update(KEY, ['awaiting_setup'], { state: 'manual_live', linked_at: new Date(T0).toISOString(), payer_checked_at: new Date(T0).toISOString() });
+    w.tick(YEAR); // the paid year ends: the new period is drafted, the subscription is still active
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'active', current_period_end: (T0 + 2 * YEAR) / 1000 };
+    if (via === 'webhook') await w.event('customer.subscription.updated', w.subs.sub_m1);
+    else await w.sweep();
+    expect(Date.parse(w.row().paid_until!)).toBe(T0 + 2 * YEAR); // moved forward, and it never moves back
+    w.tick(HOUR); // the charge fails
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'past_due' };
+    if (via === 'webhook') await w.event('customer.subscription.updated', w.subs.sub_m1);
+    else { w.tick(13 * HOUR); await w.sweep(); }
+    expect(w.row()).toMatchObject({ state: 'manual_live', auto_renew: false });
+  }
+
+  // Review round 2: 'unpaid' is Stripe giving up (no more retries). The sweep already treats it as ended (the operator is told to detach
+  // the name, and Mark ended goes ahead), so the status must not offer a pay link that would bring a detached name back to live.
+  it('sweep: unpaid (Stripe gave up) sends the ended mail and the status has no paymentFailed or pay link; past_due sends no ended mail', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    await liveForAYear(w); // past_due
+    await w.sweep();
+    expect(endedMails(w)).toHaveLength(0);
+    expect(await status(w)).toMatchObject({ paymentFailed: true, payUrl: INVOICE });
+
+    w.subs.sub_m1 = { ...w.subs.sub_m1, status: 'unpaid' }; // the last retry failed
+    w.tick(13 * HOUR);
+    await w.sweep();
+    expect(endedMails(w)).toHaveLength(1);
+    const after = await status(w);
+    expect(after.state).toMatch(/^cancelled-until:/);
+    expect(after).not.toHaveProperty('paymentFailed');
+    expect(after).not.toHaveProperty('payUrl');
+  });
+
+  // Review round 2: the hosting plan lapsed too (same card). The pay link would bill $39 for a site that is offline, which resume-renewal
+  // refuses with plan-required: the status says planRequired instead of giving the link.
+  it('sweep: past_due with no active hosting plan: paymentFailed and planRequired, no pay link', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    await liveForAYear(w);
+    await w.sweep();
+    const s = await status(w, false);
+    expect(s).toMatchObject({ paymentFailed: true, planRequired: true });
+    expect(s).not.toHaveProperty('payUrl');
+  });
+
+  for (const via of ['webhook', 'sweep'] as const) {
+    it(`${via}: the period moved forward before the charge failed (paid date a year ahead): still paymentFailed and the invoice; off: today's`, async () => {
+      const w = world();
+      await rolledOverThenFailed(w, via);
+      vi.stubEnv('WEB_DOMAIN_FIXES', '');
+      const off = await status(w);
+      expect(off.state).toBe(`cancelled-until:${new Date(T0 + 2 * YEAR).toISOString()}`);
+      expect(off).not.toHaveProperty('paymentFailed');
+      vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+      expect(await status(w)).toMatchObject({ state: off.state, paymentFailed: true, payUrl: INVOICE });
+    });
+  }
+});
+
+describe('WEB_DOMAIN_FIXES money guards of the H59 hand-over', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const seedEnded = (w: W) => w.repo.rows.set('stripe:sub_old', blankRow({ original_transaction_id: 'stripe:sub_old', source: 'stripe', site_slug: SLUG, domain: DOMAIN, state: 'transferred', transferred_by: 'manual-ended', auto_renew: false }));
+
+  it('a test-mode (simulated) claim never hands over the real ended row', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.seed(DOMAIN, 1, false);
+    await w.claim('sub_m1', true);
+    expect(w.repo.rows.get('stripe:sub_old')!.state).toBe('transferred');
+  });
+
+  it('a name that is available but over the standard price is refused as today, the ended row left alone', async () => {
+    vi.stubEnv('WEB_DOMAIN_FIXES', '1');
+    const w = world();
+    seedEnded(w);
+    w.reg.api.prices = vi.fn(async (ds: string[]) => new Map(ds.map((d) => [d, { purchasePrice: 500, renewalPrice: 500 }])));
+    const r = await w.claim();
+    expect(r).toMatchObject({ status: 409, body: { refunded: true } });
+    expect(w.repo.rows.get('stripe:sub_old')!.state).toBe('transferred');
+    const { domainSaleRefusal } = await import('../../lib/webDomains.js');
+    expect(await domainSaleRefusal(w.flow, SLUG, DOMAIN, true)).toEqual({ status: 409, body: { error: 'Domain is not available at a standard price' } });
+  });
+});

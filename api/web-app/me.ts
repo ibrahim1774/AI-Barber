@@ -2,11 +2,17 @@
 // plan is 'free' for a free-group account with no paid plan (entitled, tier 'bookings', no subscription), 'paid' for a paid plan, else null.
 // priceGroup is the stored group ('base' | 'g10' | 'g20' | 'free'), 'base' when none is stored or the lookup fails (informational only).
 // Read-only; the answer comes from web_app_entitlements for this deployment's Stripe mode.
+// takeOfflineKeepsContent (always present, no extra read): would the BROWSER's take offline (POST /api/web-app/take-offline) keep the published copy and photos?
+// True only with SAFE_TAKE_OFFLINE=1 or WEB_SAFE_TAKE_OFFLINE=1 (H134). The client words its confirm text from it; a client that does not know the field ignores it.
+// appStore: 'active' | 'linked' | null from lib/webApp/appStoreGuard.ts; with PLAN_MATCHES_GATE=1 and GATE_ANY_SOURCE=1 a 'linked' answer follows the account kind as checkout does (H1).
 import { isEntitledStatus, keyMode } from '../../lib/webApp/stripeCore.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
+import { planMatchesGateOn } from '../../lib/webApp/entitlementGate.js';
+import { ownerOfflineNotEndedOn } from '../../lib/account/ownerOffline.js';
 import { needsPhone } from '../../lib/webApp/phoneGate.js';
 import { savedPhoneState } from '../../lib/webApp/contactPhoneLive.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
+import { webTakeOfflineKeepsContent } from '../../lib/ios/removeSite.js';
 import { callerFrom, sbRest, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
 
 // Free floor: a free-group account with a hosting-only ('website') paid row still gets at least the bookings tier.
@@ -36,6 +42,22 @@ export default async function handler(req: any, res: any) {
     // Read-only App Store lookup; fails open (null) so /me never breaks on it.
     let appStore: AppStoreState = null;
     try { appStore = await appStoreStateOf(caller.id, mode); } catch (e: any) { console.error('[web-app me] app store lookup failed:', e?.message || e); }
+    // PLAN_MATCHES_GATE with GATE_ANY_SOURCE (H1, default off): checkout then refuses by the account kind, not by a stray shop tie, so a
+    // 'linked' answer follows the kind exactly as checkout decides it (an Apple or two-site account: 'active' when a counted Apple purchase is
+    // live, else 'linked'; any other account: null, checkout sells to it). Only 'linked' is re-read. A failed read keeps 'linked' (logged).
+    // OWNER_OFFLINE_NOT_ENDED with GATE_ANY_SOURCE (H2, default off): an Apple or two-site account whose site its owner took offline while
+    // Apple still bills it gets 'active', as checkout answers ios_subscription_active for it.
+    const matchGate = planMatchesGateOn();
+    const offlineNotEnded = ownerOfflineNotEndedOn();
+    if (appStore === 'linked' && process.env.GATE_ANY_SOURCE === '1' && (matchGate || offlineNotEnded)) {
+      try {
+        const { accountKindReading } = await import('../../lib/account/kind.js');
+        const k = await accountKindReading(caller.id, mode === 'live' ? 'Production' : 'Sandbox');
+        const appleKind = k.kind === 'apple' || k.kind === 'mixed';
+        if (appleKind && k.appleOfflineByOwner === true) appStore = 'active';
+        else if (matchGate) appStore = appleKind ? (k.liveApplePurchase ? 'active' : 'linked') : null;
+      } catch (e: any) { console.error('[web-app me] account kind lookup failed (appStore kept):', e?.message || e); }
+    }
     // Price-test group. Fails soft to 'base' (a missing table or a Supabase problem never breaks /me).
     let priceGroup: string = 'base';
     try { priceGroup = (await readStoredGroup(caller.id)) ?? 'base'; } catch (e: any) { console.error('[web-app me] price group lookup failed:', e?.message || e); }
@@ -49,16 +71,29 @@ export default async function handler(req: any, res: any) {
     const phone = st.phone;
     const needs = needsPhone({ flag, phone, entitlementRows: rows, free: priceGroup === 'free' });
     // ACCOUNT_PLAN_V2 (default off): add the account's kind and plan source. Off: no extra read, the answer is unchanged. Fails soft.
+    // WEB_APPLE_VIEW_ONLY (default off): add `viewOnly` (object for an Apple account, else null). Off: no extra read, the answer is unchanged. Fails soft: the field is then left out.
+    // With both on, the plan is read once and serves both.
+    const planOn = process.env.ACCOUNT_PLAN_V2 === '1';
+    const viewOn = process.env.WEB_APPLE_VIEW_ONLY === '1';
     let v2: { kind: string; source: string | null } | null = null;
-    if (process.env.ACCOUNT_PLAN_V2 === '1') {
+    let viewOnly: { viewOnly: unknown } | null = null;
+    if (planOn || viewOn) {
+      const env = mode === 'live' ? 'Production' : 'Sandbox';
+      let plan: any = null;
       try {
         const { accountPlan } = await import('../../lib/account/plan.js');
-        const { kind, source } = await accountPlan(caller.id, mode === 'live' ? 'Production' : 'Sandbox');
-        v2 = { kind, source };
-      } catch (e: any) { console.error('[web-app me] account plan lookup failed:', e?.message || e); }
+        plan = await accountPlan(caller.id, env);
+      } catch (e: any) { console.error(planOn ? '[web-app me] account plan lookup failed:' : '[web-app me] view-only lookup failed:', e?.message || e); }
+      if (plan && planOn) v2 = { kind: plan.kind, source: plan.source };
+      if (plan && viewOn) {
+        try {
+          const { viewOnlyFromPlan } = await import('../../lib/account/webViewOnly.js');
+          viewOnly = { viewOnly: await viewOnlyFromPlan(plan, caller.id, env) };
+        } catch (e: any) { console.error('[web-app me] view-only lookup failed:', e?.message || e); }
+      }
     }
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ priceGroup, phone, needsPhone: needs, phoneGate: flag, appStore, entitled: !!live || free, plan: free ? 'free' : live ? 'paid' : null, tier: free ? 'bookings' : floorTier(row?.tier, priceGroup === 'free' && !!live) ?? null, interval: free ? null : row?.billing_interval ?? null, status: free ? 'active' : row?.status ?? null, subscriptionId: free ? null : row?.stripe_subscription_id ?? null, cancelAtPeriodEnd: !!row?.cancel_at_period_end, currentPeriodEnd: row?.current_period_end ?? null, ...(v2 ?? {}) });
+    return res.status(200).json({ priceGroup, phone, needsPhone: needs, phoneGate: flag, appStore, entitled: !!live || free, plan: free ? 'free' : live ? 'paid' : null, tier: free ? 'bookings' : floorTier(row?.tier, priceGroup === 'free' && !!live) ?? null, interval: free ? null : row?.billing_interval ?? null, status: free ? 'active' : row?.status ?? null, subscriptionId: free ? null : row?.stripe_subscription_id ?? null, cancelAtPeriodEnd: !!row?.cancel_at_period_end, currentPeriodEnd: row?.current_period_end ?? null, takeOfflineKeepsContent: webTakeOfflineKeepsContent(), ...(v2 ?? {}), ...(viewOnly ?? {}) });
   } catch (e: any) {
     if (authOutage(res, e)) return;
     console.error('[web-app me]', e.message);

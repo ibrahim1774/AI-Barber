@@ -274,6 +274,28 @@ describe('vercelAppLabel', () => {
   });
 });
 
+describe('gatedWebDeploy and the guide SEO stamp (no environment is read here)', () => {
+  const stamped = (seoGuides: unknown) => ({ ...siteData(), seoGuides }) as unknown as WebsiteData;
+  it('an owner web edit keeps the STORED stamp and ignores the browser\'s', async () => {
+    const d = { ...deps(), readPending: vi.fn(async () => ({ siteId: 'fade-studio-x7k2', siteData: stamped({ v: 1, seed: 4, off: true }), version: 2, editedBy: 'owner' } as PendingSite)) };
+    await gatedWebDeploy(body({ siteData: stamped({ v: 1, seed: 999 }) }), owner(iosRow()), d);
+    expect((d.writePending.mock.calls[0][1].siteData as any).seoGuides).toEqual({ v: 1, seed: 4, off: true });
+  });
+  it('a browser cannot switch the guides on: no stored stamp means none is written', async () => {
+    const d = { ...deps(), readPending: vi.fn(async () => ({ siteId: 'fade-studio-x7k2', siteData: siteData(), version: 2, editedBy: 'owner' } as PendingSite)) };
+    await gatedWebDeploy(body({ siteData: stamped({ v: 1, seed: 999 }) }), owner(iosRow()), d);
+    expect('seoGuides' in (d.writePending.mock.calls[0][1].siteData as any)).toBe(false);
+  });
+  it('a fresh checkout copy carries no stamp from the browser', async () => {
+    const stampWebPending = vi.fn(async () => {});
+    const d = { ...deps(), stampWebPending };
+    await gatedWebDeploy(body({ siteData: stamped({ v: 1, seed: 999 }) }), { target: 'fresh-cuts', row: null, actor: 'checkout' } as AuthorisedTarget, d as any);
+    const fresh = (stampWebPending.mock.calls[0] as any[])[2];
+    expect(fresh).toBeTruthy();
+    expect('seoGuides' in fresh.siteData).toBe(false);
+  });
+});
+
 describe('gatedWebDeploy site versions', () => {
   it('a web edit of an iOS site bumps the stored version (owner) and carries the admin version forward', async () => {
     const row = iosRow();

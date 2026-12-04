@@ -405,7 +405,12 @@ export function liveSignupNudgeDeps(mode: Mode, rest: typeof sbRest = sbRest): S
     isFree: (uid) => isFreeAccount(uid),
     async isPublished(uid) { return ((await rest(`web_app_sites?user_id=eq.${enc(uid)}&environment=eq.${mode}&published_at=not.is.null&removed_at=is.null&taken_down_at=is.null&select=slug&limit=1`)) ?? []).length > 0; },
     async hasWebSignal(uid) {
-      for (const q of [`web_app_price_groups?user_id=eq.${enc(uid)}`, `web_app_drafts?user_id=eq.${enc(uid)}`, `web_app_customers?user_id=eq.${enc(uid)}`, `web_app_checkout_sessions?user_id=eq.${enc(uid)}`]) {
+      // NUDGE_TEST_ENV_ONLY=1 (H61), test mode only: staging shares the auth project and these tables with production, so only a
+      // test-environment row counts (the price-group row has no environment and is skipped). Live mode and switch off: as before.
+      const qs = mode === 'test' && process.env.NUDGE_TEST_ENV_ONLY === '1'
+        ? [`web_app_drafts?user_id=eq.${enc(uid)}&environment=eq.test`, `web_app_customers?user_id=eq.${enc(uid)}&environment=eq.test`, `web_app_checkout_sessions?user_id=eq.${enc(uid)}&environment=eq.test`]
+        : [`web_app_price_groups?user_id=eq.${enc(uid)}`, `web_app_drafts?user_id=eq.${enc(uid)}`, `web_app_customers?user_id=eq.${enc(uid)}`, `web_app_checkout_sessions?user_id=eq.${enc(uid)}`];
+      for (const q of qs) {
         if (((await rest(`${q}&select=user_id&limit=1`)) ?? []).length > 0) return true;
       }
       return false;

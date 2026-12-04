@@ -25,21 +25,25 @@ import {
   type VersionedPending,
 } from '../publishSite.js';
 import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from './appleVerify.js';
-import { liveTie, type TieCheck } from '../account/mayTake.js';
-import { guardMode, tryMarkPublishedOnce, tryRelease, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
-import { reportBlocked } from '../account/blocked.js';
+import { livePublishTie, livePublishTieProbe, liveShopPurchases, type TieCheck } from '../account/mayTake.js';
+import { sitesCountedFor } from '../account/sandboxTieRules.js';
+import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
+import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
+import { reportBlocked, type BlockReason } from '../account/blocked.js';
+import { sandboxTakeoverCheck, sandboxTakeoverOn, type TakeoverRuleRefusal } from '../account/sandboxTakeover.js';
+import { alertOwner } from '../webApp/emails.js';
 import { webPublishInProgress } from '../account/webInflight.js';
 import { supabaseDomains } from './domainsRepo.js';
-import { supabasePurchases, type PurchaseRow, type PurchasesRepo } from './purchases.js';
+import { ALL_OF_USER_LIMIT, supabasePurchases, type PurchaseRow, type PurchasesRepo } from './purchases.js';
 import { createClient } from '@supabase/supabase-js';
 import { chooseSlug, makeIsTaken, urlServes, vercelProjectExists } from './slug.js';
 import { buildImageUrlMap, toPendingSiteData } from './pendingData.js';
 import { stripLapsedLinks } from './tiers.js';
-import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner, type OtherAccountBody } from './ownership.js';
+import { liveBindingOwner, liveEmailOf, otherAccountBody, type BindingOwner, type BindingOwnerOptions, type OtherAccountBody } from './ownership.js';
 import { isDraftLogoFolder, logoProblem, configuredBucket } from '../logoUrl.js';
 import { searchPagesOn } from '../pagesV2.js';
 import { seoProblem, seoSanitize } from '../render/seoText.js';
-import { guideCopySanitize } from '../render/guidePages.js';
+import { guideCopySanitize, stampSeoGuides } from '../render/guidePages.js';
 import { svcCopySanitize } from '../serviceCopy/prune.js';
 import { MAX_BODY_BYTES, hasDataUrl, isObj, restoreImageUrls, validSiteData, validationProblem } from './siteShape.js';
 
@@ -100,6 +104,36 @@ export function accountlessPublishAllowed(): boolean {
   return v === '1' || v === 'true';
 }
 
+/**
+ * REMOVED_REPUBLISH_FRESH=1 (H123, default off): a publish of a purchase whose owner took the site offline (removed_at) is a first publish
+ * of its bound slug: the stored copy kept by the take offline (SAFE_TAKE_OFFLINE, or a purge that did not finish) is not adopted. No
+ * admin-edit refusal, and neither its guide settings nor its live address are inherited. The version still counts up and the admin version
+ * is still carried, so a stale second phone stays refused. Off: today's rules.
+ */
+export const removedRepublishFreshOn = (): boolean => process.env.REMOVED_REPUBLISH_FRESH === '1';
+
+/**
+ * SECOND_APPLE_ID_ADVICE=1 (H12, default off): the old one-site refusal (the account already holds a live site on another purchase, so a second
+ * Apple ID's purchase is refused before the guard is reached) asks the one-site guard too, at ONE_SITE_GUARD=1 only. A guard refusal is recorded,
+ * alerted and emailed under the guard's own rules (checkTie / reportBlocked: the letter only for a Production purchase, never for mixed unless BLOCKED_EMAIL_MIXED=1), and the
+ * 409 gains the guard's `reason`, the caller's OWN `accountEmail` (Production only) and `planLive` (web-account / mixed). `slug` stays the old
+ * answer's. Off, the guard at alert or off, no tie dep, or a guard that allows, cannot decide or throws: today's body, and the guard is not asked.
+ * A purchase with its own bound address (an old accountless publish, which may be live) is never asked either: today's body, nothing recorded.
+ */
+export const secondAppleIdAdviceOn = (): boolean => process.env.SECOND_APPLE_ID_ADVICE === '1';
+
+/**
+ * FIRST_BIND_RETRY=1 (H15, default off). A first publish whose slug bind THROWS (a database error) gives back the address row it created in this
+ * request, once a re-read of the purchase shows no slug bound (a bind that landed before the error, or a purchase that cannot be re-read, keeps
+ * it); the answer is still 503 temporarily-unavailable. And at ONE_SITE_GUARD=1 the account's OWN Apple row that is unpublished, bound to no
+ * purchase and under 5 minutes old (a first publish still in flight, or one that failed moments ago) is answered 503 temporarily-unavailable
+ * (the app retries by itself; past 5 minutes the row is adopted) instead of 409 account-has-site reason other-apple-id, and is not recorded as a
+ * blocked purchase. A first publish that went live after its own take succeeded, or of a purchase already bound, takes the row again when
+ * marking it (`ensure`): a concurrent request of the same purchase (a double tap) may have given it back after its own bind threw. The
+ * give-back and the re-take act at alert and 1 alike; the 503 acts only at 1 (at alert that row never refused). Off, or the guard off: today.
+ */
+export const firstBindRetryOn = (): boolean => process.env.FIRST_BIND_RETRY === '1';
+
 export interface PublishDeps {
   /** Overrides the IOS_ALLOW_ACCOUNTLESS_PUBLISH env var (tests). */
   allowAccountlessPublish?: boolean;
@@ -123,8 +157,9 @@ export interface PublishDeps {
    * Legacy / unlinked purchases (user_id null): which account owns the shop or site bound to the
    * purchase (an id, 'ambiguous', or null when nothing is attached). Absent: treated as null for a
    * publish, and as "not proven" for a site lookup (which never discloses a site without proof).
+   * `opts.signedOut`: the signed-out compat publish (BINDING_OWNER_NO_SITES, lib/ios/ownership.ts).
    */
-  bindingOwner?(row: PurchaseRow): Promise<BindingOwner>;
+  bindingOwner?(row: PurchaseRow, opts?: BindingOwnerOptions): Promise<BindingOwner>;
   /** Finish this account's unfinished business move (moveIntent.ts). Best effort. */
   finishMove?(userId: string): Promise<unknown>;
   /**
@@ -132,6 +167,8 @@ export interface PublishDeps {
    * Absent, or the guard off: today's behaviour, nothing read.
    */
   tie?: TieCheck;
+  /** The same question for an answer's wording only (no tie follows, so nothing is closed). Absent: `tie`. */
+  tieProbe?: TieCheck;
   /** ONE_SITE_GUARD (tests): the mode. Absent: read from the environment. */
   guardMode?: () => GuardMode;
   /** ONE_SITE_GUARD (tests): the address table. Absent: the live one. */
@@ -145,7 +182,119 @@ export interface PublishDeps {
   clearDomainRemoval?(slug: string): Promise<unknown>;
   /** Dry render before storing (lib/publishSite.ts renderPending). Throws on unrenderable data. */
   render?(p: Pick<PendingSite, 'siteData' | 'imageUrlMap'>): SiteFile[];
+  /** SANDBOX_TAKEOVER (tests): overrides the env var (lib/account/sandboxTakeover.ts). Absent: read from the environment. */
+  sandboxTakeover?: boolean;
+  /**
+   * SANDBOX_TAKEOVER only, read only when every other rule allows a takeover: the purchases the account's shops are tied to, each with its
+   * environment (lib/account/mayTake.ts liveShopPurchases, the same reader mayTake asks). A shop tied to another purchase that is not Sandbox
+   * (linked to the account or not), no reader, or a failed read: no takeover.
+   */
+  shopPurchases?(uid: string): Promise<{ original_transaction_id: string; environment: string | null }[]>;
+  /**
+   * The owner alert (lib/webApp/emails.ts alertOwner), sent when a publish is refused because the account already holds a site on a different
+   * purchase (a different Apple ID), at most once per account per hour. Absent: no alert. Never changes the answer.
+   */
+  alert?(subject: string, lines: string[]): Promise<void>;
+  /**
+   * The alert's hourly claim across server instances (lib/account/maintenance.ts liveMaintenanceDeps: a maintenance_runs row named
+   * `different-apple-id-alert:<account>`, claimed with a conditional update). Absent, a missing table or a failed claim: the in-memory limit only.
+   */
+  alertClaim?: MaintenanceDeps;
   now(): number;
+}
+
+/** The different-Apple-ID alert: at most one per account per hour, across instances (alertClaim), with an in-memory limit in front of it. */
+export const DIFFERENT_APPLE_ID_ALERT_MS = 3600_000;
+/** The alert never holds the 409 longer than this (claim, email lookup and send together); past it the answer goes out and the claim stays. */
+export const DIFFERENT_APPLE_ID_ALERT_BUDGET_MS = 3000;
+const lastDifferentAppleIdAlert = new Map<string, number>();
+/** Tests only. */
+export const resetDifferentAppleIdAlerts = () => lastDifferentAppleIdAlert.clear();
+
+type AlertDeps = Pick<PublishDeps, 'alert' | 'alertClaim' | 'emailOf' | 'now'>;
+
+/** The alert's statement of the SANDBOX_TAKEOVER rule (lib/account/sandboxTakeover.ts, plus publish's own-slug, shop-link and full-page checks). */
+const SANDBOX_TAKEOVER_RULE = 'Sandbox purchase (for example the App Store review demo account). The takeover rule (SANDBOX_TAKEOVER=1): a new Sandbox purchase with no '
+  + 'address of its own takes the account over only when every other purchase of the account is a Sandbox one, every one of them with a site has ended '
+  + '(revoked, or expired over an hour ago; taken offline alone does not count), no shop of the account is tied to a purchase that is not a Sandbox one, '
+  + `and the account has fewer than ${ALL_OF_USER_LIMIT} purchases.`;
+const envName = (e: string | null | undefined) => (e ? e : 'unknown environment');
+/** The alert's "takeover:" line for each answer of publish's takeover check that is not a takeover (owner alert only, never in a response). */
+type TakeoverNo =
+  | { refused: 'off' } | { refused: 'own-slug'; slug: string } | { refused: 'no-reader' } | { refused: 'full-page' }
+  | { refused: 'shop-tie'; row: { original_transaction_id: string; environment: string | null } } | { refused: 'read-failed' }
+  | TakeoverRuleRefusal;
+const TAKEOVER_NO: { [K in TakeoverNo['refused']]: (r: Extract<TakeoverNo, { refused: K }>) => string } = {
+  'off': () => 'not tried, SANDBOX_TAKEOVER is off.',
+  'not-sandbox': () => 'not tried, this purchase is not a Sandbox one.',
+  'own-slug': (r) => `refused, this purchase already has its own address (${r.slug}).`,
+  'no-reader': () => 'refused, this server cannot read the account\'s purchases or shop links.',
+  'full-page': () => `refused, the account has ${ALL_OF_USER_LIMIT} or more purchases (there may be more than were read).`,
+  'other-not-sandbox': (r) => `refused, the account also has purchase ${r.row.original_transaction_id} (${envName(r.row.environment)}), which is not a Sandbox one.`,
+  'none-bound': () => 'refused, no other purchase of the account has a site.',
+  'bound-live': (r) => `refused, the account's Sandbox purchase ${r.row.original_transaction_id} has a site and has not ended (not revoked, not expired over an hour ago).`,
+  'shop-tie': (r) => `refused, a shop of the account is tied to purchase ${r.row.original_transaction_id} (${envName(r.row.environment)}), which is not a Sandbox one.`,
+  'read-failed': () => 'refused, the account\'s purchases or shop links could not be read.',
+};
+const takeoverNoText = (r: TakeoverNo): string => (TAKEOVER_NO[r.refused] as (x: TakeoverNo) => string)(r);
+
+/** The alert's "answer:" line. `guardReason`: the one-site guard refused too (SECOND_APPLE_ID_ADVICE), so it recorded the refusal and, under its own rules, emails the barber. */
+function differentAppleIdAnswerLine(environment: string, guardReason?: BlockReason): string {
+  if (!guardReason) return 'answer: 409 account-has-site. Nothing was linked or published, and the barber is not emailed.';
+  const emailed = environment === 'Production' && guardReason !== 'mixed';
+  return `answer: 409 account-has-site, reason ${guardReason} (SECOND_APPLE_ID_ADVICE). Nothing was linked or published. The one-site guard recorded the refusal`
+    + (emailed ? ' and sends the barber its one email about this purchase.' : '; the barber is not emailed.');
+}
+
+/** Best effort, never throws, never takes longer than DIFFERENT_APPLE_ID_ALERT_BUDGET_MS: the answer it precedes never changes. */
+async function alertDifferentAppleId(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string, guardReason?: BlockReason): Promise<void> {
+  if (!deps.alert) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<void>((resolve) => { timer = setTimeout(() => { console.error(`[ios/publish] different-Apple-ID alert: no answer within ${DIFFERENT_APPLE_ID_ALERT_BUDGET_MS} ms, the 409 goes out (the claim stays)`); resolve(); }, DIFFERENT_APPLE_ID_ALERT_BUDGET_MS); });
+  try {
+    await Promise.race([sendDifferentAppleIdAlert(deps, uid, otid, environment, held, takeover, guardReason), budget]);
+  } catch (e: any) {
+    console.error('[ios/publish] different-Apple-ID alert failed:', e?.message || e);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function sendDifferentAppleIdAlert(deps: AlertDeps, uid: string, otid: string, environment: string, held: PurchaseRow, takeover: string, guardReason?: BlockReason): Promise<void> {
+  const now = deps.now();
+  const last = lastDifferentAppleIdAlert.get(uid);
+  if (last !== undefined && now - last < DIFFERENT_APPLE_ID_ALERT_MS) return;
+  if (lastDifferentAppleIdAlert.size > 2000) lastDifferentAppleIdAlert.clear();
+  lastDifferentAppleIdAlert.set(uid, now);
+  // The durable claim: one instance per account per hour. "Older than" is now - 1 hour + 1 ms, so the window matches the in-memory one exactly.
+  const claimName = `different-apple-id-alert:${uid}`;
+  const nowIso = new Date(now).toISOString();
+  let claimed = false;
+  if (deps.alertClaim) {
+    try {
+      if (!(await deps.alertClaim.claim(claimName, nowIso, new Date(now - DIFFERENT_APPLE_ID_ALERT_MS + 1).toISOString()))) return; // alerted within the hour
+      claimed = true;
+    } catch (e: any) {
+      // Missing table (migration 041) or a failed claim: the in-memory limit alone.
+      if (!tableMissing(e)) console.error('[ios/publish] different-Apple-ID alert: claim failed, in-memory limit only:', e?.status ?? e?.message ?? e);
+    }
+  }
+  let email = '(unknown)';
+  try { email = (await deps.emailOf?.(uid))?.trim() || '(unknown)'; } catch { /* alert without it */ }
+  try {
+    await deps.alert!('Prime Barber: Apple purchase refused, the account has a site on a different Apple ID', [
+      'where: ios/publish', `account: ${uid}`, `account email: ${email}`, `new purchase: ${otid} (${environment})`,
+      `account's site: ${held.site_slug} on purchase ${held.original_transaction_id} (${held.environment})`,
+      differentAppleIdAnswerLine(environment, guardReason),
+      ...(environment === 'Sandbox' ? [SANDBOX_TAKEOVER_RULE, `takeover: ${takeover}`] : []),
+      'At most one of these alerts per account per hour.',
+    ]);
+  } catch (e: any) {
+    // Not sent: give both claims back, so the next refusal may try again.
+    if (lastDifferentAppleIdAlert.get(uid) === now) lastDifferentAppleIdAlert.delete(uid);
+    if (claimed) await deps.alertClaim!.release?.(claimName, nowIso).catch(() => {});
+    console.error('[ios/publish] different-Apple-ID alert failed:', e?.message || e);
+  }
 }
 
 /**
@@ -211,6 +360,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   // The web-origin marker is set by the web app only; a hand-made iOS request cannot turn the web-only page rules on.
   let sd = { ...input.siteData } as WebsiteData;
   delete (sd as { source?: unknown }).source;
+  // SEO guide pages (plan 2026-11-29): the owner publish is one of the TWO places the switch is read (the other is the web publish flow, never the renderer). On: the stored
+  // copy is stamped with `seoGuides` (seed fnv1a(slug), the same on every publish). Off: an owner publish removes the stamp, so the owner's next publish rolls the site back.
+  const guideSeo = process.env.GUIDE_SEO_PAGES === '1';
   // A site that opted into the web page rules (extraPages.searchPages, lib/pagesV2.ts searchPagesOn) gets the same cleaning of the text
   // those rules read as a web draft save and a web publish (validateWebSnapshot): invalid seo.* and guides.* text is dropped (never a reason
   // to refuse), and service text is kept only when it is not model-written (svcCopySanitize with no signing secret or refs keeps no model
@@ -219,6 +371,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     const seoStop = seoProblem(sd);
     if (seoStop) return badRequest;
     sd = svcCopySanitize(guideCopySanitize(seoSanitize(sd).siteData).siteData, { autoPublish: false, secret: null }).siteData as WebsiteData;
+  } else if (guideSeo) {
+    // A site that will carry the guide SEO stamp (below) gets its guide text cleaned the same way, even without the search-pages mark.
+    sd = guideCopySanitize(sd).siteData;
   }
   if (hasDataUrl(sd)) return badRequest;
   // Build the pending payload up front: any shape problem surfaces here as a
@@ -278,6 +433,33 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   // Every repo call is keyed on Apple's originalTransactionId, never the
   // transactionId the app sent (renewals have new transactionIds).
   const otid = tx.originalTransactionId;
+  // SANDBOX_TAKEOVER (H84, lib/account/sandboxTakeover.ts): the account's other bound purchases when this SANDBOX purchase may take the account
+  // over (every other purchase of the account a Sandbox one, every bound one ended), else null. Read at most once (ALL the account's purchases,
+  // with a slug or not), and only where a different-Apple-ID refusal is about to be answered. The same rules as mayTake's takeover: a full page
+  // (ALL_OF_USER_LIMIT = APPLE_PURCHASES_PAGE) or a shop of the account tied to another purchase that is not Sandbox (one not linked to the
+  // account included; read last, only when everything else allows) means no takeover. Switch off, a Production purchase, no reader or a failed
+  // read: no takeover, so the refusal stands as today. Only a purchase with no slug of its own gets here (a true first bind).
+  // The answer is the bound rows, or which rule said no (`refused`, named in the owner alert only; the same reads and the same order as before).
+  type Takeover = { bound: PurchaseRow[]; refused?: undefined } | (TakeoverNo & { bound?: undefined });
+  const takeoverSwitch = deps.sandboxTakeover ?? sandboxTakeoverOn();
+  let takeoverRead: Promise<Takeover> | null = null;
+  const takeoverOf = (uid: string): Promise<Takeover> => (takeoverRead ??= (async (): Promise<Takeover> => {
+    if (!takeoverSwitch) return { refused: 'off' };
+    if (tx.environment !== 'Sandbox') return { refused: 'not-sandbox' };
+    if (!deps.repo.allOfUser || !deps.shopPurchases) return { refused: 'no-reader' };
+    try {
+      const rows = await deps.repo.allOfUser(uid);
+      if (rows.length >= ALL_OF_USER_LIMIT) return { refused: 'full-page' };
+      const rule = sandboxTakeoverCheck(otid, tx.environment, rows, deps.now());
+      if (!rule.bound) return rule;
+      const tie = (await deps.shopPurchases(uid)).find((p) => p.original_transaction_id !== otid && p.environment !== 'Sandbox');
+      if (tie) return { refused: 'shop-tie', row: tie };
+      return { bound: rule.bound };
+    } catch (e: any) {
+      console.error(`[ios/publish] ${otid}: sandbox takeover: the account's purchases or shop links could not be read, refused as before:`, e?.message || e);
+      return { refused: 'read-failed' };
+    }
+  })());
   try {
     const row = await deps.repo.upsertVerified(tx, { checkedAt });
 
@@ -324,7 +506,8 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       // republished only by that account (a bare transactionId proves nothing). A true first publish
       // (no slug, or nobody attached) still fresh-binds below.
       if (row.site_slug && deps.bindingOwner) {
-        const owner = await deps.bindingOwner(row);
+        // H115: signed out, a `sites` row still counts (BINDING_OWNER_NO_SITES drops it for signed-in callers only).
+        const owner = await deps.bindingOwner(row, { signedOut: true });
         if (owner) {
           console.warn(`[ios/publish] ${otid}: bound slug belongs to an account, request has none; refused`);
           return { status: 401, body: { error: 'unauthorized' } };
@@ -341,10 +524,18 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       }
       // One site per account: an account that already holds a different live site cannot take a second.
       if (deps.repo.liveSitesOfUser) {
-        const mine = (await deps.repo.liveSitesOfUser(caller)).find((r) => r.original_transaction_id !== otid && r.site_slug);
-        if (mine) {
+        // SANDBOX_TIE_RULES (H3 b): a Sandbox site never refuses a Production purchase. Off: every site counts, as before.
+        const mine = sitesCountedFor(await deps.repo.liveSitesOfUser(caller), tx.environment).find((r) => r.original_transaction_id !== otid && r.site_slug);
+        // Only a purchase with no slug yet takes over: a bound one keeps its own slug, so the account's address row would stay on the old one.
+        // A purchase with a slug of its own is never asked (no read), as before; with the switch off the check reads nothing.
+        const takeover: Takeover | null = !mine ? null : row.site_slug ? (takeoverSwitch ? { refused: 'own-slug', slug: row.site_slug } : { refused: 'off' }) : await takeoverOf(caller);
+        if (mine && takeover?.bound) {
+          console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: every other purchase of the account with a site is an ended Sandbox one; this Sandbox purchase takes over`);
+        } else if (mine) {
           console.warn(`[ios/publish] ${otid}: account already owns a different site; refused`);
-          return { status: 409, body: { error: 'account-has-site', slug: mine.site_slug as string } };
+          const advice = await secondAppleIdAdvice(deps, caller, otid, tx.environment, row.site_slug);
+          await alertDifferentAppleId(deps, caller, otid, tx.environment, mine, takeoverNoText(takeover as TakeoverNo), advice.reason);
+          return { status: 409, body: { error: 'account-has-site', slug: mine.site_slug as string, ...advice } };
         }
       }
       // ONE_SITE_GUARD: a web or mixed account, or an account whose address sits on another purchase, never takes this purchase. Asked after
@@ -376,9 +567,13 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     let slug: string;
     let force: boolean;
     const wasBound = !!row.site_slug;
+    // REMOVED_REPUBLISH_FRESH (H123): the owner took this site offline, so this publish does not build on the kept copy (see removedRepublishFreshOn).
+    const fresh = wasBound && !!row.removed_at && removedRepublishFreshOn();
     // ONE_SITE_GUARD (off = nothing below runs and nothing new is read or written). Only a first bind by a signed-in caller takes the
     // account's address row; a bound slug is permanent, so a republish never touches the table (apart from stamping the first publish).
     const mode = deps.guardMode ? deps.guardMode() : guardMode();
+    // FIRST_BIND_RETRY: this request's own take of the account's address row succeeded (in the bind attempt that ended the loop below).
+    let tookOwnRow = false;
     if (row.site_slug) {
       // Bound slug is permanent, whatever the shop is now called.
       slug = row.site_slug;
@@ -399,7 +594,10 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
         }
         // The account's one address, taken BEFORE the slug is bound to the purchase.
         let created = false;
+        tookOwnRow = false;
         if (caller && mode !== 'off') {
+          // FIRST_BIND_RETRY (H15): the slug of the account's own unpublished Apple row that no purchase holds and that is under 5 minutes old.
+          let retrySlug: string | null = null;
           let took = await tryTake(caller, tx.environment, candidate, 'apple', mode, deps.sites);
           if (took.kind === 'refused' && took.existing && !took.existing.published_once) {
             // This account's own UNPUBLISHED row. It is released and re-taken (adopted) only when that is safe:
@@ -421,26 +619,56 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
                 bound = undefined;
               }
               adopt = bound === null && !!ex.taken_at && Date.now() - Date.parse(ex.taken_at) > 5 * 60_000;
+              if (bound === null && !adopt && !!ex.taken_at && Number.isFinite(Date.parse(ex.taken_at))) retrySlug = ex.slug;
             }
             if (adopt) {
               await tryRelease(caller, tx.environment, ex.slug, mode, deps.sites);
               took = await tryTake(caller, tx.environment, candidate, 'apple', mode, deps.sites);
             }
           }
+          // SANDBOX_TAKEOVER: the account's Sandbox Apple row sits on one of its ended Sandbox purchases. It moves to this purchase as for a first
+          // purchase (deleted, then taken again for the new slug), in alert and 1 alike. Off, or anything else: the refusal below as today.
+          if (took.kind === 'refused' && took.existing?.holder === 'apple' && took.existing.environment === 'Sandbox') {
+            const ex = took.existing;
+            if ((await takeoverOf(caller)).bound?.some((p) => p.site_slug === ex.slug) && (await tryReleaseForTakeover(caller, ex.slug, mode, deps.sites))) {
+              console.warn(`[ios/publish] ${otid}: SANDBOX_TAKEOVER: the account's Sandbox address ${ex.slug} (an ended Sandbox purchase) moves to this purchase`);
+              took = await tryTake(caller, tx.environment, candidate, 'apple', mode, deps.sites);
+            }
+          }
           if (took.kind === 'unavailable') return unavailable;
-          if (took.kind === 'ok') created = took.created;
+          if (took.kind === 'ok') { created = took.created; tookOwnRow = true; }
           if (took.kind === 'refused') {
             // A concurrent request for THIS purchase took the row and bound its slug first: publish onto that slug.
             const raced = took.existing?.holder === 'apple' ? await deps.repo.get(otid) : null;
             if (raced?.site_slug && raced.site_slug === took.existing?.slug) { bound = raced.site_slug; break; }
             // The slug is held by ANOTHER account's row. isTaken now knows that, so the next attempt picks another; in alert mode nothing changes from today.
             if (!took.existing && mode === 'enforce') { console.warn(`[ios/publish] ${otid}: ${candidate} is held by another account's address row; choosing again`); continue; }
+            // FIRST_BIND_RETRY (H15): that row is a first publish still in flight or one that failed moments ago (a bind error, a crash after the take),
+            // not a site on a different Apple ID: 503 (the app retries by itself; past 5 minutes the row is adopted), never recorded as a blocked purchase.
+            if (mode === 'enforce' && retrySlug && took.existing?.holder === 'apple' && took.existing.slug === retrySlug && firstBindRetryOn()) {
+              console.warn(`[ios/publish] ${otid}: FIRST_BIND_RETRY: the account's own address ${retrySlug} is an unpublished first publish under 5 minutes old with no purchase bound; 503, retry`);
+              return unavailable;
+            }
             // The account holds another address (a web site, or one on a different purchase). Recorded and alerted (never emailed: the purchase is already the account's).
-            if (took.existing) await reportBlocked({ otid, uid: caller, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', slug: took.existing.slug, environment: tx.environment, email: false, where: 'ios/publish address' });
+            if (took.existing) await reportBlocked({ otid, uid: caller, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', slug: took.existing.slug, environment: tx.environment, email: false, enforcing: mode === 'enforce', outcome: mode === 'enforce' ? "yes, the publish was refused (409 account-has-site); the purchase is already the account's" : 'no (alert mode), the publish went ahead as before', where: 'ios/publish address' });
             if (mode === 'enforce' && took.existing) return { status: 409, body: { error: 'account-has-site', slug: took.existing.slug, reason: took.existing.holder === 'web' ? 'web-account' : 'other-apple-id', ...(await ownEmail(deps, caller, tx.environment)) } };
           }
         }
-        if (await deps.repo.bindSlug(otid, candidate)) {
+        let won: boolean;
+        try {
+          won = await deps.repo.bindSlug(otid, candidate);
+        } catch (e) {
+          // FIRST_BIND_RETRY (H15): a bind that threw gives back the row this request created, so the retry is a plain first publish. Only when a
+          // re-read shows no slug bound: a bind that landed before the error keeps its row, and an unreadable purchase keeps it too (no guess).
+          if (created && caller && firstBindRetryOn()) {
+            let unbound = false;
+            try { const now = await deps.repo.get(otid); unbound = !!now && now.site_slug == null; } catch { /* unknown: keep the row */ }
+            if (unbound) await tryRelease(caller, tx.environment, candidate, mode, deps.sites);
+            else console.warn(`[ios/publish] ${otid}: FIRST_BIND_RETRY: the bind of ${candidate} failed and the purchase shows a slug or could not be read; the address row is kept`);
+          }
+          throw e;
+        }
+        if (won) {
           bound = candidate;
           break;
         }
@@ -462,9 +690,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     // owner publish of this purchase (a tap storm, a retry) is simply the copy this one builds
     // on, as the next version. Version numbers are never reused.
     const io = { readPending: deps.readPending, writePending: deps.writePending, readPendingVersioned: deps.readPendingVersioned };
-    type Refusal = { status: 409; body: { error: 'site-updated'; site: IosSiteBody } };
+    type Refusal = { status: 409; body: { error: 'site-updated'; site: IosSiteBody } } | typeof badRequest;
     const cas = await casPending<Refusal | null>(slug, io, (previous) => {
-      if (wasBound) {
+      if (wasBound && !fresh) {
         // Admin edits (lib/admin/sites.ts) must never be silently overwritten by a phone that
         // missed the sync: a publish based on a copy older than the last admin edit is refused
         // with the server copy so the app can adopt it. Only after Apple verified the caller.
@@ -482,10 +710,18 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
           return { stop: { status: 409, body: { error: 'site-updated', site: siteBody(slug, previous, true) } } };
         }
       }
+      const stored = stampSeoGuides(pendingData, guideSeo, slug, fresh ? null : previous?.siteData);
+      // The slug is known now, so the stamped copy (seed = fnv1a(slug)) is dry-rendered exactly as it will be stored: with the switch on, a throw in the guide code refuses here, before the write.
+      if (guideSeo) {
+        try { (deps.render ?? renderPending)({ siteData: stored, imageUrlMap }); } catch (e) {
+          console.warn(`[ios/publish] ${slug}: refused before the write: the stamped copy can't render: ${(e as Error)?.message || e}`);
+          return { stop: badRequest };
+        }
+      }
       const next: PendingSite = {
         siteId: slug,
         existingSiteId: null,
-        siteData: pendingData,
+        siteData: stored,
         imageUrlMap,
         timestamp: deps.now(),
         version: versionOf(previous) + 1,
@@ -495,8 +731,9 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
       // Carried forward so a stale phone is still refused after the owner adopted the admin edit.
       const carriedAdmin = adminVersionOf(previous);
       if (carriedAdmin) next.adminVersion = carriedAdmin;
-      // Keep the last live URL so a failed redeploy doesn't lose it for the site lookup.
-      if (previous?.deployedUrl) next.deployedUrl = previous.deployedUrl;
+      // Keep the last live URL so a failed redeploy doesn't lose it for the site lookup. Not for a site its owner took offline (REMOVED_REPUBLISH_FRESH):
+      // nothing of it is live, and the lookup answers 404 no-site until this publish succeeds.
+      if (previous?.deployedUrl && !fresh) next.deployedUrl = previous.deployedUrl;
       return { write: next, result: null };
     }, PUBLISH_CAS_ATTEMPTS);
     if (cas.result) return cas.result;
@@ -521,7 +758,12 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
     await deps.repo.markPublished(otid, only).catch((e) =>
       console.error(`[ios/publish] ${slug}: live but markPublished failed:`, e?.message || e));
     // ONE_SITE_GUARD: the first publish went live, so the address row now counts as published (never throws; no-op with the guard off).
-    if (caller && !republished) await tryMarkPublishedOnce(caller, tx.environment, slug, mode, deps.sites);
+    // FIRST_BIND_RETRY: a concurrent request of this purchase whose bind threw may have given back the row this request took (a double tap),
+    // so the row is taken again here and marked (`ensure`). That request may also have bound the slug and then failed before this mark (a failed
+    // deploy), so a first publish of an already bound purchase ensures its row too. Not after a take that was refused (the alert-mode publish
+    // that goes on past another address of the account): nothing new is taken or reported there. An ensure that finds the account's row is a
+    // web row records `mixed` (two sites), as the web publish's own ensure does.
+    if (caller && !republished) await tryMarkPublishedOnce(caller, tx.environment, slug, mode, deps.sites, firstBindRetryOn() && (tookOwnRow || wasBound) ? 'apple' : undefined);
 
     // A bound slug was just force-redeployed with real content, so it no longer
     // shows the offline page (the resubscribe path). Cleared on every bound
@@ -575,6 +817,27 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
   } catch (e) {
     console.error(`[ios/publish] ${otid}: unexpected error:`, (e as Error)?.message || e);
     return unavailable;
+  }
+}
+
+/**
+ * SECOND_APPLE_ID_ADVICE (H12, see secondAppleIdAdviceOn): the guard's refusal fields for the old one-site 409, or {} (today's body). Asked only
+ * with the switch on and ONE_SITE_GUARD=1 (at alert the guard would record "tied as before", which is false here). Never throws, never a 503.
+ * `ownSlug`: the purchase's own bound address. A purchase that has one (for example an old accountless publish that is still live) is not an
+ * unused subscription, so it is never asked: {} (today's body, nothing recorded, no letter), the same rule as the takeover's own-slug case.
+ */
+async function secondAppleIdAdvice(
+  deps: Pick<PublishDeps, 'tie' | 'tieProbe' | 'emailOf' | 'guardMode'>, caller: string, otid: string, environment: string, ownSlug: string | null,
+): Promise<{ reason?: BlockReason; accountEmail?: string; planLive?: boolean }> {
+  if (ownSlug) return {};
+  if (!secondAppleIdAdviceOn() || !deps.tie || (deps.guardMode ? deps.guardMode() : guardMode()) !== 'enforce') return {};
+  try {
+    const t = await (deps.tieProbe ?? deps.tie)(caller, otid, 'ios/publish');
+    if (t.action !== 'refuse') return {};
+    return { reason: t.reason, ...(await ownEmail(deps, caller, environment)), ...(t.planLive !== undefined ? { planLive: t.planLive } : {}) };
+  } catch (e: any) {
+    console.error(`[ios/publish] ${otid}: SECOND_APPLE_ID_ADVICE: the one-site guard could not be asked, today's answer:`, e?.message || e);
+    return {};
   }
 }
 
@@ -714,7 +977,11 @@ export function liveDeps(): PublishDeps {
     userOf: liveUserOf,
     emailOf: liveEmailOf,
     bindingOwner: liveBindingOwner,
-    tie: liveTie,
+    tie: livePublishTie, // liveTie plus H85's address-step rule (lib/account/mayTake.ts addressStepAt)
+    tieProbe: livePublishTieProbe, // the same, for SECOND_APPLE_ID_ADVICE's wording: never closes a Checkout page
+    alert: alertOwner,
+    alertClaim: liveMaintenanceDeps(),
+    shopPurchases: liveShopPurchases,
     clearDomainRemoval: (slug) => supabaseDomains().clearOwnerRemoved(slug),
     now: () => Date.now(),
   };

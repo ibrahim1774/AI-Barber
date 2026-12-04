@@ -63,6 +63,12 @@ const PM = /^(pm|card)_[A-Za-z0-9]{6,100}$/;
 const idOf = (v: any): string | null => (typeof v === 'string' ? v : typeof v?.id === 'string' ? v.id : null);
 const WINDOW_MS = 10 * 60_000;
 
+/**
+ * H58: a 503 answered BEFORE this request created any charge says so (`charged: false`, additive), so the client can offer a plain
+ * "try again" instead of "Confirming your payment". Never put on an answer given after a subscription was created or claimed.
+ */
+const notCharged = (r: WebResult): WebResult => (r.status === 503 ? { ...r, body: { ...r.body, charged: false } } : r);
+
 const fallback = (reason: 'no-card' | 'card-failed' | 'one-click-off', detail?: string): WebResult => ({
   status: 402,
   body: { error: reason, fallback: true, ...(detail ? { reason: detail } : {}) },
@@ -208,10 +214,10 @@ export async function oneClickDomainPurchase(body: any, authorization: unknown, 
   const missing = missingDomainConfig({ vercel: deps.flow.vercel, contact: deps.flow.contact, secret: deps.secret }, true);
   if (missing.length) {
     const r = domainsNotConfigured(missing);
-    return { status: r.status, body: r.body as Record<string, unknown> };
+    return notCharged({ status: r.status, body: r.body as Record<string, unknown> });
   }
   const auth = await deps.authorize(body.siteId, authorization);
-  if (!auth.ok || !auth.target) return { status: auth.status || 403, body: { error: auth.error || 'not-authorized' } };
+  if (!auth.ok || !auth.target) return notCharged({ status: auth.status || 403, body: { error: auth.error || 'not-authorized' } });
   // An iOS site buys in the app; the admin does not spend their own card on a customer's site.
   if (auth.actor === 'app-owner') return { status: 403, body: { error: 'app-site' } };
   if (auth.actor !== 'web-user' || !auth.userId) return { status: 403, body: { error: 'owner-only' } };
@@ -222,11 +228,11 @@ export async function oneClickDomainPurchase(body: any, authorization: unknown, 
     if (!(await deps.ownsWebSite(slug, auth.userId))) return { status: 403, body: { error: 'not-authorized' } };
   } catch (e: any) {
     console.error('[web-domain/buy] site ownership lookup failed:', e?.message || e);
-    return { status: 503, body: { error: 'Try again shortly' } };
+    return notCharged({ status: 503, body: { error: 'Try again shortly' } });
   }
 
-  const refusal = await domainSaleRefusal(deps.flow, slug, domain);
-  if (refusal) return refusal;
+  const refusal = await domainSaleRefusal(deps.flow, slug, domain, true);
+  if (refusal) return notCharged(refusal);
 
   const claimDeps: Pick<WebDomainDeps, 'flow' | 'cancelAndRefund' | 'notifySupport' | 'manual'> = {
     flow: deps.flow, cancelAndRefund: deps.cancelAndRefund, notifySupport: deps.notifySupport, manual: deps.manual,
@@ -239,15 +245,22 @@ export async function oneClickDomainPurchase(body: any, authorization: unknown, 
     card = plan ? await cardOnFile(plan, deps.stripe, deps.flow.now()) : null;
   } catch (e: any) {
     console.error('[web-domain/buy] card lookup failed:', e?.message || e);
-    return { status: 503, body: { error: 'Try again shortly' } };
+    return notCharged({ status: 503, body: { error: 'Try again shortly' } });
   }
   if (!plan || !card) return fallback('no-card');
 
   // A paid, verified domain subscription of THIS site that never got its row (the process died
   // after Stripe took the money, the webhook is late): claim it instead of charging twice.
+  let list: { ok: boolean; status: number; data: any };
   try {
-    const list = await deps.stripe('GET', `/v1/subscriptions?customer=${plan.customer}&status=active&limit=100`);
+    list = await deps.stripe('GET', `/v1/subscriptions?customer=${plan.customer}&status=active&limit=100`);
     if (!list.ok) throw new Error(`subscription list failed: ${list.status}`);
+  } catch (e: any) {
+    console.error('[web-domain/buy] existing subscription check failed:', e?.message || e);
+    return notCharged({ status: 503, body: { error: 'Try again shortly' } });
+  }
+  // From here a paid subscription of an earlier request may be found and claimed: no answer below says `charged: false`.
+  try {
     for (const s of list.data?.data ?? []) {
       const v = verifyDomainSubscription(s, deps.secret, deps.priceId);
       if (!v || v.slug !== slug) continue;

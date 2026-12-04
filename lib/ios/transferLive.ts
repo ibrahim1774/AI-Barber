@@ -11,7 +11,7 @@ import { stampedSiteUrl } from './siteUrlFor.js';
 import { supabasePurchases } from './purchases.js';
 import { finishPendingMoves, liveMoveIntents } from './moveIntent.js';
 import type { TransferDeps } from './transfer.js';
-import { liveTie } from '../account/mayTake.js';
+import { liveTie, liveTieProbe } from '../account/mayTake.js';
 import { guardMode, moveAddress } from '../account/sites.js';
 
 export const TRANSFER_LIMIT = 10; // moves (and probes) per account per window
@@ -87,10 +87,12 @@ export function liveTransferDeps(): TransferDeps {
     emailOf: liveEmailOf,
     bindingOwner: liveBindingOwner,
     tie: liveTie,
+    tieProbe: liveTieProbe, // the Move probe: never closes a Checkout page
     siteUrlFor: stampedSiteUrl,
     allow: (callerId) => transferLimiter.allow(callerId, 'write'),
     now: () => Date.now(),
-    kindOf: async (uid, env) => (await import('../account/kind.js')).accountKindReading(uid, env),
+    // Free alone never blocks a Move (same rule as mayTakePurchase): only a published web address or a card plan does.
+    kindOf: async (uid, env) => { const k = await import('../account/kind.js'); return k.accountKindReading(uid, env, k.withoutFree(k.liveKindDeps())); },
     async shopSummary(otid) {
       const { data, error } = await admin().from('ab_shops').select('id').eq('ios_otid', otid).maybeSingle();
       if (error) throw new Error(`ab_shops lookup failed: ${error.message}`);

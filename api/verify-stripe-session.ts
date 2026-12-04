@@ -1,3 +1,10 @@
+import { isCheckoutSessionId, isSiteCheckoutApp, recoverSiteV2On } from '../lib/recoverSiteV2.js';
+
+// H71 (2026-12-01 review). Always: only a Checkout Session id (cs_test_ / cs_live_ + letters and digits) is
+// read, path-encoded; anything else gets the 400 a Stripe refusal gives. With RECOVER_SITE_V2=1: only a legacy
+// site checkout (metadata.app 'aibarber', funnels included) is answered, any other session gets that same 400,
+// and the answer carries only the fields the legacy return page reads (App.tsx handleStripeReturn and
+// fireCustomDesignPixels), so no plan. See lib/recoverSiteV2.ts.
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -26,8 +33,12 @@ export default async function handler(req: any, res: any) {
       return res.status(500).json({ verified: false, reason: 'Server configuration error' });
     }
 
+    if (!isCheckoutSessionId(sessionId)) {
+      return res.status(400).json({ verified: false, reason: 'Invalid session' });
+    }
+
     const response = await fetch(
-      `https://api.stripe.com/v1/checkout/sessions/${sessionId}`,
+      `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
       {
         headers: {
           'Authorization': `Bearer ${stripeSecretKey}`,
@@ -42,6 +53,11 @@ export default async function handler(req: any, res: any) {
     }
 
     const session = await response.json();
+    const v2 = recoverSiteV2On();
+    if (v2 && !isSiteCheckoutApp(session)) {
+      console.warn('[Stripe Verify] not a site checkout (refused)');
+      return res.status(400).json({ verified: false, reason: 'Invalid session' });
+    }
 
     if (session.payment_status === 'paid') {
       // amount_total is in the smallest currency unit (cents for USD)
@@ -61,7 +77,7 @@ export default async function handler(req: any, res: any) {
         },
         amountTotal,
         currency: (session.currency || 'usd').toUpperCase(),
-        plan: session.metadata?.plan || null,
+        ...(v2 ? {} : { plan: session.metadata?.plan || null }),
       });
     }
 
@@ -78,7 +94,7 @@ export default async function handler(req: any, res: any) {
       reason: `Payment status: ${session.payment_status}`,
       amountTotal: typeof session.amount_total === 'number' ? session.amount_total / 100 : null,
       currency: (session.currency || 'usd').toUpperCase(),
-      plan: session.metadata?.plan || null,
+      ...(v2 ? {} : { plan: session.metadata?.plan || null }),
     });
   } catch (error: any) {
     console.error('[Stripe Verify] Error:', error);

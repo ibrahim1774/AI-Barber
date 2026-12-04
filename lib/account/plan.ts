@@ -30,13 +30,15 @@ import { sbRest } from '../webApp/webAppServer.js';
 import type { Interval, Tier as WebTier } from '../webApp/stripeCore.js';
 import { keyMode } from '../webApp/stripeCore.js';
 import {
-  countedApplePurchases, isCardPlan, liveKindDeps, loadKindFacts, readKind, stripeModeOf,
+  countedApplePurchases, freeIsWebOn, isCardPlan, liveKindDeps, loadKindFacts, readKind, stripeModeOf,
   type AccountKind, type ApplePurchaseFact, type EntitlementFact, type KindDeps, type KindEnv, type KindFacts, type KindReading, type WebSiteFact,
 } from './kind.js';
 
 export type PlanSource = 'apple' | 'stripe' | 'free';
 export type SiteHolder = 'apple' | 'web';
 import { siteModeFromKind, type SiteMode } from './siteMode.js';
+import { endedSandbox, sandboxTakeoverOn } from './sandboxTakeover.js';
+import { offlineByOwnerStillPaid } from './ownerOffline.js';
 export type { SiteMode };
 
 export interface AccountSite { slug: string; url: string; holder: SiteHolder }
@@ -64,8 +66,16 @@ export interface AccountPlan {
   site: AccountSite | null;
   /** `mixed` only: the web address. */
   webSite: AccountSite | null;
-  /** The purchase holding the Apple address has ended (not live). False when there is no Apple address. */
+  /**
+   * The purchase holding the Apple address has ended (not live). False when there is no Apple address. With OWNER_OFFLINE_NOT_ENDED=1 a
+   * purchase whose site its owner took offline counts as ended only once the subscription has ended (lib/account/ownerOffline.ts).
+   */
   holderPurchaseEnded: boolean;
+  /**
+   * OWNER_OFFLINE_NOT_ENDED=1 only (absent otherwise): the purchase holding the Apple address is not live because its owner took the site
+   * offline, and Apple still bills it (so holderPurchaseEnded is false).
+   */
+  holderOffline?: boolean;
   /** planFromFacts leaves `device`; accountPlan sets it from the kind and ACCOUNT_DRAFTS_IOS (lib/account/siteMode.ts): account / web-only / device. */
   siteMode: SiteMode;
   /** The alert case: an Apple account that also pays a card plan (A9). */
@@ -84,6 +94,8 @@ export interface PlanFacts extends KindFacts {
   mode: 'live' | 'test';
   free: boolean;
   legacy: boolean;
+  /** Set ONLY when SANDBOX_TAKEOVER=1 (loadPlanFacts). Off: undefined, and the answer is exactly as before. */
+  sandboxTakeover?: boolean;
 }
 
 const ms = (s: string | null | undefined): number => Date.parse(s ?? '') || 0;
@@ -109,12 +121,18 @@ function pickCard(rows: EntitlementFact[], isLive: (r: EntitlementFact) => boole
   return newestBy(real, (r) => ms(r.created_at) || ms(r.updated_at));
 }
 
-/** The address a purchase or site row holds, preferring one not removed, then published, then newest. */
-function pickAddress<T extends { removed_at?: string | null; published_at?: string | null }>(rows: T[], slugOf: (r: T) => string | null): T | null {
+/**
+ * The address a purchase or site row holds, preferring one not removed, then published, then the first row. `better` (optional) breaks a tie
+ * of equal rank: r replaces b only when better(r, b). Absent: the first row of equal rank is kept, as always.
+ */
+function pickAddress<T extends { removed_at?: string | null; published_at?: string | null }>(rows: T[], slugOf: (r: T) => string | null, better?: (r: T, b: T) => boolean): T | null {
   const withSlug = rows.filter((r) => !!slugOf(r));
   const rank = (r: T) => (r.removed_at ? 0 : 2) + (r.published_at ? 1 : 0);
-  return withSlug.reduce<T | null>((b, r) => (b && rank(b) >= rank(r) ? b : r), null);
+  return withSlug.reduce<T | null>((b, r) => (b && (rank(b) > rank(r) || (rank(b) === rank(r) && !better?.(r, b))) ? b : r), null);
 }
+
+/** SANDBOX_TAKEOVER: after a takeover the ended Sandbox purchase and the new one both hold a slug; of two equal ones, the one not ended holds the address. */
+const takeoverBetter = (now: number) => (r: ApplePurchaseFact, b: ApplePurchaseFact): boolean => r.environment === 'Sandbox' && endedSandbox(b, now) && !endedSandbox(r, now);
 
 const stripeTier = (r: EntitlementFact, free: boolean): Tier | null => {
   if (!r.tier || !r.billing_interval) return null;
@@ -162,29 +180,34 @@ export function planFromFacts(f: PlanFacts): AccountPlan {
   const appleRetry = source === 'apple' && apple?.last_notification === 'DID_FAIL_TO_RENEW';
   const paymentProblem = source === 'stripe' ? card?.status === 'past_due' : appleGrace || appleRetry;
 
-  const holder = pickAddress(countedApplePurchases(f.applePurchases, f.env), (p) => p.site_slug); // DECISION reading
+  const holder = pickAddress(countedApplePurchases(f.applePurchases, f.env), (p) => p.site_slug, f.sandboxTakeover === true ? takeoverBetter(now) : undefined); // DECISION reading
   const webRow = pickAddress(f.webSites.filter((s) => !!s.published_at), (s) => s.slug);
   const appleSite: AccountSite | null = holder?.site_slug ? { slug: holder.site_slug, url: siteUrlOf(holder.site_slug), holder: 'apple' } : null;
   const webSite: AccountSite | null = webRow ? { slug: webRow.slug, url: siteUrlOf(webRow.slug), holder: 'web' } : null;
   const mixed = reading.kind === 'mixed';
+  const holderDown = !!holder && !purchaseLive(holder, now);
+  // OWNER_OFFLINE_NOT_ENDED (f.ownerOffline, set only with the switch on): taken offline by the owner while Apple still bills is not ended.
+  const holderOffline = f.ownerOffline === true && holderDown && offlineByOwnerStillPaid(holder!, now);
   return {
     kind: reading.kind,
     source, tier, status, active, paymentProblem, appleGrace, appleRetry, test,
     legacy: f.legacy,
     site: mixed ? appleSite : appleSite ?? webSite,
     webSite: mixed ? webSite : null,
-    holderPurchaseEnded: !!holder && !purchaseLive(holder, now),
+    holderPurchaseEnded: holderDown && !holderOffline,
     siteMode: 'device',
     appleAlsoPaysCard: reading.appleAlsoPaysCard,
+    ...(f.ownerOffline === true ? { holderOffline } : {}),
   };
 }
 
 /** The plan entitlements an Apple-sourced plan grants (same rule as the gates). Handy for callers; not used by the answer. */
 export const appleGrants = (p: ApplePurchaseFact, ent: 'hosting' | 'bookings' | 'store', now = Date.now()) => entitlementActive(p, ent, now);
 
-export async function loadPlanFacts(uid: string, env: KindEnv, deps: PlanDeps): Promise<PlanFacts> {
-  const [base, free, legacy] = await Promise.all([loadKindFacts(uid, env, deps), deps.isFree(uid), deps.legacyOwner(uid)]);
-  return { ...base, mode: stripeModeOf(env), free, legacy };
+export async function loadPlanFacts(uid: string, env: KindEnv, deps: PlanDeps, procEnv: Record<string, string | undefined> = process.env): Promise<PlanFacts> {
+  // The Free read below is the only price-group read of a plan answer: kind loading gets it from there (no second read).
+  const [base, free, legacy] = await Promise.all([loadKindFacts(uid, env, { ...deps, isFree: undefined }, procEnv), deps.isFree(uid), deps.legacyOwner(uid)]);
+  return { ...base, ...(freeIsWebOn(procEnv) ? { freeIsWeb: free } : {}), ...(sandboxTakeoverOn(procEnv) ? { sandboxTakeover: true } : {}), mode: stripeModeOf(env), free, legacy };
 }
 
 /** The account's plan answer. `env` defaults to this deployment's Stripe mode (live = Production). */

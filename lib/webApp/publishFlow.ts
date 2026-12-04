@@ -17,7 +17,7 @@ import { buildImageUrlMap, toPendingSiteData } from '../ios/pendingData.js';
 import { stripLapsedLinks } from '../ios/tiers.js';
 import { isDraftLogoFolder, logoProblem, configuredBucket } from '../logoUrl.js';
 import { seoProblem, seoSanitize, type SeoFieldProblem } from '../render/seoText.js';
-import { guideCopySanitize } from '../render/guidePages.js';
+import { guideCopySanitize, stampSeoGuides } from '../render/guidePages.js';
 import { svcCopySanitize } from '../serviceCopy/prune.js';
 import { draftRef, signingSecret, siteRef } from '../serviceCopy/approval.js';
 import { serviceCopyAutoPublish } from '../serviceCopy/flags.js';
@@ -28,11 +28,14 @@ import { isEntitledStatus, keyMode, type EntitlementRow, type Interval, type Tie
 import { callerFrom, sbRest, stripeCall } from './webAppServer.js';
 import { entitlementOrFree, isFreeSubscriptionId } from './priceGroup.js';
 import { savedPhoneState } from './contactPhoneLive.js';
-import { supabaseDomains } from '../ios/domainsRepo.js';
+import { domainKeepOnOfflineOn, supabaseDomains } from '../ios/domainsRepo.js';
+import { webTakeOfflineKeepsContent } from '../ios/removeSite.js';
 import { appStoreStateOf, type AppStoreState } from './appStoreGuard.js';
 import { guardMode, tryMarkPublishedOnce, tryRelease, tryTake, tryTouch, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
-import { kindEnvOf } from '../account/kind.js';
+import { accountKind, kindEnvOf, liveKindDeps, withoutFree, type AccountKind } from '../account/kind.js';
 import { reportBlocked } from '../account/blocked.js';
+import { movedRowPatch, reusableAddress, reuseDeletedAddressOn, takeReusable, type ReusableAddress, type ReuseDeletedDeps } from './reuseAddress.js';
+import { authFactsOf, userExists } from './userExists.js';
 
 export { webAppEntitlementsOn } from './webAppServer.js';
 
@@ -59,6 +62,8 @@ export interface WebPublishDeps {
   entitlementOf(userId: string): Promise<EntitlementRow | null>;
   /** Read-only: is this (not web-entitled) caller an App Store subscriber? Only asked when the caller is not entitled; an error falls back to 402. */
   appStoreState?(userId: string): Promise<AppStoreState>;
+  /** WEB_APPLE_VIEW_ONLY: the caller's account kind (lib/account/kind.ts). Only asked with the switch on; absent = no check. Throws on a lookup error. */
+  webKind?(userId: string): Promise<AccountKind>;
   /** Free accounts (in-memory 'free:<uid>' entitlement) must have a saved phone before they can publish. Omitted = no check. */
   phoneOnFile?(userId: string): Promise<boolean>;
   /** ONE_SITE_GUARD (tests): the mode. Absent: read from the environment. */
@@ -80,6 +85,11 @@ export interface WebPublishDeps {
   };
   /** SAFE_TAKE_OFFLINE: lift the custom domain's owner-removed mark so it reconnects (same as lib/ios/publishFlow.ts). */
   clearDomainRemoval?(slug: string): Promise<void>;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1 (whatever SAFE_TAKE_OFFLINE says, and INSTEAD of clearDomainRemoval): mark the site's kept, connected website
+   * domain to be put back (DomainsRepo.liftOwnerRemoved). A domain order that was still waiting when the site went offline is never lifted.
+   */
+  liftDomainRemoval?(slug: string): Promise<void>;
   owners: Pick<SiteOwnerStore, 'get' | 'insertIfAbsent'>;
   isTaken(slug: string): Promise<boolean>;
   writePending(slug: string, p: PendingSite, opts?: { ifGeneration?: number | null }): Promise<void>;
@@ -89,6 +99,8 @@ export interface WebPublishDeps {
   render?(p: Pick<PendingSite, 'siteData' | 'imageUrlMap'>): SiteFile[];
   /** Best effort: remember the slug on the Stripe subscription metadata. */
   rememberSlug?(subscriptionId: string, slug: string): Promise<void>;
+  /** H26 (REUSE_DELETED_ADDRESS=1 only; lib/webApp/reuseAddress.ts): the address of the caller's own deleted account. Never asked with the switch off. */
+  reuseDeleted?: ReuseDeletedDeps;
   now(): number;
 }
 
@@ -199,6 +211,9 @@ export async function runWebPublish(
   if (!validSiteData(siteData)) return badRequest;
   if (baseVersion != null && !(Number.isInteger(baseVersion) && (baseVersion as number) >= 0)) return badRequest;
   let sd: WebsiteData, imageUrlMap: Record<string,string>, pendingData: WebsiteData, seoFallbacks: SeoFieldProblem[];
+  // SEO guide pages (plan 2026-11-29): the owner publish is one of the TWO places the switch is read (the other is the iOS publish flow, never the renderer). On: the stored copy
+  // is stamped with `seoGuides` (seed fnv1a(slug), the same on every publish). Off: an owner publish removes the stamp, so the owner's next publish rolls the site back.
+  const guideSeo = process.env.GUIDE_SEO_PAGES === '1';
   // Only the web endpoint and the web job reach here, so the web-origin marker (service-page text, noindex, robots.txt) is
   // stamped on the server too: an old browser tab or a client without server drafts still publishes a web site.
   try { ({ sd, imageUrlMap, pendingData, seoFallbacks } = validateWebSnapshot({ ...(siteData as object), source: 'web-app' }, deps.render)); }
@@ -210,6 +225,12 @@ export async function runWebPublish(
     try { caller = await deps.userOf(ctx.authorization); } catch { return unavailable; }
     if (!caller) return { status: 401, body: { error: 'unauthorized' } };
 
+    // 1b. WEB_APPLE_VIEW_ONLY (default off, nothing read when off): an Apple account never publishes on the web, even when it also pays a card plan.
+    if (process.env.WEB_APPLE_VIEW_ONLY === '1' && deps.webKind) {
+      let k: AccountKind;
+      try { k = await deps.webKind(caller.id); } catch { return unavailable; }
+      if (k === 'apple') return { status: 403, body: { error: 'app-store-account' } };
+    }
     // 2. A paid web subscription in this environment.
     const ent = await deps.entitlementOf(caller.id);
     if (!ent || !isEntitledStatus(ent.status) || ent.environment !== deps.environment) {
@@ -248,16 +269,29 @@ export async function runWebPublish(
         if (again.kind === 'unavailable') return unavailable;
         if (again.kind === 'ok' && !again.created) await tryTouch(caller.id, addrEnv, slug, mode, deps.siteAddresses);
         if (again.kind === 'refused' && again.existing && again.existing.holder !== 'web') {
-          await reportBlocked({ otid: `web-publish:${again.existing.slug}`, uid: caller.id, reason: 'mixed', slug: again.existing.slug, environment: null, email: false, where: 'web-app/publish address (retry)' });
+          await reportBlocked({ otid: `web-publish:${again.existing.slug}`, uid: caller.id, reason: 'mixed', slug: again.existing.slug, environment: null, email: false, enforcing: mode === 'enforce', outcome: mode === 'enforce' ? 'yes, the web publish was refused' : 'no (alert mode), the web publish went ahead as before', where: 'web-app/publish address (retry)' });
           if (mode === 'enforce') return { status: 409, body: { error: 'slug-owned', reason: 'account-has-site' } };
         }
       }
     } else {
       let bound: string | null = null;
+      // H26 (REUSE_DELETED_ADDRESS=1): a taken address that is the caller's own deleted account's counts as free (reuseAddress.ts). Off: deps.isTaken as before.
+      const reuse = reuseDeletedAddressOn() ? deps.reuseDeleted ?? null : null;
+      const reusable = new Map<string, ReusableAddress>();
+      const me = caller;
+      const isTaken = !reuse ? deps.isTaken : async (s: string) => {
+        if (!(await deps.isTaken(s))) return false;
+        const r = await reusableAddress(s, me, deps.environment, deps, reuse).catch((e: any) => {
+          console.warn(`[web-app/publish] ${s}: reuse check failed (${e?.message || e}); treated as taken`);
+          return null;
+        });
+        if (r) reusable.set(s, r);
+        return !r;
+      };
       for (let attempt = 0; attempt < 2 && !bound; attempt++) {
         let candidate: string;
         try {
-          candidate = await chooseSlug(sd.shopName, deps.environment === 'live' ? 'Production' : 'Sandbox', withAddressTaken(deps.isTaken, mode, deps.siteAddresses));
+          candidate = await chooseSlug(sd.shopName, deps.environment === 'live' ? 'Production' : 'Sandbox', withAddressTaken(isTaken, mode, deps.siteAddresses));
         } catch (e) {
           if ((e as Error)?.message === 'slug-exhausted') return { status: 503, body: { error: 'slug-exhausted' } };
           throw e;
@@ -273,7 +307,7 @@ export async function runWebPublish(
             else if (!took.existing) { if (mode === 'enforce') { console.warn(`[web-app/publish] ${candidate} is held by another account's address row; choosing again`); continue; } }
             else {
               // The account holds an Apple address (or no address of this kind): never a second site. Recorded and alerted once; refused only when enforcing.
-              await reportBlocked({ otid: `web-publish:${took.existing.slug}`, uid: caller.id, reason: 'mixed', slug: took.existing.slug, environment: null, email: false, where: 'web-app/publish address' });
+              await reportBlocked({ otid: `web-publish:${took.existing.slug}`, uid: caller.id, reason: 'mixed', slug: took.existing.slug, environment: null, email: false, enforcing: mode === 'enforce', outcome: mode === 'enforce' ? 'yes, the web publish was refused' : 'no (alert mode), the web publish went ahead as before', where: 'web-app/publish address' });
               // The web client does not know a new code for this 409 (only the iOS flows read account-has-site), so slug-owned stays and `reason` says why.
               if (mode === 'enforce') return { status: 409, body: { error: 'slug-owned', reason: 'account-has-site' } };
             }
@@ -281,7 +315,11 @@ export async function runWebPublish(
         }
         let inserted = false;
         try {
-          inserted = await deps.sites.insertIfAbsent({ slug: candidate, stripe_subscription_id: ent.stripe_subscription_id, user_id: caller.id, environment: deps.environment });
+          const again = reuse ? reusable.get(candidate) : undefined;
+          inserted = again
+            ? await takeReusable(again, caller, { stripe_subscription_id: ent.stripe_subscription_id, environment: deps.environment }, reuse!, deps.now())
+            : await deps.sites.insertIfAbsent({ slug: candidate, stripe_subscription_id: ent.stripe_subscription_id, user_id: caller.id, environment: deps.environment });
+          if (again && inserted) console.log(`[web-app/publish] ${candidate}: address of a deleted account given back to the same owner`);
         } catch (e) {
           // A concurrent first publish by this same user bound a slug first (one live slug per user and mode,
           // migration 022): use theirs rather than creating a second site on one plan.
@@ -343,7 +381,7 @@ export async function runWebPublish(
     }
     // 6. Write the copy (compare-and-set), honouring admin versions like iOS.
     const io = { readPending: deps.readPending, writePending: deps.writePending, readPendingVersioned: deps.readPendingVersioned };
-    type Refusal = { status: 409; body: { error: 'site-updated'; site: WebSiteBody } | { error: 'slug-owned' } };
+    type Refusal = { status: 409; body: { error: 'site-updated'; site: WebSiteBody } | { error: 'slug-owned' } } | typeof badRequest;
     await deps.assertCurrent?.();
     const cas = await casPending<Refusal | null>(slug, io, (previous) => {
       // A slug we just bound must have no copy yet: one already there belongs to someone else (e.g. an iOS
@@ -359,8 +397,16 @@ export async function runWebPublish(
           return { stop: { status: 409, body: { error: 'site-updated', site: siteBody(slug, previous, true) } } };
         }
       }
+      const stored = stampSeoGuides(pendingData, guideSeo, slug, previous?.siteData);
+      // The slug is known now, so the stamped copy (seed = fnv1a(slug)) is dry-rendered exactly as it will be stored: with the switch on, a throw in the guide code refuses here, before the write.
+      if (guideSeo) {
+        try { (deps.render ?? renderPending)({ siteData: stored, imageUrlMap }); } catch (e) {
+          console.warn(`[web-app/publish] ${slug}: refused before the write: the stamped copy can't render: ${(e as Error)?.message || e}`);
+          return { stop: badRequest };
+        }
+      }
       const next: PendingSite = {
-        siteId: slug, existingSiteId: null, siteData: pendingData, imageUrlMap, timestamp: deps.now(),
+        siteId: slug, existingSiteId: null, siteData: stored, imageUrlMap, timestamp: deps.now(),
         version: versionOf(previous) + 1, editedBy: 'owner', editedAt: new Date(deps.now()).toISOString(),
       };
       const carriedAdmin = adminVersionOf(previous);
@@ -369,7 +415,7 @@ export async function runWebPublish(
       return { write: next, result: null };
     }, PUBLISH_CAS_ATTEMPTS);
     if (cas.result) {
-      if (freshBind && (cas.result.body as { error?: string }).error === 'slug-owned') { await deps.sites.releaseUnpublished(slug).catch(() => {}); await tryRelease(caller.id, addrEnv, slug, mode, deps.siteAddresses); }
+      if (freshBind && ['slug-owned', 'bad-request'].includes((cas.result.body as { error?: string }).error ?? '')) { await deps.sites.releaseUnpublished(slug).catch(() => {}); await tryRelease(caller.id, addrEnv, slug, mode, deps.siteAddresses); }
       return cas.result;
     }
     if (!cas.written) {
@@ -393,7 +439,17 @@ export async function runWebPublish(
       console.error(`[web-app/publish] ${slug}: live but markPublished failed:`, e?.message || e);
     });
     // Only once the removed mark is cleared (as on iOS); a failure is retried by the next publish.
-    if (process.env.SAFE_TAKE_OFFLINE === '1' && stamped && deps.clearDomainRemoval) {
+    if (domainKeepOnOfflineOn()) {
+      // DOMAIN_KEEP_ON_OFFLINE=1: the kept domain comes back on every owner publish, whatever SAFE_TAKE_OFFLINE says. The unfiltered
+      // clearDomainRemoval never runs then (it would also lift a waiting order before its refund).
+      if (stamped && deps.liftDomainRemoval) {
+        const now = await deps.sites.get(slug).catch(() => null);
+        if (now && !now.removed_at && now.user_id === caller.id) {
+          await deps.liftDomainRemoval(slug).catch((e) =>
+            console.error(`[web-app/publish] ${slug}: live but liftDomainRemoval failed (the next publish retries):`, e?.message || e));
+        }
+      }
+    } else if (webTakeOfflineKeepsContent() && stamped && deps.clearDomainRemoval) { // SAFE_TAKE_OFFLINE, or WEB_SAFE_TAKE_OFFLINE (web sites only, H134)
       // As on iOS: only while the site is still not removed and still the caller's (a take-offline or a move may have won meanwhile).
       const now = await deps.sites.get(slug).catch(() => null);
       if (now && !now.removed_at && now.user_id === caller.id) {
@@ -463,6 +519,8 @@ export function liveWebPublishDeps(): WebPublishDeps {
     userOf: callerFrom,
     entitlementOf: (uid) => liveEntitlementOf(uid, environment),
     appStoreState: (uid) => appStoreStateOf(uid, environment),
+    // Free never decides 'apple', so the guard's lookup leaves the Free read out (FREE_IS_WEB=1 adds no read and no failure point).
+    webKind: (uid) => accountKind(uid, kindEnvOf(environment), withoutFree(liveKindDeps())),
     // Contacts unreadable (migration 032 missing): skip the check, otherwise free publish would 403 forever.
     phoneOnFile: async (uid) => { const s = await savedPhoneState(uid); return !!s.phone || !s.contactsOk; },
     sites,
@@ -473,8 +531,33 @@ export function liveWebPublishDeps(): WebPublishDeps {
     readPending: readPendingSite,
     readPendingVersioned,
     clearDomainRemoval: (slug) => supabaseDomains().clearOwnerRemoved(slug),
+    liftDomainRemoval: async (slug) => { await supabaseDomains().liftOwnerRemoved?.(slug); },
     rememberSlug: async (subId, slug) => { if (isFreeSubscriptionId(subId)) return; await stripeCall(`subscriptions/${enc(subId)}`, { 'metadata[site_slug]': slug }); },
+    reuseDeleted: liveReuseDeleted(environment),
     now: () => Date.now(),
+  };
+}
+
+/** H26 live wiring (asked only with REUSE_DELETED_ADDRESS=1). Reads fail by throwing, which the caller treats as "taken". */
+export function liveReuseDeleted(environment: 'live' | 'test'): ReuseDeletedDeps {
+  const owners = supabaseSiteOwners();
+  return {
+    ownerUser: authFactsOf,
+    userGone: async (uid) => !(await userExists(uid)),
+    hasDomain: async (s) => (await supabaseDomains().forSite(s)).length > 0,
+    contentFree: async (s) =>
+      (await readPendingSite(s)) === null &&
+      (await bucket().getFiles({ prefix: `${s}/`, maxResults: 1 }))[0].length === 0 &&
+      !(await supabasePurchases().slugTaken(s)),
+    claimOwner: (s, uid, email, at) => owners.claim(s, uid, email, at),
+    async takeRow(s, fromUserId, to) {
+      if (to.environment !== environment) return false;
+      const r = await sbRest(`web_app_sites?slug=eq.${enc(s)}&user_id=eq.${enc(fromUserId)}&environment=eq.${environment}&removed_at=not.is.null`, {
+        method: 'PATCH', prefer: 'return=representation',
+        body: movedRowPatch(to, new Date().toISOString()),
+      });
+      return Array.isArray(r) && r.length > 0;
+    },
   };
 }
 

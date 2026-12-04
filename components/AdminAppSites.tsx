@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { PatchError, TEMPLATES, quickFieldsOf, quickFieldsPatch, type QuickFields } from '../lib/admin/patch';
+import { webOwnerText } from '../lib/admin/webOwnerText';
 
 /*
  * /admin → "App sites": change, replace, republish or roll back any iOS app customer's
@@ -99,18 +100,29 @@ const WebOwnerPanel: React.FC = () => {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
-  const describe = (r: any): Msg => {
-    const o = r.owner;
-    if (!o) return { kind: 'info', text: `${r.slug}: no owner yet (the interim rule applies).` };
-    if (o.userId) return { kind: 'ok', text: `${r.slug}: owned by ${o.email || o.userId} (${o.source}).` };
-    return { kind: 'info', text: `${r.slug}: waiting for ${o.claimEmail} to sign in with a confirmed email (${o.source}).` };
-  };
+  // H27 review round 2: the text comes from lib/admin/webOwnerText.ts, shared with the CLI (round 3: it shows the detail only of an answer marked email-unproven).
+  const describe = (r: any): Msg => ({ kind: r.owner?.userId ? 'ok' : 'info', text: webOwnerText(r) });
   const run = async (action: 'web-owner' | 'set-web-owner') => {
     if (!slug.trim()) return;
     setBusy(true);
     setMsg(null);
     try {
       setMsg(describe(await api('POST', '', { action, slug: slug.trim(), ...(action === 'set-web-owner' ? { email: email.trim() } : {}) })));
+    } catch (e: any) {
+      setMsg({ kind: 'err', text: e?.message || 'Failed' });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const runFree = async (action: 'grant-free' | 'revoke-free') => {
+    if (!email.trim()) return;
+    if (action === 'grant-free' && !window.confirm(`Put ${email.trim()} in the Free group? Their iOS app will treat them as a web account (no Apple paywall) once FREE_IS_WEB is on.`)) return;
+    if (action === 'revoke-free' && !window.confirm(`Take ${email.trim()} out of the Free group? Their published site (if any) stays up.`)) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await api('POST', '', { action, email: email.trim() });
+      setMsg({ kind: 'ok', text: `${r.email}: ${r.group === 'free' ? 'now in the Free group (a web account for the iOS app once FREE_IS_WEB is on)' : 'back to the standard group'}.` });
     } catch (e: any) {
       setMsg({ kind: 'err', text: e?.message || 'Failed' });
     } finally {
@@ -130,6 +142,8 @@ const WebOwnerPanel: React.FC = () => {
         </label>
         <button style={ghostBtn} onClick={() => run('web-owner')} disabled={busy}>Look up</button>
         <button style={primaryBtn} onClick={() => run('set-web-owner')} disabled={busy || !email.trim()}>Set owner</button>
+        <button style={ghostBtn} onClick={() => runFree('grant-free')} disabled={busy || !email.trim()}>Grant Free</button>
+        <button style={ghostBtn} onClick={() => runFree('revoke-free')} disabled={busy || !email.trim()}>Revoke Free</button>
       </div>
       {msg && <div style={{ fontSize: 12.5, color, marginTop: 8 }}>{msg.text}</div>}
     </details>

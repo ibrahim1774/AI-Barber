@@ -1,11 +1,15 @@
 // E2E: each of the six products (Website / Bookings / Store × monthly / yearly) through the real
 // iOS publish flow, site lookup, tier link strip, and the bookings + store gates.
+// Every test runs three times (H83): in the rollout state the suite defaults to (vitest.config.ts turns
+// IOS_ALLOW_ACCOUNTLESS_PUBLISH on; ONE_SITE_GUARD as the environment sets it), then in the strict state (switch off, a Bearer
+// on every publish) with ONE_SITE_GUARD pinned to '1' (production) and to 'alert'. The strict runs answer the guard's reads
+// in memory (address table, tie rule over these accounts' facts; see world.ts strict()). GUARD_CARD_FIRST and SANDBOX_TAKEOVER stay off.
 vi.mock('@google-cloud/storage', async () => (await import('./harness/gcs.js')).storageModule);
 vi.mock('../../lib/deploySite.js', async () => (await import('./harness/vercel.js')).deploySiteModule);
 vi.mock('../../lib/siteSubpages.js', async (orig) => (await import('./harness/subpages.js')).subpagesModule(await orig()));
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { AI_BOOK, AI_SHOP, BOOKSY, NOW, normHtml, resetBoundaries, siteData, siteWorld, type SiteWorld } from './harness/world.js';
+import { AI_BOOK, AI_SHOP, BOOKSY, NOW, USER_A, normHtml, resetBoundaries, siteData, siteWorld, type SiteWorld } from './harness/world.js';
 import { PRODUCTS, periodOf } from './harness/apple.js';
 import { pendingOf } from './harness/gcs.js';
 import { deploysOf, vercel } from './harness/vercel.js';
@@ -37,6 +41,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function suite() {
 describe.each(PLANS)('$name', (plan) => {
   it('first publish binds a slug, stores v1, deploys the rendered copy and stamps published_at', async () => {
     const { otid, transactionId } = w.apple.buy(plan.product);
@@ -193,4 +198,25 @@ describe('Book-link matrix (server half)', () => {
     await w.publish(transactionId, siteData({ bookingUrl: 'https://aibarber.org:443/book/fade-lab' }));
     expect(pendingOf('fade-lab').siteData).not.toHaveProperty('bookingUrl');
   });
+});
+} // suite
+
+suite();
+
+for (const guard of ['1', 'alert'] as const)
+describe(`ONE_SITE_GUARD=${guard} strict ${guard === '1' ? 'production ' : ''}state (IOS_ALLOW_ACCOUNTLESS_PUBLISH off, a Bearer on every publish)`, () => {
+  beforeEach(() => w.strict(guard));
+  // The guard's reads are all answered in memory: nothing reaches the blocked network (account_sites, blocked_purchases, ...).
+  afterEach(() => expect(net.blocked).toEqual([]));
+
+  it('a publish is made by the signed-in account and links the purchase to it; without a Bearer it is 401', async () => {
+    const { otid, transactionId } = w.apple.buy(PRODUCTS.storeMonthly);
+    expect((await w.publish(transactionId, siteData(), {}, { authorization: undefined })).status).toBe(401);
+    expect((await w.publish(transactionId)).status).toBe(200);
+    expect(w.row(otid)).toMatchObject({ user_id: USER_A, site_slug: 'fade-lab' });
+    // The one-site guard ran: the account's address row holds the slug and counts as published.
+    expect(w.sites.row(USER_A, 'Production')).toMatchObject({ slug: 'fade-lab', holder: 'apple', published_once: true });
+  });
+
+  suite();
 });

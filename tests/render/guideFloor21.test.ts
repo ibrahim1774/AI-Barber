@@ -243,7 +243,7 @@ describe('saved guide settings keep working', () => {
     const d = site(3, FULL, 'web');
     const plan = planGuides(d, buildPageSet(d))!;
     expect(plan.shown).toEqual(GUIDE_PAGE_IDS.filter((id) => plan.shown.includes(id)));
-    expect(plan.shown.every((id) => GUIDE_PAGE_IDS.indexOf(id) < 17)).toBe(true);
+    expect(plan.shown.every((id) => (GUIDE_PAGE_IDS as readonly string[]).indexOf(id) < 17)).toBe(true);
   });
   it('a stored selection stays first, in its order; new guides follow and never push a chosen guide out', () => {
     const sel = ['new-barber', 'face-shape', 'between-visits'];
@@ -263,7 +263,7 @@ describe('saved guide settings keep working', () => {
     expect(total(d)).toBe(21 - hid.length);
     // hiding the NEW ids, or every id, behaves the same way
     const hidNew = zero({ guidesHidden: [...GUIDE_PAGE_IDS.slice(17)] });
-    expect(planGuides(hidNew, buildPageSet(hidNew))!.shown.some((id) => GUIDE_PAGE_IDS.slice(17).includes(id))).toBe(false);
+    expect(planGuides(hidNew, buildPageSet(hidNew))!.shown.some((id) => (GUIDE_PAGE_IDS.slice(17) as readonly string[]).includes(id))).toBe(false);
     const hidAll = zero({ guidesHidden: [...GUIDE_PAGE_IDS] });
     expect(planGuides(hidAll, buildPageSet(hidAll))).toBeNull();
     expect(total(hidAll)).toBe(2);

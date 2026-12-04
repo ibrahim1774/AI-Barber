@@ -36,4 +36,18 @@ describe('POST /api/web-app/contact-phone', () => {
     const r = res(); await handler(post(JSON.stringify({ phone: '555 234 5678' })), r);
     expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, phone: '+15552345678' });
   });
+  // A10: bug 11 (free account on the iPhone has no way to add a mobile number) is fixed in the app; it relies on the server
+  // saving the number for a native caller exactly like a browser. Pinned at every ACCOUNT_PLAN_V2 setting.
+  it.each(['0', '1', undefined] as const)('a native caller (X-PB-Build + bearer) saves the phone, ACCOUNT_PLAN_V2=%s', async (v) => {
+    if (v === undefined) vi.unstubAllEnvs(); else vi.stubEnv('ACCOUNT_PLAN_V2', v);
+    vi.stubEnv('WEB_APP_CHECKOUT', '1'); vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_x');
+    for (const header of ['X-PB-Build', 'x-pb-build']) {
+      state.saved = [];
+      const r = res();
+      await handler({ method: 'POST', headers: { authorization: 'Bearer t', [header]: '66' }, body: { phone: '555 234 5678' } }, r);
+      expect(r.code).toBe(200);
+      expect(r.body).toEqual({ ok: true, phone: '+15552345678' });
+      expect(state.saved).toHaveLength(1);
+    }
+  });
 });

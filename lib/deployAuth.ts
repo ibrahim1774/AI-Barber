@@ -33,7 +33,20 @@
 //   The server-only owner list (013 site_owners, lib/siteOwners.ts) now decides first: a web
 //   site with an owner row is the owner's only (403 for anyone else; an unclaimed row is claimed
 //   by a confirmed, exactly matching checkout email). Only a site with no owner yet falls back
-//   to the `sites`-claim rule above.
+//   to the `sites`-claim rule above. With LEGACY_DEPLOY_OWNER_ROWS=1 (H76, lib/legacyDeployOwner.ts)
+//   a slug with no owner row at all is refused (403 owner-not-set) instead of let in by the
+//   own-`sites`-row or existing-project rule, a paid checkout naming a live slug with no owner
+//   row is refused the same way, and a rename needs the caller to hold the old address's owner
+//   row (the new address gets the same owner before the deploy).
+//   With LEGACY_DEPLOY_REFUSE_WEB_APP=1 (H19/H73/H77, lib/legacyDeployWebApp.ts) a site made by the new
+//   web app (an owner row tagged 'webapp:', or a web_app_sites row unless its owner row holds a real
+//   cs_ checkout session) is refused (403 web-app-site) for everyone but the admin, and so is a rename
+//   from such an address: it publishes only through /api/web-app/publish, which checks the plan.
+//   With DEPLOY_DENY_OWN_PROJECTS=1 (H74, lib/ownProjectDeny.ts) the product's own Vercel project names
+//   are refused (403 not-authorized) on a web slug for everyone, the admin included, here and in
+//   authorizeSiteOwner (and lib/checkoutGuard.ts opens no checkout for them).
+//   With DOMAIN_OWNER_ROWS=1 (H114, lib/domainOwnerRows.ts) authorizeSiteOwner (paid add-ons) no longer
+//   falls back to the `sites`-claim rule: a web slug needs an owner row the caller holds.
 //
 // Every lookup fails closed (503): an outage must not turn into an unauthenticated deploy.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -44,6 +57,11 @@ import { supabasePurchases, type PurchaseRow } from './ios/purchases.js';
 import { withTimeout } from './ios/timeout.js';
 import { normEmail, supabaseSiteOwners, webOwnerDecision, type SiteOwnerStore } from './siteOwners.js';
 import { isPayFirstPlan } from './payFirst.js';
+import { claimNeedsEmailProofOn, emailHandProvenOf, emailProvenOf } from './emailProof.js';
+import { legacyDeployOwnerRowsOn, OWNER_NOT_SET, ownerRowMissing, renameOwnerRow, type DeployOwnerAlert } from './legacyDeployOwner.js';
+import { isWebAppSlug, legacyDeployRefuseWebAppOn, WEB_APP_SITE } from './legacyDeployWebApp.js';
+import { isDeniedOwnProject } from './ownProjectDeny.js';
+import { domainOwnerRowsOn } from './domainOwnerRows.js';
 
 export const CHECKOUT_PROOF_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 const LOOKUP_TIMEOUT_MS = 5000;
@@ -53,6 +71,10 @@ export interface DeployUser {
   email: string | null;
   /** auth.users.email_confirmed_at is set (owner-list email claims need it). */
   emailConfirmed?: boolean;
+  /** H27: false only for an account the server created without proof of the address that has not proven it since (lib/emailProof.ts). */
+  emailProven?: boolean;
+  /** H78: app_metadata.email_proven === true. The live userOf sets it only with CLAIM_NEEDS_EMAIL_PROOF=1 (lib/emailProof.ts). */
+  emailHandProven?: boolean;
 }
 
 export interface CheckoutProof {
@@ -89,6 +111,11 @@ export interface DeployAuthDeps {
   projectExists(slug: string): Promise<boolean>;
   /** The web site owner list (013). Absent: the interim rule only. */
   siteOwners?: SiteOwnerStore;
+  /**
+   * Does web_app_sites have a row for this slug (any environment and state)? Read only with
+   * LEGACY_DEPLOY_REFUSE_WEB_APP=1 (lib/legacyDeployWebApp.ts). Throws on an outage. Absent: not read.
+   */
+  webAppSite?(slug: string): Promise<boolean>;
   now(): number;
   lookupTimeoutMs?: number;
 }
@@ -123,6 +150,8 @@ export interface DeployAuthResult {
    * hand it to whoever paid (they could claim it and lock the real owner out).
    */
   checkout?: { sessionId: string; email: string | null; firstPublish: boolean; renamedFrom?: string };
+  /** Set with error 'owner-not-set' (LEGACY_DEPLOY_OWNER_ROWS, lib/legacyDeployOwner.ts): the handler alerts the owner. Never sent to the client. */
+  ownerAlert?: DeployOwnerAlert;
 }
 
 const VERCEL_APP = '.vercel.app';
@@ -203,6 +232,13 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
     return user ? deny(403, 'not-authorized') : deny(401, 'sign-in-required');
   }
 
+  // H74 (DEPLOY_DENY_OWN_PROJECTS=1, lib/ownProjectDeny.ts): the product's own Vercel projects are never
+  // a site, for anyone (the admin included). An app (iOS) slug keeps its rules. Nothing is read.
+  if (!shopRow && isDeniedOwnProject(shopSlug)) {
+    console.warn(`[Deploy Site] ${shopSlug}: one of the product's own project names (DEPLOY_DENY_OWN_PROJECTS); refusing ${user ? user.id : 'a signed-out caller'}`);
+    return deny(403, 'not-authorized');
+  }
+
   if (isAdmin) return { ok: true, target: shopSlug, row: shopRow, actor: 'admin', userId: user!.id };
 
   if (shopRow) {
@@ -214,6 +250,20 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
 
   // Web slug. A paid checkout for exactly this slug (first publish, /recover replay).
   const sessionId = typeof input.checkoutSessionId === 'string' ? input.checkoutSessionId.trim() : '';
+  // H19 / H73 / H77 (LEGACY_DEPLOY_REFUSE_WEB_APP=1, lib/legacyDeployWebApp.ts): a site made by the new
+  // web app publishes only through /api/web-app/publish (plan check). Before the checkout branch, so a
+  // legacy checkout cannot let it in either. Switch off, or signed out with no session: nothing is read.
+  if ((user || sessionId) && legacyDeployRefuseWebAppOn()) {
+    try {
+      if (await isWebAppSlug(shopSlug, deps, ms)) {
+        console.warn(`[Deploy Site] ${shopSlug}: a web-app site (LEGACY_DEPLOY_REFUSE_WEB_APP); refusing ${user ? user.id : `checkout ${sessionId.slice(0, 40)}`}`);
+        return deny(403, WEB_APP_SITE);
+      }
+    } catch (e: any) {
+      console.error(`[Deploy Site] ${shopSlug}: web-app site lookup failed (refusing):`, e?.message || e);
+      return unavailable;
+    }
+  }
   if (sessionId && SESSION_ID.test(sessionId)) {
     let proof: CheckoutProof | null;
     try {
@@ -232,10 +282,12 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
     const payFirstRename = valid && proofSlug !== shopSlug && isPayFirstPlan(proof!.plan);
     if (valid && (proofSlug === shopSlug || payFirstRename)) {
       let firstPublish = false;
+      let liveUnknown = false;
       try {
         const [stamp, exists] = await withTimeout(Promise.all([deps.storedStamp(shopSlug), deps.projectExists(shopSlug)]), ms, 'first-publish check');
         firstPublish = !stamp && !exists;
       } catch (e: any) {
+        liveUnknown = true;
         console.warn(`[Deploy Site] ${shopSlug}: first-publish check failed; no owner will be recorded:`, e?.message || e);
       }
       // Review fix round 1 (finding 2): a checkout is never proof against the owner list. With an
@@ -244,9 +296,11 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
       // lapse); any other session falls through to the signed-in rules below.
       const liveRename = 'pay-first rename to a slug that is already live';
       let blocked: string | null = payFirstRename && !firstPublish && !deps.siteOwners ? liveRename : null;
+      let noOwnerRow = !deps.siteOwners;
       if (deps.siteOwners && !blocked) {
         try {
           const row = await withTimeout(deps.siteOwners.get(shopSlug), ms, 'site owner lookup');
+          noOwnerRow = !row;
           const paidAs = normEmail(proof!.email);
           // N1: the email is the payer's own typing, so it only counts for a checkout opened AFTER
           // the owner row existed (an older one could have been paid with the owner's public email).
@@ -266,6 +320,22 @@ export async function authorizeDeploy(input: DeployAuthInput, deps: DeployAuthDe
           console.error(`[Deploy Site] ${shopSlug}: owner lookup failed (refusing):`, e?.message || e);
           return unavailable;
         }
+      }
+      // H76 (LEGACY_DEPLOY_OWNER_ROWS=1): this route never lets a checkout take over a live slug (stamp
+      // or project) with no owner row, such as a PrimeHub project. A real first publish is not live
+      // yet, and the buyer's later deploys pass on the owner row the checkout recorded. A failed live
+      // check cannot tell the two apart: 503. The checkout's own server publish (Stripe webhook,
+      // sweeper: lib/publishSite.ts) does not come through here (lib/legacyDeployOwner.ts).
+      if (!blocked && noOwnerRow && !firstPublish && legacyDeployOwnerRowsOn()) {
+        if (liveUnknown) {
+          console.error(`[Deploy Site] ${shopSlug}: live check failed and no site_owners row (LEGACY_DEPLOY_OWNER_ROWS); refusing checkout ${sessionId}`);
+          return unavailable;
+        }
+        console.warn(`[Deploy Site] ${shopSlug}: live, no site_owners row (LEGACY_DEPLOY_OWNER_ROWS); refusing checkout ${sessionId}`);
+        return {
+          ok: false, status: 403, error: OWNER_NOT_SET,
+          ownerAlert: { slug: shopSlug, userId: user?.id ?? null, email: user?.email ?? null, rule: 'paid-checkout', hint: null, checkout: { sessionId, payerEmail: proof!.email ?? null } },
+        };
       }
       if (!blocked) {
         if (payFirstRename) console.log(`[Deploy Site] ${shopSlug}: pay-first site named at the details step (checkout placeholder ${proofSlug})`);
@@ -295,6 +365,16 @@ async function authorizeWebUser(
   ms: number,
 ): Promise<DeployAuthResult> {
   const ok: DeployAuthResult = { ok: true, target: shopSlug, row: null, actor: 'web-user', userId: user.id, user };
+  // H76 (LEGACY_DEPLOY_OWNER_ROWS=1, lib/legacyDeployOwner.ts): the two interim accepts below need a
+  // site_owners row for the slug. Switch off: `ok` exactly as before, and nothing extra is read.
+  const okUnlessNoOwnerRow = async (rule: DeployOwnerAlert['rule']): Promise<DeployAuthResult> => {
+    if (!(await ownerRowMissing(shopSlug, deps.siteOwners, ms))) return ok;
+    console.warn(`[Deploy Site] ${shopSlug}: no site_owners row (LEGACY_DEPLOY_OWNER_ROWS); refusing ${user.id} (${rule})`);
+    return {
+      ok: false, status: 403, error: OWNER_NOT_SET,
+      ownerAlert: { slug: shopSlug, userId: user.id, email: user.email ?? null, rule, hint: label && label !== shopSlug ? label : null },
+    };
+  };
   try {
     // The owner list first (013): an owned site is its owner's only; an unowned one (no row, or
     // a row the caller can't claim) keeps the interim rule below.
@@ -322,11 +402,11 @@ async function authorizeWebUser(
     }
     // Published (the server stamped the stored copy): only an account that claims it.
     if (rawStamp) {
-      if (mine) return ok;
+      if (mine) return await okUnlessNoOwnerRow('own-sites-row');
       console.warn(`[Deploy Site] ${shopSlug}: published site no account of the caller claims; refusing ${user.id}`);
       return deny(403, 'not-authorized');
     }
-    if (await withTimeout(deps.projectExists(shopSlug), ms, 'vercel project lookup')) return ok;
+    if (await withTimeout(deps.projectExists(shopSlug), ms, 'vercel project lookup')) return await okUnlessNoOwnerRow('existing-project');
 
     // A brand-new Vercel project. Sites are created through checkout (or by the admin); the one
     // signed-in flow that creates one is the editor renaming a shop (the slug follows the shop
@@ -340,6 +420,31 @@ async function authorizeWebUser(
         'rename lookup',
       );
       if (oldExists && oldClaimants.length === 1 && oldClaimants[0] === user.id) {
+        // H19 (LEGACY_DEPLOY_REFUSE_WEB_APP=1): never start a new address from a web-app site's address.
+        if (legacyDeployRefuseWebAppOn() && (await isWebAppSlug(label, deps, ms))) {
+          console.warn(`[Deploy Site] ${shopSlug}: rename of ${label}, a web-app site (LEGACY_DEPLOY_REFUSE_WEB_APP); refusing ${user.id}`);
+          return deny(403, WEB_APP_SITE);
+        }
+        // H76 (LEGACY_DEPLOY_OWNER_ROWS=1): the caller must also hold the old address's owner row,
+        // and the new address gets the same owner before the deploy (lib/legacyDeployOwner.ts).
+        if (legacyDeployOwnerRowsOn()) {
+          const renamed = await renameOwnerRow(label, shopSlug, user, deps.siteOwners, deps.now, ms);
+          if (renamed === 'not-owner') {
+            console.warn(`[Deploy Site] ${shopSlug}: rename of ${label} refused, another account holds an owner row (site_owners); refusing ${user.id}`);
+            return deny(403, 'not-authorized');
+          }
+          if (renamed === 'waits-for-proof') {
+            // H78 review round 3 (CLAIM_NEEDS_EMAIL_PROOF=1): the old address's row waits for the caller's own email and
+            // only the hand proof is missing. The same 403 with no owner alert: its set-web-owner line would hand the site
+            // to whoever registered that email. The remedy is the hand proof (contract 2c); then the rename goes through.
+            console.warn(`[Deploy Site] ${shopSlug}: rename of ${label}: waiting row needs the hand proof: the row waits for ${user.id}'s email, but CLAIM_NEEDS_EMAIL_PROOF needs the owner's hand proof (contract 2c); refusing, not mailed`);
+            return deny(403, OWNER_NOT_SET);
+          }
+          if (renamed === 'no-owner') {
+            console.warn(`[Deploy Site] ${shopSlug}: rename of ${label}, which has no owner row the caller holds (LEGACY_DEPLOY_OWNER_ROWS); refusing ${user.id}`);
+            return { ok: false, status: 403, error: OWNER_NOT_SET, ownerAlert: { slug: shopSlug, userId: user.id, email: user.email ?? null, rule: 'rename', hint: label } };
+          }
+        }
         console.log(`[Deploy Site] ${shopSlug}: new project for a rename of ${label} by ${user.id}`);
         return ok;
       }
@@ -360,7 +465,8 @@ async function authorizeWebUser(
  * - an app (iOS) slug: the user is ios_purchases.user_id;
  * - a web slug: site_owners (013) decides when the slug has an owner; otherwise the user has a `sites` row claiming the slug's clean URL or the server-stamped
  *   URL, and no other account claims either (the interim rule deploy-site uses; see the NOTE at
- *   the top: a server-only owner table replaces it).
+ *   the top: a server-only owner table replaces it). With DOMAIN_OWNER_ROWS=1 (H114,
+ *   lib/domainOwnerRows.ts) that interim rule is gone: no owner row the caller holds is 403.
  * Every lookup fails closed (503). The result's `target` is the authorised slug: callers derive
  * the Vercel project from it, never from the body.
  */
@@ -382,6 +488,11 @@ export async function authorizeSiteOwner(
     return unavailable;
   }
   if (!user) return deny(401, 'sign-in-required');
+  // H74 (DEPLOY_DENY_OWN_PROJECTS=1): as in authorizeDeploy, the product's own projects get no paid add-on.
+  if (!row && isDeniedOwnProject(slug)) {
+    console.warn(`[SiteOwner] ${slug}: one of the product's own project names (DEPLOY_DENY_OWN_PROJECTS); refusing ${user.id}`);
+    return deny(403, 'not-authorized');
+  }
   if ((user.email || '').toLowerCase() === ADMIN_EMAIL) return { ok: true, target: slug, row, actor: 'admin', userId: user.id };
   if (row) {
     if (row.user_id && row.user_id === user.id) return { ok: true, target: slug, row, actor: 'app-owner', userId: user.id };
@@ -398,6 +509,12 @@ export async function authorizeSiteOwner(
         console.warn(`[SiteOwner] ${slug}: owned by another account (site_owners); refusing ${user.id}`);
         return deny(403, 'not-authorized');
       }
+    }
+    // H114 (DOMAIN_OWNER_ROWS=1, lib/domainOwnerRows.ts): no owner row the caller holds is a refusal; a `sites`
+    // row anyone can insert is never read as proof. Switch off: the claim rule below, exactly as before.
+    if (domainOwnerRowsOn()) {
+      console.warn(`[SiteOwner] ${slug}: no site_owners row this account holds (DOMAIN_OWNER_ROWS); refusing ${user.id}`);
+      return deny(403, 'not-authorized');
     }
     const stamp = originOf(await withTimeout(deps.storedStamp(slug), ms, 'stored copy read'));
     // Full slug URL + stamp only; never a computed truncated address (see authorizeWebUser).
@@ -432,8 +549,12 @@ export function liveDeployAuthDeps(): DeployAuthDeps {
         if (typeof status === 'number' && status >= 400 && status < 500) return null;
         throw new Error(`auth.getUser failed: ${error.message}`);
       }
+      // H78: emailHandProven is added only with CLAIM_NEEDS_EMAIL_PROOF=1, so with it off the caller is exactly as before.
       return data?.user
-        ? { id: data.user.id, email: data.user.email?.toLowerCase() ?? null, emailConfirmed: !!data.user.email_confirmed_at }
+        ? {
+          id: data.user.id, email: data.user.email?.toLowerCase() ?? null, emailConfirmed: !!data.user.email_confirmed_at, emailProven: emailProvenOf(data.user as any),
+          ...(claimNeedsEmailProofOn() ? { emailHandProven: emailHandProvenOf(data.user as any) } : {}),
+        }
         : null;
     },
     findBySlug: (slug) => (repo ??= supabasePurchases(db())).findBySlug(slug),
@@ -471,6 +592,12 @@ export function liveDeployAuthDeps(): DeployAuthDeps {
     storedStamp: async (slug) => (await readPendingSite(slug))?.deployedUrl || null,
     projectExists: (slug) => vercelProjectExists(slug),
     get siteOwners() { return (owners ??= supabaseSiteOwners(db())); },
+    async webAppSite(slug) {
+      // slug is web_app_sites' primary key (021): no filter on environment or state.
+      const { data, error } = await db().from('web_app_sites').select('slug').eq('slug', slug).maybeSingle();
+      if (error) throw new Error(`web_app_sites lookup failed: ${error.message}`);
+      return !!data;
+    },
     now: () => Date.now(),
   };
 }

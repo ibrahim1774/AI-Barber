@@ -7,6 +7,7 @@ import { ScissorsIcon } from './Icons';
 import { DomainManager } from './DomainManager';
 import { dualWriteSave } from '../services/saveService';
 import { ensureUuid } from '../lib/ensureUuid';
+import { authHeaders } from '../services/checkoutClient';
 
 interface ManagementDashboardProps {
   onEditSite: (site: SiteInstance) => void;
@@ -142,7 +143,8 @@ export const ManagementDashboard: React.FC<ManagementDashboardProps> = ({
         try {
           const resp = await fetch('/api/recover-site', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            // The session proves the email (RECOVER_SITE_V2 refuses an email lookup without it).
+            headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
             body: JSON.stringify({ email: user.email }),
           });
           if (resp.ok) {

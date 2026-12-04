@@ -2,9 +2,10 @@
 // Uses a portal configuration made for the web app (STRIPE_WEBAPP_PORTAL_CONFIG: only the six base web-app prices).
 // Price-test users (stored group g10 / g20) get their own configuration (STRIPE_WEBAPP_PORTAL_CONFIG_G10 / _G20, listing that group's six prices);
 // when it is missing the portal fails closed (500 portal_not_configured), it never falls back to the base configuration.
-import { isEntitledStatus, keyMode, portalConfigFor, tierForPriceId, type PriceGroup } from '../../lib/webApp/stripeCore.js';
+import { PORTAL_CONFIG_ENV, isEntitledStatus, keyMode, portalConfigFor, tierForPriceId, type PriceGroup } from '../../lib/webApp/stripeCore.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
-import { callerFrom, sbRest, stripeCall, APP_ORIGIN, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
+import { callerFrom, sbRest, stripeCall, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
+import { returnOriginFor } from '../../lib/webApp/returnOrigin.js';
 
 export default async function handler(req: any, res: any) {
   if (webAppCors(req, res)) return;
@@ -14,7 +15,8 @@ export default async function handler(req: any, res: any) {
   try { caller = await callerFrom(req.headers.authorization); } catch (e) { if (authOutage(res, e)) return; throw e; }
   if (!caller) return res.status(401).json({ error: 'unauthorized' });
   const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
-  if (!mode) return res.status(500).json({ error: 'portal_not_configured' });
+  // H102: the config answers are logged, naming the setting, never a value (the answers are unchanged).
+  if (!mode) { console.error('[web-app portal] portal_not_configured: STRIPE_WEBAPP_SECRET_KEY is missing or not a Stripe secret key'); return res.status(500).json({ error: 'portal_not_configured' }); }
   try {
     const rows: Array<{ stripe_customer_id: string; stripe_subscription_id: string; status: string }> = (await sbRest(`web_app_entitlements?user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}&select=stripe_customer_id,stripe_subscription_id,status&order=created_at.desc`)) ?? [];
     // The customer behind the paid plan first (an old canceled subscription must not pick the customer), else the newest.
@@ -44,8 +46,8 @@ export default async function handler(req: any, res: any) {
     const group: PriceGroup = subGroup ?? 'base';
     if (stored !== group && (stored !== 'base' || group !== 'base')) { console.error(`[web-app portal] price_group_mismatch stored=${stored} subscription=${subGroup ?? 'unrecognised'}`); return res.status(409).json({ error: 'price_group_mismatch' }); }
     const config = portalConfigFor(group, process.env);
-    if (!config) return res.status(500).json({ error: 'portal_not_configured' });
-    const s = await stripeCall('billing_portal/sessions', { customer, configuration: config, return_url: `${APP_ORIGIN()}/app/edit` });
+    if (!config) { console.error(`[web-app portal] portal_not_configured: ${PORTAL_CONFIG_ENV(group)} is not set`); return res.status(500).json({ error: 'portal_not_configured' }); }
+    const s = await stripeCall('billing_portal/sessions', { customer, configuration: config, return_url: `${returnOriginFor(req)}/app/edit` }); // WEB_RETURN_ORIGIN (H129): the caller's own app host; off: APP_ORIGIN()
     return res.status(200).json({ url: s.url });
   } catch (e: any) {
     console.error('[web-app portal]', e.message);

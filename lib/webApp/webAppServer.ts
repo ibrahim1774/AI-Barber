@@ -2,13 +2,15 @@
 const STRIPE_API_VERSION = '2024-06-20';
 const SB = () => ({ url: process.env.SUPABASE_URL as string, key: process.env.SUPABASE_SERVICE_ROLE_KEY as string });
 
-export async function stripeCall(path: string, body: Record<string, string> | null, method = 'POST', opts: { idempotencyKey?: string } = {}): Promise<any> {
+/** `opts.timeoutMs` (opt-in; only the account delete passes it, H95 APP_DELETE_STRIPE_ONCE=1): the call is aborted after that long. Absent: no signal, as before. */
+export async function stripeCall(path: string, body: Record<string, string> | null, method = 'POST', opts: { idempotencyKey?: string; timeoutMs?: number } = {}): Promise<any> {
   const key = process.env.STRIPE_WEBAPP_SECRET_KEY;
   if (!key) throw new Error('STRIPE_WEBAPP_SECRET_KEY missing');
   const r = await fetch(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Stripe-Version': STRIPE_API_VERSION, ...(opts.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : {}) },
     body: body ? new URLSearchParams(body).toString() : undefined,
+    ...(opts.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
   });
   const j: any = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j?.error?.message || `stripe ${r.status}`), { status: r.status, code: j?.error?.code as string | undefined, type: j?.error?.type as string | undefined, param: j?.error?.param as string | undefined });
@@ -23,7 +25,12 @@ export async function sbRest(path: string, init: { method?: string; body?: unkno
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     ...(init.timeoutMs ? { signal: AbortSignal.timeout(init.timeoutMs) } : {}),
   });
-  if (!r.ok) throw Object.assign(new Error(`supabase ${r.status}`), { status: r.status });
+  if (!r.ok) {
+    // Additive: PostgREST's error body (Postgres `code`, `details`) rides on the error for callers that care; the message and `status` are unchanged.
+    let pg: any = null;
+    try { pg = JSON.parse(await r.text()); } catch { /* no body */ }
+    throw Object.assign(new Error(`supabase ${r.status}`), { status: r.status }, pg && typeof pg === 'object' ? { code: typeof pg.code === 'string' ? pg.code : undefined, pgDetails: [pg.message, pg.details].filter((x: unknown) => typeof x === 'string').join(' ') } : {});
+  }
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }

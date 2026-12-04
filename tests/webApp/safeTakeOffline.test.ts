@@ -63,6 +63,22 @@ describe('removeWebSitesOf', () => {
     expect(order).toEqual(['suspend', 'offline:fresh-cuts', 'domain:fresh-cuts', 'base:fresh-cuts', 'markSiteOffline']);
     expect(rm.deleteContent).not.toHaveBeenCalled();
   });
+
+  // A4: the facts behind the client's wording. The browser's take offline clears the SITE ROW's copy of the mobile number (web_app_sites.contact_phone) whatever
+  // the switch says (only the native keep-content call leaves it). It never writes customer_contacts, where the account's saved number lives (what /me and the
+  // publish phone gate read), so the owner is not asked for the number again.
+  it('a browser take offline clears the site row\'s phone copy with the switch off AND on, and never touches customer_contacts', async () => {
+    const { sbRest } = await import('../../lib/webApp/webAppServer.js');
+    for (const safe of ['', '1']) {
+      vi.clearAllMocks(); vi.stubEnv('SAFE_TAKE_OFFLINE', safe);
+      await removeWebSitesOf('u1');
+      const bodies = (sbRest as any).mock.calls.filter((c: any[]) => c[1]?.method === 'PATCH' && String(c[0]).startsWith('web_app_sites?stripe_subscription_id=eq.sub_1')).map((c: any[]) => c[1].body);
+      expect(bodies.some((b: any) => b.contact_phone === null && b.contact_phone_at === null), `safe=${safe}`).toBe(true);
+      expect((sbRest as any).mock.calls.filter((c: any[]) => String(c[0]).startsWith('customer_contacts')), `safe=${safe}`).toEqual([]);
+      expect(rm.releaseDomains, `safe=${safe}`).toHaveBeenCalledWith('fresh-cuts'); // the custom domain is detached either way
+      expect((rm.deleteContent as any).mock.calls.length, `safe=${safe}`).toBe(safe === '1' ? 0 : 1);
+    }
+  });
 });
 
 // Web republish after offline: clearDomainRemoval, only with the switch on.

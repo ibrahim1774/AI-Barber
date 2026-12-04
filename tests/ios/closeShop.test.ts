@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { closeShopForDeletion, bookingLane, type Lane } from '../../lib/ios/closeShop.js';
 import { deleteAccount } from '../../lib/ios/deleteAccount.js';
+import { retryPendingRefunds } from '../../lib/bookings/core.js';
 import { cancellationEmail } from '../../lib/bookings/notify.js';
 import { orderCancelledEmail } from '../../lib/store/notify.js';
 import { refundAppointment as realRefundAppointment } from '../../lib/bookings/payments.js';
@@ -303,6 +304,228 @@ describe('cancelled card bookings still owing money, whoever cancelled and whene
     expect(await run(w, e)).toMatchObject({ ok: true, needsRefund: [] });
     expect(e.owed.size).toBe(0);
   });
+});
+
+describe('H110 review round 3: a customer refunded since a call recorded them as owed is not listed again (DELETE_CLOSURE_V2)', () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+  const paidCard = () => appt('paid', { payment_method: 'card', payment_status: 'paid', amount_paid_cents: 3000, stripe_payment_intent_id: 'pi_1' });
+  /** Another lane that fails (cancel-failed) while `down.on`, so the delete takes several calls. */
+  const otherLane = (down: { on: boolean }): Lane => ({
+    label: 'order', open: async () => [], process: async () => ({ cancelled: false }),
+    notCancelled: async () => { if (down.on) throw new Error('db down'); return []; },
+  });
+  /** Call 1 cancels a paid card booking whose refund fails; call 2, past 6 h, gives up on it (recorded and flagged). Both fail on the other lane. */
+  async function givenUp() {
+    const opts = { refundThrows: true };
+    const w = world([paidCard()], opts);
+    const e = closureEnv(NOW);
+    const down = { on: true };
+    const report = vi.fn(async () => {});
+    const call = () => closeShopForDeletion('u1', ports([bookingLane(w.flow, 'shop1', w.queries, e.env), otherLane(down)], 'shop1',
+      { env: e.env, now: e.env.now, owedRecorded: e.owedKeys, reportOwed: report }));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await call()).toMatchObject({ ok: false, reason: 'cancel-failed', needsRefund: [] });
+    e.clock.now += SIX_H + 1000;
+    expect(await call()).toMatchObject({ ok: false, reason: 'cancel-failed', needsRefund: ['booking:paid'] });
+    expect([...e.owed.values()].map((r) => [r.row_id, r.reason])).toEqual([['paid', 'refund-failed']]);
+    expect(w.refunds).toEqual([]);
+    return { opts, w, e, down, report, call };
+  }
+
+  it('the closure\'s own later retry sends the refund: the ok answer lists nobody (the whole list), no alert, the record is taken back', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const g = await givenUp();
+    g.opts.refundThrows = false;
+    g.down.on = false;
+    const r = await g.call();
+    expect(r).toMatchObject({ ok: true, needsRefund: [], needsRefundAll: true });
+    expect(g.w.refunds).toEqual([{ id: 'paid', cents: 3000 }]);
+    expect(g.w.db.get('paid')).toMatchObject({ amount_refunded_cents: 3000, payment_status: 'refunded' });
+    expect(g.report).not.toHaveBeenCalled(); // nobody is told this customer was "NOT refunded automatically"
+    expect(g.e.owed.size).toBe(0);
+  });
+
+  it('the booking refund sweep sends it between two calls: the next ok answer lists nobody, and the record is taken back', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const g = await givenUp();
+    g.opts.refundThrows = false;
+    const repo = {
+      ...g.w.flow.repo,
+      pendingRefunds: async () => [...g.w.db.values()].filter((a) => a.status === 'cancelled' && a.refund_due_cents > a.amount_refunded_cents && a.refund_stuck_at == null),
+    };
+    expect(await retryPendingRefunds({ repo, payments: g.w.flow.payments }, g.e.clock.now)).toMatchObject({ refunded: 1 });
+    g.down.on = false;
+    const r = await g.call();
+    expect(r).toMatchObject({ ok: true, needsRefund: [], needsRefundAll: true });
+    expect(g.w.refunds).toEqual([{ id: 'paid', cents: 3000 }]); // the sweep's refund, never a second one
+    expect(g.report).not.toHaveBeenCalled();
+    expect(g.e.owed.size).toBe(0);
+  });
+
+  it('still not refunded: listed in the ok answer and the alert, and the record stays', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const g = await givenUp();
+    g.e.clock.now += 1000;
+    g.w.db.set('paid', { ...g.w.db.get('paid'), refund_stuck_at: iso(g.e.clock.now) }); // the sweep gave up on it
+    g.down.on = false;
+    const r = await g.call();
+    expect(r).toMatchObject({ ok: true, needsRefund: ['booking:paid'], needsRefundAll: true });
+    expect(g.report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['booking:paid'] }));
+    expect(g.e.owed.size).toBe(1);
+  });
+
+  it('switch off: the same delete answers as before (this call\'s list alone, no needsRefundAll) and the record stays', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '');
+    const g = await givenUp();
+    g.opts.refundThrows = false;
+    g.down.on = false;
+    const r = await g.call();
+    expect(r).toMatchObject({ ok: true, needsRefund: [] });
+    expect('needsRefundAll' in r).toBe(false);
+    expect(g.e.owed.size).toBe(1);
+    expect(g.report).not.toHaveBeenCalled();
+  });
+
+  it('bookingLane.refundedSince: true only when the row shows its money returned (then takeBackOwed takes the record back); anything else stays owed', async () => {
+    const cancelled = (id: string, over: Record<string, any>) => appt(id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: iso(NOW), ...over });
+    const w = world([
+      cancelled('done', { payment_method: 'card', payment_status: 'refunded', amount_paid_cents: 3000, amount_refunded_cents: 3000, refund_due_cents: 3000, stripe_payment_intent_id: 'pi_d' }),
+      cancelled('venmo', { payment_method: 'venmo', payment_status: 'paid', amount_paid_cents: 2500 }), // a manual payment: nothing on the row says it went back
+      cancelled('hold', { payment_method: 'card', payment_status: 'awaiting', amount_paid_cents: 0, stripe_checkout_session_id: 'cs_1' }), // paid at Stripe, never recorded
+      cancelled('part', { payment_method: 'card', payment_status: 'partially_refunded', amount_paid_cents: 3000, amount_refunded_cents: 1000, refund_due_cents: 1000, stripe_payment_intent_id: 'pi_p' }),
+      cancelled('pending', { payment_method: 'card', payment_status: 'paid', amount_paid_cents: 3000, refund_due_cents: 3000, stripe_payment_intent_id: 'pi_q' }),
+      cancelled('elsewhere', { shop_id: 'shop2', payment_method: 'card', payment_status: 'refunded', amount_paid_cents: 3000, amount_refunded_cents: 3000, refund_due_cents: 3000 }),
+    ]);
+    const e = closureEnv(NOW);
+    const ids = ['done', 'venmo', 'hold', 'part', 'pending', 'elsewhere', 'missing'];
+    for (const id of ids) await e.env.recordOwed({ row_kind: 'booking', row_id: id, shop_id: 'shop1', stripe_account_id: 'acct', payment_intent_id: null, owed_cents: 100, reason: 'x' });
+    const lane = bookingLane(w.flow, 'shop1', w.queries, e.env);
+    const got: Record<string, boolean> = {};
+    for (const id of ids) got[id] = await lane.refundedSince!(id);
+    expect(got).toEqual({ done: true, venmo: false, hold: false, part: false, pending: false, elsewhere: false, missing: false });
+    expect(e.owed.size).toBe(ids.length); // H109 review round 1: the check only reads
+    for (const id of ids) if (got[id]) await lane.takeBackOwed!(id);
+    expect([...e.owed.keys()].sort()).toEqual(['booking:elsewhere', 'booking:hold', 'booking:missing', 'booking:part', 'booking:pending', 'booking:venmo']);
+  });
+
+  it('a check that fails keeps the customer listed (logged); this call\'s own flags are not re-checked; a lane without the check keeps its records', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const checked: string[] = [];
+    const lane: Lane = {
+      label: 'order', open: async () => ['o1'], process: async () => ({ cancelled: true, needsRefund: true }),
+      refundedSince: async (id) => { checked.push(id); if (id === 'o2') throw new Error('db down'); return id === 'o3'; },
+    };
+    const r = await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', now: () => NOW, lanes: () => [lane], owedRecorded: async () => ['order:o1', 'order:o2', 'order:o3', 'booking:h1'] });
+    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1', 'order:o2', 'booking:h1'], needsRefundAll: true });
+    expect(checked.sort()).toEqual(['o2', 'o3']);
+    expect(err).toHaveBeenCalled();
+  });
+
+  it('the records cannot be read: this call\'s list alone, and needsRefundAll is not set (contract 6a: the app shows that list, which can be short)', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const lane: Lane = { label: 'order', open: async () => ['o1'], process: async () => ({ cancelled: true, needsRefund: true }) };
+    const r = await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', now: () => NOW, lanes: () => [lane], owedRecorded: async () => { throw new Error('db down'); } });
+    expect(r).toMatchObject({ ok: true, needsRefund: ['order:o1'] });
+    expect('needsRefundAll' in r).toBe(false);
+    const none = await closeShopForDeletion('u1', { shopIdFor: async () => 'shop1', now: () => NOW, lanes: () => [lane] });
+    expect('needsRefundAll' in none).toBe(false); // no reader wired: not the whole list either
+  });
+
+  it('review round 4: one slow row check keeps only that customer listed; the others stay in the answer and the alert, and the answer is not held', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const report = vi.fn(async () => {});
+    const lane: Lane = {
+      label: 'order', open: async () => [], process: async () => ({ cancelled: false }),
+      refundedSince: (id) => {
+        if (id === 'slow') return new Promise((res) => setTimeout(() => res(true), 2500)); // would say "returned", but too late: still owed
+        if (id === 'hung') return new Promise(() => {}); // never answers
+        return Promise.resolve(id === 'back');
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const pending = closeShopForDeletion('u1', {
+        shopIdFor: async () => 'shop1', now: () => NOW, lanes: () => [lane], reportOwed: report,
+        owedRecorded: async () => ['order:cash1', 'order:cash2', 'order:slow', 'order:back', 'order:hung'],
+      }).then((r) => { settled = true; return r; });
+      await vi.advanceTimersByTimeAsync(2001);
+      expect(settled).toBe(true); // each check waits at most 2 s, side by side
+      expect(await pending).toMatchObject({ ok: true, needsRefund: ['order:cash1', 'order:cash2', 'order:slow', 'order:hung'], needsRefundAll: true });
+    } finally { vi.useRealTimers(); }
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['order:cash1', 'order:cash2', 'order:slow', 'order:hung'] }));
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('checking order:slow failed'), 'timed out');
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('checking order:hung failed'), 'timed out');
+  });
+
+  it('review round 4: a refunded customer whose record cannot be removed (resolveOwed throws) is still left out of the answer and the alert; logged, the record stays', async () => {
+    vi.stubEnv('DELETE_CLOSURE_V2', '1');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const earlier = (id: string, over: Record<string, any>) => appt(id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: iso(NOW - H), ...over });
+    const w = world([
+      earlier('done', { payment_method: 'card', payment_status: 'refunded', amount_paid_cents: 3000, amount_refunded_cents: 3000, refund_due_cents: 3000, stripe_payment_intent_id: 'pi_d' }),
+      earlier('venmo', { payment_method: 'venmo', payment_status: 'paid', amount_paid_cents: 2500 }),
+    ]);
+    const e = closureEnv(NOW);
+    for (const id of ['done', 'venmo']) await e.env.recordOwed({ row_kind: 'booking', row_id: id, shop_id: 'shop1', stripe_account_id: 'acct', payment_intent_id: null, owed_cents: 100, reason: 'x' });
+    e.flags.failResolve = true;
+    const report = vi.fn(async () => {});
+    const r = await closeShopForDeletion('u1', ports([bookingLane(w.flow, 'shop1', w.queries, e.env)], 'shop1',
+      { env: e.env, now: e.env.now, owedRecorded: e.owedKeys, reportOwed: report }));
+    expect(r).toMatchObject({ ok: true, needsRefund: ['booking:venmo'], needsRefundAll: true });
+    expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['booking:venmo'] }));
+    expect([...e.owed.keys()].sort()).toEqual(['booking:done', 'booking:venmo']); // could not be removed: it stays
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('removing the owed record of booking done failed'), 'events delete failed');
+  });
+
+  for (const removalMs of [1500, 2500]) {
+    it(`H109 review round 1: a record removal that takes ${removalMs} ms never lists the refunded customer (answer and alert); the answer waits at most 2 s for it`, async () => {
+      vi.stubEnv('DELETE_CLOSURE_V2', '1');
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const earlier = (id: string, over: Record<string, any>) => appt(id, { status: 'cancelled', cancelled_by: 'shop', cancelled_at: iso(NOW - H), ...over });
+      const w = world([
+        earlier('done', { payment_method: 'card', payment_status: 'refunded', amount_paid_cents: 3000, amount_refunded_cents: 3000, refund_due_cents: 3000, stripe_payment_intent_id: 'pi_d' }),
+        earlier('venmo', { payment_method: 'venmo', payment_status: 'paid', amount_paid_cents: 2500 }),
+      ]);
+      const e = closureEnv(NOW);
+      for (const id of ['done', 'venmo']) await e.env.recordOwed({ row_kind: 'booking', row_id: id, shop_id: 'shop1', stripe_account_id: 'acct', payment_intent_id: null, owed_cents: 100, reason: 'x' });
+      // The row read answers at once (the money went back); only removing its record (the ab_events delete) is slow.
+      const env = { ...e.env, resolveOwed: (rec: any) => new Promise<void>((res, rej) => { setTimeout(() => e.env.resolveOwed(rec).then(res, rej), removalMs); }) };
+      const report = vi.fn(async () => {});
+      vi.useFakeTimers();
+      try {
+        let settled = false;
+        const pending = closeShopForDeletion('u1', ports([bookingLane(w.flow, 'shop1', w.queries, env)], 'shop1',
+          { env, now: env.now, owedRecorded: e.owedKeys, reportOwed: report })).then((r) => { settled = true; return r; });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(settled).toBe(false); // the removal is waited for (so it finishes inside the request), capped
+        await vi.advanceTimersByTimeAsync(1001);
+        expect(settled).toBe(true);
+        expect(await pending).toMatchObject({ ok: true, needsRefund: ['booking:venmo'], needsRefundAll: true });
+        expect(report).toHaveBeenCalledTimes(1);
+        expect(report).toHaveBeenCalledWith('shop1', expect.objectContaining({ needsRefund: ['booking:venmo'] }));
+        if (removalMs < 2000) {
+          expect([...e.owed.keys()]).toEqual(['booking:venmo']); // removed before the answer
+          expect(err).not.toHaveBeenCalled();
+        } else {
+          expect([...e.owed.keys()].sort()).toEqual(['booking:done', 'booking:venmo']); // not yet: logged, not waited for
+          expect(err).toHaveBeenCalledWith(expect.stringContaining('removing the owed records took too long'), 'timed out');
+          await vi.advanceTimersByTimeAsync(removalMs);
+          expect([...e.owed.keys()]).toEqual(['booking:venmo']); // the late removal still finishes
+        }
+      } finally { vi.useRealTimers(); }
+    });
+  }
 });
 
 describe('the shop is switched off first (finding 3)', () => {

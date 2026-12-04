@@ -8,13 +8,15 @@ import { forgetLiveAddress, markSiteOffline, reliabilityOn, suspendWork } from '
 // this flow reads and deletes web_app_customers.
 // An account with iOS purchases too is handled by the unchanged iOS parts. Flag: WEB_APP_ENTITLEMENTS.
 import { liveDeleteDeps, type DeleteAccountDeps } from '../ios/deleteAccount.js';
+import type { ClosureResult } from '../ios/closeShop.js';
 import { liveRemoveDeps } from '../ios/removeSiteLive.js';
-import { purge, purgeOffline, safeTakeOfflineOn, takeDown, type RemovableSite, type RemoveSiteDeps } from '../ios/removeSite.js';
+import { purge, purgeOffline, takeDown, webTakeOfflineKeepsContent, type RemovableSite, type RemoveSiteDeps } from '../ios/removeSite.js';
 import { WEB_APP_TAG, isEntitledStatus, keyMode } from './stripeCore.js';
 import { sbRest, stripeCall } from './webAppServer.js';
 import { forgetSession, storedSessionId } from './checkoutSessions.js';
 import { emailOfUser } from './userExists.js';
 import { alertOwner } from './emails.js';
+import { webEnvOfSite, webSitesByEnvOn, webSitesEnv } from './sitesByEnv.js';
 
 const WEB = 'web:';
 const enc = encodeURIComponent;
@@ -28,18 +30,22 @@ const missing = (e: any) => e?.status === 404 || e?.code === 'resource_missing';
 /** Marks an error as coming from a Stripe call (in place, so `missing` and every other reader of the error still sees the same object). The native delete route reports only these as `cardCancelFailed`. */
 const markStripe = (e: any): never => { throw e && typeof e === 'object' ? Object.assign(e, { stripeCall: true }) : Object.assign(new Error(String(e)), { stripeCall: true }); };
 const stripe = (path: string, body: unknown, method?: string) => stripeCall(path, body as any, method as any).catch(markStripe);
+type StripeFn = typeof stripe;
+/** H95 (APP_DELETE_STRIPE_ONCE=1, the header-less iOS delete only): each Stripe call of the cancel after the shop is closed is aborted after this long. */
+export const DELETE_STRIPE_CALL_TIMEOUT_MS = 8000;
+const timedStripe = (timeoutMs: number): StripeFn => (path, body, method) => stripeCall(path, body as any, method as any, { timeoutMs }).catch(markStripe);
 
 /**
  * A first-time payer has no stored customer until the webhook lands. Stripe still knows their Checkout sessions (found by the
  * account email, filtered to this user): COMPLETED ones name the customer Stripe created; OPEN ones are still payable.
  * Throws on a Stripe error so the delete is retried rather than leaving billing behind. No email = nothing to look up.
  */
-export async function sessionsOfUser(userId: string, lookupEmail: (id: string) => Promise<string | null> = emailOfUser): Promise<{ customers: string[]; open: string[] }> {
+export async function sessionsOfUser(userId: string, lookupEmail: (id: string) => Promise<string | null> = emailOfUser, call: StripeFn = stripe): Promise<{ customers: string[]; open: string[] }> {
   const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
   const stored = mode ? await storedSessionId(userId, mode) : null; // found by id, so it works without an email
   const email = await lookupEmail(userId);
   if (!email) return { customers: [], open: stored ? [stored] : [] };
-  const list = await stripe(`checkout/sessions?customer_details[email]=${enc(email)}&limit=100`, null, 'GET');
+  const list = await call(`checkout/sessions?customer_details[email]=${enc(email)}&limit=100`, null, 'GET');
   const customers = new Set<string>(); const open: string[] = [];
   for (const o of list?.data ?? []) {
     if (o?.metadata?.app !== WEB_APP_TAG || o?.metadata?.user_id !== userId) continue;
@@ -113,13 +119,32 @@ export async function cancelWebSubscriptions(
   return done;
 }
 
-/** Cancel the web subscriptions, and only AFTER that succeeded forget the user's stored Stripe customers (web_app_customers). */
-export async function cancelThenForgetCustomers(userId: string, cancel?: Parameters<typeof cancelWebSubscriptions>[1]): Promise<string[]> {
-  const done = await cancelWebSubscriptions(userId, cancel);
+/**
+ * Cancel the web subscriptions, and only AFTER that succeeded forget the user's stored Stripe customers (web_app_customers).
+ * `opts.timeoutMs` (H95, APP_DELETE_STRIPE_ONCE=1 only): every Stripe call of the cancel is aborted after that long. Absent: as before.
+ */
+export async function cancelThenForgetCustomers(userId: string, cancel?: Parameters<typeof cancelWebSubscriptions>[1], opts: { timeoutMs?: number } = {}): Promise<string[]> {
+  let done: string[];
+  if (opts.timeoutMs) {
+    const s = timedStripe(opts.timeoutMs);
+    done = await cancelWebSubscriptions(
+      userId,
+      cancel ?? ((id) => s(`subscriptions/${enc(id)}`, null, 'DELETE').then(() => {})),
+      async (id) => String((await s(`subscriptions/${enc(id)}`, null, 'GET')).status),
+      async (c) => (await s(`subscriptions?customer=${enc(c)}&status=all&limit=20`, null, 'GET'))?.data ?? [],
+      (uid) => sessionsOfUser(uid, emailOfUser, s),
+      (id) => s(`checkout/sessions/${enc(id)}/expire`, {}, 'POST'),
+    );
+  } else done = await cancelWebSubscriptions(userId, cancel);
+  await forgetStoredStripe(userId);
+  return done;
+}
+
+/** The local half of cancelThenForgetCustomers: forget the stored Checkout session of this mode and the stored Stripe customers. */
+async function forgetStoredStripe(userId: string): Promise<void> {
   const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
   if (mode) await forgetSession(userId, mode);
   await sbRest(`web_app_customers?user_id=eq.${enc(userId)}`, { method: 'DELETE' });
-  return done;
 }
 
 /**
@@ -129,11 +154,12 @@ export async function cancelThenForgetCustomers(userId: string, cancel?: Paramet
  * pass nothing and get today's behaviour.
  */
 export async function removeWebSitesOf(userId: string, opts: { keepContent?: boolean } = {}): Promise<number> {
+  const env = webSitesEnv(); // H125 (WEB_SITES_BY_ENV=1): this deployment's environment only; read (and refused when the key is unusable) before anything is done. Off: null.
   await suspendWork(userId);
-  const deps = liveWebDeleteDeps({ keepPhone: !!opts.keepContent });
-  const sites = (await deps.listSites(userId)).filter(isWebSite);
+  const deps = liveWebDeleteDeps({ keepPhone: !!opts.keepContent, takeOffline: true });
+  const sites = (await deps.listSites(userId)).filter(isWebSite).filter((s) => !env || webEnvOfSite(s.environment) === env);
   for (const s of sites) await deps.takeDown(s);
-  if (opts.keepContent || safeTakeOfflineOn()) { const rm = liveRemoveDeps(); for (const s of sites) await purgeOffline(s, rm); } // keeps the stored copy
+  if (opts.keepContent || webTakeOfflineKeepsContent()) { const rm = liveRemoveDeps(); for (const s of sites) await purgeOffline(s, rm); } // keeps the stored copy (H134: also with WEB_SAFE_TAKE_OFFLINE=1)
   else for (const s of sites) await deps.purge(s);
   await markSiteOffline(userId);
   // The keep-content take offline forgets the draft's live address itself, whatever WEB_APP_RELIABILITY says (best effort: no draft row or table means nothing to forget).
@@ -180,22 +206,24 @@ const readRows = async (path: string) => { const r = await sbRest(path); return 
  * OR has no web sign-up: no price-group row, no draft row). The owner is alerted whenever that happens. Everything else, and any read
  * error, fails closed.
  */
-async function planWithStripeFallback(userId: string): Promise<{ withoutStripe: string | null }> {
-  if (!keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY)) return { withoutStripe: await mayGoWithoutStripe(userId, 'Stripe key missing') };
+async function planWithStripeFallback(userId: string): Promise<{ withoutStripe: string | null; nothingAtStripe: boolean }> {
+  if (!keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY)) return { withoutStripe: await mayGoWithoutStripe(userId, 'Stripe key missing'), nothingAtStripe: false };
   let emailReadFailed = false;
+  // H95: what the plan saw. listed: customers whose subscriptions were listed (one per stored, entitlement-row or discovered customer); open: open sessions.
+  let listed = 0; let open = 0;
   const down = <A extends any[], T>(f: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => { try { return await f(...a); } catch (e: any) { throw new StripeDown(`Stripe call failed: ${e?.message || e}`); } };
-  const list = down(async (c: string): Promise<any[]> => (await stripe(`subscriptions?customer=${enc(c)}&status=all&limit=20`, null, 'GET'))?.data ?? []);
+  const list = down(async (c: string): Promise<any[]> => { listed++; return (await stripe(`subscriptions?customer=${enc(c)}&status=all&limit=20`, null, 'GET'))?.data ?? []; });
   const discover: typeof sessionsOfUser = (uid) => sessionsOfUser(uid, async (id) => { try { return await emailOfUser(id); } catch (e) { emailReadFailed = true; throw e; } });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
-      planWebCancellations(userId, list, async (uid) => { try { return await discover(uid); } catch (e: any) { throw emailReadFailed ? e : new StripeDown(`Stripe call failed: ${e?.message || e}`); } }),
+    const ids = await Promise.race([
+      planWebCancellations(userId, list, async (uid) => { try { const d = await discover(uid); open += d.open.length; return d; } catch (e: any) { throw emailReadFailed ? e : new StripeDown(`Stripe call failed: ${e?.message || e}`); } }),
       new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new StripeDown('Stripe timed out')), STRIPE_PLAN_TIMEOUT_MS); }),
     ]);
-    return { withoutStripe: null };
+    return { withoutStripe: null, nothingAtStripe: ids.length === 0 && listed === 0 && open === 0 };
   } catch (e: any) {
     if (!(e instanceof StripeDown)) throw e;
-    return { withoutStripe: await mayGoWithoutStripe(userId, e.reason) };
+    return { withoutStripe: await mayGoWithoutStripe(userId, e.reason), nothingAtStripe: false };
   } finally { if (timer) clearTimeout(timer); }
 }
 
@@ -212,20 +240,33 @@ async function mayGoWithoutStripe(userId: string, reason: string): Promise<strin
   return reason;
 }
 
-/** `keepPhone` (the native keep-content take offline only): the removal stamp leaves the saved contact phone alone, so "nothing is deleted" is fully true. */
-export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: boolean; onCancelled?: (subscriptionIds: string[]) => void; skipStripe?: boolean } = {}): DeleteAccountDeps {
+/**
+ * H109: a failure after the shop was closed (the card plan cancel) carries the closure's result on the error (in place, so every other reader
+ * of the error sees the same object), so deleteAccount can say what was already done. A thrown value that is not an object is left as it is.
+ */
+const withClosure = (e: any, r: ClosureResult): any => (e && typeof e === 'object' ? Object.assign(e, { closure: r }) : e);
+
+/**
+ * `keepPhone` (the native keep-content take offline only): the removal stamp leaves the saved contact phone alone, so "nothing is deleted" is fully true.
+ * `onCancelled`: told the Stripe subscription ids the delete cancelled (the list cancelThenForgetCustomers returns), right after the cancel. Only reports; it changes nothing.
+ * `stripeOnce` (H95: the header-less iOS delete only, with APP_DELETE_STRIPE_ONCE=1; needs `allowNoStripe`): when Stripe answered the plan and it found no subscription, no
+ * customer and no open session, Stripe is not asked again after the shop is closed (the local forget still runs); otherwise every Stripe call of the cancel has a timeout.
+ */
+export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: boolean; onCancelled?: (subscriptionIds: string[]) => void; skipStripe?: boolean; stripeOnce?: boolean; takeOffline?: boolean } = {}): DeleteAccountDeps {
   const base = liveDeleteDeps();
-  const remove = liveRemoveDeps();
-  const stamp = (otid: string, body: Record<string, unknown>) =>
-    sbRest(`web_app_sites?stripe_subscription_id=eq.${enc(otid.slice(WEB.length))}`, { method: 'PATCH', body: { ...body, updated_at: new Date().toISOString() } }).then(() => {});
-  const webRemove: RemoveSiteDeps = {
+  const remove = liveRemoveDeps({ takeOffline: !!opts.takeOffline }); // `takeOffline`: removeWebSitesOf only (H137, TAKE_OFFLINE_KEEPS_PRODUCTS)
+  // `env` (H125, WEB_SITES_BY_ENV=1 only): the stamp touches that environment's row only (a Free account's 'free:<uid>' names both). null: as before.
+  const stamp = (otid: string, body: Record<string, unknown>, env: string | null = null) =>
+    sbRest(`web_app_sites?stripe_subscription_id=eq.${enc(otid.slice(WEB.length))}${env ? `&environment=eq.${env}` : ''}`, { method: 'PATCH', body: { ...body, updated_at: new Date().toISOString() } }).then(() => {});
+  const webRemoveIn = (env: string | null): RemoveSiteDeps => ({
     ...remove,
-    markRemoved: (otid, at) => stamp(otid, { removed_at: new Date(at).toISOString(), taken_down_at: new Date(at).toISOString() })
+    markRemoved: (otid, at) => stamp(otid, { removed_at: new Date(at).toISOString(), taken_down_at: new Date(at).toISOString() }, env)
       // Drop the stored mobile number too. Separate and best effort: the columns come with migration 032, and a missing column must never break account deletion.
       // (Not for keepPhone: the keep-content take offline keeps the number.)
-        .then(() => (opts.keepPhone ? undefined : stamp(otid, { contact_phone: null, contact_phone_at: null }).catch(() => {}))),
-    markTakenDown: (otid, at) => stamp(otid, { taken_down_at: new Date(at).toISOString() }),
-  };
+        .then(() => (opts.keepPhone ? undefined : stamp(otid, { contact_phone: null, contact_phone_at: null }, env).catch(() => {}))),
+    markTakenDown: (otid, at) => stamp(otid, { taken_down_at: new Date(at).toISOString() }, env),
+  });
+  const webRemove = webRemoveIn(null);
   return {
     ...base,
     async listSites(userId) {
@@ -245,7 +286,7 @@ export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: b
       await base.deleteUser(userId);
       await sbRest(`web_app_price_groups?user_id=eq.${enc(userId)}`, { method: 'DELETE' }).catch((e: any) => console.error('[web-app delete] price group row left behind:', e?.message || e));
     },
-    takeDown: (s) => (isWebSite(s) ? takeDown(s, webRemove) : base.takeDown(s)),
+    takeDown: (s) => (isWebSite(s) ? takeDown(s, webSitesByEnvOn() ? webRemoveIn(webEnvOfSite(s.environment)) : webRemove) : base.takeDown(s)),
     purge: (s) => (isWebSite(s) ? purge(s, webRemove) : base.purge(s)),
     // The shop is closed first (customers told, money refunded); only then is the billing stopped.
     closeShop: base.closeShop
@@ -259,11 +300,18 @@ export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: b
             }
             // `cardCancel` marks a failure the app may call "the card plan": Stripe history we could not reach (mayGoWithoutStripe), or a failed Stripe call while cancelling. A database read error,
             // a live subscription out of this key's reach, or a web sign-up refused during an outage stay plain failures.
-            const { withoutStripe } = await planWithStripeFallback(userId); // refuses (throws) unless Stripe answered or the fallback rules allow it
+            const { withoutStripe, nothingAtStripe } = await planWithStripeFallback(userId); // refuses (throws) unless Stripe answered or the fallback rules allow it
             await suspendWork(userId, 'deleting');
             const r = await base.closeShop!(userId);
             if (!r.ok || withoutStripe) return r;
-            const cancelled = await cancelThenForgetCustomers(userId).catch((e: any) => { throw e?.stripeCall ? Object.assign(e, { cardCancel: true }) : e; }); // (not inside an optional call: its argument must always be evaluated)
+            if (opts.stripeOnce && nothingAtStripe) {
+              // H95: Stripe already said there is nothing to cancel or expire: do not ask again (an Apple-only account never waits on Stripe twice). The local rows go as before.
+              console.log('[ios/delete-account] Stripe found nothing to cancel: not asked again');
+              await forgetStoredStripe(userId).catch((e: any) => { throw withClosure(e, r); });
+              opts.onCancelled?.([]);
+              return r;
+            }
+            const cancelled = await cancelThenForgetCustomers(userId, undefined, opts.stripeOnce ? { timeoutMs: DELETE_STRIPE_CALL_TIMEOUT_MS } : {}).catch((e: any) => { throw withClosure(e?.stripeCall ? Object.assign(e, { cardCancel: true }) : e, r); }); // (not inside an optional call: its argument must always be evaluated)
             opts.onCancelled?.(cancelled);
             return r;
           }
@@ -271,7 +319,8 @@ export function liveWebDeleteDeps(opts: { allowNoStripe?: boolean; keepPhone?: b
           await suspendWork(userId, 'deleting');
           const r = await base.closeShop!(userId);
           if (!r.ok) return r;
-          await cancelThenForgetCustomers(userId);
+          const cancelled = await cancelThenForgetCustomers(userId).catch((e: any) => { throw withClosure(e, r); }); // (not inside an optional call: its argument must always be evaluated)
+          opts.onCancelled?.(cancelled); // the web delete route says in its answer whether a subscription was cancelled
           return r;
         }
       : undefined,

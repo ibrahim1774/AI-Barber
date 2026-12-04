@@ -1,6 +1,9 @@
 import { Storage } from '@google-cloud/storage';
 import { imageFilename, imageFolder, isImageContentType } from '../lib/uploadTarget.js';
 import { isPreconditionFailed } from '../lib/publishSite.js';
+import { clientIp } from '../lib/bookings/rateLimit.js';
+import { UPLOAD_IMAGE_MAX_BYTES, UPLOAD_LIMITED, UPLOAD_LIMITED_DAY, isAllowedUploadType, isSvgName, uploadLimit, uploadLimitsOn } from '../lib/uploadLimits.js';
+import { sendLimited } from '../lib/abuseLimits.js';
 
 // Unauthenticated image upload: POST { siteId, filename, base64 } -> { publicUrl }.
 // It writes `${siteId}/${filename}` in the bucket that also holds the server's own JSON, so
@@ -25,6 +28,11 @@ export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).end();
 
   try {
+    // H171: UPLOAD_LIMITS=1 (lib/uploadLimits.ts) limits each address, refuses .svg names and SVG or other non-photo
+    // types, and caps the decoded size; off = as before.
+    const limits = uploadLimitsOn();
+    const refused = limits ? await uploadLimit('upload-image', clientIp(req.headers)) : null;
+    if (refused) return sendLimited(res, refused, UPLOAD_LIMITED, UPLOAD_LIMITED_DAY);
     const { siteId, filename, base64 } = req.body;
 
     if (!siteId || !filename || !base64) {
@@ -32,7 +40,7 @@ export default async function handler(req: any, res: any) {
     }
     const folder = imageFolder(siteId);
     const name = imageFilename(filename);
-    if (!folder || !name || typeof base64 !== 'string') {
+    if (!folder || !name || typeof base64 !== 'string' || (limits && isSvgName(name))) {
       return res.status(400).json({ error: 'Invalid siteId or filename' });
     }
 
@@ -59,12 +67,15 @@ export default async function handler(req: any, res: any) {
         return res.status(400).json({ error: 'Invalid base64 data URL format' });
       }
       contentType = matches[1];
-      if (!isImageContentType(contentType)) {
+      if (!isImageContentType(contentType) || (limits && !isAllowedUploadType(contentType))) {
         return res.status(400).json({ error: 'Only images can be uploaded' });
       }
       buffer = Buffer.from(matches[2], 'base64');
     } else {
       buffer = Buffer.from(base64, 'base64');
+    }
+    if (limits && buffer.length > UPLOAD_IMAGE_MAX_BYTES) {
+      return res.status(413).json({ error: 'too-large' });
     }
 
     const filePath = `${folder}/${name}`;

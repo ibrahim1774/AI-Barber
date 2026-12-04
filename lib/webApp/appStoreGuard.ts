@@ -43,3 +43,20 @@ export async function appStoreStateOf(userId: string, mode: 'live' | 'test', now
   const own: IosPurchaseRow[] = (await rest(`ios_purchases?user_id=eq.${enc(userId)}&select=${COLS}&limit=20`)) ?? [];
   return appStoreStateFrom(shop, shopPurchase, own, mode, now);
 }
+
+/**
+ * The same reads and the same decision as appStoreStateOf, plus the live counted purchases behind an 'active' answer (the caller's own and the
+ * one the shop is tied to). For the owner alert of GUARD_CARD_FIRST (lib/account/cardFirst.ts) only. Throws on a lookup error.
+ */
+export async function appStoreDetailOf(userId: string, mode: 'live' | 'test', now = Date.now(), rest: typeof sbRest = sbRest): Promise<{ state: AppStoreState; liveOtids: string[] }> {
+  const shop: { ios_otid: string | null } | null = ((await rest(`ab_shops?owner_id=eq.${enc(userId)}&select=ios_otid&limit=1`)) ?? [])[0] ?? null;
+  const shopPurchase: IosPurchaseRow | null = shop?.ios_otid
+    ? ((await rest(`ios_purchases?original_transaction_id=eq.${enc(shop.ios_otid)}&select=${COLS}&limit=1`)) ?? [])[0] ?? null
+    : null;
+  const own: IosPurchaseRow[] = (await rest(`ios_purchases?user_id=eq.${enc(userId)}&select=${COLS}&limit=20`)) ?? [];
+  const live = (p: IosPurchaseRow) => counts(p, mode) && purchaseLive(p, now);
+  const ids = new Set<string>();
+  for (const p of own) if (p.original_transaction_id && live(p)) ids.add(p.original_transaction_id);
+  if (shop?.ios_otid && shopPurchase && live(shopPurchase)) ids.add(shop.ios_otid);
+  return { state: appStoreStateFrom(shop, shopPurchase, own, mode, now), liveOtids: [...ids] };
+}

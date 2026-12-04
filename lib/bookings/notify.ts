@@ -3,8 +3,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendEmail as liveSendEmail, escapeHtml, type EmailMessage, type EmailResult } from './email.js';
 import { pushToUsers, type PushMessage, type PushTokenStore } from './push.js';
 import { customerAppointmentIcs } from './ics.js';
+import { dollars, keptCents, keptSentence, paymentLine, paymentSummary } from './money.js';
 import { manageUrl, bookingPageUrl, serviceDb } from './payments.js';
 import { maybeEmailOwner, ownerHasWebPlan, sendOwnerEmail, type OwnerEvent } from '../webApp/ownerNotify.js';
+import { holdQuietOn } from './switches.js';
 
 /**
  * Booking notifications: owner pushes (Expo) and customer emails (SMTP).
@@ -28,7 +30,10 @@ export type ManualMethod = 'cashapp' | 'venmo' | 'zelle' | 'paypal';
 
 export type NotifyEvent =
   | { kind: 'booking_created'; appointmentId: string }
-  | { kind: 'booking_cancelled'; appointmentId: string; by: 'customer' | 'shop'; refundedCents?: number; /** The business closed its account (delete-account): different wording, no rebook link. */ closed?: boolean }
+  | { kind: 'booking_cancelled'; appointmentId: string; by: 'customer' | 'shop'; refundedCents?: number; /** The business closed its account (delete-account): different wording, no rebook link. */ closed?: boolean;
+      /** With `closed` (H112): the customer paid but the row does not show it (a Checkout the webhook never recorded) and nothing was refunded: the email says to contact the shop. */ refundOwed?: boolean;
+      /** H158 (BOOK_HOLD_QUIET=1): the cancel closed an unpaid hold's Checkout at Stripe (expired), so nothing can have been paid. Only then is it quiet. */ holdClosed?: boolean;
+      /** H156 (BOOK_REFUND_OWED=1): the cancel refund failed and is still owed (the sweep retries it): the email says it is being processed. */ refundPendingCents?: number }
   | { kind: 'booking_rescheduled'; appointmentId: string; by?: 'customer' | 'shop' }
   | { kind: 'customer_says_paid'; appointmentId: string; method: ManualMethod; amountCents?: number }
   | { kind: 'reminder'; appointmentId: string };
@@ -45,6 +50,9 @@ export interface NotifyAppointment {
   customer_email: string | null;
   status: 'booked' | 'done' | 'no_show' | 'cancelled';
   cancelled_by: 'customer' | 'shop' | null;
+  cancelled_at?: string | null;
+  shop_rescheduled_at?: string | null;
+  refund_due_cents?: number | null;
   payment_status: string;
   payment_method: string | null;
   amount_paid_cents: number;
@@ -60,6 +68,8 @@ export interface NotifyShop {
   slug: string | null;
   timezone: string;
   owner_id: string;
+  /** Minutes before the start after which a customer cancel keeps the payment. Absent = unknown (no kept-deposit sentence). */
+  cancel_cutoff_min?: number | null;
   /** Set for an iOS shop; null/absent = a web-app shop (owner email notifications apply). */
   ios_otid?: string | null;
   address?: string | null;
@@ -87,6 +97,8 @@ export interface NotifyDeps {
   ownerHasWebPlan?(ownerId: string): Promise<boolean>;
   /** GATE_ANY_SOURCE only: does the owner's account have a live plan from any source? Absent: the live lookup (lib/account/plan.ts). */
   ownerHasLivePlan?(ownerId: string): Promise<boolean>;
+  /** GATE_ANY_SOURCE + OWNER_EMAIL_APPLE_PUSH_ONLY only: is the App Store purchase the shop is tied to live? Absent: the live lookup (lib/webApp/ownerNotify.ts). */
+  linkedAppleLive?(otid: string): Promise<boolean>;
   now(): number;
 }
 
@@ -103,8 +115,7 @@ export const shortWhen = (iso: string, tz: string) => zoned(iso, tz).toFormat('c
 /** "Friday, October 24 at 2:00 PM" (email copy). */
 export const longWhen = (iso: string, tz: string) => zoned(iso, tz).toFormat("cccc, LLLL d 'at' h:mm a");
 
-export const dollars = (cents: number) =>
-  cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
+export { dollars };
 
 const METHOD_LABEL: Record<ManualMethod, string> = { cashapp: 'Cash App', venmo: 'Venmo', zelle: 'Zelle', paypal: 'PayPal' };
 
@@ -135,7 +146,23 @@ ${paras}${btn}
 </div></body></html>`;
 }
 
-function detailRows(ctx: NotifyContext): [string, string][] {
+const summaryOf = (appt: NotifyContext['appt']) =>
+  paymentSummary({
+    status: appt.status, paymentStatus: appt.payment_status, priceCents: appt.price_cents,
+    amountPaidCents: appt.amount_paid_cents, amountRefundedCents: appt.amount_refunded_cents,
+  });
+
+/** The owner email's Payment line for a deposit booking ("Deposit paid $22.50 · $22.50 due"); undefined for everything else, so those events (and emails) stay exactly as they were. */
+function ownerPaidLine(appt: NotifyContext['appt']): string | undefined {
+  if (summaryOf(appt).kind !== 'deposit') return undefined;
+  return paymentLine({
+    status: appt.status, paymentStatus: appt.payment_status, priceCents: appt.price_cents,
+    amountPaidCents: appt.amount_paid_cents, amountRefundedCents: appt.amount_refunded_cents,
+  }) || undefined;
+}
+
+/** `showDue` is false for the cancellation email: a cancelled booking owes nothing. */
+function detailRows(ctx: NotifyContext, showDue = true): [string, string][] {
   const { appt, shop } = ctx;
   const rows: [string, string][] = [
     ['When', longWhen(appt.start_at, shop.timezone)],
@@ -144,7 +171,9 @@ function detailRows(ctx: NotifyContext): [string, string][] {
   if (ctx.memberName) rows.push(['Barber', ctx.memberName]);
   if (shop.address) rows.push(['Where', shop.address]);
   if (appt.price_cents != null) rows.push(['Price', dollars(appt.price_cents)]);
-  if (appt.amount_paid_cents > 0) rows.push(['Paid', dollars(appt.amount_paid_cents)]);
+  const sum = summaryOf(appt);
+  if (sum.paidRow) rows.push(sum.paidRow);
+  if (showDue && sum.dueRow) rows.push(sum.dueRow);
   return rows;
 }
 
@@ -189,7 +218,15 @@ export function confirmationEmail(ctx: NotifyContext, now: number): EmailMessage
   };
 }
 
-export function cancellationEmail(ctx: NotifyContext, by: 'customer' | 'shop', refundedCents: number, now: number = Date.now(), closed = false): EmailMessage {
+/** Cents kept after a late customer cancel on this appointment (see keptCents). */
+const keptOf = (ctx: NotifyContext) => keptCents({
+  cancelledBy: ctx.appt.cancelled_by, paymentMethod: ctx.appt.payment_method, paymentStatus: ctx.appt.payment_status,
+  shopRescheduledAt: ctx.appt.shop_rescheduled_at, refundDueCents: ctx.appt.refund_due_cents,
+  amountPaidCents: ctx.appt.amount_paid_cents, amountRefundedCents: ctx.appt.amount_refunded_cents ?? 0,
+  startAt: ctx.appt.start_at, cancelledAt: ctx.appt.cancelled_at, cutoffMin: ctx.shop.cancel_cutoff_min,
+});
+
+export function cancellationEmail(ctx: NotifyContext, by: 'customer' | 'shop', refundedCents: number, now: number = Date.now(), closed = false, pendingCents = 0, refundOwed = false): EmailMessage {
   const { appt, shop } = ctx;
   const paras = [
     closed
@@ -199,7 +236,17 @@ export function cancellationEmail(ctx: NotifyContext, by: 'customer' | 'shop', r
         : 'Your appointment has been cancelled.',
   ];
   if (refundedCents > 0) paras.push(`A refund of ${dollars(refundedCents)} is on its way to your card. It can take 5–10 business days to show.`);
-  else if (closed && appt.amount_paid_cents > 0) paras.push(`Contact ${shop.name} to confirm your refund.`);
+  // H156: the refund failed at cancel time and is still owed (the sweep retries it). Not for a closed business (its shop
+  // and Stripe link are going away: "Contact ... to confirm your refund" stays). pendingCents 0: exactly as before.
+  const owed = pendingCents > 0 && !closed;
+  if (owed) paras.push(`Your refund of ${dollars(pendingCents)} is being processed.`);
+  // H112 refundOwed (with `closed` only): paid at Stripe but not on the row, nothing refunded: also told to contact the shop.
+  else if (refundedCents <= 0 && closed && (appt.amount_paid_cents > 0 || refundOwed)) paras.push(`Contact ${shop.name} to confirm your refund.`);
+  else if (refundedCents <= 0 && by === 'customer' && !closed) {
+    // Cancelled after the cutoff: the card deposit (or payment) is kept. One rule, shared with the owner email and the manage page (keptCents).
+    const kept = keptOf(ctx);
+    if (kept > 0) paras.push(keptSentence(kept, shop.cancel_cutoff_min as number, appt.payment_status, appt.price_cents, appt.amount_paid_cents));
+  }
   // A closed business has nothing to rebook.
   const rebook = shop.slug && !closed ? { label: 'Book another time', href: bookingPageUrl(shop.slug, shop) } : undefined;
   return {
@@ -207,7 +254,7 @@ export function cancellationEmail(ctx: NotifyContext, by: 'customer' | 'shop', r
     fromName: fromName(shop),
     replyTo: ctx.ownerEmail,
     subject: `Cancelled: ${appt.service_name} at ${shop.name}, ${longWhen(appt.start_at, shop.timezone)}`,
-    html: emailLayout(shop, 'Booking cancelled', detailRows(ctx), paras, rebook),
+    html: emailLayout(shop, 'Booking cancelled', detailRows(ctx, false), paras, rebook),
     text: `${paras.join('\n')}\n${appt.service_name}, ${longWhen(appt.start_at, shop.timezone)}.${rebook ? `\nBook again: ${rebook.href}` : ''}`,
     // STATUS:CANCELLED with the same UID removes it from the customer's calendar
     attachments: [icsAttachment(ctx, now, true)],
@@ -250,12 +297,31 @@ export function reminderEmail(ctx: NotifyContext): EmailMessage {
 // notify
 // ---------------------------------------------------------------------------
 
-const ownerEvent = (kind: 'booking_created' | 'booking_cancelled' | 'booking_rescheduled' | 'customer_says_paid', ctx: NotifyContext) => ({
+/** Owner cancel email: the payment line plus "Deposit kept" / "Refunded" (a full refund is already the payment line). */
+function ownerCancelMoney(ctx: NotifyContext, refundedCents: number): { paid?: string; settled?: [string, string] } {
+  const { appt } = ctx;
+  const refunded = refundedCents > 0 ? refundedCents : (appt.amount_refunded_cents ?? 0);
+  const input = {
+    status: appt.status, paymentStatus: appt.payment_status, priceCents: appt.price_cents,
+    amountPaidCents: appt.amount_paid_cents, amountRefundedCents: refunded,
+  };
+  const paid = paymentLine(input) || undefined;
+  let settled: [string, string] | undefined;
+  const kept = keptOf(ctx);
+  if (kept > 0) settled = [appt.payment_status === 'deposit' || (appt.price_cents != null && appt.amount_paid_cents < appt.price_cents) ? 'Deposit kept' : 'Payment kept', dollars(kept)];
+  else if (refunded > 0 && summaryOf(appt).kind !== 'refunded') settled = ['Refunded', dollars(refunded)];
+  return { ...(paid ? { paid } : {}), ...(settled ? { settled } : {}) };
+}
+
+const ownerEvent = (kind: 'booking_created' | 'booking_cancelled' | 'booking_rescheduled' | 'customer_says_paid', ctx: NotifyContext, refundedCents = 0) => ({
   kind,
   customerName: ctx.appt.customer_name,
   service: ctx.appt.service_name,
   whenShort: shortWhen(ctx.appt.start_at, ctx.shop.timezone),
   whenLong: longWhen(ctx.appt.start_at, ctx.shop.timezone),
+  // Only a deposit booking carries a payment line; every other event is exactly as it was.
+  ...(kind === 'booking_created' && ownerPaidLine(ctx.appt) ? { paid: ownerPaidLine(ctx.appt) } : {}),
+  ...(kind === 'booking_cancelled' ? ownerCancelMoney(ctx, refundedCents) : {}),
 }) as OwnerEvent;
 
 const pushRecipients = (ctx: NotifyContext) => [ctx.shop.owner_id, ctx.memberUserId].filter(Boolean) as string[];
@@ -263,7 +329,7 @@ const pushRecipients = (ctx: NotifyContext) => [ctx.shop.owner_id, ctx.memberUse
 /** Additive web-app owner email; a no-op unless isWebShop (iOS shops, flag off, no current web plan, lookup error) or deps lack emailOwner/ownerHasWebPlan. Never throws. */
 async function emailOwner(ctx: NotifyContext, deps: NotifyDeps, event: OwnerEvent): Promise<void> {
   if (!deps.emailOwner) return;
-  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan);
+  await maybeEmailOwner(ctx.shop, event, deps.emailOwner, deps.ownerHasWebPlan, deps.ownerHasLivePlan, deps.linkedAppleLive);
 }
 
 async function emailCustomer(ctx: NotifyContext, deps: NotifyDeps, build: () => EmailMessage): Promise<EmailResult> {
@@ -271,7 +337,26 @@ async function emailCustomer(ctx: NotifyContext, deps: NotifyDeps, build: () => 
   return deps.sendEmail(build());
 }
 
-export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<void> {
+/**
+ * H158 (BOOK_HOLD_QUIET=1): a card booking whose Checkout was never paid (the same test as core isUnpaidCardHold). Nobody
+ * was told of it (booking_created waits for the payment), so its cancel or move is not news to the shop, and its cancel
+ * is not news to the customer either.
+ */
+const quietHold = (a: NotifyAppointment) =>
+  holdQuietOn() && a.payment_method === 'card' && a.payment_status === 'awaiting' && a.amount_paid_cents === 0;
+
+/**
+ * Never throws; resolves with nothing, as before. `onCustomerResult` (only the CONFIRMATION_RETRY wrapper, lib/bookings/confirmRetry.ts,
+ * passes it) is told the customer email's result: 'sent' | 'skipped' | 'failed', undefined when this event sends the customer nothing,
+ * and 'failed' when the event could not be handled at all.
+ */
+export async function notify(event: NotifyEvent, deps?: NotifyDeps, onCustomerResult?: (r: EmailResult | undefined) => void): Promise<void> {
+  const r = await notifyRun(event, deps);
+  try { onCustomerResult?.(r); } catch { /* a reporter must never make notify throw */ }
+}
+
+async function notifyRun(event: NotifyEvent, deps?: NotifyDeps): Promise<EmailResult | undefined> {
+  let customer: Promise<EmailResult> | undefined;
   try {
     const d = deps ?? liveNotifyDeps();
     const ctx = await d.loadContext(event.appointmentId);
@@ -294,30 +379,33 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
           }));
           jobs.push(emailOwner(ctx, d, ownerEvent('booking_created', ctx)));
         }
-        jobs.push(emailCustomer(ctx, d, () => confirmationEmail(ctx, now)));
+        jobs.push(customer = emailCustomer(ctx, d, () => confirmationEmail(ctx, now)));
         break;
       }
       case 'booking_cancelled': {
+        // Quiet only when the cancel closed the Checkout (holdClosed): a session paid before the cancel is refunded by the
+        // webhook, and that customer must still hear the booking was cancelled.
+        if (quietHold(appt) && event.holdClosed === true) return;
+        const refunded = event.refundedCents ?? appt.amount_refunded_cents ?? 0;
         if (event.by !== 'shop') {
           jobs.push(d.push(pushRecipients(ctx), {
             body: `Cancelled: ${customerLabel(appt)}, ${shortWhen(appt.start_at, shop.timezone)}`,
             data,
           }));
-          jobs.push(emailOwner(ctx, d, ownerEvent('booking_cancelled', ctx)));
+          jobs.push(emailOwner(ctx, d, ownerEvent('booking_cancelled', ctx, refunded)));
         }
-        const refunded = event.refundedCents ?? appt.amount_refunded_cents ?? 0;
-        jobs.push(emailCustomer(ctx, d, () => cancellationEmail(ctx, event.by, refunded, now, event.closed === true)));
+        jobs.push(customer = emailCustomer(ctx, d, () => cancellationEmail(ctx, event.by, refunded, now, event.closed === true, event.refundPendingCents ?? 0, event.refundOwed === true)));
         break;
       }
       case 'booking_rescheduled': {
-        if (event.by !== 'shop') {
+        if (event.by !== 'shop' && !quietHold(appt)) {
           jobs.push(d.push(pushRecipients(ctx), {
             body: `Rescheduled: ${customerLabel(appt)} → ${shortWhen(appt.start_at, shop.timezone)}`,
             data,
           }));
           jobs.push(emailOwner(ctx, d, ownerEvent('booking_rescheduled', ctx)));
         }
-        jobs.push(emailCustomer(ctx, d, () => rescheduleEmail(ctx, now)));
+        jobs.push(customer = emailCustomer(ctx, d, () => rescheduleEmail(ctx, now)));
         break;
       }
       case 'customer_says_paid': {
@@ -333,7 +421,7 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
         break;
       }
       case 'reminder': {
-        jobs.push(emailCustomer(ctx, d, () => reminderEmail(ctx)));
+        jobs.push(customer = emailCustomer(ctx, d, () => reminderEmail(ctx)));
         break;
       }
       default:
@@ -341,8 +429,10 @@ export async function notify(event: NotifyEvent, deps?: NotifyDeps): Promise<voi
     }
     const results = await Promise.allSettled(jobs);
     for (const r of results) if (r.status === 'rejected') console.error('[bookings/notify] job failed:', (r.reason as any)?.message || r.reason);
+    return customer ? await customer.catch((): EmailResult => 'failed') : undefined;
   } catch (e: any) {
     console.error('[bookings/notify] failed:', event?.kind, e?.message || e);
+    return 'failed';
   }
 }
 

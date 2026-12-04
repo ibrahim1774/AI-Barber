@@ -84,6 +84,7 @@ export function fakePurchasesDb(initial: Row[] = [], opts: FakeDbOptions = {}) {
     let upsertOpts: { ignoreDuplicates?: boolean } = {};
     let single: 'one' | 'maybe' | null = null;
     let returning = false;
+    let limitN: number | null = null;
     const filters: Filter[] = [];
     const described: string[] = [];
 
@@ -94,7 +95,8 @@ export function fakePurchasesDb(initial: Row[] = [], opts: FakeDbOptions = {}) {
           opts.readError = undefined;
           return { data: null, error: { message } };
         }
-        const found = [...rows.values()].filter((r) => filters.every((f) => f(r))).map((r) => ({ ...r }));
+        const all = [...rows.values()].filter((r) => filters.every((f) => f(r))).map((r) => ({ ...r }));
+        const found = limitN == null ? all : all.slice(0, limitN);
         const out = single ? found[0] ?? null : found;
         opts.onRead?.(rows);
         return { data: out, error: null };
@@ -134,6 +136,7 @@ export function fakePurchasesDb(initial: Row[] = [], opts: FakeDbOptions = {}) {
       lt: (c: string, v: unknown) => { described.push(`${c}<${v}`); filters.push((r) => r[c] != null && cmp(r[c], v) < 0); return q; },
       neq: (c: string, v: unknown) => { described.push(`${c}!=${v}`); filters.push((r) => r[c] != null && r[c] !== v); return q; },
       or: (e: string) => { described.push(`or(${e})`); filters.push(orFilter(e)); return q; },
+      limit: (n: number) => { limitN = n; return q; },
       maybeSingle: () => { single = 'maybe'; return q; },
       single: () => { single = 'one'; return q; },
       then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve().then(run).then(async (out) => {

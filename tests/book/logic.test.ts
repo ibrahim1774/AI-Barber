@@ -3,7 +3,9 @@ import { DateTime } from 'luxon';
 import {
   buildIcs, cashAppLink, formatTime, formatWhen, manualAmountCents, manualLink, monthGrid, nextStep, onAccent,
   parseRoute, parseCheckout, shouldKeepPolling, resolveIds, paypalLink, payOptions, prevStep, progress, safeAccent, shiftMonth, barberFromSearch, preferredFor, priceWithDeposit, serviceLabel, shownDeposit, cancelNote, todayKey, tokenFromManageUrl, venmoLink, dateKey, eligibleMembers,
+  paymentRows, cardRowDetail, cardOnlyFor, forcedKey, CARD_REQUIRED_ERROR, CARD_ONLY_UNAVAILABLE,
 } from '../../src/book/logic';
+import { PAYMENT_CASES } from '../bookings/paymentCases';
 
 describe('shop-timezone formatting', () => {
   // 2026-07-10T18:00Z = 2:00 PM New York (EDT), 11:00 AM Los Angeles
@@ -151,7 +153,21 @@ describe('checkout return and reschedule ids', () => {
   });
 });
 
-import { bookingErrorMessage, rescheduleErrorMessage, sentErrorMessage, manualMethods } from '../../src/book/logic';
+import { manageChangeNote } from '../../src/book/logic';
+describe('H46: manage page note when a change is not possible online', () => {
+  it('rescheduleUnavailable: the call-the-shop note, whatever else is allowed', () => {
+    expect(manageChangeNote({ canCancel: true, canReschedule: false, rescheduleUnavailable: true })).toBe('reschedule-unavailable');
+    expect(manageChangeNote({ canCancel: false, canReschedule: false, rescheduleUnavailable: true })).toBe('reschedule-unavailable');
+  });
+  it('without the field (older server, switch off) or false: as before', () => {
+    expect(manageChangeNote({ canCancel: false, canReschedule: false })).toBe('too-close');
+    expect(manageChangeNote({ canCancel: false, canReschedule: false, rescheduleUnavailable: false })).toBe('too-close');
+    expect(manageChangeNote({ canCancel: true, canReschedule: false })).toBeNull();
+    expect(manageChangeNote({ canCancel: true, canReschedule: true, rescheduleUnavailable: false })).toBeNull();
+  });
+});
+
+import { bookingErrorMessage, rescheduleErrorMessage, sentErrorMessage, manualMethods, payErrorMessage } from '../../src/book/logic';
 import { mockFetch } from '../../src/book/mock';
 import { createApi, ApiError } from '../../src/book/api';
 
@@ -169,10 +185,61 @@ describe('friendly API errors', () => {
     expect(m).toBe('Please choose how you want to send payment.');
     expect(m).not.toMatch(/invalid|method/);
   });
+  it('H152: a duplicate that is an unfinished card payment never points at an email', () => {
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time. Check your email for the manage link.');
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate' } })).toBe('You already have a booking at that time. Check your email for the manage link.');
+    const m = bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate', unpaid: true } });
+    expect(m).toBe("That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.");
+    expect(m).not.toMatch(/email/i);
+    expect(bookingErrorMessage(new ApiError(409, 'duplicate', { error: 'duplicate', unpaid: true }))).toBe(m);
+  });
+  it('H152 round 2: a hold too young to release says when to try again, never 30 minutes', () => {
+    const young = (retryAfterSec: unknown) =>
+      bookingErrorMessage(new ApiError(409, 'duplicate', { error: 'duplicate', unpaid: true, retryAfterSec }));
+    expect(young(20)).toBe('You just started a card payment for that time. Please try again in 20 seconds.');
+    expect(young(1)).toBe('You just started a card payment for that time. Please try again in 1 second.');
+    expect(young(2.2)).toBe('You just started a card payment for that time. Please try again in 3 seconds.');
+    expect(young(20)).not.toMatch(/minute|email/i);
+    // No usable wait: the round 1 words.
+    for (const bad of [0, -5, '20', null, undefined, Number.NaN]) {
+      expect(young(bad)).toBe("That time is held for a payment that wasn't finished. Pick another time, or try again in 30 minutes.");
+    }
+    // retryAfterSec without unpaid (never sent today) is a plain duplicate.
+    expect(bookingErrorMessage({ status: 409, code: 'duplicate', body: { error: 'duplicate', retryAfterSec: 20 } }))
+      .toBe('You already have a booking at that time. Check your email for the manage link.');
+  });
   it('reschedule 409 variants', () => {
     expect(rescheduleErrorMessage({ status: 409, code: 'duplicate' })).toBe('You already have a booking at that time.');
     expect(rescheduleErrorMessage({ status: 409, code: 'appointment-changed' })).toBe('This booking was just changed. Reload to see the latest.');
     expect(rescheduleErrorMessage({ status: 409, code: 'slot-taken' })).toBe('Sorry, that time was just taken.');
+  });
+  it('H155: Finish payment errors', () => {
+    expect(payErrorMessage({ status: 409, code: 'checkout-expired' })).toBe('The time to pay ran out. Please book again.');
+    expect(payErrorMessage({ status: 409, code: 'not-awaiting-payment' })).toBe('This booking was just changed. Reload to see the latest.');
+    expect(payErrorMessage({ status: 502, code: 'payment-unavailable' })).toBe("Card payments aren't available right now. Please try again in a few minutes.");
+    expect(payErrorMessage({ status: 500, code: 'error' })).toBe('Something went wrong. Please try again.');
+    expect(payErrorMessage(null)).toBe('Something went wrong. Please try again.');
+  });
+  it('H154: days and slots carry the manage token only when given', async () => {
+    const urls: string[] = [];
+    const api = createApi(async (url) => { urls.push(url); return new Response(JSON.stringify({ days: {}, slots: [], timezone: 'UTC' }), { status: 200 }); });
+    await api.days('demo', 's1', 'any', '2026-12');
+    await api.slots('demo', 's1', 'any', '2026-12-01');
+    await api.days('demo', 's1', 'm1', '2026-12', 'tok_123');
+    await api.slots('demo', 's1', 'm1', '2026-12-01', 'tok_123');
+    expect(urls).toEqual([
+      '/api/book/days?slug=demo&serviceId=s1&memberId=any&month=2026-12',
+      '/api/book/slots?slug=demo&serviceId=s1&memberId=any&date=2026-12-01',
+      '/api/book/days?slug=demo&serviceId=s1&memberId=m1&month=2026-12&token=tok_123',
+      '/api/book/slots?slug=demo&serviceId=s1&memberId=m1&date=2026-12-01&token=tok_123',
+    ]);
+  });
+  it('H155: api.pay posts the pay action to the manage route', async () => {
+    const calls: { url: string; init: any }[] = [];
+    const api = createApi(async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ checkoutUrl: 'https://checkout.stripe.com/c/cs_1' }), { status: 200 }); });
+    await expect(api.pay('tok')).resolves.toEqual({ checkoutUrl: 'https://checkout.stripe.com/c/cs_1' });
+    expect(calls[0].url).toBe('/api/book/manage');
+    expect(JSON.parse(calls[0].init.body)).toEqual({ token: 'tok', action: 'pay' });
   });
   it('sent not-awaiting-payment', () => {
     expect(sentErrorMessage({ status: 409, code: 'not-awaiting-payment' })).toBe("This booking doesn't need a payment sent.");
@@ -243,9 +310,12 @@ describe('?barber= preselect', () => {
 });
 
 describe('price and deposit line', () => {
-  const svc = (priceCents: number | null, depositCents: number) => ({ id: 's', name: 'Cut', priceCents, durationMin: 30, description: null, photoUrl: null, depositCents });
+  const svc = (priceCents: number | null, depositCents: number, uniformPrice = true) => ({ id: 's', name: 'Cut', priceCents, durationMin: 30, description: null, photoUrl: null, depositCents, uniformPrice });
   it('price and deposit when card is on', () => {
-    expect(priceWithDeposit(svc(3000, 1000))).toBe('$30 · $10 deposit due now');
+    expect(priceWithDeposit(svc(3000, 1000))).toBe('$30 · $10 deposit now · $20 at the shop');
+    // a barber has their own price (or the payload does not say): no balance claim
+    expect(priceWithDeposit(svc(3000, 1000, false))).toBe('$30 · $10 deposit now');
+    expect(priceWithDeposit({ priceCents: 3000, depositCents: 1000 })).toBe('$30 · $10 deposit now');
     expect(serviceLabel(svc(3000, 1000))).toBe('$30 · 30 min · $10 deposit');
   });
   it('"Price at shop" only when there is no price', () => {
@@ -259,7 +329,7 @@ describe('price and deposit line', () => {
     expect(shownDeposit(svc(3000, 1000), false)).toBe(0);
   });
   it('a stale deposit above the price never prints nonsense', () => {
-    expect(priceWithDeposit(svc(600, 1000))).toBe('$6 · $6 deposit due now');
+    expect(priceWithDeposit(svc(600, 1000))).toBe('$6 · $6 deposit now');
     expect(shownDeposit(svc(600, 1000))).toBe(600);
     expect(shownDeposit(svc(null, 1000))).toBe(0);
     expect(manualAmountCents(600, 1000)).toBe(600);
@@ -271,4 +341,70 @@ describe('cancel dialog note', () => {
   it('refund line when a refund is due', () => expect(cancelNote(2500, 2500)).toBe("You'll be refunded $25."));
   it('"No payment will be refunded." only when a payment was captured', () => expect(cancelNote(0, 1000)).toBe('No payment will be refunded.'));
   it('nothing paid: no refund line at all', () => expect(cancelNote(0, 0)).toBeNull());
+});
+
+describe('require card (card-only services)', () => {
+  const pay = { inShop: true, card: true, manual: { cashapp: '$x', venmo: 'y' } };
+  const svc = { priceCents: 4500, depositCents: 2250 };
+  it('payOptions is unchanged without cardOnly', () => {
+    expect(payOptions(pay, svc)).toEqual(['shop', 'card', 'manual']);
+    expect(payOptions(pay, { ...svc, cardOnly: false })).toEqual(['shop', 'card', 'manual']);
+  });
+  it('cardOnly leaves only card', () => {
+    expect(payOptions(pay, { ...svc, cardOnly: true })).toEqual(['card']);
+  });
+  it('cardOnly never invents card when card is off (a shop is never unbookable)', () => {
+    expect(payOptions({ ...pay, card: false }, { ...svc, cardOnly: true })).toEqual(['shop', 'manual']);
+  });
+  it('the error messages', () => {
+    expect(bookingErrorMessage({ status: 400, code: 'card-required', field: 'pay' })).toBe(CARD_REQUIRED_ERROR);
+    expect(CARD_REQUIRED_ERROR).toBe('This booking needs card payment. Please pay online by card.');
+    expect(bookingErrorMessage({ status: 400, code: 'invalid', field: 'pay' })).toBe('Please check your pay.');
+    expect(bookingErrorMessage({ status: 502, code: 'payment-unavailable' })).toBe("Card payments aren't available right now. Please choose another way to pay.");
+    expect(bookingErrorMessage({ status: 502, code: 'payment-unavailable' }, { cardOnly: true })).toBe(CARD_ONLY_UNAVAILABLE);
+    expect(CARD_ONLY_UNAVAILABLE).toBe("Card payments aren't available right now. Please try again in a few minutes or call the shop.");
+  });
+});
+
+describe('deposit and balance wording', () => {
+  it('pay step lines', () => {
+    expect(priceWithDeposit({ priceCents: 4500, depositCents: 2250, uniformPrice: true })).toBe('$45 · $22.50 deposit now · $22.50 at the shop');
+    expect(priceWithDeposit({ priceCents: 4500, depositCents: 2250, uniformPrice: false })).toBe('$45 · $22.50 deposit now');
+    expect(priceWithDeposit({ priceCents: 3000, depositCents: 0 })).toBe('$30');
+    expect(cardRowDetail({ priceCents: 4500, depositCents: 2250 })).toBe('$22.50 deposit now, secure checkout');
+    expect(cardRowDetail({ priceCents: 3000, depositCents: 0 })).toBe('Card or Apple Pay, secure checkout');
+  });
+  for (const c of PAYMENT_CASES) {
+    it(`paymentRows: ${c.name}`, () => {
+      expect(paymentRows(c.input)).toEqual(c.rows);
+    });
+  }
+});
+
+describe('card-only for the chosen barber', () => {
+  const base = { cardOnly: false as boolean | undefined, cardOnlyMemberIds: undefined as string[] | undefined };
+  it('cardOnly applies to everyone, including "any"', () => {
+    expect(cardOnlyFor({ ...base, cardOnly: true }, 'any')).toBe(true);
+    expect(cardOnlyFor({ ...base, cardOnly: true }, 'jay')).toBe(true);
+  });
+  it('only some barbers: card-only just for those once chosen; "any" keeps pay-in-shop (the server tries the next barber)', () => {
+    const s = { ...base, cardOnlyMemberIds: ['mike'] };
+    expect(cardOnlyFor(s, 'mike')).toBe(true);
+    expect(cardOnlyFor(s, 'jay')).toBe(false);
+    expect(cardOnlyFor(s, 'any')).toBe(false);
+  });
+  it('nothing in the payload: not card-only; a server refusal forces it', () => {
+    expect(cardOnlyFor(base, 'jay')).toBe(false);
+    expect(cardOnlyFor(base, 'jay', true)).toBe(true);
+  });
+  it('the forced key is service + barber', () => {
+    expect(forcedKey('s1', 'jay')).not.toBe(forcedKey('s1', 'mike'));
+    expect(forcedKey('s1', 'jay')).not.toBe(forcedKey('s2', 'jay'));
+  });
+  it('payOptions follows the per-barber decision', () => {
+    const pay = { inShop: true, card: true, manual: {} };
+    const s = { priceCents: 3000, depositCents: 0, cardOnlyMemberIds: ['mike'] };
+    expect(payOptions(pay, { ...s, cardOnly: cardOnlyFor(s, 'mike') })).toEqual(['card']);
+    expect(payOptions(pay, { ...s, cardOnly: cardOnlyFor(s, 'jay') })).toEqual(['shop', 'card']);
+  });
 });

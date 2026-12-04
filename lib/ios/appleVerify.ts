@@ -39,7 +39,21 @@ export interface VerifiedTx {
 
 export type VerifyError = 'not-found' | 'bad-bundle' | 'bad-product' | 'apple-unavailable';
 
+/**
+ * H175: why a not-found environment was passed over: the HTTP status of its lookup (401 or 404), or 'decode' (the transaction did not
+ * verify for that environment). Informational only: no verify caller's answer depends on it.
+ */
+export type EnvMiss = 401 | 404 | 'decode';
+
 export class VerifyFailure extends Error {
+  /** H175, a 'not-found' from makeVerifier only: what each environment asked answered. Absent on every other failure. */
+  misses?: Partial<Record<IosEnv, EnvMiss>>;
+  /**
+   * H175, a 'not-found' from makeVerifier only: the App Store Server API errorCode each environment's 401/404 answer carried (for example
+   * 4040010 TransactionIdNotFoundError, or a retryable 4040002 / 4040004 / 4040006). An environment whose answer had no code (no body) is
+   * absent. Informational only: no verify caller's answer depends on it; only the sweep's UNRESOLVABLE_LAPSE_CLOSES rule reads it.
+   */
+  appleErrors?: Partial<Record<IosEnv, number>>;
   constructor(public code: VerifyError) {
     super(code);
     this.name = 'VerifyFailure';
@@ -54,7 +68,8 @@ export { IOS_PRODUCT_IDS };
 export { isActive } from './txStatus.js';
 
 export interface AppleLookup {
-  (env: IosEnv, transactionId: string): Promise<{ status: number; signedTransactionInfo?: string }>;
+  /** apiError: the errorCode of Apple's error answer (APIException.apiError), when it carried a numeric one. */
+  (env: IosEnv, transactionId: string): Promise<{ status: number; signedTransactionInfo?: string; apiError?: number }>;
 }
 export interface DecodedTransaction {
   bundleId: string; productId: string; originalTransactionId: string; transactionId: string;
@@ -122,17 +137,32 @@ export interface VerifierOptions {
   includeRenewal?: boolean;
 }
 
-export function makeVerifier(deps: { lookup: AppleLookup; decode: AppleDecode; statuses: AppleStatuses; bundleId: string; decodeRenewal?: AppleDecodeRenewal } & VerifierOptions) {
+export function makeVerifier(deps: {
+  lookup: AppleLookup; decode: AppleDecode; statuses: AppleStatuses; bundleId: string; decodeRenewal?: AppleDecodeRenewal;
+  /**
+   * APPLE_APP_ID is missing or not a positive number (defaultVerifier), so Production cannot be asked. Production is skipped and
+   * Sandbox is still asked (TestFlight, App Review); a purchase Sandbox does not know is then apple-unavailable (503), not
+   * not-found: it may be a real App Store purchase. Default false: both environments, exactly as before.
+   */
+  productionUnverifiable?: boolean;
+} & VerifierOptions) {
   const products = deps.products ?? IOS_PRODUCT_IDS;
   return async function verify(transactionId: string): Promise<VerifiedTx> {
+    const misses: Partial<Record<IosEnv, EnvMiss>> = {};
+    const appleErrors: Partial<Record<IosEnv, number>> = {};
     for (const env of ENVS) {
-      let res: { status: number; signedTransactionInfo?: string };
+      if (env === 'Production' && deps.productionUnverifiable) continue;
+      let res: Awaited<ReturnType<AppleLookup>>;
       try {
         res = await deps.lookup(env, transactionId);
       } catch {
         throw new VerifyFailure('apple-unavailable');
       }
-      if (res.status === 401 || res.status === 404) continue; // not in this environment
+      if (res.status === 401 || res.status === 404) { // not in this environment
+        misses[env] = res.status;
+        if (typeof res.apiError === 'number') appleErrors[env] = res.apiError;
+        continue;
+      }
       if (res.status !== 200 || !res.signedTransactionInfo) throw new VerifyFailure('apple-unavailable');
 
       let d: Awaited<ReturnType<AppleDecode>>;
@@ -140,7 +170,7 @@ export function makeVerifier(deps: { lookup: AppleLookup; decode: AppleDecode; s
         d = await deps.decode(env, res.signedTransactionInfo);
       } catch (e) {
         if (e instanceof VerifyFailure) {
-          if (e.code === 'not-found') continue; // not valid in this environment
+          if (e.code === 'not-found') { misses[env] = 'decode'; continue; } // not valid in this environment
           throw e;
         }
         throw new VerifyFailure('apple-unavailable');
@@ -208,8 +238,20 @@ export function makeVerifier(deps: { lookup: AppleLookup; decode: AppleDecode; s
       }
       return out;
     }
-    throw new VerifyFailure('not-found');
+    if (deps.productionUnverifiable) throw unavailable();
+    const notFound = new VerifyFailure('not-found');
+    notFound.misses = misses;
+    notFound.appleErrors = appleErrors;
+    throw notFound;
   };
+}
+
+let appIdMissingLogged = false;
+/** Once per server instance: production purchases cannot be checked without APPLE_APP_ID (the setting is easy to miss). */
+function logAppIdMissingOnce(): void {
+  if (appIdMissingLogged) return;
+  appIdMissingLogged = true;
+  console.error('[appleVerify] APPLE_APP_ID is missing or not a positive number: App Store (Production) purchases cannot be checked, and a purchase not found in Sandbox is answered apple-unavailable (503). Set APPLE_APP_ID to the app\'s Apple ID.');
 }
 
 const CERT_FILES = ['AppleRootCA-G3.cer', 'AppleRootCA-G2.cer', 'AppleIncRootCertificate.cer'];
@@ -258,6 +300,8 @@ export function defaultVerifier(opts: VerifierOptions = {}) {
   const appAppleIdRaw = Number(process.env.APPLE_APP_ID);
   const appAppleId = Number.isFinite(appAppleIdRaw) && appAppleIdRaw > 0 ? appAppleIdRaw : undefined;
   if (!keyId || !issuerId || !privateKey || !bundleId) throw new VerifyFailure('apple-unavailable');
+  const productionUnverifiable = appAppleId === undefined;
+  if (productionUnverifiable) logAppIdMissingOnce();
 
   const apiEnv = { Production: Environment.PRODUCTION, Sandbox: Environment.SANDBOX } as const;
   const clients: Partial<Record<IosEnv, AppStoreServerAPIClient>> = {};
@@ -266,13 +310,14 @@ export function defaultVerifier(opts: VerifierOptions = {}) {
     (clients[env] ??= new AppStoreServerAPIClient(privateKey, keyId, issuerId, bundleId, apiEnv[env]));
 
   const lookup: AppleLookup = async (env, transactionId) => {
-    // Pre-launch: no app id yet, so production can't be verified; go straight to sandbox.
+    // No app id: production can't be verified. makeVerifier never asks Production then (productionUnverifiable); kept as a guard.
     if (env === 'Production' && appAppleId === undefined) return { status: 404 };
     try {
       const r = await client(env).getTransactionInfo(transactionId);
       return { status: 200, signedTransactionInfo: r.signedTransactionInfo };
     } catch (e) {
-      if (e instanceof APIException) return { status: e.httpStatusCode };
+      // H175: Apple's errorCode is kept so the sweep can tell "transaction not found" (4040010) from a retryable 404. Status unchanged.
+      if (e instanceof APIException) return typeof e.apiError === 'number' ? { status: e.httpStatusCode, apiError: e.apiError } : { status: e.httpStatusCode };
       throw e;
     }
   };
@@ -315,7 +360,7 @@ export function defaultVerifier(opts: VerifierOptions = {}) {
   };
 
   return makeVerifier({
-    lookup, decode, statuses, bundleId, decodeRenewal,
+    lookup, decode, statuses, bundleId, decodeRenewal, productionUnverifiable,
     products: opts.products, includeAccount: opts.includeAccount, includeRenewal: opts.includeRenewal,
   });
 }

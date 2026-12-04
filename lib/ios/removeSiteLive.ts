@@ -9,7 +9,7 @@ import { offlineHtml } from './offlinePage.js';
 import { supabasePurchases } from './purchases.js';
 import { supabaseDomains } from './domainsRepo.js';
 import { liveVercelDomains } from './vercelDomains.js';
-import { projectFor, releaseDomainsForRemoval } from './domainFlow.js';
+import { orderClosedAlert, projectFor, releaseDomainsForRemoval } from './domainFlow.js';
 import type { RemoveSiteDeps } from './removeSite.js';
 import { isReservedSlug } from './reservedSlugs.js';
 import { slugLabels } from './siteAddress.js';
@@ -85,7 +85,7 @@ const urlsOf = (pending: any): unknown[] => {
 };
 
 /** Object paths every OTHER site's stored copy points at. Throws when a copy cannot be read (fail closed). */
-async function pathsReferencedByOthers(b: ReturnType<typeof bucket>, ownSlug: string): Promise<Set<string>> {
+export async function pathsReferencedByOthers(b: ReturnType<typeof bucket>, ownSlug: string): Promise<Set<string>> {
   const [files] = await b.getFiles({ prefix: 'pending-sites/' });
   const refs = new Set<string>();
   const others = files.filter((f: any) => f.name !== `pending-sites/${ownSlug}.json` && f.name.endsWith('.json'));
@@ -104,7 +104,14 @@ async function pathsReferencedByOthers(b: ReturnType<typeof bucket>, ownSlug: st
 }
 
 
-export function liveRemoveDeps(): RemoveSiteDeps {
+/** H137, TAKE_OFFLINE_KEEPS_PRODUCTS=1 (exactly `1`, default off): a take offline keeps the Store product photos (the shop and its products stay). */
+const takeOfflineKeepsProducts = (): boolean => process.env.TAKE_OFFLINE_KEEPS_PRODUCTS === '1';
+
+/**
+ * `opts.takeOffline`: the deps serve a take offline (the Apple route, the browser's web take offline), not an account delete. With
+ * TAKE_OFFLINE_KEEPS_PRODUCTS=1 their deleteContent leaves `ab-products/<shop id>/` alone; switch off it changes nothing.
+ */
+export function liveRemoveDeps(opts: { takeOffline?: boolean } = {}): RemoveSiteDeps {
   const purchases = supabasePurchases();
   return {
     now: () => Date.now(),
@@ -116,7 +123,15 @@ export function liveRemoveDeps(): RemoveSiteDeps {
       await deployRenderedSite({ siteId: slug, html: offlineHtml(), gone: true, subpages: shop ? { mode: 'manage-only' } : null });
     },
     async releaseDomains(slug) {
-      await releaseDomainsForRemoval(slug, { repo: supabaseDomains(), vercel: liveVercelDomains(), now: () => Date.now() });
+      await releaseDomainsForRemoval(slug, {
+        repo: supabaseDomains(), vercel: liveVercelDomains(), now: () => Date.now(),
+        // DOMAIN_KEEP_ON_OFFLINE=1 only (H57): the owner alert (WEB_APP_ALERT_EMAIL) for a waiting domain order this removal closed.
+        async onOrderClosed(row) {
+          const { alertOwner } = await import('../webApp/emails.js');
+          const a = orderClosedAlert(row);
+          await alertOwner(a.subject, a.lines);
+        },
+      });
     },
     async clearSiteBase(slug) {
       const shop = await findShopForSite(slug);
@@ -131,7 +146,8 @@ export function liveRemoveDeps(): RemoveSiteDeps {
     async deleteContent(slug) {
       const b = bucket();
       const safe = slugify(slug);
-      const shop = await findShopForSite(safe); // DB-bound to this purchase, never client supplied
+      // DB-bound to this purchase, never client supplied. A take offline with TAKE_OFFLINE_KEEPS_PRODUCTS=1 names no shop, so its product folder is not a prefix (H137).
+      const shop = opts.takeOffline && takeOfflineKeepsProducts() ? null : await findShopForSite(safe);
       // Fail closed: a slug that is not already canonical is not the recorded one; delete no folder for it.
       const prefixes = ownedPrefixes(safe === slug ? safe : '', shop?.id);
       const del = async (key: string) => {

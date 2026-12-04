@@ -25,7 +25,7 @@ import { signingSecret, siteRef } from './serviceCopy/approval.js';
 import { serviceCopyAutoPublish } from './serviceCopy/flags.js';
 import { isMultiPage, type SiteFile } from './render/pages.js';
 import { isWebCreated } from './pagesV2.js';
-import { movedMap, pagePathsOf, planPublishedPaths, redirectsApply, type PublishedPaths, type SiteRedirect } from './siteRedirects.js';
+import { guidesOnlyRedirects, movedMap, pagePathsOf, planPublishedPaths, redirectsApply, type PublishedPaths, type SiteRedirect } from './siteRedirects.js';
 import { defaultPathsStore, type PathsStore } from './publishedPathsStore.js';
 import { isAwaitingDetails, isPayFirstPlan } from './payFirst.js';
 import { vercelProjectExists } from './ios/slug.js';
@@ -469,6 +469,13 @@ async function payFirstMoveAllowed(
   return true;
 }
 
+/** WEB_SAFE_TAKE_OFFLINE only (H134): is this slug a removed WEB site (web_app_sites removed_at set)? Throws when it can't tell. */
+export async function liveWebRemovedCheck(slug: string): Promise<boolean> {
+  const { sbRest } = await import('./webApp/webAppServer.js');
+  const web = await sbRest(`web_app_sites?slug=eq.${encodeURIComponent(slug)}&removed_at=not.is.null&select=slug&limit=1`);
+  return Array.isArray(web) && web.length > 0;
+}
+
 export async function liveRemovedCheck(slug: string): Promise<boolean> {
   const { sbRest } = await import('./webApp/webAppServer.js');
   const q = encodeURIComponent(slug);
@@ -541,9 +548,11 @@ export async function publishSite(
 
   // SAFE_TAKE_OFFLINE keeps the stored copy after "take my website offline", so an old checkout path (webhook, sweeper) or a sweep must
   // never redeploy it. Switch off: no read, no change. A lookup error fails closed (nothing is deployed).
-  if (process.env.SAFE_TAKE_OFFLINE === '1' && !opts.ownerPublish) {
+  // H134: WEB_SAFE_TAKE_OFFLINE=1 (with SAFE_TAKE_OFFLINE off) keeps it for WEB sites only, so only a removed web site is checked then.
+  const webOnlyKeep = process.env.SAFE_TAKE_OFFLINE !== '1' && process.env.WEB_SAFE_TAKE_OFFLINE === '1';
+  if ((process.env.SAFE_TAKE_OFFLINE === '1' || webOnlyKeep) && !opts.ownerPublish) {
     try {
-      if (await (opts.removedCheck ?? liveRemovedCheck)(safe)) return { ok: false, reason: 'site-removed', siteId: safe, error: 'the owner took this site offline' };
+      if (await (opts.removedCheck ?? (webOnlyKeep ? liveWebRemovedCheck : liveRemovedCheck))(safe)) return { ok: false, reason: 'site-removed', siteId: safe, error: 'the owner took this site offline' };
     } catch (e: any) {
       return { ok: false, reason: 'removed-check-failed', siteId: safe, error: `removed-site lookup failed: ${e?.message || e}` };
     }
@@ -679,13 +688,13 @@ export async function publishSite(
           // A site that carries the search-pages mark but is not web-made (an iOS publish): its slug has no web_app_sites row, so the store is
           // never read or written (no new failure mode, no log noise). With no record the old /faq/ is still redirected on every publish.
           nextPaths = null;
-          const plan = planPublishedPaths(null, pagePathsOf(rendered.pages), movedMap(csd));
+          const plan = planPublishedPaths(null, pagePathsOf(rendered.pages), movedMap(csd), { guidesOnly: guidesOnlyRedirects(csd) });
           if (plan.redirects.length) redirects = plan.redirects;
         } else if (store) {
           // The previous record decides which redirects are already live. If it cannot be told (after one retry) the publish FAILS before anything
           // is deployed: a vercel.json without them would 404 every old service URL. The owner just publishes again.
           const prev = await (prevPaths ??= readPrevPaths(store, safe, pathsTimeout));
-          nextPaths = planPublishedPaths(prev, pagePathsOf(rendered.pages), movedMap(csd));
+          nextPaths = planPublishedPaths(prev, pagePathsOf(rendered.pages), movedMap(csd), { guidesOnly: guidesOnlyRedirects(csd) });
           if (nextPaths.redirects.length) redirects = nextPaths.redirects;
           if (JSON.stringify(nextPaths) === JSON.stringify(prev)) nextPaths = null; // nothing new to record
         }

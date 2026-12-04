@@ -28,6 +28,79 @@ export const ATTACHED_STATES: readonly DomainState[] = ['bought', 'attached', 'l
  */
 export const OWNER_REMOVED = 'owner-removed';
 
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1 (exactly '1', default off): a website domain that was connected when its owner took the site offline
+ * stays the owner's: it is reported 'disconnected' (not 'expired'), its renewal can be turned off, the plan end acts on it, and the
+ * owner's next web publish puts it back at no charge. Off: every path behaves exactly as before.
+ */
+export const domainKeepOnOfflineOn = (): boolean => process.env.DOMAIN_KEEP_ON_OFFLINE === '1';
+/**
+ * Marker (failure_reason, written only with DOMAIN_KEEP_ON_OFFLINE=1 by liftOwnerRemoved): the owner published the site again after a
+ * take offline, so this kept website domain is being put back. A lapse-detached row never carries it (its failure_reason is null).
+ */
+export const OWNER_REPUBLISHED = 'owner-republished';
+
+type KeptFields = Pick<DomainRow, 'source' | 'state' | 'refunded_at' | 'failure_reason' | 'vercel_bought_at' | 'linked_at'>;
+/**
+ * A website (Stripe) domain that was CONNECTED when its owner took the site offline and is kept: detached, owner-removed (or lifted
+ * by a publish since), not refunded, and either bought by the domain machine (vercel_bought_at) or set up by hand and marked live
+ * (linked_at). An order still waiting to be set up (neither) is not kept: it is refunded. Only meaningful with DOMAIN_KEEP_ON_OFFLINE=1.
+ */
+export function isKeptStripeRow(r: KeptFields): boolean {
+  return r.source === 'stripe' && r.state === 'detached' && !r.refunded_at
+    && (r.failure_reason === OWNER_REMOVED || r.failure_reason === OWNER_REPUBLISHED)
+    && (!!r.vercel_bought_at || !!r.linked_at);
+}
+/**
+ * A website domain the domain machine never bought (the web app's hand-set-up orders: awaiting_setup / manual_live, then detached by an
+ * owner removal). Its registration is managed by hand, possibly at another registrar: with DOMAIN_KEEP_ON_OFFLINE=1 the machine never
+ * writes Vercel auto-renew for it and never judges it by the Vercel registration.
+ */
+export const handSetUp = (r: Pick<DomainRow, 'source' | 'vercel_bought_at'>): boolean => r.source === 'stripe' && !r.vercel_bought_at;
+/** alerts_sent markers of the reconnect of a hand-set-up domain (lib/webApp/domainManual.ts): cleared when a removal re-marks the row. */
+export const RECONNECT_SEEN = 'seen:reconnect';
+export const RECONNECT_TRY = 'reconnect-try';
+export const RECONNECT_STUCK = 'reconnect-stuck';
+/**
+ * Set (under the row's lease) right before a reconnect attempt adds the name to the Vercel project; cleared once the name is off the
+ * project again, or when the reconnect finishes (manual_live). While it is set the name may be on the project although the row is detached.
+ */
+export const RECONNECT_ON_PROJECT = 'reconnect-on-project';
+export const RECONNECT_MARKERS: readonly string[] = [RECONNECT_SEEN, RECONNECT_TRY, RECONNECT_STUCK, RECONNECT_ON_PROJECT];
+/**
+ * alerts_sent marker of the support alert "the site has another domain" (the reconnect found another row holding the site: a second domain
+ * sold while this one was not paid). Not one of RECONNECT_MARKERS: a new take offline does not clear it, so support is told once per row.
+ */
+export const RECONNECT_CONFLICT = 'reconnect-conflict';
+/**
+ * alerts_sent marker (DOMAIN_KEEP_ON_OFFLINE=1): the subscription of a KEPT hand-set-up website domain has really ended (cancelled; not a
+ * card still being retried, and not 'unpaid', which may still be paid). Stamped by the domain sweep's refresh pass before it may retire
+ * the row; the web pass then sends the orders inbox the kept "Domain period ended" mail once (do not renew the registration), whether the
+ * row is still detached or already failed. Cleared with ENDED_MAIL_SENT when the subscription reads paid again (an earlier read taken
+ * for an end), so a later end is told again.
+ */
+export const KEPT_ENDED = 'kept-ended';
+/** alerts_sent marker of the orders inbox's "Domain period ended" mail (lib/webApp/domainManual.ts, event 'ended'). */
+export const ENDED_MAIL_SENT = 'ended';
+/**
+ * alerts_sent marker prefix (DOMAIN_KEEP_ON_OFFLINE=1): support was told that a KEPT hand-set-up domain is still 'unpaid' 45 days after its
+ * paid period ended while the Vercel team does not hold the name, so the server keeps it for good (lib/ios/domainFlow.ts, settleGone). The
+ * key is `kept-unpaid:<paid_until>`: once per paid period, so a later period that goes unpaid is told again.
+ */
+export const KEPT_UNPAID_ALERT = 'kept-unpaid';
+/**
+ * alerts_sent marker (DOMAIN_KEEP_ON_OFFLINE=1): a KEPT hand-set-up domain was let go (failed, registration-expired) while its subscription
+ * was 'unpaid', because its name's registration on the Vercel team had been expired for over 45 days (lib/ios/domainFlow.ts, settleGone).
+ * The open invoice can still be paid after that: the domain sweep's money pass then tells support once per paid period (alerts_sent
+ * `kept-released-paid:<paid_until>`), since the subscription is active again with no domain and nothing puts the name back.
+ */
+export const KEPT_UNPAID_RELEASED = 'kept-unpaid-released';
+export const KEPT_RELEASED_PAID_ALERT = 'kept-released-paid';
+/** The row's own record says the period is paid: not refunded, not revoked, paid_until in the future (display and cheap filters only). */
+export function rowStillPaid(r: Pick<DomainRow, 'refunded_at' | 'revoked_at' | 'paid_until'>, now: number): boolean {
+  return !r.refunded_at && !r.revoked_at && Date.parse(r.paid_until || '') > now;
+}
+
 export interface DomainRow {
   /** Apple originalTransactionId, or `stripe:<subscription id>` for a website purchase. */
   original_transaction_id: string;
@@ -121,6 +194,13 @@ export interface DomainsRepo {
    * (state 'detached' AND failure_reason 'owner-removed' only), so the sweep may re-attach them.
    */
   clearOwnerRemoved(slug: string): Promise<void>;
+  /**
+   * DOMAIN_KEEP_ON_OFFLINE=1 only (the web publish): the owner published a site again after a take offline. Marks this slug's KEPT
+   * website rows (isKeptStripeRow with the owner-removed mark: bought by the machine, or set up by hand and marked live) OWNER_REPUBLISHED,
+   * so the domain is put back. Never a refunded row, never an order that was still waiting to be set up (it is refunded), never an App
+   * Store row (the app's publish lifts those, clearOwnerRemoved).
+   */
+  liftOwnerRemoved?(slug: string): Promise<void>;
   /** OWNED rows whose payer was last asked before `before` (or never). Oldest first. */
   payerStale(limit: number, before: number): Promise<DomainRow[]>;
   /** auto_renew_synced = false and OWNED. */
@@ -279,6 +359,13 @@ export function supabaseDomains(client?: SupabaseClient): DomainsRepo {
       const { error } = await db().from(TABLE).update({ failure_reason: null, updated_at: new Date().toISOString() })
         .eq('site_slug', slug).eq('state', 'detached').eq('failure_reason', OWNER_REMOVED);
       if (error) fail('clearOwnerRemoved', error);
+    },
+
+    async liftOwnerRemoved(slug) {
+      const { error } = await db().from(TABLE).update({ failure_reason: OWNER_REPUBLISHED, updated_at: new Date().toISOString() })
+        .eq('site_slug', slug).eq('state', 'detached').eq('failure_reason', OWNER_REMOVED).eq('source', 'stripe')
+        .is('refunded_at', null).or('vercel_bought_at.not.is.null,linked_at.not.is.null');
+      if (error) fail('liftOwnerRemoved', error);
     },
 
     async payerStale(limit, before) {

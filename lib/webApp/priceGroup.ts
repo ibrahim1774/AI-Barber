@@ -57,6 +57,15 @@ export function freeStart(env: Record<string, string | undefined> = process.env)
   return env.WEB_APP_FREE_OPEN === '1' && Number.isFinite(t) ? t : null;
 }
 
+/**
+ * H4 PRICE_GROUP_LIVE_ONLY=1 (read as === '1', default off): web_app_price_groups has no environment column, so a group stored by the
+ * staging deployment (test Stripe key) is honoured by production. With the switch, a deployment whose key is not live never stores a 'free',
+ * 'g10' or 'g20' group (assignGroup answers 'base' and writes nothing, as when the portal or test is closed), the same rule the admin Free
+ * grant already has (lib/admin/freeGrant.ts 'not-production'). A live deployment, a 'base' request and every group already stored are
+ * unchanged. Set it on the staging deployment (on production it changes nothing).
+ */
+export const priceGroupLiveOnlyOn = (env: Record<string, string | undefined> = process.env): boolean => env.PRICE_GROUP_LIVE_ONLY === '1';
+
 /** Prefix of the in-memory subscription id a free account carries. No web_app_entitlements row ever has it (the lapse job and webhook never see one). */
 export const FREE_SUB_PREFIX = 'free:';
 export const isFreeSubscriptionId = (id: unknown): boolean => typeof id === 'string' && id.startsWith(FREE_SUB_PREFIX);
@@ -98,11 +107,14 @@ export async function entitlementOrFree(uid: string, real: EntitlementRow | null
  * - A test group (g10 / g20) is stored only when the test is open, the group is fully configured, and the user is a genuinely new
  *   sign-up (created after WEB_APP_PRICE_TEST_START, no entitlement/customer rows, no completed Checkout); anyone else is stored 'base'.
  *   When the test is closed or the group is not configured nothing is written and 'base' is returned.
+ * - H4 PRICE_GROUP_LIVE_ONLY=1 on a deployment whose Stripe key is not live: 'free', 'g10' and 'g20' are never stored ('base' returned, nothing written).
  * Throws when a lookup fails (never guesses).
  */
 export async function assignGroup(uid: string, email: string | null, requested: PriceGroup, source: string): Promise<PriceGroup> {
   const existing = await readStoredGroup(uid);
   if (existing) return existing;
+  // H4: off a live key, no free or test group is stored (it would be honoured by production): 'base', nothing written.
+  if (requested !== 'base' && priceGroupLiveOnlyOn() && keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY) !== 'live') return 'base';
   let group: PriceGroup = requested;
   if (requested === 'free') {
     const start = freeStart();

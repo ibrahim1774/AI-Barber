@@ -1,5 +1,13 @@
 // E2E: plan transitions through Apple (notifications + the verifier), the publish flow, the iOS
 // sweep, /api/shop/plan, and the bookings + store gates reading the same ios_purchases row.
+// Every test runs three times (H83): in the rollout state the suite defaults to (vitest.config.ts turns
+// IOS_ALLOW_ACCOUNTLESS_PUBLISH on; ONE_SITE_GUARD as the environment sets it), then in the strict state (switch off, a Bearer
+// on every publish) with ONE_SITE_GUARD pinned to '1' (production) and to 'alert'. The strict runs answer the guard's reads
+// in memory (address table, tie rule over these accounts' facts; see world.ts strict()). GUARD_CARD_FIRST and SANDBOX_TAKEOVER stay off.
+// Known open bugs kept as it.fails elsewhere in tests/e2e (H83; tracked, not fixed here):
+//   admin.test.ts         'BUG (minor, M3 parked): a site live in billing grace ... is treated as "expired"'
+//   siteIntegrity.test.ts 'BUG (parked, not in round 2): the owner's web deploy overwrites an admin edit with no baseVersion check'
+//   bookings.test.ts      'BUG (minor, M7 parked): time off added while a booking request is in flight ...'
 vi.mock('@google-cloud/storage', async () => (await import('./harness/gcs.js')).storageModule);
 vi.mock('../../lib/deploySite.js', async () => (await import('./harness/vercel.js')).deploySiteModule);
 vi.mock('../../lib/siteSubpages.js', async (orig) => (await import('./harness/subpages.js')).subpagesModule(await orig()));
@@ -10,6 +18,7 @@ import { AI_BOOK, AI_SHOP, DAY, USER_A, resetBoundaries, siteData, siteWorld, ty
 import { PRODUCTS } from './harness/apple.js';
 import { pendingOf } from './harness/gcs.js';
 import { deploysOf, vercel } from './harness/vercel.js';
+import { net } from './harness/net.js';
 import { getShop as getBookingShop, createAppointment } from '../../lib/bookings/publicFlow.js';
 import { createOwnerAppointment, cancelOwnerAppointment } from '../../lib/bookings/ownerFlow.js';
 import { getStoreShop, createOrder, postOrderSent } from '../../lib/store/publicFlow.js';
@@ -46,6 +55,14 @@ const gates = async (otid: string) => {
   };
 };
 const full = siteData({ bookingUrl: AI_BOOK, shopUrl: AI_SHOP } as any);
+
+/** false: the rollout state; '1' / 'alert': the strict state at that ONE_SITE_GUARD. */
+function suite(strict: false | '1' | 'alert') {
+// The /api/shop/plan caller who owns the published purchase: strict, the account that published it (w.strict() publishes as USER_A);
+// rollout, any account (the purchase was published without one, so it is unlinked).
+const owner = () => ({ id: strict ? USER_A : randomUUID() });
+// A second shop in the same test is another barber's account (one site per account); rollout: no Bearer, as before.
+const otherBarber = () => (strict ? { authorization: 'Bearer jwt-b' } : {});
 
 // ---------------------------------------------------------------------------
 describe('upgrade Website → Bookings → Store (same subscription group)', () => {
@@ -85,7 +102,7 @@ describe('upgrade Website → Bookings → Store (same subscription group)', () 
     await w.publish(transactionId);
     const shop = { id: 'shop-1', ios_otid: otid as string | null };
     w.apple.upgrade(otid, PRODUCTS.storeMonthly);
-    const r = await w.refreshPlan('Bearer owner-jwt', { transactionId }, w.planDeps(shop, { id: randomUUID() }));
+    const r = await w.refreshPlan('Bearer owner-jwt', { transactionId }, w.planDeps(shop, owner()));
     expect(r.body).toMatchObject({ linked: true, tier: 'store', active: true, entitlements: { hosting: true, bookings: true, store: true } });
     expect(await gates(otid)).toEqual({ bookings: true, store: true });
   });
@@ -338,7 +355,7 @@ describe('refund / revoke by Apple', () => {
 // ---------------------------------------------------------------------------
 describe('/api/shop/plan relink: only an active purchase takes over the link', () => {
   it('an active second purchase relinks; an expired or refunded one never does; another user\'s purchase is 409', async () => {
-    const user = { id: randomUUID() };
+    const user = owner();
     const first = w.apple.buy(PRODUCTS.storeMonthly);
     await w.publish(first.transactionId);
     const shop = { id: 'shop-1', ios_otid: first.otid as string | null };
@@ -368,6 +385,17 @@ describe('/api/shop/plan relink: only an active purchase takes over the link', (
 
     const second = w.apple.buy(PRODUCTS.bookingsYearly);
     const r2 = await w.refreshPlan('Bearer owner-jwt', { transactionId: second.transactionId }, deps());
+    if (strict) {
+      expect(w.tieReports).toEqual([expect.objectContaining({ otid: second.otid, uid: USER_A, reason: 'other-apple-id', slug: 'fade-lab', where: 'shop/plan' })]);
+    }
+    if (strict === '1') {
+      // ONE_SITE_GUARD=1 (production): the account's site sits on the first purchase, so a second purchase (another Apple ID) is
+      // refused at the tie point: nothing relinks, the plan stays on the first purchase, and the refusal is recorded.
+      expect(shop.ios_otid).toBe(first.otid);
+      expect(w.row(second.otid)?.user_id ?? null).toBeNull();
+      expect(r2.body).toMatchObject({ tier: 'store', blockedPurchase: { reason: 'other-apple-id', originalTransactionId: second.otid } });
+      return;
+    }
     expect(shop.ios_otid).toBe(second.otid);
     expect(r2.body).toMatchObject({ tier: 'bookings', entitlements: { store: false, bookings: true } });
   });
@@ -398,7 +426,7 @@ describe('Sandbox vs Production', () => {
     expect(w.apple.state.lookups).toEqual([`Production:${transactionId}`, `Sandbox:${transactionId}`]);
     // A Production purchase for the same shop name gets the plain slug: no collision.
     const prod = w.apple.buy(PRODUCTS.websiteMonthly);
-    expect((await w.publish(prod.transactionId)).body).toMatchObject({ siteId: 'fade-lab' });
+    expect((await w.publish(prod.transactionId, siteData(), {}, otherBarber())).body).toMatchObject({ siteId: 'fade-lab' });
   });
 
   it('an inactive Sandbox purchase gets its gates closed but its website stays up (App Review), unless IOS_TAKEDOWN_SANDBOX', async () => {
@@ -411,7 +439,7 @@ describe('Sandbox vs Production', () => {
     expect(await gates(otid)).toEqual({ bookings: false, store: false });
     // With the switch on, the next takedown candidate is taken down for real.
     const two = w.apple.buy(PRODUCTS.storeMonthly, { env: 'Sandbox' });
-    await w.publish(two.transactionId, siteData({ shopName: 'Other Shop' }));
+    await w.publish(two.transactionId, siteData({ shopName: 'Other Shop' }), {}, otherBarber());
     w.clock.advance(31 * DAY);
     expect((await w.sweep({ takedownSandbox: true })).takenDown).toEqual(['ios-test-other-shop']);
   });
@@ -423,4 +451,25 @@ describe('Sandbox vs Production', () => {
     expect(r.body).toMatchObject({ linked: true, tier: 'store', active: true });
     expect(await gates(otid)).toEqual({ bookings: true, store: true });
   });
+});
+} // suite
+
+suite(false);
+
+for (const guard of ['1', 'alert'] as const)
+describe(`ONE_SITE_GUARD=${guard} strict ${guard === '1' ? 'production ' : ''}state (IOS_ALLOW_ACCOUNTLESS_PUBLISH off, a Bearer on every publish)`, () => {
+  beforeEach(() => w.strict(guard));
+  // The guard's reads are all answered in memory: nothing reaches the blocked network (account_sites, blocked_purchases, ...).
+  afterEach(() => expect(net.blocked).toEqual([]));
+
+  it('a publish with no Bearer is 401: no account linked, no slug bound, nothing deployed', async () => {
+    const { otid, transactionId } = w.apple.buy(PRODUCTS.storeMonthly);
+    const r = await w.publish(transactionId, full, {}, { authorization: undefined });
+    expect(r).toEqual({ status: 401, body: { error: 'unauthorized' } });
+    expect(w.row(otid)?.user_id ?? null).toBeNull();
+    expect(w.row(otid)?.site_slug ?? null).toBeNull();
+    expect(deploysOf('fade-lab')).toHaveLength(0);
+  });
+
+  suite(guard);
 });

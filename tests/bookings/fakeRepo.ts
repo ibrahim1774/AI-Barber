@@ -15,6 +15,7 @@ import type {
   ShopRow,
   TimeOffRow,
 } from '../../lib/bookings/repo.js';
+import { countsTowardShopCap } from '../../lib/bookings/repo.js';
 import type { FlowDeps } from '../../lib/bookings/core.js';
 import type { OwnerDeps } from '../../lib/bookings/ownerFlow.js';
 import type { NotifyEvent } from '../../lib/bookings/deps.js';
@@ -49,6 +50,7 @@ export function fakeRepo(state: State, nowFn: () => number = Date.now): BookingR
     shopBySlug: async (slug) => clone(state.shops.find((s) => s.slug === slug) ?? null),
     shopByOwner: async (id) => clone(state.shops.find((s) => s.owner_id === id) ?? null),
     shopById: async (id) => clone(state.shops.find((s) => s.id === id) ?? null),
+    markCardCheckoutFailed: async (id, at) => { const s = state.shops.find((x) => x.id === id); if (s) s.card_checkout_failed_at = at; },
     purchase: async (otid) => clone(state.purchases[otid] ?? null),
     services: async (shopId) => clone(state.services.filter((s) => s.shop_id === shopId).sort((a, b) => a.sort - b.sort)),
     members: async (shopId) => clone(state.members.filter((m) => m.shop_id === shopId).sort((a, b) => a.sort - b.sort)),
@@ -61,6 +63,9 @@ export function fakeRepo(state: State, nowFn: () => number = Date.now): BookingR
         && Date.parse(a.start_at) < Date.parse(to) && Date.parse(a.end_at) > Date.parse(from))),
     appointmentsStartingAt: async (shopId, start) =>
       clone(state.appointments.filter((a) => a.shop_id === shopId && live(a) && Date.parse(a.start_at) === Date.parse(start))),
+    acceptedOnlineBookingsSince: async (shopId, since) =>
+      state.appointments.filter((a) => a.shop_id === shopId && a.source === 'online' && countsTowardShopCap(a)
+        && Date.parse(a.created_at!) >= Date.parse(since)).length,
     bookedOverlapping: async (memberId, from, to) =>
       clone(state.appointments.filter((a) => a.status === 'booked' && overlaps(a, { member_id: memberId, start_at: from, end_at: to }))),
     memberAppointments: async (memberId, from, to) =>

@@ -5,7 +5,9 @@ import { draftOwnFolder, logoProblem } from '../lib/logoUrl.js';
 import { signingSecret, siteRef } from '../lib/serviceCopy/approval.js';
 import { serviceCopyAutoPublish } from '../lib/serviceCopy/flags.js';
 import { svcCopySanitize } from '../lib/serviceCopy/prune.js';
+import { inheritSeoGuides } from '../lib/render/guidePages.js';
 import { sbRest } from '../lib/webApp/webAppServer.js';
+import { isNotASiteId, recoverSiteV2On } from '../lib/recoverSiteV2.js';
 import { bucket, isPreconditionFailed, readPendingSite, readPendingVersioned, slugify, type VersionedPending } from '../lib/publishSite.js';
 
 // Server-side persistence for the pendingSite payload that drives
@@ -34,6 +36,11 @@ import { bucket, isPreconditionFailed, readPendingSite, readPendingVersioned, sl
 // just-paid customer's copy with their own content and a dead deployedUrl, and the next
 // sweep deployed it to the customer's site. deployedUrl is now server-owned: dropped from
 // `data`, stamped by /api/deploy-site after an authorised deploy and by lib/publishSite.
+//
+// H71 (RECOVER_SITE_V2=1): an id that is not a site (an account id / UUID, a funnel checkout id such as
+// 'custom-design-request', a bucket folder) is refused 400 'Invalid siteId' for POST and DELETE, before any
+// lookup. A copy under one was only ever planted: /api/recover-site then answered a lookup by the payer's
+// email with that payer's paid checkout session. See lib/recoverSiteV2.ts.
 
 /** Fields only server code (iOS publish, admin edits, deploys) may write. */
 export const SERVER_ONLY_FIELDS = ['version', 'editedBy', 'editedAt', 'adminVersion', 'note', 'deployedUrl'] as const;
@@ -115,6 +122,10 @@ export async function savePendingSite(req: any, res: any, deps: SavePendingDeps)
     if (!safeSiteId) {
       return res.status(400).json({ ok: false, error: 'Invalid siteId' });
     }
+    if (recoverSiteV2On() && isNotASiteId(safeSiteId)) {
+      console.warn(`[save-pending-site] ${req.method} refused: ${safeSiteId} is not a site id`);
+      return res.status(400).json({ ok: false, error: 'Invalid siteId' });
+    }
 
     try {
       if (await deps.isAppSlug(safeSiteId)) {
@@ -126,12 +137,14 @@ export async function savePendingSite(req: any, res: any, deps: SavePendingDeps)
       return res.status(503).json({ ok: false, error: 'lookup-failed' });
     }
     let generation: number | null = null;
+    let storedSiteData: { seoGuides?: unknown } | null = null;
     try {
       let published: boolean;
       if (deps.readVersioned) {
         const v = await deps.readVersioned(safeSiteId);
         published = !!v.pending?.deployedUrl;
         generation = v.generation;
+        storedSiteData = (v.pending?.siteData as { seoGuides?: unknown } | undefined) ?? null;
         // A brand-new long slug must not share Vercel's truncated address with another long slug (the second
         // project's clean alias would not exist, and the first's would be mistaken for it). Existing sites keep
         // their slug; a failed check lets the save through.
@@ -191,6 +204,9 @@ export async function savePendingSite(req: any, res: any, deps: SavePendingDeps)
     // A shop logo must be a png/jpeg this site uploaded to its own <site>/logo folder in our bucket (lib/logoUrl.ts).
     // The stored copy is { siteId, siteData, imageUrlMap }: the logo is siteData.logo, with its URL either inline or, in the
     // pending shape, the 'uploaded' marker plus imageUrlMap.logo. A stray imageUrlMap.logo with no siteData.logo is refused too.
+    // The guide SEO stamp (`seoGuides`) is written by an owner publish only. This endpoint has no signed-in user and its copy is later rendered by the sweeper and the webhook with the
+    // switch never read, so a visitor-sent stamp is dropped here and the STORED one (if any) is kept, exactly as the web-edit deploy gate does.
+    if (clean.siteData && typeof clean.siteData === 'object' && !Array.isArray(clean.siteData)) clean.siteData = inheritSeoGuides(clean.siteData as { seoGuides?: unknown }, storedSiteData);
     let sdata = clean.siteData && typeof clean.siteData === 'object' ? (clean.siteData as Record<string, any>) : null;
     const umap = clean.imageUrlMap && typeof clean.imageUrlMap === 'object' ? (clean.imageUrlMap as Record<string, unknown>) : null;
     // Model service text is the one thing here that is not the visitor's own: it is kept only with a server approval issued to this slug's

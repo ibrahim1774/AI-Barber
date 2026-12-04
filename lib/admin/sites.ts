@@ -28,7 +28,7 @@ import type { DomainRow } from '../ios/domainsRepo.js';
 import type { AccountDomain } from '../ios/vercelDomains.js';
 import { publicState } from '../ios/domainFlow.js';
 import type { WebOwnerAdminDeps } from '../siteOwners.js';
-
+import type { FreeGrantDeps } from './freeGrant.js';
 // ─── deps ───
 
 export interface HistoryEntry {
@@ -107,6 +107,8 @@ export interface AdminSitesDeps {
   vercelDomains?(): Promise<AccountDomain[]>;
   /** Web site owner list (013 site_owners): the web-owner / set-web-owner actions. Absent: 503. */
   webOwners?: WebOwnerAdminDeps;
+  /** Free price group grant / revoke (lib/admin/freeGrant.ts): the grant-free / revoke-free actions. Absent: 503. */
+  freeGrant?: FreeGrantDeps;
 }
 
 // ─── shared helpers ───
@@ -317,7 +319,7 @@ export interface UpdateInput {
   patch?: Record<string, unknown>;
   /** Dotted paths: { 'services.0.price': '$35' }. */
   set?: Record<string, unknown>;
-  /** The whole siteData. */
+  /** The whole siteData. NOTE (guide SEO stamp): the admin is trusted, so a `replace` may carry or drop `seoGuides` on purpose (this is the manual way to stamp or unstamp one site); every NON-admin writer ignores a client stamp. */
   replace?: WebsiteData;
   note?: string;
   /** Refuse (conflict) unless the stored version is still this one. */

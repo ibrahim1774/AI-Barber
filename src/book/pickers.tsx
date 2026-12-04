@@ -8,6 +8,8 @@ const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export function DayPicker(p: {
   api: Api; slug: string; serviceId: string; memberId: string; tz: string;
   selected: string | null; onPick: (date: string) => void;
+  /** Reschedule only: the booking's manage token, so its own time does not count as busy. */
+  token?: string;
 }) {
   const today = todayKey(p.tz);
   const [month, setMonth] = useState(monthKey(p.selected || today));
@@ -18,11 +20,11 @@ export function DayPicker(p: {
   useEffect(() => {
     let live = true;
     setDays(null); setFailed(false);
-    p.api.days(p.slug, p.serviceId, p.memberId, month)
+    p.api.days(p.slug, p.serviceId, p.memberId, month, p.token)
       .then((r) => live && setDays(r.days))
       .catch(() => live && setFailed(true));
     return () => { live = false; };
-  }, [month, tries, p.slug, p.serviceId, p.memberId]);
+  }, [month, tries, p.slug, p.serviceId, p.memberId, p.token]);
 
   const cells = monthGrid(month, days || {}, today);
   const canPrev = month > monthKey(today);
@@ -50,17 +52,19 @@ export function DayPicker(p: {
 export function TimePicker(p: {
   api: Api; slug: string; serviceId: string; memberId: string; tz: string; date: string;
   onPick: (slot: Slot) => void;
+  /** Reschedule only: the booking's manage token, so its own time does not count as busy. */
+  token?: string;
 }) {
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     setSlots(null); setFailed(false);
-    p.api.slots(p.slug, p.serviceId, p.memberId, p.date)
+    p.api.slots(p.slug, p.serviceId, p.memberId, p.date, p.token)
       .then((r) => live && setSlots(r.slots))
       .catch(() => live && setFailed(true));
     return () => { live = false; };
-  }, [p.date, p.slug, p.serviceId, p.memberId]);
+  }, [p.date, p.slug, p.serviceId, p.memberId, p.token]);
 
   return (
     <div>

@@ -22,6 +22,8 @@ import type { DeployAuthResult } from './deployAuth.js';
 import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
+import { domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, type DomainRow } from './ios/domainsRepo.js';
+import { heldByOther, ownEndedName, paymentFailedFields, resumeBlockedByFailedPayment, webDomainFixesOn } from './webApp/domainFixes.js';
 import {
   WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -96,6 +98,12 @@ export function stripePayerStatus(sub: any, now: number): PayerStatus {
     expiresAt: active && Number.isFinite(periodEnd) ? periodEnd * 1000 : null,
     // Cancelled before its period ended (an immediate cancel or a refund): the period is void.
     revoked: status === 'canceled' && Number.isFinite(ended) && Number.isFinite(periodEnd) && ended < periodEnd - 3600,
+    // Really over (never paid again): cancelled, or expired before the first payment. Key absent otherwise, also for an unknown status
+    // (PayerStatus.ended).
+    ...(status === 'canceled' || status === 'incomplete_expired' ? { ended: true as const } : {}),
+    // 'unpaid': Stripe's retries ran out and it makes no more attempts (only past_due is still retried: the N1 rule, inDunning in
+    // lib/webApp/domainManual.ts), but it has not ended: paying the open invoice makes it active again (PayerStatus.unpaid).
+    ...(status === 'unpaid' ? { unpaid: true as const } : {}),
   };
 }
 
@@ -118,12 +126,22 @@ export interface CheckoutDeps {
  * any Stripe write: the site must not already hold a domain, the name must be available (or be
  * this site's own detached name) at a standard price. null = fine to sell.
  */
-export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'>, slug: string, domain: string): Promise<WebResult | null> {
+export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'> & Partial<Pick<DomainFlowDeps, 'now'>>, slug: string, domain: string, web = false): Promise<WebResult | null> {
   try {
     if (await flow.repo.holdingSite(slug)) return { status: 409, body: { error: 'This site already has a custom domain' } };
+    // DOMAIN_KEEP_ON_OFFLINE=1: a domain kept through a take offline is still this site's and still paid: never sell a second subscription
+    // next to it (publishing again puts it back).
+    const now = typeof flow.now === 'function' ? flow.now() : Date.now();
+    if (domainKeepOnOfflineOn() && (await flow.repo.forSite(slug)).some((r) => isKeptStripeRow(r) && rowStillPaid(r, now))) {
+      return { status: 409, body: { error: 'This site already has a custom domain' } };
+    }
+    // WEB_DOMAIN_FIXES (H161), web sales only: a name another site holds (e.g. a paid order still waiting to be set up by hand, which
+    // Vercel still shows as available) is refused before the charge, never charged and then refunded.
+    if (web && webDomainFixesOn() && (await heldByOther(flow.repo, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
     const pre = await precheckDomain(flow, domain);
     // The same site may buy back its OWN detached name (still registered to us).
-    if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
+    // WEB_DOMAIN_FIXES (H59), web sales only: also its own name that an operator ended by hand, while it is still registered to us.
+    if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain)) && !(web && (await ownEndedName(flow, slug, domain, pre)))) return { status: 409, body: { error: 'Domain is not available' } };
     if (pre && pre !== 'domain-taken') return { status: 409, body: { error: 'Domain is not available at a standard price' } };
   } catch (e: any) {
     console.error('[CreateDomainCheckout] lookup failed:', e?.code || e?.message || e);
@@ -164,7 +182,7 @@ export async function createDomainCheckout(body: any, origin: string, authorizat
   // An iOS site buys its domain in the app.
   if (webFlow && auth.actor === 'app-owner') return { status: 403, body: { error: 'app-site' } };
 
-  const refusal = await domainSaleRefusal(deps.flow, slug, domain);
+  const refusal = await domainSaleRefusal(deps.flow, slug, domain, webFlow);
   if (refusal) return refusal;
 
   // B1: manual or automatic is decided by the SITE (a web_app_sites row), never by the request body: a web-app
@@ -556,7 +574,8 @@ export async function webDomainStatus(subId: string, deps: Pick<DomainFlowDeps, 
 
 export interface PanelDeps {
   authorize: AuthorizeOwner;
-  flow: Pick<DomainFlowDeps, 'repo'> & Partial<Pick<DomainFlowDeps, 'vercel' | 'probeHttps'>>;
+  /** `now`: the clock a paid period is judged by (DOMAIN_KEEP_ON_OFFLINE); unset = the wall clock. */
+  flow: Pick<DomainFlowDeps, 'repo'> & Partial<Pick<DomainFlowDeps, 'vercel' | 'probeHttps' | 'now'>>;
   getSubscription(id: string): Promise<any | null>;
   /** POST /v1/billing_portal/sessions → { url }. */
   createPortalSession(customer: string, returnUrl: string, subscriptionId: string): Promise<{ ok: boolean; data: any }>;
@@ -564,6 +583,8 @@ export interface PanelDeps {
   /** Does the owner of this site have an active hosting plan right now? Resume needs one. Absent = no (fail closed). */
   hasActivePlan?(siteSlug: string): Promise<boolean>;
   setRenewal?(subscriptionId: string, cancelAtPeriodEnd: boolean, idempotencyKey: string): Promise<{ ok: boolean; status: number; data: any }>;
+  /** WEB_DOMAIN_FIXES (H160): the hosted page of the domain subscription's open invoice, or null. Optional (no pay link without it). */
+  openInvoiceUrl?(subscriptionId: string): Promise<string | null>;
 }
 
 /**
@@ -583,19 +604,56 @@ export function domainPortalForm(customer: string, returnUrl: string, subscripti
   }).toString();
 }
 
-/** The site's website-bought domain row: the one holding the site, else the most recent. */
-export async function webRowFor(slug: string, deps: Pick<PanelDeps, 'flow'>) {
+/**
+ * The site's website-bought domain row: the one holding the site, else (DOMAIN_KEEP_ON_OFFLINE=1) a kept domain its owner took offline
+ * whose period is still paid, else the most recent. The kept one wins over a newer failed or refunded row while it is paid, so its status,
+ * renewal and portal stay reachable.
+ */
+export async function webRowFor(slug: string, deps: Pick<PanelDeps, 'flow'>, now: number = panelNow(deps)) {
   const rows = (await deps.flow.repo.all()).filter((r) => r.site_slug === slug && r.source === 'stripe');
   const holding = rows.find((r) => !['failed', 'detached', 'transferred'].includes(r.state));
-  return holding ?? rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0] ?? null;
+  const byRecent = (a: DomainRow, b: DomainRow) => b.updated_at.localeCompare(a.updated_at);
+  // Only while its period is still paid: a kept domain whose paid period is over must not hide a newer order (refused, refunded).
+  const kept = domainKeepOnOfflineOn() ? rows.filter((r) => isKeptStripeRow(r) && rowStillPaid(r, now)).sort(byRecent)[0] : undefined;
+  return holding ?? kept ?? rows.sort(byRecent)[0] ?? null;
+}
+
+/**
+ * DOMAIN_KEEP_ON_OFFLINE=1: a 'disconnected' answer's canTurnOffRenewal, read from Stripe NOW (the row's auto_renew can lag an
+ * out-of-band change by up to 12 hours). A failed read keeps the row's value. Only the one domain subscription is read.
+ */
+async function liveCanTurnOffRenewal(row: DomainRow, deps: Pick<PanelDeps, 'getSubscription'>, fallback: boolean | undefined): Promise<boolean | undefined> {
+  try {
+    const sub = await deps.getSubscription(row.original_transaction_id.replace(/^stripe:/, ''));
+    if (!sub) return false;
+    const active = sub.status === 'active' || sub.status === 'trialing';
+    return active && sub.cancel_at_period_end !== true && sub.cancel_at == null;
+  } catch (e: any) {
+    console.error('[web-domain] status: subscription read for a disconnected domain failed (row value kept):', e?.message || e);
+    return fallback;
+  }
+}
+
+/** The panel's clock: the flow's now() when it has one, else the wall clock (the live panel deps have none). */
+function panelNow(deps: Pick<PanelDeps, 'flow'>): number {
+  return typeof deps.flow.now === 'function' ? deps.flow.now() : Date.now();
 }
 
 /** { siteId } + the owner's bearer → the domain status for the dashboard (or state 'none'). */
-export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps): Promise<WebResult> {
+export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps, now: () => number = Date.now): Promise<WebResult> {
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
-  const row = await webRowFor(auth.target, deps);
-  return { status: 200, body: { ...(row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row)), ...(row?.refunded_at ? { refunded: true } : {}) } };
+  const nowMs = panelNow(deps);
+  const row = await webRowFor(auth.target, deps, nowMs);
+  const st = row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row, nowMs);
+  if (row && st.state === 'disconnected') st.canTurnOffRenewal = await liveCanTurnOffRenewal(row, deps, st.canTurnOffRenewal);
+  return {
+    status: 200,
+    body: {
+      ...st, ...(row?.refunded_at ? { refunded: true } : {}),
+      ...(await paymentFailedFields(row, deps, now())), // WEB_DOMAIN_FIXES (H160): additive; off or not that case: nothing
+    },
+  };
 }
 
 /**
@@ -627,13 +685,18 @@ export async function webDomainPortal(body: any, authorization: unknown, returnU
 export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewal', body: any, authorization: unknown, deps: PanelDeps, now: () => number = Date.now): Promise<WebResult> {
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
-  const row = await webRowFor(auth.target, deps);
-  if (!row || row.refunded_at || ['failed', 'detached', 'transferred'].includes(row.state)) return { status: 404, body: { error: 'no-domain-subscription' } };
+  const row = await webRowFor(auth.target, deps, now());
+  // DOMAIN_KEEP_ON_OFFLINE=1: renewal can be turned OFF on a domain its owner took offline (kept, still billing). Turning it back on waits
+  // for the domain to be connected again.
+  const keptOff = (r: DomainRow) => action === 'cancel-renewal' && domainKeepOnOfflineOn() && isKeptStripeRow(r);
+  if (!row || row.refunded_at || (['failed', 'detached', 'transferred'].includes(row.state) && !keptOff(row))) return { status: 404, body: { error: 'no-domain-subscription' } };
   const subId = row.original_transaction_id.replace(/^stripe:/, '');
   if (!subId) return { status: 404, body: { error: 'no-domain-subscription' } };
   const sub = await deps.getSubscription(subId);
   if (!sub) return { status: 404, body: { error: 'no-domain-subscription' } };
   const cancel = action === 'cancel-renewal';
+  // WEB_DOMAIN_FIXES (H160): the renewal payment failed: turning renewal on cannot help, the open invoice must be paid.
+  if (!cancel && resumeBlockedByFailedPayment(row, sub)) return { status: 409, body: { error: 'payment-failed' } };
   const periodEnd = Number(sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? 0) * 1000;
   const active = sub.status === 'active' || sub.status === 'trialing';
   if (!active || (periodEnd && periodEnd <= now())) {
@@ -658,18 +721,18 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
     if (cancel) marks['renewal-off-customer'] = new Date(now()).toISOString(); // the customer's own choice: a new plan never turns it back on
     else { delete marks['renewal-off-customer']; delete marks['renewal-off-plan-ended']; delete marks['plan-ended-mail']; }
     const patch: Partial<typeof row> = { auto_renew: want, alerts_sent: marks };
-    if (r.state === 'live' || r.state === 'manual_live') patch.auto_renew_synced = false;
+    if (r.state === 'live' || r.state === 'manual_live' || keptOff(r)) patch.auto_renew_synced = false;
     return patch;
   };
   let updated = await deps.flow.repo.update(row.original_transaction_id, [row.state], patchFor(row));
   if (!updated) {
     // The row moved under us (a state change): Stripe is already right, so write the markers on the CURRENT row and report its real state.
     const fresh = await deps.flow.repo.get(row.original_transaction_id);
-    if (fresh && !['failed', 'detached', 'transferred'].includes(fresh.state)) updated = await deps.flow.repo.update(fresh.original_transaction_id, [fresh.state], patchFor(fresh)) ?? await deps.flow.repo.update(fresh.original_transaction_id, null, patchFor(fresh));
+    if (fresh && (!['failed', 'detached', 'transferred'].includes(fresh.state) || keptOff(fresh))) updated = await deps.flow.repo.update(fresh.original_transaction_id, [fresh.state], patchFor(fresh)) ?? await deps.flow.repo.update(fresh.original_transaction_id, null, patchFor(fresh));
     if (!updated) {
       console.error(`[web-domain] ${action}: the row changed state and the renewal marker was not stored (${row.original_transaction_id})`);
       updated = fresh ?? row;
     }
   }
-  return { status: 200, body: { ...webStatusBody(updated) } };
+  return { status: 200, body: { ...webStatusBody(updated, now()) } };
 }

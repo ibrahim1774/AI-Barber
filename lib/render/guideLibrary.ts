@@ -16,7 +16,7 @@
 // seed (variantIndex on `guides.<id>.<block>`), or by the owner. The blocks: `intro` (paragraph), `points` (list), `tip` (paragraph).
 // Pure data; imports only types and ids.
 import type { VocabGroup } from './copyRules.js';
-import type { GuidePageId } from './guideIds.js';
+import type { LegacyGuideId } from './guideIds.js';
 
 export type Wordings = [string[], string[], string[]];
 export type StyleId =
@@ -53,7 +53,7 @@ const intro = (variants: Wordings): GuideBlockDef => ({ id: 'intro', kind: 'p', 
 const points = (h: string, variants: Wordings, styleOf?: GuideBlockDef['styleOf']): GuideBlockDef => ({ id: 'points', kind: 'list', h, max: P, variants, ...(styleOf ? { styleOf } : {}) });
 const tip = (variants: Wordings): GuideBlockDef => ({ id: 'tip', kind: 'p', h: 'Keep in mind', max: P, variants });
 
-export const GUIDE_LIBRARY: Record<GuidePageId, GuideDef> = {
+export const GUIDE_LIBRARY: Record<LegacyGuideId, GuideDef> = {
   'ask-for-the-cut': {
     title: 'How to ask for the cut you want',
     blurb: 'Learn how to describe the cut you have in mind.',

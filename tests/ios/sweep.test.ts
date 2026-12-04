@@ -606,3 +606,85 @@ describe('sweepIos pass 4: link strip after a downgrade (e2e M1)', () => {
     expect(out).toEqual(summary());
   });
 });
+
+// A9: log noise only. Every out.* array and every action stays the same; only which console method (or none) is used changes.
+describe('sweepIos log noise (A9)', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const NOW = 1_800_000_000_000;
+  const DAY = 24 * 3_600_000;
+  const unclaimed = (otid: string, over: Partial<PurchaseRow>): PurchaseRow => ({ ...row(otid, ''), site_slug: null, claim_expires_at: new Date(NOW - DAY).toISOString(), ...over });
+  const withStale = (stale: PurchaseRow[]) => {
+    const m = repo([]);
+    Object.assign(m.r, { expiredUnclaimed: vi.fn(async () => stale) });
+    return m;
+  };
+  // Every call that changes something: the repo writes, a publish, an offline deploy.
+  type Actions = Pick<ReturnType<typeof repo>, 'markPublished' | 'markTakenDown' | 'clearTakenDown' | 'upsertVerified' | 'markLapseChecked'> & { publish: ReturnType<typeof vi.fn>; deployOffline: ReturnType<typeof vi.fn> };
+  const actionCalls = (a: Actions) => ({
+    markPublished: [...a.markPublished.mock.calls], markTakenDown: [...a.markTakenDown.mock.calls], clearTakenDown: [...a.clearTakenDown.mock.calls],
+    upsertVerified: [...a.upsertVerified.mock.calls], markLapseChecked: [...a.markLapseChecked.mock.calls],
+    publish: [...a.publish.mock.calls], deployOffline: [...a.deployOffline.mock.calls],
+  });
+  const noActions = { markPublished: [], markTakenDown: [], clearTakenDown: [], upsertVerified: [], markLapseChecked: [], publish: [], deployOffline: [] };
+  const spies = () => ({
+    warn: vi.spyOn(console, 'warn').mockImplementation(() => {}),
+    log: vi.spyOn(console, 'log').mockImplementation(() => {}),
+    error: vi.spyOn(console, 'error').mockImplementation(() => {}),
+  });
+  const text = (s: { mock: { calls: unknown[][] } }) => s.mock.calls.flat().join(' ');
+
+  it('expired unclaimed: out.expiredUnclaimed lists all; only a live Production purchase is warned about', async () => {
+    const c = spies();
+    const stale = [
+      unclaimed('prodLive', { environment: 'Production', expires_at: new Date(NOW + 20 * DAY).toISOString() }),
+      unclaimed('prodNoDate', { environment: 'Production', expires_at: null }),
+      unclaimed('sbx', { environment: 'Sandbox', expires_at: new Date(NOW + 20 * DAY).toISOString() }),
+      unclaimed('prodEnded', { environment: 'Production', expires_at: new Date(NOW - 5 * DAY).toISOString() }),
+    ];
+    const m = withStale(stale);
+    const publish = vi.fn();
+    const deployOffline = vi.fn(async (_s: string) => {});
+    const out = await sweepIos({ repo: m.r, publish, deployOffline, verify: neverVerify }, 50, { now: () => NOW });
+    expect(out).toEqual(summary({ expiredUnclaimed: ['prodLive', 'prodNoDate', 'sbx', 'prodEnded'] }));
+    // No action for any of the four rows, warned about or not: no repo write, no publish, no offline deploy.
+    expect(actionCalls({ ...m, publish, deployOffline })).toEqual(noActions);
+    const warned = text(c.warn);
+    expect(warned).toContain('prodLive');
+    expect(warned).toContain('prodNoDate');
+    expect(warned).not.toContain('sbx');
+    expect(warned).not.toContain('prodEnded');
+  });
+
+  it('Apple lookup failures: same summary either way; Sandbox rows go to console.log, Production rows stay on console.error', async () => {
+    const mk = (environment: 'Sandbox' | 'Production') => {
+      const p = (o: string, s: string): PurchaseRow => ({ ...row(o, s), environment, expires_at: new Date(NOW - 2 * DAY).toISOString(), published_at: new Date(NOW - 30 * DAY).toISOString() });
+      return repo([], [], [p('a', 'sa'), p('b', 'sb')]);
+    };
+    const verify = async (otid: string): Promise<VerifiedTx> => { throw otid === 'a' ? new VerifyFailure('not-found') : new Error('apple down'); };
+    const summaries: IosSweepSummary[] = [];
+    const actions: ReturnType<typeof actionCalls>[] = [];
+    for (const env of ['Production', 'Sandbox'] as const) {
+      const c = spies();
+      const m = mk(env);
+      const publish = vi.fn();
+      const deployOffline = vi.fn(async (_s: string) => {});
+      summaries.push(await sweepIos({ repo: m.r, publish, deployOffline, verify, takedownSandbox: true }, 50, { now: () => NOW }));
+      // Read the calls here, before the restore at the end of the loop body.
+      actions.push(actionCalls({ ...m, publish, deployOffline }));
+      if (env === 'Production') {
+        expect(text(c.error)).toContain('sa');
+        expect(text(c.error)).toContain('sb');
+      } else {
+        expect(c.error).not.toHaveBeenCalled();
+        expect(text(c.log)).toContain("can't resolve sa");
+        expect(text(c.log)).toContain('lookup failed for sb');
+      }
+      vi.restoreAllMocks();
+    }
+    expect(summaries[1]).toEqual(summaries[0]);
+    expect(summaries[0]).toEqual(summary({ appleUnresolvable: ['sa'], appleUnavailable: ['sb'] }));
+    // Same actions in both environments: both rows are stamped as checked, and nothing else is written, published or taken down.
+    expect(actions[0]).toEqual({ ...noActions, markLapseChecked: [['a', NOW], ['b', NOW]] });
+    expect(actions[1]).toEqual(actions[0]);
+  });
+});

@@ -58,7 +58,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const r = await takeSiteOffline(
       body,
-      { ...liveRemoveDeps(), verify: lazyDefaultVerifier(), repo: supabasePurchases(), userOf: liveUserOf, deleteAccountRows: liveDeleteAccountRows },
+      { ...liveRemoveDeps({ takeOffline: true }), verify: lazyDefaultVerifier(), repo: supabasePurchases(), userOf: liveUserOf, deleteAccountRows: liveDeleteAccountRows },
       { authorization: req.headers?.authorization },
     );
     return res.status(r.status).json(r.body);
@@ -79,7 +79,7 @@ async function nativeTakeOffline(req: VercelRequest, res: VercelResponse, body: 
   const h = req.headers?.authorization;
   const raw = Array.isArray(h) ? h[0] : h;
   const token = typeof raw === 'string' ? raw.replace(/^Bearer\s+/i, '').trim() : '';
-  const rdeps = { ...liveRemoveDeps(), verify: memoVerify(lazyDefaultVerifier()), repo: supabasePurchases(), userOf: liveUserOf, deleteAccountRows: liveDeleteAccountRows };
+  const rdeps = { ...liveRemoveDeps({ takeOffline: true }), verify: memoVerify(lazyDefaultVerifier()), repo: supabasePurchases(), userOf: liveUserOf, deleteAccountRows: liveDeleteAccountRows };
   const ctx = { authorization: req.headers?.authorization };
   const unavailable = () => res.status(503).json({ error: 'temporarily-unavailable' });
   let uid: string | null = null;
@@ -113,7 +113,7 @@ async function nativeTakeOffline(req: VercelRequest, res: VercelResponse, body: 
       appleSlug = p.row!.site_slug;
     } catch (e: any) { console.error('[ios/take-offline] precondition check failed (nothing done):', e?.message || e); return unavailable(); }
   }
-  // Content: the web take offline always keeps it; the Apple one purges unless SAFE_TAKE_OFFLINE=1.
+  // Content: the web take offline always keeps it; the Apple one purges unless SAFE_TAKE_OFFLINE=1, and always with APPLE_OFFLINE_PURGES=1 (H122).
   const purges = site === 'apple' && applePurgesContent();
   if (exp.value === 'keep' && purges) return res.status(409).json({ error: 'confirm-purge' });
   if (uid) {

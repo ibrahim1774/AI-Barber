@@ -52,7 +52,7 @@ export const VOCAB: Record<VocabGroup, RegExp> = {
 export const VOCAB_GROUPS = Object.keys(VOCAB) as VocabGroup[];
 
 /** Tokens a library sentence may hold (guides.ts resolves them). */
-export const TEXT_TOKENS = ['shop', 'place', 'industry', 'service', 'price', 'duration', 'phone', 'address', 'openDays', 'policy'] as const;
+export const TEXT_TOKENS = ['shop', 'place', 'industry', 'service', 'price', 'duration', 'phone', 'address', 'openDays', 'policy', 'areas'] as const;
 export const LINK_KEYS = ['location', 'hours', 'contact', 'book', 'services'] as const;
 export const TOKEN_RE = /\{([A-Za-z]+)(?::([a-z-]+))?\}/g;
 

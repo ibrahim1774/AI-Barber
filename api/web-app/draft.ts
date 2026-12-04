@@ -9,7 +9,7 @@ import { serviceCopyAutoPublish } from '../../lib/serviceCopy/flags.js';
 import { draftRef, signingSecret, siteRef } from '../../lib/serviceCopy/approval.js';
 import { serviceCopyEnabled } from '../../lib/serviceCopy/handler.js';
 import { tableCopyStore } from '../../lib/serviceCopy/store.js';
-import { nativeBuild, nativeModeGate } from '../../lib/account/siteMode.js';
+import { nativeBuild, nativeDraftGate } from '../../lib/account/siteMode.js';
 import { webSiteOffline } from '../../lib/account/siteOffline.js';
 
 /** Simple per-user, per-instance cap on draft writes (autosave is debounced well below this). */
@@ -36,10 +36,22 @@ export default async function handler(req: any, res: any) {
       return res.status(429).json({ error: 'rate_limited' });
     }
     // A native caller (X-PB-Build) must be in account mode. A browser (no header) is not asked anything.
-    const gate = await nativeModeGate(req, user.id);
-    if (gate) return res.status(gate.status).json(gate.body);
+    // UNPAID_DRAFT_SHARE=1 (default off; off = exactly the line above): an unpaid account that started on the web may also read and write its draft
+    // from the phone in device mode (lib/account/siteMode.ts unpaidDraftAllowed). Publish and kept copies stay account mode only.
+    const gate = await nativeDraftGate(req, user.id);
+    if (gate.refuse) return res.status(gate.refuse.status).json(gate.refuse.body);
+    // WEB_APPLE_VIEW_ONLY (default off): a browser PUT from an Apple account is refused, nothing written (the site is managed in the iPhone app).
+    // Browser only: a native caller (X-PB-Build) keeps nativeModeGate. Fails open: a kind lookup error lets the save go ahead as today.
+    if (process.env.WEB_APPLE_VIEW_ONLY === '1' && req.method === 'PUT' && !nativeBuild(req)) {
+      let kind: string | null = null;
+      try { const { webKindOf } = await import('../../lib/account/webViewOnly.js'); kind = await webKindOf(user.id); }
+      catch (e: any) { console.error('[web draft] view-only kind lookup failed, saving as today:', e?.message || e); }
+      if (kind === 'apple') return res.status(403).json({ error: 'app-store-account' });
+    }
     if (req.method === 'PUT' && jsonBytes(req.body) > MAX_DRAFT_BYTES) return res.status(413).json({ error: 'draft_too_large', maxBytes: MAX_DRAFT_BYTES });
     const previous = await readDraft(user.id);
+    // The unpaid share exists only while the account's draft row does: a phone never creates one (the row vanished since the check: today's 403).
+    if (gate.unpaid && !previous) return res.status(403).json({ error: 'not-account-mode' });
     // A NATIVE caller never sees a stale live address: when the account's web site is offline the draft is reported with no live address or binding, whatever the draft row still holds.
     // (Skipped when the draft row has no live address and no binding: there is nothing stale to hide.)
     const offline = nativeBuild(req) && (previous?.deployed_url || previous?.published_binding) ? await webSiteOffline(user.id) : false;

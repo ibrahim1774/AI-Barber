@@ -5,7 +5,7 @@
 // /guides/ (closed library ids, never owner text), so a path under /guides/ is either the hub or one of these.
 export const GUIDES_DIR = 'guides';
 
-/** Fixed library order = the order guides are chosen in (the first N that are eligible and not hidden). */
+/** The V1 library, in its fixed order = the order guides are chosen in (the first N that are eligible and not hidden). Frozen: ids are only ever added at the END of the list below. */
 export const GUIDE_PAGE_IDS = [
   'ask-for-the-cut', 'hairstyle-ideas', 'fade-and-taper', 'barber-matters', 'gap-between-haircuts', 'prepare-your-visit',
   'child-first-haircut', 'face-shape', 'hair-types', 'hair-care-basics', 'beard-care-basics', 'shave-guide',
@@ -13,8 +13,21 @@ export const GUIDE_PAGE_IDS = [
   // Appended 2026-11-16 (20+ pages): ids are only ever added at the END, so a stored selection and the first N picks of every existing site stay as they were.
   'beard-trim-prep', 'event-haircut', 'wavy-and-curly', 'long-hair-shape', 'after-a-long-break', 'active-routine',
 ] as const;
-export type GuidePageId = (typeof GUIDE_PAGE_IDS)[number];
-export const isGuidePageId = (v: unknown): v is GuidePageId => typeof v === 'string' && (GUIDE_PAGE_IDS as readonly string[]).includes(v);
+/**
+ * Topics of the V2 library (plan 2026-11-29), appended AFTER the V1 ids and never inserted, because stored `guidesSel` lists, paths and redirects depend on the order.
+ * They have no V1 text: a topic exists on a site only when GUIDE_LIBRARY_V2 holds content for it (guideLibraryV2.ts) AND the site carries the `seoGuides` stamp.
+ */
+export const GUIDE_V2_IDS = [
+  'first-visit-in-place', 'haircut-tutorial-asking', 'beard-trim-tutorial', 'fade-aftercare', 'cut-aftercare', 'warm-weather-cuts', 'cold-weather-cuts',
+  'kids-first-visit-in-place', 'styles-by-hair-type', 'line-up-upkeep', 'shave-aftercare', 'area-guide', 'clipper-cut-tutorial',
+  'line-up-tutorial', 'kids-haircut-aftercare', 'styles-for-events', 'styles-for-thick-hair',
+] as const;
+/** Every topic id, V1 first then V2, in library order. */
+export const GUIDE_ALL_IDS = [...GUIDE_PAGE_IDS, ...GUIDE_V2_IDS] as const;
+export type LegacyGuideId = (typeof GUIDE_PAGE_IDS)[number];
+export type GuidePageId = (typeof GUIDE_ALL_IDS)[number];
+export const isGuidePageId = (v: unknown): v is GuidePageId => typeof v === 'string' && (GUIDE_ALL_IDS as readonly string[]).includes(v);
+export const isLegacyGuideId = (v: unknown): v is LegacyGuideId => typeof v === 'string' && (GUIDE_PAGE_IDS as readonly string[]).includes(v);
 
 /** `/guides/` or `/guides/<id>/` (root-absolute, trailing slash). */
 export const isGuideHref = (p: unknown): boolean => {
