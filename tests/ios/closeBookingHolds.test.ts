@@ -220,14 +220,14 @@ describe('H112 review round 1: the give-up after 6 hours tells the customer to c
   } as any);
 
   it('golden: the closed-account email with the refund owed and nothing recorded as paid uses the existing contact sentence', () => {
-    const m = cancellationEmail(ctx(), 'shop', 0, NOW, true, true);
+    const m = cancellationEmail(ctx(), 'shop', 0, NOW, true, 0, true); // Release 2 merge: refundOwed is the 7th parameter (H156's pendingCents is the 6th)
     expect(m.text).toBe('Fade Lab has closed its account, so your appointment is cancelled. Sorry about that.\nContact Fade Lab to confirm your refund.\nFade, Thursday, December 3 at 7:00 AM.');
     expect(m.html).toContain('Contact Fade Lab to confirm your refund.');
     expect(m.text).not.toContain('\u2014');
     // Without the flag the email is exactly as before.
     expect(cancellationEmail(ctx(), 'shop', 0, NOW, true).text).toBe('Fade Lab has closed its account, so your appointment is cancelled. Sorry about that.\nFade, Thursday, December 3 at 7:00 AM.');
     // A refund that was sent still says so (the flag never adds a second money line).
-    expect(cancellationEmail(ctx({ amount_paid_cents: 3000 }), 'shop', 3000, NOW, true, true).text).not.toContain('Contact Fade Lab');
+    expect(cancellationEmail(ctx({ amount_paid_cents: 3000 }), 'shop', 3000, NOW, true, 0, true).text).not.toContain('Contact Fade Lab');
   });
 
   it('notify routes the flag to the customer email; without it the email is as before', async () => {

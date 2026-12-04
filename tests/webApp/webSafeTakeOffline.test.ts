@@ -38,7 +38,8 @@ vi.mock('../../lib/webApp/reliability.js', async (orig) => ({
   suspendWork: async () => {}, markSiteOffline: async () => {}, forgetLiveAddress: async () => {},
   reliabilityOn: () => process.env.WEB_APP_RELIABILITY === '1',
 }));
-vi.mock('../../lib/ios/domainsRepo.js', () => ({ supabaseDomains: () => ({ forSite: async () => w.domainRows, clearOwnerRemoved: async () => {} }) }));
+// Release 2 merge: keep the module's other exports (H56's domainKeepOnOfflineOn and row helpers are now imported by the take offline and publish paths).
+vi.mock('../../lib/ios/domainsRepo.js', async (orig) => ({ ...(await orig<typeof import('../../lib/ios/domainsRepo.js')>()), supabaseDomains: () => ({ forSite: async () => w.domainRows, clearOwnerRemoved: async () => {} }) }));
 
 import takeOffline from '../../api/web-app/take-offline.js';
 import { runWebPublish, type WebPublishDeps } from '../../lib/webApp/publishFlow.js';
