@@ -46,6 +46,7 @@ import {
 } from './domainsRepo.js';
 import type { DomainNotification } from './notifications.js';
 import { VercelApiError, diagnoseRegistrantContact, type RegistrantContact, type VercelDomains } from './vercelDomains.js';
+import { markHeldTaken } from '../webApp/domainFixes.js';
 
 export interface DomainHooks {
   /** The site's public address becomes https://{domain}; republish (lib/ios/domainHooks.ts). Throws when it must be retried. */
@@ -932,7 +933,7 @@ export interface SearchResult { domain: string; available: boolean; eligible: bo
  * transactionId is only a (hashed) rate-limit key, so the answer is the same whether or not it
  * exists. eligible = available and Vercel's first-year AND renewal price ≤ $15.
  */
-export async function runDomainSearch(body: unknown, deps: Pick<DomainFlowDeps, 'vercel' | 'contact' | 'limiter'>, ip?: string): Promise<FlowResult> {
+export async function runDomainSearch(body: unknown, deps: Pick<DomainFlowDeps, 'vercel' | 'contact' | 'limiter'> & { repo?: Pick<DomainsRepo, 'byDomain'> }, ip?: string): Promise<FlowResult> {
   // Own buckets (not the bookings' shared write:<ip> one): 10/min per IP, shared across instances.
   if (ip && !(await allowed(deps, `domain-search-ip:${ip}`, 'write'))) return rateLimited;
   if (!isObj(body)) return bad('q');
@@ -953,7 +954,8 @@ export async function runDomainSearch(body: unknown, deps: Pick<DomainFlowDeps, 
       const available = avail.get(d) === true;
       return { domain: d, available, eligible: available && eligiblePrice(prices.get(d)) };
     });
-    return { status: 200, body: { results } };
+    // WEB_DOMAIN_FIXES (H161): a name an ios_domains row holds shows as taken (off, or no repo: unchanged; never throws).
+    return { status: 200, body: { results: await markHeldTaken(results, deps.repo) } };
   } catch (e) {
     console.error('[domains/search] Vercel lookup failed:', errMsg(e));
     return unavailable;

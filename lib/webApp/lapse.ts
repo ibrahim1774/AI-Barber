@@ -34,6 +34,11 @@ export interface WebSweepDeps {
   clearTakenDown(slug: string): Promise<void>;
   deployOffline(slug: string): Promise<void>;
   publish(slug: string, opts: { force: boolean }): Promise<PublishOutcome>;
+  /**
+   * WEB_DOWNGRADE_STRIP_LINKS (H7): the restore publish, without the Book / Shop links the plan the site comes back on does not cover
+   * (lib/webApp/downgradeLinks.ts restoreWithoutLapsedLinks). Absent (switch off): `publish(slug, { force: true })` exactly as before.
+   */
+  restorePublish?(row: WebSiteRow): Promise<PublishOutcome>;
   /** Best effort, never throws: the plan has ended, so the site's domain stops renewing (lib/webApp/domainPlanEnd.ts). */
   planEnded?(row: WebSiteRow): Promise<void>;
   /** Best effort, never throws: a restored (re-subscribed) site's domain renews again where the plan ending turned it off. */
@@ -70,7 +75,7 @@ export async function sweepWebApp(deps: WebSweepDeps, opts: { limit?: number; de
     try {
       if (await deps.iosOwnsSlug(row.slug)) { out.skipped.push(row.slug); continue; }
       if (!(await deps.hasEntitledRow(row.user_id))) continue;
-      const o = await deps.publish(row.slug, { force: true });
+      const o = deps.restorePublish ? await deps.restorePublish(row) : await deps.publish(row.slug, { force: true });
       if (o.ok) {
         await deps.clearTakenDown(row.slug); out.restored.push(row.slug);
         await deps.planResumed?.(row).catch((e: any) => console.error(`[Sweeper:web] domain renewal resume for ${row.slug}:`, e?.message || e));
@@ -163,6 +168,13 @@ export async function liveWebSweepDeps(): Promise<WebSweepDeps> {
       await deployRenderedSite({ siteId: slug, html: offlineHtml(), gone: true, subpages: shop ? { mode: 'manage-only' } : null });
     },
     publish: (slug, opts) => publishSite(slug, opts),
+    // WEB_DOWNGRADE_STRIP_LINKS (H7): off = absent, the restore publishes exactly as before.
+    ...(process.env.WEB_DOWNGRADE_STRIP_LINKS === '1' ? {
+      restorePublish: async (row: WebSiteRow) => {
+        const { liveLinkStripDeps, restoreWithoutLapsedLinks } = await import('./downgradeLinks.js');
+        return restoreWithoutLapsedLinks(row, { ...(await liveLinkStripDeps(env)), publishPlain: (slug) => publishSite(slug, { force: true }) });
+      },
+    } : {}),
     planEnded: async (row) => {
       const { livePlanEndDeps, onPlanEnded } = await import('./domainPlanEnd.js');
       await onPlanEnded(row.slug, row.user_id ?? null, await livePlanEndDeps(env));

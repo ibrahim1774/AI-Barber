@@ -66,6 +66,12 @@ export default async function handler(req: any, res: any) {
     }
     const row = rowFromSubscription(sub, mode === 'live', process.env, sub.status === 'canceled');
     if (!row) return res.status(200).json({ ignored: true });
+    // H102: a tagged plan on a price this server does not know is stored as invalid_price (not a plan: the customer is charged but every
+    // gate treats them as not paying). Always logged (ids only, never a setting value); no email (an owner alert waits for wording the owner
+    // approves). NEVER changes the response.
+    if (row.status === 'invalid_price') {
+      console.error(`[web-app webhook] invalid_price: subscription ${row.stripe_subscription_id} (Stripe status ${String(sub.status)}, price ${String(sub.items?.data?.[0]?.price?.id ?? '(none)')}) is on no STRIPE_WEBAPP_PRICE_* setting of this ${mode} deployment; stored as not paying`);
+    }
     // Flag on: a null slug is left out of the upsert so a binding already stored on the row is never erased.
     const upsertBody: Record<string, unknown> = { ...row, updated_at: new Date().toISOString() };
     if (webAppEntitlementsOn() && upsertBody.site_slug == null) delete upsertBody.site_slug;
@@ -144,6 +150,19 @@ export default async function handler(req: any, res: any) {
       try { waitUntil(step); } catch { /* not on Vercel */ }
       await withTimeout(step, CARD_FIRST_STEP_TIMEOUT_MS, undefined);
     }
+    // WEB_DOWNGRADE_STRIP_LINKS (H7): a plan that no longer covers Bookings or Store (a portal switch down, or a higher plan ending) must not
+    // leave Book / Shop buttons on the live site. Decided from state (the best plan the account pays for in this mode, the stored copy), so
+    // any event of the account may start it; an entitled Store plan covers both and never does. Runs on after the answer (waitUntil); NEVER changes the
+    // response. Off: not loaded, nothing read.
+    const linkUser = row.user_id;
+    if (process.env.WEB_DOWNGRADE_STRIP_LINKS === '1' && linkUser && !(isEntitledStatus(row.status) && row.tier === 'store')) {
+      const step = (async () => {
+        const { liveLinkStripDeps, stripLinksForPlan } = await import('../../lib/webApp/downgradeLinks.js');
+        await stripLinksForPlan(linkUser, await liveLinkStripDeps(mode));
+      })().catch((e: any) => console.error('[web-app webhook links]', e?.message || e));
+      try { waitUntil(step); } catch { /* not on Vercel */ }
+      await withTimeout(step, LINK_STRIP_STEP_TIMEOUT_MS, undefined);
+    }
     // The plan's effect on the site's custom domain. Best effort: NEVER changes the response.
     try {
       const domainStep = (async () => {
@@ -176,6 +195,8 @@ const DOMAIN_STEP_TIMEOUT_MS = 8_000;
 const PURCHASE_STEP_TIMEOUT_MS = 6_000;
 /** The GUARD_CARD_FIRST owner alert (a few reads and one mail) never holds the webhook longer than this. */
 const CARD_FIRST_STEP_TIMEOUT_MS = 5_000;
+/** The WEB_DOWNGRADE_STRIP_LINKS step holds the answer at most this long; a redeploy (minutes) finishes under waitUntil. */
+const LINK_STRIP_STEP_TIMEOUT_MS = 3_000;
 function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return new Promise<T>((resolve) => {
     const t = setTimeout(() => resolve(fallback), ms);

@@ -85,6 +85,13 @@ export function livePanelDeps(authorize: AuthorizeOwner): PanelDeps {
       if (!site?.user_id) return false;
       return ((await sbRest(`web_app_entitlements?user_id=eq.${encodeURIComponent(site.user_id)}&environment=eq.${mode}&status=in.(active,trialing,past_due)&select=stripe_subscription_id&limit=1`)) ?? []).length > 0;
     },
+    // WEB_DOMAIN_FIXES (H160): the domain subscription's open invoice page (the domain key), for a renewal whose payment failed.
+    async openInvoiceUrl(subscriptionId) {
+      const r = await stripe('GET', `/v1/invoices?subscription=${encodeURIComponent(subscriptionId)}&status=open&limit=1`);
+      if (!r.ok) throw new Error(`open invoice lookup failed: ${r.status}`);
+      const u = r.data?.data?.[0]?.hosted_invoice_url;
+      return typeof u === 'string' ? u : null;
+    },
     async createPortalSession(customer, returnUrl, subscriptionId) {
       const r = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
         method: 'POST',

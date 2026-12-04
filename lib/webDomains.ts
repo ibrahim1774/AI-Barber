@@ -23,6 +23,7 @@ import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
 import { domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, type DomainRow } from './ios/domainsRepo.js';
+import { heldByOther, ownEndedName, paymentFailedFields, resumeBlockedByFailedPayment, webDomainFixesOn } from './webApp/domainFixes.js';
 import {
   WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -125,7 +126,7 @@ export interface CheckoutDeps {
  * any Stripe write: the site must not already hold a domain, the name must be available (or be
  * this site's own detached name) at a standard price. null = fine to sell.
  */
-export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'> & Partial<Pick<DomainFlowDeps, 'now'>>, slug: string, domain: string): Promise<WebResult | null> {
+export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'repo'> & Partial<Pick<DomainFlowDeps, 'now'>>, slug: string, domain: string, web = false): Promise<WebResult | null> {
   try {
     if (await flow.repo.holdingSite(slug)) return { status: 409, body: { error: 'This site already has a custom domain' } };
     // DOMAIN_KEEP_ON_OFFLINE=1: a domain kept through a take offline is still this site's and still paid: never sell a second subscription
@@ -134,9 +135,13 @@ export async function domainSaleRefusal(flow: Pick<DomainFlowDeps, 'vercel' | 'r
     if (domainKeepOnOfflineOn() && (await flow.repo.forSite(slug)).some((r) => isKeptStripeRow(r) && rowStillPaid(r, now))) {
       return { status: 409, body: { error: 'This site already has a custom domain' } };
     }
+    // WEB_DOMAIN_FIXES (H161), web sales only: a name another site holds (e.g. a paid order still waiting to be set up by hand, which
+    // Vercel still shows as available) is refused before the charge, never charged and then refunded.
+    if (web && webDomainFixesOn() && (await heldByOther(flow.repo, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
     const pre = await precheckDomain(flow, domain);
     // The same site may buy back its OWN detached name (still registered to us).
-    if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain))) return { status: 409, body: { error: 'Domain is not available' } };
+    // WEB_DOMAIN_FIXES (H59), web sales only: also its own name that an operator ended by hand, while it is still registered to us.
+    if (pre === 'domain-taken' && !(await ownDetached(flow, slug, domain)) && !(web && (await ownEndedName(flow, slug, domain, pre)))) return { status: 409, body: { error: 'Domain is not available' } };
     if (pre && pre !== 'domain-taken') return { status: 409, body: { error: 'Domain is not available at a standard price' } };
   } catch (e: any) {
     console.error('[CreateDomainCheckout] lookup failed:', e?.code || e?.message || e);
@@ -177,7 +182,7 @@ export async function createDomainCheckout(body: any, origin: string, authorizat
   // An iOS site buys its domain in the app.
   if (webFlow && auth.actor === 'app-owner') return { status: 403, body: { error: 'app-site' } };
 
-  const refusal = await domainSaleRefusal(deps.flow, slug, domain);
+  const refusal = await domainSaleRefusal(deps.flow, slug, domain, webFlow);
   if (refusal) return refusal;
 
   // B1: manual or automatic is decided by the SITE (a web_app_sites row), never by the request body: a web-app
@@ -578,6 +583,8 @@ export interface PanelDeps {
   /** Does the owner of this site have an active hosting plan right now? Resume needs one. Absent = no (fail closed). */
   hasActivePlan?(siteSlug: string): Promise<boolean>;
   setRenewal?(subscriptionId: string, cancelAtPeriodEnd: boolean, idempotencyKey: string): Promise<{ ok: boolean; status: number; data: any }>;
+  /** WEB_DOMAIN_FIXES (H160): the hosted page of the domain subscription's open invoice, or null. Optional (no pay link without it). */
+  openInvoiceUrl?(subscriptionId: string): Promise<string | null>;
 }
 
 /**
@@ -633,14 +640,20 @@ function panelNow(deps: Pick<PanelDeps, 'flow'>): number {
 }
 
 /** { siteId } + the owner's bearer → the domain status for the dashboard (or state 'none'). */
-export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps): Promise<WebResult> {
+export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps, now: () => number = Date.now): Promise<WebResult> {
   const auth = await deps.authorize(body?.siteId, authorization);
   if (!auth.ok || !auth.target) return denied(auth);
-  const now = panelNow(deps);
-  const row = await webRowFor(auth.target, deps, now);
-  const st = row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row, now);
+  const nowMs = panelNow(deps);
+  const row = await webRowFor(auth.target, deps, nowMs);
+  const st = row && deps.flow.vercel ? await webStatusWithProbe(row, deps.flow as DomainFlowDeps) : webStatusBody(row, nowMs);
   if (row && st.state === 'disconnected') st.canTurnOffRenewal = await liveCanTurnOffRenewal(row, deps, st.canTurnOffRenewal);
-  return { status: 200, body: { ...st, ...(row?.refunded_at ? { refunded: true } : {}) } };
+  return {
+    status: 200,
+    body: {
+      ...st, ...(row?.refunded_at ? { refunded: true } : {}),
+      ...(await paymentFailedFields(row, deps, now())), // WEB_DOMAIN_FIXES (H160): additive; off or not that case: nothing
+    },
+  };
 }
 
 /**
@@ -682,6 +695,8 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
   const sub = await deps.getSubscription(subId);
   if (!sub) return { status: 404, body: { error: 'no-domain-subscription' } };
   const cancel = action === 'cancel-renewal';
+  // WEB_DOMAIN_FIXES (H160): the renewal payment failed: turning renewal on cannot help, the open invoice must be paid.
+  if (!cancel && resumeBlockedByFailedPayment(row, sub)) return { status: 409, body: { error: 'payment-failed' } };
   const periodEnd = Number(sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? 0) * 1000;
   const active = sub.status === 'active' || sub.status === 'trialing';
   if (!active || (periodEnd && periodEnd <= now())) {

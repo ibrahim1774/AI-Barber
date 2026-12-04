@@ -41,3 +41,27 @@ describe('livePanelDeps.setRenewal', () => {
     expect(Object.fromEntries(new URLSearchParams(init.body))).toEqual({ cancel_at_period_end: 'true' });
   });
 });
+
+describe('livePanelDeps.openInvoiceUrl (H160)', () => {
+  it('GETs the one open invoice of the domain subscription with the domain key and returns its hosted page', async () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_domain');
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: 'in_1', hosted_invoice_url: 'https://invoice.stripe.com/i/x' }] }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    const deps = livePanelDeps((async () => ({ ok: false })) as any);
+    expect(await deps.openInvoiceUrl!('sub_dom')).toBe('https://invoice.stripe.com/i/x');
+    const [url, init] = fetchMock.mock.calls[0] as any;
+    expect(url).toBe('https://api.stripe.com/v1/invoices?subscription=sub_dom&status=open&limit=1');
+    expect(init.method).toBe('GET');
+    expect(init.headers.Authorization).toBe('Bearer sk_test_domain');
+    vi.unstubAllEnvs();
+  });
+
+  it('no open invoice: null; a Stripe error throws (the status then leaves the pay link out)', async () => {
+    vi.stubEnv('STRIPE_SECRET_KEY', 'sk_test_domain');
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })));
+    expect(await livePanelDeps((async () => ({ ok: false })) as any).openInvoiceUrl!('sub_dom')).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })));
+    await expect(livePanelDeps((async () => ({ ok: false })) as any).openInvoiceUrl!('sub_dom')).rejects.toThrow(/500/);
+    vi.unstubAllEnvs();
+  });
+});

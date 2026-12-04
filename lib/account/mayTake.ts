@@ -45,6 +45,7 @@ import { guardMode, tableMissing, type AddressRow, type GuardMode } from './site
 import { reportBlocked, type BlockReason, type BlockedInfo } from './blocked.js';
 import { cardFirstOn, livePaidCardPlan, liveShopTiedTo, liveStripeMode, liveWebSignal } from './cardFirst.js';
 import { sandboxTakeoverOf, sandboxTakeoverOn } from './sandboxTakeover.js';
+import { closeCheckoutOnTie, webCheckoutFixesOn } from '../webApp/checkoutFixes.js';
 
 export type MayTake =
   | { may: true }
@@ -327,5 +328,19 @@ export function liveTieDeps(opts: { sandboxTakeover?: boolean } = {}): TieDeps {
 export const takeoverAt = (where: string): boolean => !/^ios\/(transfer|site)\b/.test(where);
 
 /** The dep flows take: (uid, otid, where) -> decision. Live wiring. */
-export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));
+export const liveTie = (uid: string, otid: string, where: string): Promise<TieDecision> => closeCheckoutAfterTie(checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) })), uid, otid);
+
+/**
+ * WEB_CHECKOUT_FIXES=1 (H97): an 'allow' is the tie, so the account's open web Checkout page (opened before the Apple purchase) is closed
+ * (lib/webApp/checkoutFixes.ts closeCheckoutOnTie: best effort, capped, never throws, matching Stripe mode only). The decision is never
+ * changed. 'refuse' and 'unavailable' tie nothing and close nothing. Off: the decision as checkTie gave it, nothing else is read.
+ */
+export async function closeCheckoutAfterTie(decision: Promise<TieDecision>, uid: string, otid: string,
+  close: (uid: string, otid: string) => Promise<unknown> = closeCheckoutOnTie, on: () => boolean = webCheckoutFixesOn): Promise<TieDecision> {
+  const d = await decision;
+  if (d.action === 'allow' && on()) {
+    try { await close(uid, otid); } catch (e: any) { console.error('[one-site] closing the web Checkout page after a tie failed (best effort):', e?.message || e); }
+  }
+  return d;
+}
 export type TieCheck = (uid: string, otid: string, where: string) => Promise<TieDecision>;

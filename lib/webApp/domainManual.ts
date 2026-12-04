@@ -24,6 +24,7 @@ import {
   type DomainRow,
 } from '../ios/domainsRepo.js';
 import { withTimeout, TimeoutError } from '../ios/timeout.js';
+import { OWN_ENDED_NOTE, endedRegistration, ownEndedName } from './domainFixes.js';
 import {
   finishRefund, recordRefusedPaidSlot, refundedResult, stripePayerStatus, type WebDomainDeps, type WebResult,
 } from '../webDomains.js';
@@ -253,10 +254,12 @@ function priceText(av: boolean | undefined, p: { purchasePrice: unknown; renewal
   return first ? `${where}, ${first} first year${renew ? `, ${renew} renewal` : ''}` : `${where}, price unavailable`;
 }
 
+const OWN_DETACHED_NOTE = 'own detached name: already on the Vercel team, re-attach only';
+
 async function factsFor(row: DomainRow, env: ManualEnv, opts: { sub?: any; ownDetachedName?: boolean } = {}): Promise<OrderFacts> {
   const m = env.manual;
   const slug = row.site_slug;
-  const [cust, liveUrl, sub, quote] = await Promise.all([
+  const [cust, liveUrl, sub, quote, ownEnded] = await Promise.all([
     m.customerOf(slug).catch(() => ({ email: null, shopName: null })),
     m.liveUrlOf(slug).catch(() => null),
     opts.sub !== undefined ? Promise.resolve(opts.sub) : m.getSubscription ? withTimeout(m.getSubscription(subOf(row)), 6_000, 'subscription').catch(() => null) : Promise.resolve(null),
@@ -269,6 +272,7 @@ async function factsFor(row: DomainRow, env: ManualEnv, opts: { sub?: any; ownDe
       ]);
       return priceText(av, pr);
     })(),
+    row.last_error?.startsWith(OWN_ENDED_NOTE) ? endedRegistration(env.flow.vercel, row.domain) : Promise.resolve(undefined),
   ]);
   const customer = typeof sub?.customer === 'string' ? sub.customer : sub?.customer?.id ?? null;
   return {
@@ -276,6 +280,7 @@ async function factsFor(row: DomainRow, env: ManualEnv, opts: { sub?: any; ownDe
     subscriptionId: subOf(row), stripeCustomerId: typeof customer === 'string' ? customer : null,
     testMode: sub ? sub.livemode === false : row.environment === 'Sandbox', createdAt: row.created_at, priceNote: quote,
     ownDetached: opts.ownDetachedName ?? !!row.last_error?.startsWith('own detached name'), paidUntil: row.paid_until, autoRenew: row.auto_renew, teamSlug: m.teamSlug ?? null,
+    ...(ownEnded !== undefined ? { ownEnded } : {}),
   };
 }
 
@@ -389,15 +394,24 @@ export async function manualClaim(
     const holder = await repo.holdingSite(v.slug);
     if (holder) return holder.original_transaction_id === key && holder.domain === v.domain ? { kind: 'row', row: holder, created: false } : await refuse('site-has-domain');
 
-    let ownName = false;
+    let ownNote: string | null = null;
     if (!simulated || deps.flow.vercel) {
       const pre = await precheckDomain(deps.flow, v.domain);
       const own = pre === 'domain-taken' ? await ownDetached(deps.flow, v.slug, v.domain) : null;
-      if (pre && !own) return await refuse(pre);
+      // WEB_DOMAIN_FIXES (H59): its own name that an operator ended by hand (still ours, or released) may be ordered again.
+      const ended = own || simulated ? null : await ownEndedName(deps.flow, v.slug, v.domain, pre);
+      if (pre && !own && !ended) return await refuse(pre);
       if (own) {
         // The same site buying back its OWN detached name: the old slot hands the registration over.
         await repo.update(own.original_transaction_id, ['detached'], { state: 'failed', failure_reason: 'moved-to-new-subscription', auto_renew: false, last_error: `registration handed over to ${key}` });
-        ownName = true;
+        ownNote = OWN_DETACHED_NOTE;
+      }
+      if (ended) {
+        // The ended row still holds the name (unique index): hand it over, as for an own detached name.
+        await repo.update(ended.original_transaction_id, ['transferred'], { state: 'failed', failure_reason: 'moved-to-new-subscription', auto_renew: false, last_error: `name handed over to ${key}` });
+        // Still on the Vercel team: its own note, never the detached one. The operator was told to let this registration lapse
+        // (ended mail), so the order mail gives its end date and auto-renew instead of "nothing to buy". Released: a new registration.
+        if (pre === 'domain-taken') ownNote = OWN_ENDED_NOTE;
       }
     }
 
@@ -414,8 +428,8 @@ export async function manualClaim(
       return await refuse(row ? 'slot-in-use' : 'domain-taken');
     }
     if (!row) return { kind: 'retry' };
-    if (ownName) {
-      await repo.update(key, ['awaiting_setup'], { last_error: 'own detached name: already on the Vercel team, re-attach only' }).catch(() => {});
+    if (ownNote) {
+      await repo.update(key, ['awaiting_setup'], { last_error: ownNote }).catch(() => {});
       return { kind: 'row', row: (await repo.get(key).catch(() => null)) ?? row, created: ins === 'ok' };
     }
     return { kind: 'row', row, created: ins === 'ok' };
