@@ -10,6 +10,8 @@ import { expireStaleOrderHolds, retryPendingOrderRefunds } from '../../lib/store
 import { liveStoreDeps } from '../../lib/store/live.js';
 import { confirmationRetryOn, liveConfirmSender, livePendingStore, retryPendingConfirmations } from '../../lib/bookings/confirmRetry.js';
 import { serviceDb } from '../../lib/bookings/payments.js';
+import { alertOwner } from '../../lib/webApp/emails.js';
+import { refundOwedOn } from '../../lib/bookings/switches.js';
 
 // Housekeeping runs FIRST, in small batches, each sweep in its own try block: they are small,
 // so they never starve behind the reminders' time budget, and a failing runReminders can't skip
@@ -38,7 +40,8 @@ export default async function handler(req: any, res: any) {
   // Every sweep takes the shared budget (e2e I4): with Stripe timing out, the booking sweeps used
   // to run past maxDuration before the reminders started.
   const holds = await sweep('card-hold sweep', () => expireStaleCardHolds(liveDeps(), SWEEP_LIMIT, budget));
-  const refunds = await sweep('refund retry', () => retryPendingRefunds(liveDeps(), undefined, budget));
+  // H156 (BOOK_REFUND_OWED=1): the operator is emailed once when a booking refund is given up on. Switch off: the call as before.
+  const refunds = await sweep('refund retry', () => retryPendingRefunds(refundOwedOn() ? { ...liveDeps(), alert: alertOwner } : liveDeps(), undefined, budget));
   // Store orders (Phase 3): orphaned card holds (50 per run) and owed owner refunds (25 per run).
   const orderHolds = await sweep('order-hold sweep', () => expireStaleOrderHolds(liveStoreDeps(), SWEEP_LIMIT, budget));
   const orderRefunds = await sweep('order refund retry', () => retryPendingOrderRefunds(liveStoreDeps(), undefined, budget));

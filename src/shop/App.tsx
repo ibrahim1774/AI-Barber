@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, type ShopApi } from './api';
 import { addItem, cartTotals, loadCart, markCartPending, MAX_QTY, reconcile, removeItem, saveCart, setQty, settlePendingCart } from './cart';
 import {
-  CHANGED_MESSAGE, checkoutBody, directionsUrl, EMPTY_ADDRESS, EXPIRED_MESSAGE, formatAddress, formatMoney, manualLink, METHOD_LABEL,
+  CHANGED_MESSAGE, checkoutBody, directionsUrl, offeredFulfilment, shopChangedMessage, EMPTY_ADDRESS, EXPIRED_MESSAGE, formatAddress, formatMoney, manualLink, METHOD_LABEL,
   newClientKey, parseShopRoute, paymentLine, payRows, placeOrder, safeTrackingHref, sentErrorMessage, shippedOnLabel, shipsWithinLabel, invalidMessage, STATUS_LABEL, telUrl,
   tokenFromStatusUrl, validateCheckout, type AddressForm, type CheckoutState,
 } from './logic';
@@ -87,16 +87,20 @@ function ShopPage({ api, pathSlug, loadSlug }: { api: ShopApi; pathSlug: string 
   const { shop, products } = d;
 
   // After cart-changed: take the server's products, and re-read the shop so a changed shipping rate can't loop.
-  const refreshProducts = async (fallback: Product[]) => {
+  // Answers the shop as read again (null when it closed or could not be read), for shop-changed (H104).
+  const refreshProducts = async (fallback: Product[]): Promise<ShopInfo | null> => {
     let next: Loaded = { ...d, products: fallback };
+    let read = false;
     try {
       const fresh = await api.shop(slug);
-      if (fresh.paused) { setData(fresh); return; }
+      if (fresh.paused) { setData(fresh); return null; }
       next = fresh as Loaded;
+      read = true;
       applySite(next.site, next.shop.accent, null);
     } catch { /* keep the products from the 409 */ }
     setData(next);
     setCart(reconcile(cart, next.products).cart);
+    return read ? next.shop : null;
   };
   const closed = () => setData({ paused: true, shop: { name: shop.name } });
 
@@ -237,7 +241,7 @@ function CartSheet({ cart, products, onClose, onQty, onRemove, onCheckout }: {
 
 function Checkout({ api, shop, products, cart, onBack, onRefresh, onSoldOut, onRemove, onPaused, onCreated }: {
   api: ShopApi; shop: ShopInfo; products: Product[]; cart: Cart;
-  onBack: () => void; onRefresh: (p: Product[]) => Promise<void> | void; onSoldOut: (ids: string[]) => void; onRemove: (id: string) => void;
+  onBack: () => void; onRefresh: (p: Product[]) => Promise<ShopInfo | null | void> | void; onSoldOut: (ids: string[]) => void; onRemove: (id: string) => void;
   onPaused: () => void; onCreated: (token: string) => void;
 }) {
   const fulfilments: Fulfilment[] = [...(shop.pickup.enabled ? ['pickup' as const] : []), ...(shop.shipping.enabled ? ['shipping' as const] : [])];
@@ -283,6 +287,14 @@ function Checkout({ api, shop, products, cart, onBack, onRefresh, onSoldOut, onR
       case 'paused': onPaused(); return;
       case 'rate-limited': case 'payment-unavailable': case 'error': setProblem(r.message); return;
       case 'invalid': setProblem(invalidMessage(r.field)); return;
+      case 'shop-changed': {
+        // H104: the owner changed the shop while this page was open. Read it again (drops removed items from the cart),
+        // move off a pickup or shipping choice that is gone, and say what changed.
+        const fresh = await onRefresh(products);
+        if (fresh) setFulfilment(offeredFulfilment(fresh, fulfilment));
+        setProblem(shopChangedMessage(r.field));
+        return;
+      }
     }
   }
 

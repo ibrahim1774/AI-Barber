@@ -9,6 +9,7 @@ import type { OrderWebhookDeps } from '../store/webhook.js';
 import type { StoreNotifyEvent } from '../store/notify.js';
 import { hasCurrentWebPlan, webReturnBaseOf, type WebPlanRow } from '../webApp/ownerNotify.js';
 import { keyMode } from '../webApp/stripeCore.js';
+import { connectLivemodeCheckOn } from './switches.js';
 import { APP_ORIGIN } from '../webApp/webAppServer.js';
 import { bookingManageUrl, bookingPageUrl as shopBookingPageUrl, type SiteBased } from '../customerUrls.js';
 
@@ -366,6 +367,29 @@ export async function expireCheckoutSession(shop: PayShop, sessionId: string, op
   } catch (e: any) {
     console.warn('[bookings/payments] expire session failed:', e?.message || e);
     return false;
+  }
+}
+
+/** H155: where an unpaid hold's Checkout Session stands, and its URL while it can still be paid. */
+export interface CheckoutLink { state: 'open' | 'complete' | 'expired' | 'unknown'; url: string | null }
+
+/**
+ * H155: read an unpaid hold's Checkout Session (one GET on the connected account, read-only) so a customer who left it can
+ * go back to it. `url` only while Stripe reports it 'open' with an https URL. Never throws: anything Stripe does not answer
+ * clearly is 'unknown'.
+ */
+export async function checkoutSessionLink(shop: PayShop, sessionId: string, opts: StripeOpts = {}): Promise<CheckoutLink> {
+  if (!shop.stripe_account_id || !sessionId) return { state: 'unknown', url: null };
+  try {
+    const s = await stripeRequest('GET', `/checkout/sessions/${encodeURIComponent(sessionId)}`, {}, {
+      account: shop.stripe_account_id, fetch: opts.fetch,
+    });
+    if (s?.status === 'complete' || s?.status === 'expired') return { state: s.status, url: null };
+    if (s?.status === 'open' && typeof s.url === 'string' && /^https:\/\//.test(s.url)) return { state: 'open', url: s.url };
+    return { state: 'unknown', url: null };
+  } catch (e: any) {
+    console.error(`[bookings/payments] reading checkout session ${sessionId} failed:`, e?.message || e);
+    return { state: 'unknown', url: null };
   }
 }
 
@@ -773,6 +797,7 @@ export interface StripeEvent {
   type: string;
   account?: string | null;
   created?: number;
+  livemode?: boolean;
   data: { object: any };
 }
 
@@ -787,8 +812,19 @@ const storeWebhook = () => import('../store/webhook.js');
  * error finishes whatever was left undone. Throws so the caller returns 500 and Stripe retries.
  * Notifications are sent after the work and the record, and never block or fail the response.
  */
+/** H157: the event says livemode true/false and STRIPE_CONNECT_SECRET_KEY is the other mode. Unknown either way: false. */
+function otherMode(event: StripeEvent): boolean {
+  if (typeof event.livemode !== 'boolean') return false;
+  const mode = keyMode(process.env.STRIPE_CONNECT_SECRET_KEY);
+  return mode !== null && event.livemode !== (mode === 'live');
+}
+
 export async function handleConnectEvent(event: StripeEvent, deps: WebhookDeps, orderDeps?: OrderWebhookDeps): Promise<string> {
   if (!event?.id || !event?.type) return 'ignored:malformed';
+  if (connectLivemodeCheckOn() && otherMode(event)) {
+    console.error('[stripe/connect-webhook] event from the other Stripe mode ignored:', event.type, event.id, `livemode=${event.livemode}`);
+    return 'ignored:other-mode';
+  }
   if (await deps.eventProcessed(event.id)) return 'duplicate';
   const r = await dispatch(event, deps, orderDeps);
   await deps.recordEvent(event.id, event.type, event.account ?? null);

@@ -139,6 +139,18 @@ describe('crons', () => {
     expect(retryPendingOrderRefunds.mock.invocationCallOrder.at(-1)!).toBeLessThan(remindersAt);
   });
 
+  it('H156: with BOOK_REFUND_OWED=1 the refund sweep gets the operator alert', async () => {
+    vi.stubEnv('BOOK_REFUND_OWED', '1');
+    try {
+      retryPendingRefunds.mockClear();
+      runReminders.mockResolvedValue({ due: 0, sent: 0, failed: 0 });
+      expireStaleCardHolds.mockResolvedValue({ expired: 0 });
+      retryPendingRefunds.mockResolvedValue({ retried: 0, refunded: 0, failed: 0, stuck: 0 });
+      await reminders(cron, mkRes());
+      expect(retryPendingRefunds).toHaveBeenCalledWith({ alert: expect.any(Function) }, undefined, { deadline: expect.any(Number) });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('reminders: one shared deadline; runReminders gets the budget left after the sweeps', async () => {
     vi.useFakeTimers();
     try {
