@@ -31,6 +31,11 @@ import { resetVercel } from './vercel.js';
 import { resetSubpages } from './subpages.js';
 import { resetStripe } from './stripe.js';
 import { installNetwork } from './net.js';
+import { fakeSites } from '../../account/fakes/sites.js';
+import { checkTie, mayTakePurchase, type MayTakeDeps, type TieCheck } from '../../../lib/account/mayTake.js';
+import { guardMode } from '../../../lib/account/sites.js';
+import type { BlockedInfo } from '../../../lib/account/blocked.js';
+import type { ApplePurchaseFact } from '../../../lib/account/kind.js';
 
 export const NOW = Date.parse('2026-11-02T12:00:00Z');
 export const DAY = 86_400_000;
@@ -82,12 +87,18 @@ export function siteWorld() {
   const clock = makeClock();
   const apple = fakeApple(clock.now);
   const db = purchasesDb();
-  const repo = supabasePurchases(db.client);
+  // The harness clock stamps revoked_at (H81): the wall clock is a month past NOW, so it would date every refund after any resubscribe.
+  const repo = supabasePurchases(db.client, { now: clock.now });
   const audits: AuditEvent[] = [];
   const emails = new Map<string, string>();
   const shopOwners = new Map<string, string>();
   /** Set by strict(): the Bearer a publish carries when the test passes no `authorization` of its own. */
   let publishAuth: string | undefined;
+  /** Set by strict(): the ONE_SITE_GUARD tie point every publish and /api/shop/plan asks (absent before, as in the rollout state). */
+  let strictTie: TieCheck | undefined;
+  /** strict(): the in-memory address table (account_sites) and the tie refusals it recorded (blocked_purchases). */
+  const sites = fakeSites();
+  const tieReports: BlockedInfo[] = [];
 
   const publishDeps: PublishDeps = {
     verify: (id) => apple.verify(id),
@@ -153,18 +164,46 @@ export function siteWorld() {
     setShopOtid: async (_id, otid) => { shop.ios_otid = otid; return 'ok'; },
     setUserIfUnlinked: (otid, uid) => repo.setUserIfUnlinked(otid, uid),
     now: clock.now,
+    ...(strictTie ? { tie: strictTie } : {}),
     ...over,
   });
 
   return {
     clock, apple, db, repo, audits, emails, shopOwners, adminTokens, publishDeps,
+    sites, tieReports,
     /**
-     * The strict production state (H83): IOS_ALLOW_ACCOUNTLESS_PUBLISH off, and every publish carries `authorization`
-     * (default USER_A's Bearer) unless the test passes its own ctx.authorization (an explicit undefined sends none).
+     * The strict state (H83): IOS_ALLOW_ACCOUNTLESS_PUBLISH off, every publish carries `authorization` (default USER_A's Bearer)
+     * unless the test passes its own ctx.authorization (an explicit undefined sends none), and ONE_SITE_GUARD pinned to `guard`
+     * (production: '1'; the test files' afterEach unstubs it) with the guard's reads answered in memory: the address table
+     * (tests/account/fakes/sites.ts), no web publish in flight, and the real tie rule (lib/account/mayTake.ts checkTie +
+     * mayTakePurchase) on the publish and /api/shop/plan tie points, over these accounts' facts: no web sites, no card plan,
+     * their Apple purchases from the purchases table. GUARD_CARD_FIRST and SANDBOX_TAKEOVER stay off.
      */
-    strict: (authorization = 'Bearer jwt-a') => {
+    strict: (guard: '1' | 'alert' = '1', authorization = 'Bearer jwt-a') => {
+      vi.stubEnv('ONE_SITE_GUARD', guard);
       publishDeps.allowAccountlessPublish = false;
       publishAuth = authorization;
+      const pick = (r: Record<string, any>) => ({ original_transaction_id: r.original_transaction_id, user_id: r.user_id ?? null });
+      const mayTakeDeps: MayTakeDeps = {
+        kindDeps: {
+          webSites: async () => [],
+          entitlements: async () => [],
+          applePurchases: async (uid) => [...db.rows.values()].filter((r) => r.user_id === uid).map((r) => ({ ...r }) as ApplePurchaseFact),
+          now: clock.now,
+        },
+        env: () => 'Production',
+        address: (uid, env) => sites.deps.get(uid, env),
+        purchase: async (otid) => { const r = db.rows.get(otid); return r ? { ...pick(r), environment: r.environment ?? null } : null; },
+        purchaseOfSlug: async (slug) => { const r = [...db.rows.values()].find((x) => x.site_slug === slug); return r ? pick(r) : null; },
+      };
+      strictTie = (uid, otid, where) => checkTie(uid, otid, where, {
+        mode: () => guardMode(),
+        mayTake: (u, o, mode) => mayTakePurchase(u, o, mayTakeDeps, { guard: mode }),
+        report: async (info) => { tieReports.push(info); },
+      });
+      publishDeps.tie = strictTie;
+      publishDeps.sites = sites.deps;
+      publishDeps.webPublishInProgress = async () => false;
     },
     publish: (transactionId: string, sd: WebsiteData = siteData(), extra: Record<string, unknown> = {}, ctx: { authorization?: string } = {}) =>
       runIosPublish({ transactionId, siteData: sd, ...extra } as any, publishDeps,

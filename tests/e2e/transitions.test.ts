@@ -1,7 +1,9 @@
 // E2E: plan transitions through Apple (notifications + the verifier), the publish flow, the iOS
 // sweep, /api/shop/plan, and the bookings + store gates reading the same ios_purchases row.
-// Every test runs twice (H83): in the rollout state the suite defaults to (vitest.config.ts turns
-// IOS_ALLOW_ACCOUNTLESS_PUBLISH on), and once more in the strict production state (switch off, a Bearer on every publish).
+// Every test runs three times (H83): in the rollout state the suite defaults to (vitest.config.ts turns
+// IOS_ALLOW_ACCOUNTLESS_PUBLISH on; ONE_SITE_GUARD as the environment sets it), then in the strict state (switch off, a Bearer
+// on every publish) with ONE_SITE_GUARD pinned to '1' (production) and to 'alert'. The strict runs answer the guard's reads
+// in memory (address table, tie rule over these accounts' facts; see world.ts strict()). GUARD_CARD_FIRST and SANDBOX_TAKEOVER stay off.
 // Known open bugs kept as it.fails elsewhere in tests/e2e (H83; tracked, not fixed here):
 //   admin.test.ts         'BUG (minor, M3 parked): a site live in billing grace ... is treated as "expired"'
 //   siteIntegrity.test.ts 'BUG (parked, not in round 2): the owner's web deploy overwrites an admin edit with no baseVersion check'
@@ -16,6 +18,7 @@ import { AI_BOOK, AI_SHOP, DAY, USER_A, resetBoundaries, siteData, siteWorld, ty
 import { PRODUCTS } from './harness/apple.js';
 import { pendingOf } from './harness/gcs.js';
 import { deploysOf, vercel } from './harness/vercel.js';
+import { net } from './harness/net.js';
 import { getShop as getBookingShop, createAppointment } from '../../lib/bookings/publicFlow.js';
 import { createOwnerAppointment, cancelOwnerAppointment } from '../../lib/bookings/ownerFlow.js';
 import { getStoreShop, createOrder, postOrderSent } from '../../lib/store/publicFlow.js';
@@ -53,7 +56,8 @@ const gates = async (otid: string) => {
 };
 const full = siteData({ bookingUrl: AI_BOOK, shopUrl: AI_SHOP } as any);
 
-function suite(strict: boolean) {
+/** false: the rollout state; '1' / 'alert': the strict state at that ONE_SITE_GUARD. */
+function suite(strict: false | '1' | 'alert') {
 // The /api/shop/plan caller who owns the published purchase: strict, the account that published it (w.strict() publishes as USER_A);
 // rollout, any account (the purchase was published without one, so it is unlinked).
 const owner = () => ({ id: strict ? USER_A : randomUUID() });
@@ -381,6 +385,17 @@ describe('/api/shop/plan relink: only an active purchase takes over the link', (
 
     const second = w.apple.buy(PRODUCTS.bookingsYearly);
     const r2 = await w.refreshPlan('Bearer owner-jwt', { transactionId: second.transactionId }, deps());
+    if (strict) {
+      expect(w.tieReports).toEqual([expect.objectContaining({ otid: second.otid, uid: USER_A, reason: 'other-apple-id', slug: 'fade-lab', where: 'shop/plan' })]);
+    }
+    if (strict === '1') {
+      // ONE_SITE_GUARD=1 (production): the account's site sits on the first purchase, so a second purchase (another Apple ID) is
+      // refused at the tie point: nothing relinks, the plan stays on the first purchase, and the refusal is recorded.
+      expect(shop.ios_otid).toBe(first.otid);
+      expect(w.row(second.otid)?.user_id ?? null).toBeNull();
+      expect(r2.body).toMatchObject({ tier: 'store', blockedPurchase: { reason: 'other-apple-id', originalTransactionId: second.otid } });
+      return;
+    }
     expect(shop.ios_otid).toBe(second.otid);
     expect(r2.body).toMatchObject({ tier: 'bookings', entitlements: { store: false, bookings: true } });
   });
@@ -441,8 +456,11 @@ describe('Sandbox vs Production', () => {
 
 suite(false);
 
-describe('strict production state (IOS_ALLOW_ACCOUNTLESS_PUBLISH off, a Bearer on every publish)', () => {
-  beforeEach(() => w.strict());
+for (const guard of ['1', 'alert'] as const)
+describe(`ONE_SITE_GUARD=${guard} strict ${guard === '1' ? 'production ' : ''}state (IOS_ALLOW_ACCOUNTLESS_PUBLISH off, a Bearer on every publish)`, () => {
+  beforeEach(() => w.strict(guard));
+  // The guard's reads are all answered in memory: nothing reaches the blocked network (account_sites, blocked_purchases, ...).
+  afterEach(() => expect(net.blocked).toEqual([]));
 
   it('a publish with no Bearer is 401: no account linked, no slug bound, nothing deployed', async () => {
     const { otid, transactionId } = w.apple.buy(PRODUCTS.storeMonthly);
@@ -453,5 +471,5 @@ describe('strict production state (IOS_ALLOW_ACCOUNTLESS_PUBLISH off, a Bearer o
     expect(deploysOf('fade-lab')).toHaveLength(0);
   });
 
-  suite(true);
+  suite(guard);
 });

@@ -153,7 +153,13 @@ export function expiryGuard(at: string, dated: { purchasedAt: string; productId:
 /** What the never-backwards rules read before writing. */
 const STORED_COLS = 'original_transaction_id';
 
-export function supabasePurchases(client?: SupabaseClient): PurchasesRepo {
+/**
+ * `opts.now` (tests): the clock that stamps revoked_at when a live verify says revoked. Absent: the wall clock, as always.
+ * The stamp is the moment of the write, after Apple answered, so it is never earlier than any overlapping verify's
+ * checkedAt whose "active" answer came before the refund: that verify's clear (revoked_at < checkedAt) never matches (H81).
+ */
+export function supabasePurchases(client?: SupabaseClient, opts: { now?: () => number } = {}): PurchasesRepo {
+  const clock = opts.now ?? Date.now;
   let sb = client;
   const db = () => (sb ??= createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } }));
 
@@ -255,9 +261,8 @@ export function supabasePurchases(client?: SupabaseClient): PurchasesRepo {
         environment: tx.environment,
         verified_at: new Date().toISOString(),
       };
-      // Stamped with the caller's check time (when Apple was asked), not the wall clock at write time, so a
-      // purchase made after that check (SUBSCRIBED, clearRevokedBefore) is newer than the stamp and clears it (H81).
-      if (tx.revoked) payload.revoked_at = iso(opts?.checkedAt ?? Date.now());
+      // Stamped at write time (after Apple answered), never with the caller's checkedAt: see `opts.now` above (H81).
+      if (tx.revoked) payload.revoked_at = iso(clock());
       const row = await writeRow('upsertVerified', tx.originalTransactionId, !!cur, payload,
         { productId: tx.productId, purchasedAt: tx.productPurchasedAt }, tx.expiresAt);
 

@@ -243,26 +243,51 @@ describe('upsertVerified', () => {
       const row = await supabasePurchases(db.client).upsertVerified(vtx(), { checkedAt: T });
       expect(row.revoked_at).toBe(iso(T + 1000));
     });
-    it('H81: a revoked answer stamps revoked_at with the caller\'s check time, not the wall clock', async () => {
+    it('H81: a revoked answer stamps revoked_at at write time from the repo clock, never with the caller\'s checkedAt', async () => {
       const db = fakePurchasesDb([stored()]);
-      const row = await supabasePurchases(db.client).upsertVerified(vtx({ revoked: true, status: 5 }), { checkedAt: T + DAY });
-      expect(db.row('o1')!.revoked_at).toBe(iso(T + DAY));
-      expect(row.revoked_at).toBe(iso(T + DAY));
+      const row = await supabasePurchases(db.client, { now: () => T + DAY + 5000 }).upsertVerified(vtx({ revoked: true, status: 5 }), { checkedAt: T + DAY });
+      expect(db.row('o1')!.revoked_at).toBe(iso(T + DAY + 5000));
+      expect(row.revoked_at).toBe(iso(T + DAY + 5000));
     });
-    it('H81: a revoked answer without checkedAt still records a revocation (wall clock)', async () => {
-      const db = fakePurchasesDb([stored()]);
-      const before = Date.now();
-      await supabasePurchases(db.client).upsertVerified(vtx({ revoked: true, status: 5 }));
-      expect(Date.parse(db.row('o1')!.revoked_at as string)).toBeGreaterThanOrEqual(before);
+    it('H81: without a repo clock the stamp is the wall clock at write time, with or without checkedAt', async () => {
+      for (const o of [undefined, { checkedAt: Date.now() - 60_000 }]) {
+        const db = fakePurchasesDb([stored()]);
+        const before = Date.now();
+        await supabasePurchases(db.client).upsertVerified(vtx({ revoked: true, status: 5 }), o);
+        expect(Date.parse(db.row('o1')!.revoked_at as string)).toBeGreaterThanOrEqual(before);
+      }
     });
     it('H81: refund, a revoked check, then a resubscribe dated after that check clears the revocation', async () => {
       const db = fakePurchasesDb([stored()]);
-      const repo = supabasePurchases(db.client);
+      const repo = supabasePurchases(db.client, { now: () => T + DAY + 1000 });
       await repo.applyNotification(note({ type: 'REFUND', revokedAt: T + DAY }));
-      await repo.upsertVerified(vtx({ revoked: true, status: 5 }), { checkedAt: T + DAY + 1000 });
+      await repo.upsertVerified(vtx({ revoked: true, status: 5 }), { checkedAt: T + DAY + 500 });
       expect(db.row('o1')!.revoked_at).toBe(iso(T + DAY + 1000));
       await repo.applyNotification(note({ type: 'SUBSCRIBED', purchasedAt: T + 2 * DAY, clearRevokedBefore: T + 2 * DAY }));
       expect(db.row('o1')!.revoked_at).toBeNull();
+    });
+    // Real wall-clock values (T0 is in 2027, so a T-based test cannot tell a write-time stamp from a checkedAt one).
+    // Verify A asks Apple first (checkedAt cA) and is slow: its answer comes after the refund, so it says revoked.
+    // Verify B asks later (cB > cA) and gets "active" from before the refund. A writes, then B writes.
+    it('H81: an overlapping stale "active" verify never clears a refund a slower verify learned (live clock)', async () => {
+      const now = Date.now();
+      const cA = now - 3000, cB = now - 1000;
+      const db = fakePurchasesDb([stored()]);
+      const repo = supabasePurchases(db.client);
+      await repo.upsertVerified(vtx({ revoked: true, status: 5 }), { checkedAt: cA });
+      await repo.upsertVerified(vtx(), { checkedAt: cB });
+      expect(db.row('o1')!.revoked_at).not.toBeNull();
+    });
+    it('H81: the same race after Apple\'s REFUND notification: the refund is kept and its stamp never moves back (live clock)', async () => {
+      const now = Date.now();
+      const cA = now - 3000, cB = now - 1000, R = now - 500;
+      const db = fakePurchasesDb([stored()]);
+      const repo = supabasePurchases(db.client);
+      await repo.applyNotification(note({ type: 'REFUND', revokedAt: R }));
+      await repo.upsertVerified(vtx({ revoked: true, status: 5 }), { checkedAt: cA });
+      expect(Date.parse(db.row('o1')!.revoked_at as string)).toBeGreaterThanOrEqual(R);
+      await repo.upsertVerified(vtx(), { checkedAt: cB });
+      expect(db.row('o1')!.revoked_at).not.toBeNull();
     });
     it('never clears without checkedAt, for a revoked tx, or when Apple says inactive (billing retry)', async () => {
       for (const [tx, o] of [[vtx(), undefined], [vtx({ revoked: true, status: 5 }), { checkedAt: T }], [vtx({ status: 3 }), { checkedAt: T }]] as const) {
