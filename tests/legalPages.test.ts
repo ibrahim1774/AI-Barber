@@ -60,3 +60,68 @@ describe('policy pages (Apple audit rows 2, 4, 6, 8)', () => {
     expect(support).toContain('<li class="web-only"><strong>Bought on primebarber.org:</strong>')
   })
 })
+
+// H87: the in-app Terms listed only the Website plan price. They now name every iOS plan without prices (prices change);
+// the price and period are on Apple's purchase screen. Never a yearly price as a per-month amount.
+describe('terms: iOS subscriptions (H87)', () => {
+  const terms = readFileSync(join(process.cwd(), 'public', 'terms.html'), 'utf8')
+  const ios = terms.match(/<li><strong>In the iOS app,<\/strong>[\s\S]*?<\/li>/)?.[0] ?? ''
+
+  it('names every auto-renewing iOS plan and the yearly custom domain', () => {
+    expect(ios).toContain('auto-renewing subscriptions')
+    for (const p of ['Website Hosting', 'Bookings', 'Store', 'monthly or yearly', 'yearly Custom Domain']) expect(ios).toContain(p)
+  })
+  it('says the price and period are shown on the purchase screen, and shows no amount', () => {
+    expect(ios).toContain('The price and period of each plan are shown on the purchase screen before you confirm.')
+    expect(ios).not.toMatch(/\$\s*\d/)
+    expect(terms).not.toMatch(/\$\s*\d/) // no price anywhere on the page, so never a yearly price as a per-month amount
+  })
+  it('keeps the Apple renewal, cancel and refund wording', () => {
+    for (const s of [
+      'Payment is charged to your Apple ID when you confirm the purchase.',
+      'Your subscription renews automatically at the end of each period unless you cancel at least 24 hours before it ends.',
+      'You can manage or cancel it in your Apple ID settings (Settings → your name → Subscriptions).',
+      "Refunds are handled by Apple under Apple's policies.",
+    ]) expect(ios).toContain(s)
+  })
+  it('has no em dash', () => {
+    expect(terms).not.toMatch(/—|&mdash;/)
+  })
+})
+
+// H120: the policy says data goes "only" to the providers it names, but the sign-up / lead records (api/capture-lead.ts,
+// lib/webApp/signupSheet.ts) go to Make.com, the web app runs PostHog, and web-app emails go out through Resend
+// (lib/webApp/emails.ts). Each is now named.
+describe('privacy: every processor the code sends personal data to is named (H120)', () => {
+  const privacy = readFileSync(join(process.cwd(), 'public', 'privacy.html'), 'utf8')
+  const item = (lead: string) => privacy.match(new RegExp(`<li><strong>${lead}[\\s\\S]*?</li>`))?.[0] ?? ''
+
+  it('names Make.com with what it receives and where it goes', () => {
+    const make = item('Make\\.com')
+    for (const s of ['shop name', 'area', 'phone number', 'booking link', 'account email', 'IP address', 'browser type', 'private spreadsheet']) expect(make).toContain(s)
+  })
+  it('names PostHog for primebarber.org, not only the iOS app', () => {
+    expect(item('On primebarber\\.org:')).toContain('PostHog (product analytics)')
+    expect(item('In the iOS app:')).toContain('PostHog (product analytics)')
+  })
+  it('names Resend for the emails the server sends', () => {
+    expect(item('Resend')).toContain('emails')
+  })
+  // H87 review round 1: owner booking/order notices (lib/webApp/ownerNotify.ts -> sendMail -> api.resend.com) carry the
+  // client's name, the booking or order details and the ship-to address; client booking and order emails
+  // (lib/bookings/notify.ts, lib/store/notify.ts -> lib/bookings/email.ts SMTP) go to the client's own address.
+  it('the Resend item covers booking and order emails to clients and notices to the owner, with what they carry', () => {
+    const resend = item('Resend')
+    for (const s of ['booking and order emails to your clients', 'new booking and order notices to you', "your client's name", 'shipping address']) expect(resend).toContain(s)
+  })
+  it('"Your clients\' information" names who delivers booking and order emails', () => {
+    const clients = privacy.match(/<h2>Your clients' information<\/h2>[\s\S]*?<h2>/)?.[0] ?? ''
+    expect(clients).toContain('Booking and order emails to you and your clients are delivered by Resend')
+  })
+  it('the "only the service providers named" sentence lists email delivery and sign-up records', () => {
+    expect(privacy).toMatch(/only with the service providers named in this policy \([^)]*email delivery[^)]*sign-up records[^)]*\)/)
+  })
+  it('has no em dash', () => {
+    expect(privacy).not.toMatch(/—|&mdash;/)
+  })
+})
