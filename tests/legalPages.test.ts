@@ -88,3 +88,29 @@ describe('terms: iOS subscriptions (H87)', () => {
     expect(terms).not.toMatch(/—|&mdash;/)
   })
 })
+
+// H120: the policy says data goes "only" to the providers it names, but the sign-up / lead records (api/capture-lead.ts,
+// lib/webApp/signupSheet.ts) go to Make.com, the web app runs PostHog, and web-app emails go out through Resend
+// (lib/webApp/emails.ts). Each is now named.
+describe('privacy: every processor the code sends personal data to is named (H120)', () => {
+  const privacy = readFileSync(join(process.cwd(), 'public', 'privacy.html'), 'utf8')
+  const item = (lead: string) => privacy.match(new RegExp(`<li><strong>${lead}[\\s\\S]*?</li>`))?.[0] ?? ''
+
+  it('names Make.com with what it receives and where it goes', () => {
+    const make = item('Make\\.com')
+    for (const s of ['shop name', 'area', 'phone number', 'booking link', 'account email', 'IP address', 'browser type', 'private spreadsheet']) expect(make).toContain(s)
+  })
+  it('names PostHog for primebarber.org, not only the iOS app', () => {
+    expect(item('On primebarber\\.org:')).toContain('PostHog (product analytics)')
+    expect(item('In the iOS app:')).toContain('PostHog (product analytics)')
+  })
+  it('names Resend for the emails the server sends', () => {
+    expect(item('Resend')).toContain('emails')
+  })
+  it('the "only the service providers named" sentence lists email delivery and sign-up records', () => {
+    expect(privacy).toMatch(/only with the service providers named in this policy \([^)]*email delivery[^)]*sign-up records[^)]*\)/)
+  })
+  it('has no em dash', () => {
+    expect(privacy).not.toMatch(/—|&mdash;/)
+  })
+})
