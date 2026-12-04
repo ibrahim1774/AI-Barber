@@ -245,7 +245,9 @@ async function planV2Fields(userId: string, read: NonNullable<PlanDeps['accountP
   try {
     const p = await read(userId);
     return {
-      fields: { source: p.source, status: p.status, kind: p.kind, site: p.site, legacy: p.legacy, holderPurchaseEnded: p.holderPurchaseEnded },
+      // H56: a two-site account (kind 'mixed') also gets its web address, so the web app can find a custom domain kept while that site is offline.
+      // Only for 'mixed' and only when there is one: every other answer is exactly as before.
+      fields: { source: p.source, status: p.status, kind: p.kind, site: p.site, legacy: p.legacy, holderPurchaseEnded: p.holderPurchaseEnded, ...(p.kind === 'mixed' && p.webSite ? { webSite: p.webSite } : {}) },
       siteMode: p.siteMode,
     };
   } catch (e: any) {
