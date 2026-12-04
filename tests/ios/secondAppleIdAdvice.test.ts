@@ -120,6 +120,17 @@ describe('H12: the old one-site refusal of a second Apple ID asks the guard (SEC
     }
   });
 
+  it('merge fix (H12 x H97): with a probe tie wired, the advice asks the probe (which never closes a web Checkout page), not the tie', async () => {
+    vi.stubEnv('SECOND_APPLE_ID_ADVICE', '1');
+    resetDifferentAppleIdAlerts();
+    const t = world({ mode: 'enforce', seed: [appleRow()] });
+    const probe = vi.fn(t.tie.getMockImplementation()!);
+    (t.deps as any).tieProbe = probe;
+    expect(await t.run()).toEqual({ status: 409, body: { error: 'account-has-site', slug: SLUG, reason: 'other-apple-id', accountEmail: EMAIL } });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledWith(USER, NEW, 'ios/publish');
+    expect(t.tie).not.toHaveBeenCalled();
+  });
   it('on, ONE_SITE_GUARD=alert: today\'s body, the guard is not asked (it would record "tied as before", which is false here)', async () => {
     vi.stubEnv('SECOND_APPLE_ID_ADVICE', '1');
     const t = world({ mode: 'alert' });

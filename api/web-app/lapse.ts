@@ -16,6 +16,17 @@ const LINK_STRIP_START_BEFORE_MS = 60_000;
 
 /** The welcome retry step stops starting new rows after this long. */
 export const WELCOME_RETRY_STEP_MS = 30_000;
+/** The welcome step's deadline only stops it starting new rows; a hung send would still hold the run. Like api/ios/sweep.ts, the step is raced
+ * against a timer (a little past the deadline), so the link strip after it still gets its turn. A step cut off answers { timedOut: true }. */
+export const WELCOME_RETRY_CUTOFF_MS = WELCOME_RETRY_STEP_MS + 5_000;
+export async function raceWelcomeRetry<T>(step: Promise<T>, ms: number = WELCOME_RETRY_CUTOFF_MS): Promise<T | { timedOut: true }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([step, new Promise<{ timedOut: true }>((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), ms); })]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export default async function handler(req: any, res: any) {
   // Flag first: with WEB_APP_ENTITLEMENTS off this answers exactly as before, secret or not.
@@ -49,8 +60,8 @@ export default async function handler(req: any, res: any) {
     const accountMaintenance = await runAccountMaintenance().catch((e: any) => { console.error('[web-app account maintenance]', e?.message || e); return null; });
     // WEB_WELCOME_RETRY=1 (H166): welcome emails whose send failed, inside the plan's first day (20 per run, never a Purchase). Off: not loaded, not in the answer.
     const welcomeRetry = process.env.WEB_WELCOME_RETRY === '1'
-      ? (mode ? await import('../../lib/webApp/welcomeRetry.js').then(async (m) => m.retryWebWelcomes(await m.liveWelcomeRetryDeps(), mode, Date.now(), { deadline: Date.now() + WELCOME_RETRY_STEP_MS }))
-        .catch((e: any) => { console.error('[web-app welcome retry]', e?.message || e); return null; }) : null)
+      ? (mode ? await raceWelcomeRetry(import('../../lib/webApp/welcomeRetry.js').then(async (m) => m.retryWebWelcomes(await m.liveWelcomeRetryDeps(), mode, Date.now(), { deadline: Date.now() + WELCOME_RETRY_STEP_MS }))
+        .catch((e: any) => { console.error('[web-app welcome retry]', e?.message || e); return null; })) : null)
       : undefined;
     // The welcome retry runs first: it is bounded (WELCOME_RETRY_STEP_MS); the link strip below then still starts only while the run is under a minute.
     // WEB_DOWNGRADE_STRIP_LINKS (=== '1', default off; H99): accounts with a plan row updated in the last day (any update, renewals too; every

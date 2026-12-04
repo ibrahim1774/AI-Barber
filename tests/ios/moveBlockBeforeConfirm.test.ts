@@ -124,6 +124,18 @@ describe('H14: the Move probe answers move-blocked-web-account before "Move here
     }
   });
 
+  it('merge fix (H14 x H97): with a probe tie wired, the Move probe asks it (it never closes a web Checkout page); the confirm step still uses the tie', async () => {
+    vi.stubEnv('MOVE_BLOCK_BEFORE_CONFIRM', '1');
+    vi.stubEnv('ONE_SITE_GUARD', '1');
+    const s = setup(owned(), { kinds: { [A]: 'web' }, tie: { action: 'refuse', reason: 'web-account', slug: 'w' } });
+    const probe = vi.fn(async (): Promise<TieDecision> => ({ action: 'refuse', reason: 'web-account', slug: 'w' }));
+    s.deps.tieProbe = probe;
+    expect(await s.call(PROBE)).toEqual(BLOCKED);
+    expect(probe.mock.calls).toEqual([[A, OTID, 'ios/transfer move (probe)']]);
+    expect(s.tie).not.toHaveBeenCalled();
+    expect(await s.call(CONF)).toEqual(BLOCKED);
+    expect(s.tie).toHaveBeenCalled();
+  });
   it('on, ONE_SITE_GUARD=1: a web giver is NOT refused at the probe (the guard checks only the receiver; GATE_ANY_SOURCE is off)', async () => {
     vi.stubEnv('MOVE_BLOCK_BEFORE_CONFIRM', '1');
     vi.stubEnv('ONE_SITE_GUARD', '1');

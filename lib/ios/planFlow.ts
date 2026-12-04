@@ -17,6 +17,7 @@ import { gateRow, planMatchesGateOn, webAppEntitlementsOn } from '../webApp/enti
 import type { AccountPlan } from '../account/plan.js';
 import type { PlanSiteMode } from '../account/siteMode.js';
 import { linkedStillRefused, liveTie, refusedPlanLive, type TieCheck } from '../account/mayTake.js';
+import { domainKeepOnOfflineOn } from './domainsRepo.js';
 import { cardFirstOn } from '../account/cardFirst.js';
 
 export interface PlanView {
@@ -246,8 +247,8 @@ async function planV2Fields(userId: string, read: NonNullable<PlanDeps['accountP
     const p = await read(userId);
     return {
       // H56: a two-site account (kind 'mixed') also gets its web address, so the web app can find a custom domain kept while that site is offline.
-      // Only for 'mixed' and only when there is one: every other answer is exactly as before.
-      fields: { source: p.source, status: p.status, kind: p.kind, site: p.site, legacy: p.legacy, holderPurchaseEnded: p.holderPurchaseEnded, ...(p.kind === 'mixed' && p.webSite ? { webSite: p.webSite } : {}) },
+      // Only with DOMAIN_KEEP_ON_OFFLINE=1 (the only reader), only for 'mixed' and only when there is one: every other answer is exactly as before.
+      fields: { source: p.source, status: p.status, kind: p.kind, site: p.site, legacy: p.legacy, holderPurchaseEnded: p.holderPurchaseEnded, ...(p.kind === 'mixed' && p.webSite && domainKeepOnOfflineOn() ? { webSite: p.webSite } : {}) },
       siteMode: p.siteMode,
     };
   } catch (e: any) {

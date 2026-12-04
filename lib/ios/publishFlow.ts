@@ -25,7 +25,7 @@ import {
   type VersionedPending,
 } from '../publishSite.js';
 import { VerifyFailure, isActive, lazyDefaultVerifier, type VerifiedTx } from './appleVerify.js';
-import { livePublishTie, liveShopPurchases, type TieCheck } from '../account/mayTake.js';
+import { livePublishTie, livePublishTieProbe, liveShopPurchases, type TieCheck } from '../account/mayTake.js';
 import { sitesCountedFor } from '../account/sandboxTieRules.js';
 import { guardMode, tableMissing, tryMarkPublishedOnce, tryRelease, tryReleaseForTakeover, tryTake, withAddressTaken, type GuardMode, type SitesDeps } from '../account/sites.js';
 import { liveMaintenanceDeps, type MaintenanceDeps } from '../account/maintenance.js';
@@ -167,6 +167,8 @@ export interface PublishDeps {
    * Absent, or the guard off: today's behaviour, nothing read.
    */
   tie?: TieCheck;
+  /** The same question for an answer's wording only (no tie follows, so nothing is closed). Absent: `tie`. */
+  tieProbe?: TieCheck;
   /** ONE_SITE_GUARD (tests): the mode. Absent: read from the environment. */
   guardMode?: () => GuardMode;
   /** ONE_SITE_GUARD (tests): the address table. Absent: the live one. */
@@ -825,12 +827,12 @@ export async function runIosPublish(input: IosPublishInput, deps: PublishDeps, c
  * unused subscription, so it is never asked: {} (today's body, nothing recorded, no letter), the same rule as the takeover's own-slug case.
  */
 async function secondAppleIdAdvice(
-  deps: Pick<PublishDeps, 'tie' | 'emailOf' | 'guardMode'>, caller: string, otid: string, environment: string, ownSlug: string | null,
+  deps: Pick<PublishDeps, 'tie' | 'tieProbe' | 'emailOf' | 'guardMode'>, caller: string, otid: string, environment: string, ownSlug: string | null,
 ): Promise<{ reason?: BlockReason; accountEmail?: string; planLive?: boolean }> {
   if (ownSlug) return {};
   if (!secondAppleIdAdviceOn() || !deps.tie || (deps.guardMode ? deps.guardMode() : guardMode()) !== 'enforce') return {};
   try {
-    const t = await deps.tie(caller, otid, 'ios/publish');
+    const t = await (deps.tieProbe ?? deps.tie)(caller, otid, 'ios/publish');
     if (t.action !== 'refuse') return {};
     return { reason: t.reason, ...(await ownEmail(deps, caller, environment)), ...(t.planLive !== undefined ? { planLive: t.planLive } : {}) };
   } catch (e: any) {
@@ -976,6 +978,7 @@ export function liveDeps(): PublishDeps {
     emailOf: liveEmailOf,
     bindingOwner: liveBindingOwner,
     tie: livePublishTie, // liveTie plus H85's address-step rule (lib/account/mayTake.ts addressStepAt)
+    tieProbe: livePublishTieProbe, // the same, for SECOND_APPLE_ID_ADVICE's wording: never closes a Checkout page
     alert: alertOwner,
     alertClaim: liveMaintenanceDeps(),
     shopPurchases: liveShopPurchases,

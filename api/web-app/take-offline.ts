@@ -2,7 +2,7 @@
 // subscription stay). The web twin of /api/ios/take-offline. 404 unless WEB_APP_ENTITLEMENTS=1.
 // 200 { ok: true, contentKept }: contentKept says whether the published copy and photos were kept (true) or deleted (false). It follows the same rule as
 // removeWebSitesOf: kept for the native account-mode caller always, for a browser only with SAFE_TAKE_OFFLINE=1 or WEB_SAFE_TAKE_OFFLINE=1. It says nothing about the mobile number or the custom domain (docs/one-account-app-contract.md 6b).
-// DOMAIN_KEEP_ON_OFFLINE=1 adds domainOrderCancelled (docs 6f): a paid domain order still waiting to be set up was closed (the sweep refunds it).
+// DOMAIN_KEEP_ON_OFFLINE=1 adds domainOrderCancelled (docs 6g): a paid domain order still waiting to be set up was closed (the sweep refunds it).
 import { nativeDeleteGate, nativeSingleRoute } from '../../lib/account/siteMode.js';
 import { removeWebSitesOf } from '../../lib/webApp/deleteAccount.js';
 import { webTakeOfflineKeepsContent } from '../../lib/ios/removeSite.js';

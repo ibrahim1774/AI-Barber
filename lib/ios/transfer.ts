@@ -63,6 +63,8 @@ export interface TransferDeps {
   kindOf?(userId: string, env: 'Production' | 'Sandbox'): Promise<{ kind: 'web' | 'apple' | 'mixed' | 'neither'; holdsWebAddress: boolean; holdsAppleAddress: boolean }>;
   /** ONE_SITE_GUARD: "may this account take this purchase?" (lib/account/mayTake.ts), asked before the purchase is linked or moved to the caller. Absent or off: today's behaviour. */
   tie?: TieCheck;
+  /** The same question for the Move probe only (no tie follows, so nothing is closed). Absent: `tie`. */
+  tieProbe?: TieCheck;
   /** Move intents (ab_events): recorded BEFORE the CAS; a retry finishes a move only when one exists. */
   intents: MoveIntents;
   /**
@@ -270,7 +272,7 @@ export async function runTransfer(input: unknown, deps: TransferDeps, ctx: { aut
         if ((await mine()) || (await ownShop())) return false;
         const k = await deps.kindOf(caller, tx.environment);
         if (k.kind !== 'web' && k.kind !== 'mixed') return false;
-        const t = await deps.tie(caller, otid, 'ios/transfer move (probe)');
+        const t = await (deps.tieProbe ?? deps.tie)(caller, otid, 'ios/transfer move (probe)');
         return t.action === 'refuse' && (t.reason === 'web-account' || t.reason === 'mixed');
       } catch (e: any) {
         console.error(`ios-transfer ${tag} MOVE_BLOCK_BEFORE_CONFIRM: a read failed at the probe, confirm-required as today:`, e?.message || e);

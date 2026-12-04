@@ -91,7 +91,7 @@ export async function domainFacts(
     // after a failed or lost answer must still say so).
     if (rows.some((r) => r.state === 'awaiting_setup' || closedWaitingOrder(r, now))) waiting = true;
   }
-  // DOMAIN_KEEP_ON_OFFLINE=1, web site: a publish puts back exactly the domains the take offline keeps (docs 6f), whatever SAFE_TAKE_OFFLINE
+  // DOMAIN_KEEP_ON_OFFLINE=1, web site: a publish puts back exactly the domains the take offline keeps (docs 6g), whatever SAFE_TAKE_OFFLINE
   // or WEB_SAFE_TAKE_OFFLINE says. Off: SAFE_TAKE_OFFLINE or WEB_SAFE_TAKE_OFFLINE (H134).
   const keepOn = domainKeepOnOfflineOn();
   const webReattaches = keepOn ? kept : webTakeOfflineKeepsContent();

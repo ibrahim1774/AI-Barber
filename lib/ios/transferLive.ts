@@ -11,7 +11,7 @@ import { stampedSiteUrl } from './siteUrlFor.js';
 import { supabasePurchases } from './purchases.js';
 import { finishPendingMoves, liveMoveIntents } from './moveIntent.js';
 import type { TransferDeps } from './transfer.js';
-import { liveTie } from '../account/mayTake.js';
+import { liveTie, liveTieProbe } from '../account/mayTake.js';
 import { guardMode, moveAddress } from '../account/sites.js';
 
 export const TRANSFER_LIMIT = 10; // moves (and probes) per account per window
@@ -87,6 +87,7 @@ export function liveTransferDeps(): TransferDeps {
     emailOf: liveEmailOf,
     bindingOwner: liveBindingOwner,
     tie: liveTie,
+    tieProbe: liveTieProbe, // the Move probe: never closes a Checkout page
     siteUrlFor: stampedSiteUrl,
     allow: (callerId) => transferLimiter.allow(callerId, 'write'),
     now: () => Date.now(),

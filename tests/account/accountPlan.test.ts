@@ -142,6 +142,7 @@ describe('getPlan with ACCOUNT_PLAN_V2 on', () => {
     await expect(siteModeOf(UID, { kind: async () => { throw new Error('x'); } })).rejects.toThrow();
   });
   it('H56: a two-site (mixed) account also gets its web address, kept while that site is offline; other kinds get no webSite', async () => {
+    vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '1');
     const mixed = planFromFacts(facts({ name: 'x', apple: [appleSite()], sites: [webSite()], cards: [card('active')] }));
     const on: any = await getPlan('Bearer x', base({ accountPlan: async () => mixed }));
     expect(on.body).toMatchObject({ kind: 'mixed', site: { slug: 'fresh-cuts', holder: 'apple' }, webSite: { slug: 'web-cuts', url: 'https://web-cuts.vercel.app', holder: 'web' } });
@@ -156,6 +157,11 @@ describe('getPlan with ACCOUNT_PLAN_V2 on', () => {
     vi.stubEnv('ACCOUNT_PLAN_V2', '');
     const sw: any = await getPlan('Bearer x', base({ accountPlan: async () => mixed }));
     expect('webSite' in sw.body).toBe(false);
+    // DOMAIN_KEEP_ON_OFFLINE off (its only reader): the mixed answer is exactly as before, no webSite.
+    vi.stubEnv('ACCOUNT_PLAN_V2', '1'); vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '');
+    const keepOff: any = await getPlan('Bearer x', base({ accountPlan: async () => mixed }));
+    expect(keepOff.body.kind).toBe('mixed');
+    expect('webSite' in keepOff.body).toBe(false);
   });
   it('a stray ios_otid on a web account still reads web', async () => {
     const plan = planFromFacts(facts({ name: 'x', sites: [webSite()], cards: [card('active')] }));

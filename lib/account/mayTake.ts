@@ -430,6 +430,12 @@ export const liveTie = (uid: string, otid: string, where: string): Promise<TieDe
  * Like liveTie, an 'allow' closes the account's open web Checkout page with WEB_CHECKOUT_FIXES=1 (H97: publish is a tie point too).
  */
 export const livePublishTie = (uid: string, otid: string, where: string): Promise<TieDecision> => closeCheckoutAfterTie(checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where), addressStep: addressStepAt(where) })), uid, otid);
+/**
+ * The same questions asked only to word an answer (a probe), never followed by a tie: an 'allow' here ties nothing, so no web Checkout page is
+ * closed (H97 applies to real ties only). Used by SECOND_APPLE_ID_ADVICE (publish) and the Move probe (transfer).
+ */
+export const liveTieProbe = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where) }));
+export const livePublishTieProbe = (uid: string, otid: string, where: string): Promise<TieDecision> => checkTie(uid, otid, where, liveTieDeps({ sandboxTakeover: takeoverAt(where), addressStep: addressStepAt(where) }));
 
 /**
  * WEB_CHECKOUT_FIXES=1 (H97): an 'allow' is the tie, so the account's open web Checkout page (opened before the Apple purchase) is closed
