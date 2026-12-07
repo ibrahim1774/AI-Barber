@@ -17,15 +17,23 @@
 //       shown as "Cancelled, works until <a past date>" and "Turn renewal back on" always failed. The web domain status
 //       (`POST /api/web-app/domain` `status`) now adds `paymentFailed: true` and, when Stripe has one, `payUrl` (the open renewal
 //       invoice's Stripe page, https://invoice.stripe.com only), for a live hand-set-up web domain whose renewal is off but not by the
-//       customer and whose subscription Stripe reports past_due. 'unpaid' (Stripe gave up) is NOT reported: the manual sweep already
-//       treats it as ended (the operator is mailed to detach the name, and Mark ended goes ahead), so a pay link would bring a detached
-//       name back to live. When the site has no active hosting plan (or the plan check is not wired), `planRequired: true` replaces
+//       customer and whose subscription Stripe reports past_due. 'unpaid' (Stripe gave up) is NOT reported for a live domain: the manual
+//       sweep treats it as ended (the operator is mailed to detach the name, and Mark ended goes ahead), so a pay link would bring a
+//       detached name back to live. H56 x H160, ONLY with DOMAIN_KEEP_ON_OFFLINE=1 (exactly '1'; off = the past_due-only rule above,
+//       byte for byte): a KEPT hand-set-up domain (keptUnpaidRow: Stripe, no vercel_bought_at, state 'detached', owner-removed or
+//       republished, linked, not refunded, no KEPT_ENDED / 'ended' / KEPT_UNPAID_RELEASED marker, renewal not turned off by the
+//       customer) whose subscription is 'unpaid' IS reported the same way (paymentFailed + payUrl | planRequired), because the sweep keeps
+//       it (it ends a kept row only when Stripe says canceled) and paying the open invoice makes the subscription active again. A kept
+//       'unpaid' row whose name's registration on the Vercel team expired over 45 days ago is NOT offered a pay link (the sweep lets it
+//       go on its next pass, payment could not bring it back), and neither is one whose registration lookup fails or is not wired. A kept
+//       row whose subscription is past_due is not covered (unchanged). resume-renewal on a kept 'unpaid' row answers 409 'payment-failed'
+//       (instead of 404 / not-resumable). When the site has no active hosting plan (or the plan check is not wired), `planRequired: true` replaces
 //       `payUrl`: paying would bill $39 for a site that is offline, the same rule as resume-renewal's 'plan-required'. A plan lookup
 //       error leaves out both. The paid date is NOT a condition: Stripe moves the period forward about an hour before it charges, so an
 //       event or sweep read in that hour leaves paid_until a year ahead when the charge then fails. The state itself is unchanged
 //       (older clients keep reading it; its date can be past or about a year ahead). `resume-renewal` on such a subscription answers 409
 //       'payment-failed' instead of 'not-resumable'. Read-only: no email, no write. A Stripe error leaves the fields out.
-import type { DomainRow, DomainsRepo } from '../ios/domainsRepo.js';
+import { domainKeepOnOfflineOn, handSetUp, isKeptStripeRow, KEPT_ENDED, ENDED_MAIL_SENT, KEPT_UNPAID_RELEASED, type DomainRow, type DomainsRepo } from '../ios/domainsRepo.js';
 import type { DomainFlowDeps, SearchResult } from '../ios/domainFlow.js';
 import { withTimeout } from '../ios/timeout.js';
 
@@ -82,6 +90,18 @@ const PAY_URL = /^https:\/\/invoice\.stripe\.com\/[^\s]{1,1000}$/;
 /** Stripe is still retrying the renewal (past_due). Not 'unpaid': the manual sweep treats that as ended (inDunning in domainManual.ts). */
 const isPaymentFailed = (sub: any) => sub?.status === 'past_due';
 
+/**
+ * H56 x H160 (DOMAIN_KEEP_ON_OFFLINE=1 and WEB_DOMAIN_FIXES=1): a hand-set-up web domain the keep rules still KEEP, whose Stripe 'unpaid'
+ * subscription may still be paid. Row part only (the caller reads the subscription): detached and kept (owner took the site offline,
+ * not refunded, linked), never bought by the machine, not marked ended (KEPT_ENDED / the ended mail: the orders inbox was told to let it
+ * lapse), not let go (KEPT_UNPAID_RELEASED), renewal not turned off by the customer. A live (manual_live) row is not kept: the sweep
+ * still treats its 'unpaid' as ended.
+ */
+export const keptUnpaidRow = (row: DomainRow): boolean =>
+  webDomainFixesOn() && domainKeepOnOfflineOn() && row.source === 'stripe' && handSetUp(row) && row.state === 'detached' && isKeptStripeRow(row)
+  && !row.refunded_at && !row.alerts_sent?.[KEPT_ENDED] && !row.alerts_sent?.[ENDED_MAIL_SENT] && !row.alerts_sent?.[KEPT_UNPAID_RELEASED]
+  && !row.alerts_sent?.['renewal-off-customer'];
+
 export interface PaymentFailedDeps {
   /** GET the Stripe subscription (null = unknown to Stripe). Throws on an outage. */
   getSubscription(id: string): Promise<any | null>;
@@ -89,6 +109,11 @@ export interface PaymentFailedDeps {
   openInvoiceUrl?(subscriptionId: string): Promise<string | null>;
   /** Does the site's owner have an active hosting plan? Asked only before a pay link. Absent = no (planRequired), as for resume-renewal. */
   hasActivePlan?(siteSlug: string): Promise<boolean>;
+  /**
+   * Only for a kept 'unpaid' row (H56 x H160): true when the name's registration on the Vercel team expired more than 45 days ago, so the sweep
+   * lets the row go and paying could not bring the name back. Absent or throwing = no pay link (fail closed). A name the team does not hold: false.
+   */
+  registrationLetGo?(domain: string): Promise<boolean>;
 }
 
 /**
@@ -99,13 +124,20 @@ export interface PaymentFailedDeps {
  * `_now` is kept for the caller's signature; the decision does not use the clock.
  */
 export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFailedDeps, _now: number): Promise<{ paymentFailed?: true; payUrl?: string; planRequired?: true }> {
-  if (!webDomainFixesOn() || !row || row.source !== 'stripe' || row.state !== 'manual_live' || row.refunded_at || row.auto_renew) return {};
+  if (!webDomainFixesOn() || !row || row.source !== 'stripe' || row.refunded_at || row.auto_renew) return {};
+  const live = row.state === 'manual_live';
+  const kept = !live && keptUnpaidRow(row); // H56 x H160: only ever asked about 'unpaid' below
+  if (!live && !kept) return {};
   if (row.alerts_sent?.['renewal-off-customer']) return {};
   const subId = row.original_transaction_id.replace(/^stripe:/, '');
   if (!subId) return {};
   try {
     const sub = await withTimeout(deps.getSubscription(subId), 6_000, 'subscription');
-    if (!isPaymentFailed(sub)) return {};
+    if (kept ? sub?.status !== 'unpaid' : !isPaymentFailed(sub)) return {};
+    if (kept) {
+      // The sweep lets a kept 'unpaid' name go once its registration on the team has been expired for over 45 days: no link then.
+      if (!deps.registrationLetGo || (await withTimeout(deps.registrationLetGo(row.domain), 6_000, 'registration'))) return {};
+    }
     let payUrl: string | null = null;
     if (deps.openInvoiceUrl) {
       // Paying with no hosting plan would bill $39 for a site that is offline (resume-renewal answers plan-required): the plan comes first.
@@ -130,8 +162,8 @@ export async function paymentFailedFields(row: DomainRow | null, deps: PaymentFa
 }
 
 /** H160: resume-renewal on a hand-set-up web domain whose subscription's renewal payment failed. Off: false. */
-export const resumeBlockedByFailedPayment = (row: Pick<DomainRow, 'state'>, sub: any): boolean =>
-  webDomainFixesOn() && row.state === 'manual_live' && isPaymentFailed(sub);
+export const resumeBlockedByFailedPayment = (row: DomainRow, sub: any): boolean =>
+  webDomainFixesOn() && ((row.state === 'manual_live' && isPaymentFailed(sub)) || (sub?.status === 'unpaid' && keptUnpaidRow(row)));
 
 /** H161: the search's results with every name an ios_domains row holds shown as taken. Off, or no repo: unchanged. Never throws. */
 export async function markHeldTaken(results: SearchResult[], repo: Pick<DomainsRepo, 'byDomain'> | undefined, env: Record<string, string | undefined> = process.env): Promise<SearchResult[]> {

@@ -23,9 +23,9 @@ import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
 import { domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, type DomainRow } from './ios/domainsRepo.js';
-import { heldByOther, ownEndedName, paymentFailedFields, resumeBlockedByFailedPayment, webDomainFixesOn } from './webApp/domainFixes.js';
+import { heldByOther, keptUnpaidRow, ownEndedName, paymentFailedFields, resumeBlockedByFailedPayment, webDomainFixesOn, type PaymentFailedDeps } from './webApp/domainFixes.js';
 import {
-  WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
+  GONE_AFTER_EXPIRY_MS, WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
   type DomainFlowDeps, type PayerStatus,
 } from './ios/domainFlow.js';
@@ -639,6 +639,12 @@ function panelNow(deps: Pick<PanelDeps, 'flow'>): number {
   return typeof deps.flow.now === 'function' ? deps.flow.now() : Date.now();
 }
 
+/** H56 x H160: the Vercel registration check for a kept 'unpaid' row (see paymentFailedFields); absent without a registrar. */
+function registrationLetGoDep(deps: Pick<PanelDeps, 'flow'>, nowMs: number): Pick<PaymentFailedDeps, 'registrationLetGo'> {
+  const v = deps.flow.vercel;
+  return v ? { registrationLetGo: async (domain) => { const reg = await v.lookup(domain); return !!reg && reg.expiresAt < nowMs - GONE_AFTER_EXPIRY_MS; } } : {};
+}
+
 /** { siteId } + the owner's bearer → the domain status for the dashboard (or state 'none'). */
 export async function webDomainPanelStatus(body: any, authorization: unknown, deps: PanelDeps, now: () => number = Date.now): Promise<WebResult> {
   const auth = await deps.authorize(body?.siteId, authorization);
@@ -651,7 +657,7 @@ export async function webDomainPanelStatus(body: any, authorization: unknown, de
     status: 200,
     body: {
       ...st, ...(row?.refunded_at ? { refunded: true } : {}),
-      ...(await paymentFailedFields(row, deps, now())), // WEB_DOMAIN_FIXES (H160): additive; off or not that case: nothing
+      ...(await paymentFailedFields(row, { ...deps, ...registrationLetGoDep(deps, nowMs) }, now())), // WEB_DOMAIN_FIXES (H160): additive; off or not that case: nothing
     },
   };
 }
@@ -689,12 +695,16 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
   // DOMAIN_KEEP_ON_OFFLINE=1: renewal can be turned OFF on a domain its owner took offline (kept, still billing). Turning it back on waits
   // for the domain to be connected again.
   const keptOff = (r: DomainRow) => action === 'cancel-renewal' && domainKeepOnOfflineOn() && isKeptStripeRow(r);
-  if (!row || row.refunded_at || (['failed', 'detached', 'transferred'].includes(row.state) && !keptOff(row))) return { status: 404, body: { error: 'no-domain-subscription' } };
+  // H56 x H160: a resume on a kept detached row reads the subscription, so a kept 'unpaid' one can answer 'payment-failed' (below); every
+  // other resume on it is the 404 it always was.
+  const keptResume = action === 'resume-renewal' && !!row && keptUnpaidRow(row);
+  if (!row || row.refunded_at || (['failed', 'detached', 'transferred'].includes(row.state) && !keptOff(row) && !keptResume)) return { status: 404, body: { error: 'no-domain-subscription' } };
   const subId = row.original_transaction_id.replace(/^stripe:/, '');
   if (!subId) return { status: 404, body: { error: 'no-domain-subscription' } };
   const sub = await deps.getSubscription(subId);
   if (!sub) return { status: 404, body: { error: 'no-domain-subscription' } };
   const cancel = action === 'cancel-renewal';
+  if (keptResume && !resumeBlockedByFailedPayment(row, sub)) return { status: 404, body: { error: 'no-domain-subscription' } };
   // WEB_DOMAIN_FIXES (H160): the renewal payment failed: turning renewal on cannot help, the open invoice must be paid.
   if (!cancel && resumeBlockedByFailedPayment(row, sub)) return { status: 409, body: { error: 'payment-failed' } };
   const periodEnd = Number(sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? 0) * 1000;
