@@ -23,7 +23,7 @@ import { isComDomain } from './ios/domainNames.js';
 import { newCheckoutMethodParams } from './checkoutPaymentMethods.js';
 import { claimManualDomain, webStatusBody, webStatusWithProbe, fulfilManually, manualClaim, type ManualDeps } from './webApp/domainManual.js';
 import { domainKeepOnOfflineOn, isKeptStripeRow, rowStillPaid, type DomainRow } from './ios/domainsRepo.js';
-import { heldByOther, keptUnpaidRow, ownEndedName, paymentFailedFields, resumeBlockedByFailedPayment, webDomainFixesOn, type PaymentFailedDeps } from './webApp/domainFixes.js';
+import { heldByOther, keptUnpaidPayable, keptUnpaidRow, ownEndedName, paymentFailedFields, resumeBlockedByFailedPayment, webDomainFixesOn, type PaymentFailedDeps } from './webApp/domainFixes.js';
 import {
   GONE_AFTER_EXPIRY_MS, WEB_REFUND_REASONS, advanceSlot, alertOnce, applyPayerEvent, domainsNotConfigured, missingDomainConfig, ownDetached,
   precheckDomain, refundWebRow, reserveSlot,
@@ -585,6 +585,8 @@ export interface PanelDeps {
   setRenewal?(subscriptionId: string, cancelAtPeriodEnd: boolean, idempotencyKey: string): Promise<{ ok: boolean; status: number; data: any }>;
   /** WEB_DOMAIN_FIXES (H160): the hosted page of the domain subscription's open invoice, or null. Optional (no pay link without it). */
   openInvoiceUrl?(subscriptionId: string): Promise<string | null>;
+  /** H56 x H160: one invoice by id, for a kept unpaid subscription's latest invoice. Optional (no pay link for a kept row without it). */
+  invoiceById?(id: string): Promise<{ status?: string; hosted_invoice_url?: string } | null>;
 }
 
 /**
@@ -695,16 +697,22 @@ export async function webDomainRenewal(action: 'cancel-renewal' | 'resume-renewa
   // DOMAIN_KEEP_ON_OFFLINE=1: renewal can be turned OFF on a domain its owner took offline (kept, still billing). Turning it back on waits
   // for the domain to be connected again.
   const keptOff = (r: DomainRow) => action === 'cancel-renewal' && domainKeepOnOfflineOn() && isKeptStripeRow(r);
-  // H56 x H160: a resume on a kept detached row reads the subscription, so a kept 'unpaid' one can answer 'payment-failed' (below); every
-  // other resume on it is the 404 it always was.
-  const keptResume = action === 'resume-renewal' && !!row && keptUnpaidRow(row);
-  if (!row || row.refunded_at || (['failed', 'detached', 'transferred'].includes(row.state) && !keptOff(row) && !keptResume)) return { status: 404, body: { error: 'no-domain-subscription' } };
+  // H56 x H160: a resume on a kept detached row is the 404 it always was, except for a kept 'unpaid' one the status offers a pay link for
+  // (same predicate, keptUnpaidPayable): 409 payment-failed. Any error reading it is the old 404.
+  if (action === 'resume-renewal' && row && keptUnpaidRow(row)) {
+    let payable = false;
+    try {
+      const s = await deps.getSubscription(row.original_transaction_id.replace(/^stripe:/, ''));
+      payable = !!s && (await keptUnpaidPayable(row, s, registrationLetGoDep(deps, panelNow(deps))));
+    } catch { /* the old answer */ }
+    return payable ? { status: 409, body: { error: 'payment-failed' } } : { status: 404, body: { error: 'no-domain-subscription' } };
+  }
+  if (!row || row.refunded_at || (['failed', 'detached', 'transferred'].includes(row.state) && !keptOff(row))) return { status: 404, body: { error: 'no-domain-subscription' } };
   const subId = row.original_transaction_id.replace(/^stripe:/, '');
   if (!subId) return { status: 404, body: { error: 'no-domain-subscription' } };
   const sub = await deps.getSubscription(subId);
   if (!sub) return { status: 404, body: { error: 'no-domain-subscription' } };
   const cancel = action === 'cancel-renewal';
-  if (keptResume && !resumeBlockedByFailedPayment(row, sub)) return { status: 404, body: { error: 'no-domain-subscription' } };
   // WEB_DOMAIN_FIXES (H160): the renewal payment failed: turning renewal on cannot help, the open invoice must be paid.
   if (!cancel && resumeBlockedByFailedPayment(row, sub)) return { status: 409, body: { error: 'payment-failed' } };
   const periodEnd = Number(sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? 0) * 1000;

@@ -288,12 +288,14 @@ describe('H56 x H160: a kept hand-set-up domain whose subscription is unpaid can
     linked_at: '2026-11-02T00:00:00.000Z', detached_at: '2027-02-01T00:00:00.000Z', ...over,
   });
   const liveRow = (over: any = {}) => keptRow({ state: 'manual_live', failure_reason: null, detached_at: null, ...over });
-  const sub = (status: string) => ({ id: 'sub_dom', customer: 'cus_1', status, cancel_at_period_end: false, current_period_end: Math.floor(Date.parse('2028-11-01T00:00:00Z') / 1000) });
+  const sub = (status: string, over: any = {}) => ({ id: 'sub_dom', customer: 'cus_1', status, cancel_at_period_end: false, latest_invoice: 'in_latest', ...over, current_period_end: Math.floor(Date.parse('2028-11-01T00:00:00Z') / 1000) });
+  const STALE = 'https://invoice.stripe.com/i/acct_1/STALE_older_open_invoice';
   const GONE_MS = 45 * 24 * 3600_000;
   /** registration: 'unheld' = the team does not hold the name, 'fresh' = expired recently, 'old' = expired over 45 days ago, 'error', 'absent' = no check wired */
-  const deps = (status: string, reg: 'unheld' | 'fresh' | 'old' | 'error' | 'absent' = 'unheld', plan: boolean = true) => ({
-    getSubscription: vi.fn(async () => sub(status)),
-    openInvoiceUrl: vi.fn(async () => INVOICE),
+  const deps = (status: string, reg: 'unheld' | 'fresh' | 'old' | 'error' | 'absent' = 'unheld', plan: boolean = true, subOver: any = {}, inv: any = { status: 'open', hosted_invoice_url: INVOICE }) => ({
+    getSubscription: vi.fn(async () => sub(status, subOver)),
+    openInvoiceUrl: vi.fn(async () => STALE),
+    invoiceById: vi.fn(async (_id: string) => inv),
     hasActivePlan: vi.fn(async (_slug: string) => plan),
     ...(reg === 'absent' ? {} : {
       registrationLetGo: vi.fn(async (_d: string) => {
@@ -326,7 +328,8 @@ describe('H56 x H160: a kept hand-set-up domain whose subscription is unpaid can
       const d = deps('unpaid');
       expect(await paymentFailedFields(keptRow({ failure_reason }), d, NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
       expect(d.hasActivePlan).toHaveBeenCalledWith('fresh-cuts');
-      expect(d.openInvoiceUrl).toHaveBeenCalledWith('sub_dom');
+      expect(d.invoiceById).toHaveBeenCalledWith('in_latest');
+      expect(d.openInvoiceUrl).not.toHaveBeenCalled(); // the kept path never takes "an" open invoice: only the latest
     }
     // a name the team never held or one expired only recently is still payable; the paid date is not a condition
     expect(await paymentFailedFields(keptRow(), deps('unpaid', 'fresh'), NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
@@ -338,7 +341,52 @@ describe('H56 x H160: a kept hand-set-up domain whose subscription is unpaid can
     const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
     const d = deps('unpaid', 'unheld', false);
     expect(await paymentFailedFields(keptRow(), d, NOW)).toEqual({ paymentFailed: true, planRequired: true });
-    expect(d.openInvoiceUrl).not.toHaveBeenCalled();
+    expect(d.invoiceById).not.toHaveBeenCalled();
+  });
+
+  it('switch on, kept unpaid: only the subscription\'s LATEST invoice, and only while open, is the pay link (an older open invoice never reactivates it)', async () => {
+    on();
+    const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
+    // latest invoice is a draft / void / paid / unknown: paymentFailed, no payUrl (the stale open invoice from list is never used)
+    for (const inv of [{ status: 'draft', hosted_invoice_url: INVOICE }, { status: 'void', hosted_invoice_url: INVOICE }, { status: 'paid', hosted_invoice_url: INVOICE }, null, { status: 'open' }, { status: 'open', hosted_invoice_url: 'https://evil.example/x' }]) {
+      const d = deps('unpaid', 'unheld', true, {}, inv);
+      expect(await paymentFailedFields(keptRow(), d, NOW), JSON.stringify(inv)).toEqual({ paymentFailed: true });
+      expect(d.openInvoiceUrl).not.toHaveBeenCalled();
+    }
+    // no latest_invoice on the subscription, or an invoice lookup that throws
+    expect(await paymentFailedFields(keptRow(), deps('unpaid', 'unheld', true, { latest_invoice: null }), NOW)).toEqual({ paymentFailed: true });
+    const bad = deps('unpaid');
+    bad.invoiceById.mockRejectedValue(new Error('stripe 500'));
+    expect(await paymentFailedFields(keptRow(), bad, NOW)).toEqual({ paymentFailed: true });
+    // an expanded latest_invoice object is used as it is, no second read
+    const exp = deps('unpaid', 'unheld', true, { latest_invoice: { id: 'in_latest', status: 'open', hosted_invoice_url: INVOICE } });
+    expect(await paymentFailedFields(keptRow(), exp, NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
+    expect(exp.invoiceById).not.toHaveBeenCalled();
+    // no invoice dep wired
+    const { invoiceById: _x, ...noInv } = deps('unpaid');
+    expect(await paymentFailedFields(keptRow(), noInv, NOW)).toEqual({ paymentFailed: true });
+  });
+
+  it('switch on, kept unpaid set to end (cancel_at_period_end / cancel_at): nothing; a simulated row never asks Vercel; lookup errors fail closed and say so', async () => {
+    on();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { paymentFailedFields } = await import('../../lib/webApp/domainFixes.js');
+    for (const over of [{ cancel_at_period_end: true }, { cancel_at: 1900000000 }]) {
+      const d = deps('unpaid', 'unheld', true, over);
+      expect(await paymentFailedFields(keptRow(), d, NOW), JSON.stringify(over)).toEqual({});
+      expect(d.registrationLetGo).not.toHaveBeenCalled();
+    }
+    // simulated: payable without any Vercel call, even with no registration check wired
+    for (const reg of ['unheld', 'absent', 'error'] as const) {
+      const d = deps('unpaid', reg);
+      expect(await paymentFailedFields(keptRow({ simulated: true }), d, NOW), reg).toEqual({ paymentFailed: true, payUrl: INVOICE });
+      if ('registrationLetGo' in d) expect((d as any).registrationLetGo).not.toHaveBeenCalled();
+    }
+    // a registration lookup that throws is logged as that, not as a subscription failure
+    err.mockClear();
+    expect(await paymentFailedFields(keptRow(), deps('unpaid', 'error'), NOW)).toEqual({});
+    expect(String(err.mock.calls[0]?.[0])).toContain('registration lookup');
+    expect(String(err.mock.calls[0]?.[0])).not.toContain('subscription lookup');
   });
 
   it('switch on: no pay link for a name let go, about to be let go, ended, refunded, or whose renewal the customer turned off', async () => {
@@ -380,28 +428,31 @@ describe('H56 x H160: a kept hand-set-up domain whose subscription is unpaid can
       expect(await paymentFailedFields(keptRow(), deps(status), NOW), status).toEqual({});
     }
     expect(await paymentFailedFields(liveRow(), deps('unpaid'), NOW)).toEqual({});
-    expect(await paymentFailedFields(liveRow(), deps('past_due'), NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
+    expect(await paymentFailedFields(liveRow(), deps('past_due'), NOW)).toEqual({ paymentFailed: true, payUrl: STALE });
     vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '');
-    expect(await paymentFailedFields(liveRow(), deps('past_due'), NOW)).toEqual({ paymentFailed: true, payUrl: INVOICE });
+    expect(await paymentFailedFields(liveRow(), deps('past_due'), NOW)).toEqual({ paymentFailed: true, payUrl: STALE }); // the live past_due path still uses its open-invoice lookup
   });
 
   const authorize = async (siteId: unknown, auth: unknown) =>
     auth === 'Bearer owner' && siteId === 'fresh-cuts' ? { ok: true, target: 'fresh-cuts' } : { ok: false, status: 403 as const, error: 'not-authorized' };
-  const panel = (status: string, row = keptRow(), reg: { expiresAt: number } | null = null) => {
+  const panel = (status: string, row = keptRow(), reg: { expiresAt: number } | null = null, subOver: any = {}) => {
     const repo = fakeDomainsRepo([row]);
     const setRenewal = vi.fn(async () => ({ ok: true, status: 200, data: {} }));
-    const d = deps(status);
+    const d = deps(status, 'unheld', true, subOver);
     const vercel = { lookup: vi.fn(async () => reg), projectDomain: vi.fn(async () => null), owned: vi.fn(async () => false) };
-    return { setRenewal, vercel, deps: { authorize, flow: { repo, vercel, probeHttps: vi.fn(async () => ({})), now: () => NOW }, getSubscription: d.getSubscription, openInvoiceUrl: d.openInvoiceUrl, createPortalSession: vi.fn(), setRenewal, hasActivePlan: async () => true } as any };
+    return { setRenewal, vercel, deps: { authorize, flow: { repo, vercel, probeHttps: vi.fn(async () => ({})), now: () => NOW }, getSubscription: d.getSubscription, openInvoiceUrl: d.openInvoiceUrl, invoiceById: d.invoiceById, createPortalSession: vi.fn(), setRenewal, hasActivePlan: async () => true } as any };
   };
 
   it('status: off is today\'s body; on adds paymentFailed + payUrl to the kept row; a registration let go stays today\'s body', async () => {
     const { webDomainPanelStatus } = await import('../../lib/webDomains.js');
     vi.stubEnv('WEB_DOMAIN_FIXES', '1');
     vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '');
-    const off = await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', panel('unpaid').deps, () => NOW);
-    expect(off.status).toBe(200);
-    expect((off.body as any).paymentFailed).toBeUndefined();
+    const po = panel('unpaid');
+    const off = await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', po.deps, () => NOW);
+    // today's whole body: the kept row, paid date past, so 'expired'; nothing added; neither Stripe nor Vercel asked for the payment-failed check
+    expect(off).toEqual({ status: 200, body: { domain: 'freshcuts.com', state: 'expired', paidUntil: PAST, autoRenew: false } });
+    expect(po.deps.getSubscription).not.toHaveBeenCalled();
+    expect(po.vercel.lookup).not.toHaveBeenCalled();
     on();
     const p = panel('unpaid');
     const res = await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW);
@@ -418,7 +469,9 @@ describe('H56 x H160: a kept hand-set-up domain whose subscription is unpaid can
     const resume = (p: any) => webDomainRenewal('resume-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW);
     vi.stubEnv('WEB_DOMAIN_FIXES', '1');
     vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '');
-    expect(await resume(panel('unpaid'))).toEqual({ status: 404, body: { error: 'no-domain-subscription' } });
+    const offP = panel('unpaid');
+    expect(await resume(offP)).toEqual({ status: 404, body: { error: 'no-domain-subscription' } });
+    expect(offP.deps.getSubscription).not.toHaveBeenCalled();
     on();
     const p = panel('unpaid');
     expect(await resume(p)).toEqual({ status: 409, body: { error: 'payment-failed' } });
@@ -434,5 +487,59 @@ describe('H56 x H160: a kept hand-set-up domain whose subscription is unpaid can
     vi.stubEnv('DOMAIN_KEEP_ON_OFFLINE', '');
     expect(await resume(panel('past_due', liveRow()))).toEqual({ status: 409, body: { error: 'payment-failed' } });
     expect(await resume(panel('unpaid', liveRow()))).toEqual({ status: 409, body: { error: 'not-resumable' } });
+  });
+
+  it('status and resume agree: the exact 45-day boundary, flow.vercel absent, lookup throwing, a simulated row, a subscription set to end', async () => {
+    const { webDomainPanelStatus, webDomainRenewal } = await import('../../lib/webDomains.js');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    on();
+    const status = async (p: any) => (await webDomainPanelStatus({ siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW)).body as any;
+    const resume = async (p: any) => (await webDomainRenewal('resume-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p.deps, () => NOW)).status;
+    // exactly 45 days expired is not yet let go (the sweep's test is strictly less than); one ms more is
+    for (const [expiresAt, payable] of [[NOW - GONE_MS, true], [NOW - GONE_MS - 1, false]] as const) {
+      const p = panel('unpaid', keptRow(), { expiresAt });
+      expect((await status(p)).paymentFailed === true, `status ${expiresAt}`).toBe(payable);
+      expect(await resume(panel('unpaid', keptRow(), { expiresAt })), `resume ${expiresAt}`).toBe(payable ? 409 : 404);
+    }
+    // flow.vercel absent: fail closed on both
+    const noVercel = panel('unpaid');
+    delete noVercel.deps.flow.vercel;
+    expect((await status(noVercel)).paymentFailed).toBeUndefined();
+    const noVercel2 = panel('unpaid');
+    delete noVercel2.deps.flow.vercel;
+    expect(await resume(noVercel2)).toBe(404);
+    // lookup throws
+    const boom = panel('unpaid');
+    boom.vercel.lookup.mockRejectedValue(new Error('vercel 500'));
+    expect((await status(boom)).paymentFailed).toBeUndefined();
+    const boom2 = panel('unpaid');
+    boom2.vercel.lookup.mockRejectedValue(new Error('vercel 500'));
+    expect(await resume(boom2)).toBe(404);
+    // simulated row: no Vercel call at all, payable
+    const sim = panel('unpaid', keptRow({ simulated: true }));
+    expect((await status(sim)).paymentFailed).toBe(true);
+    expect(sim.vercel.lookup).not.toHaveBeenCalled();
+    const sim2 = panel('unpaid', keptRow({ simulated: true }));
+    expect(await resume(sim2)).toBe(409);
+    expect(sim2.vercel.lookup).not.toHaveBeenCalled();
+    // subscription set to end: neither
+    for (const over of [{ cancel_at_period_end: true }, { cancel_at: 1900000000 }]) {
+      expect((await status(panel('unpaid', keptRow(), null, over))).paymentFailed).toBeUndefined();
+      expect(await resume(panel('unpaid', keptRow(), null, over))).toBe(404);
+    }
+    // renewal on (auto_renew true) on the row: neither
+    expect(await resume(panel('unpaid', keptRow({ auto_renew: true })))).toBe(404);
+  });
+
+  it('resume on a kept row: Stripe throwing or answering null is the old 404, never a 500; a rejected getSubscription is not surfaced', async () => {
+    const { webDomainRenewal } = await import('../../lib/webDomains.js');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    on();
+    const p1 = panel('unpaid');
+    p1.deps.getSubscription = vi.fn(async () => { throw new Error('stripe 500'); });
+    expect(await webDomainRenewal('resume-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p1.deps, () => NOW)).toEqual({ status: 404, body: { error: 'no-domain-subscription' } });
+    const p2 = panel('unpaid');
+    p2.deps.getSubscription = vi.fn(async () => null);
+    expect(await webDomainRenewal('resume-renewal', { siteId: 'fresh-cuts' }, 'Bearer owner', p2.deps, () => NOW)).toEqual({ status: 404, body: { error: 'no-domain-subscription' } });
   });
 });

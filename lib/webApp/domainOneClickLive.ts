@@ -92,6 +92,12 @@ export function livePanelDeps(authorize: AuthorizeOwner): PanelDeps {
       const u = r.data?.data?.[0]?.hosted_invoice_url;
       return typeof u === 'string' ? u : null;
     },
+    // H56 x H160: one invoice by id (a kept unpaid subscription's latest invoice).
+    async invoiceById(id) {
+      const r = await stripe('GET', `/v1/invoices/${encodeURIComponent(id)}`);
+      if (!r.ok) throw new Error(`invoice lookup failed: ${r.status}`);
+      return r.data ?? null;
+    },
     async createPortalSession(customer, returnUrl, subscriptionId) {
       const r = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
         method: 'POST',
