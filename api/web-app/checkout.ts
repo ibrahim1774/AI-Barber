@@ -1,5 +1,7 @@
 import { draftPath, planIntent, submitIntent, publicationFrom, reliabilityOn, enc, digest, type IntentPlan } from '../../lib/webApp/reliability.js';
-// POST { tier, interval, siteSlug?, priceGroup? } + Bearer <supabase jwt> -> { url } for a Stripe Checkout subscription,
+// POST { tier, interval, siteSlug?, priceGroup?, embedded? } + Bearer <supabase jwt> -> { url } for a Stripe Checkout subscription,
+// or, only when WEB_EMBEDDED_CHECKOUT=1 AND body.embedded === true AND STRIPE_WEBAPP_PUBLISHABLE_KEY is a valid key of the secret key's mode,
+// { clientSecret, publishableKey } for an embedded Checkout session (ui_mode=embedded, return_url = the same /app/edit?paid=1). Otherwise hosted, as always.
 // 409 already_subscribed (manage in the portal) | payment_processing (only a payment really in flight; a declined card does not block) | checkout_in_progress | ios_subscription_active | ios_linked_lapsed; 503 try_again.
 // Off (404) unless WEB_APP_CHECKOUT=1. DEPLOY GATE: migration 024 (web_app_customers etc.) must be applied BEFORE turning on ANY web-app
 // flag (WEB_APP_CHECKOUT, and WEB_APP_ENTITLEMENTS too: delete-account reads web_app_customers). Until then checkout fails closed
@@ -12,6 +14,7 @@ import { APP_ORIGIN, callerFrom, sbRest, stripeCall, webAppCheckoutOn, webAppCor
 import { newCheckoutMethodParams } from '../../lib/checkoutPaymentMethods.js';
 import { webCheckoutFixesOn } from '../../lib/webApp/checkoutFixes.js';
 import { returnOriginFor, webReturnOriginOn } from '../../lib/webApp/returnOrigin.js';
+import { embeddedKeyFor, webEmbeddedCheckoutOn } from '../../lib/webApp/embeddedCheckout.js';
 
 export default async function handler(req: any, res: any) {
   if (webAppCors(req, res)) return;
@@ -147,16 +150,22 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     // Reused only if it is exactly what was just asked for: same tier, interval and site, no publish submission, ours, and not about to expire.
     // WEB_RETURN_ORIGIN (H129): Stripe returns to the host the customer is on (off: always APP_ORIGIN()).
     const back = returnOriginFor(req);
+    // WEB_EMBEDDED_CHECKOUT: decided once. An embedded request only ever gets an embedded session, a hosted one only a hosted session.
+    const pk = req.body?.embedded === true && webEmbeddedCheckoutOn() ? embeddedKeyFor(mode) : null;
+    const embedded = !!pk; const wantUi = embedded ? 'embedded' : 'hosted';
+    const payable = (s: any) => (s?.ui_mode ?? 'hosted') === wantUi && (embedded ? s.client_secret : s.url);
+    const answer = (s: any) => embedded ? { clientSecret: s.client_secret, publishableKey: pk } : { url: s.url };
+    const returnTo = `${back}/app/edit?paid=1`;
     let declinedPrev: string | null = null;
     if (declined) {
       declinedPrev = await storedSessionId(caller.id, mode).catch(() => null);
       if (declinedPrev && !plan) {
         const prev = await stripeCall(`checkout/sessions/${encodeURIComponent(declinedPrev)}`, null, 'GET').catch(() => null);
         const m = prev?.metadata ?? {};
-        if (prev?.status === 'open' && prev.url && prev.mode === 'subscription' && m.tier === tier && m.interval === interval && (m.price_group ?? 'base') === group
+        if (prev?.status === 'open' && payable(prev) && prev.mode === 'subscription' && m.tier === tier && m.interval === interval && (m.price_group ?? 'base') === group
           && (m.site_slug ?? '') === slug && !m.intent_id && m.app === WEB_APP_TAG && m.user_id === caller.id
           && Number(prev.expires_at) > Math.floor(Date.now() / 1000) + 300
-          && (!webReturnOriginOn() || prev.success_url === `${back}/app/edit?paid=1`)) return res.status(200).json({ url: prev.url });
+          && (!webReturnOriginOn() || (embedded ? prev.return_url : prev.success_url) === returnTo)) return res.status(200).json(answer(prev));
       }
       // Not reused: close the old declined tab FIRST. An expired session cannot be paid afterwards, so nothing can complete behind the
       // recheck below; if it had already completed, the expire fails (swallowed) and the recheck sees it.
@@ -181,8 +190,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
       'line_items[0][quantity]': '1',
       ...newCheckoutMethodParams(),
       client_reference_id: caller.id,
-      success_url: `${back}/app/edit?paid=1`,
-      cancel_url: `${back}/app/edit?paid=0`,
+      ...(embedded ? { ui_mode: 'embedded', return_url: returnTo, redirect_on_completion: 'always' } : { success_url: returnTo, cancel_url: `${back}/app/edit?paid=0` }),
       'subscription_data[description]': description,
       'custom_text[submit][message]': description,
       expires_at: String((window + 1) * 600 + 1800 + 120),
@@ -194,11 +202,12 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     // WEB_RETURN_ORIGIN (H129): a return host other than the default names its own key (the session's addresses differ, and Stripe refuses a
     // replay with changed parameters). The default host keeps the key exactly as before.
     const originPart = back !== APP_ORIGIN() ? `:o${digest([back]).slice(0, 6)}` : '';
-    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}${originPart}`;
+    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}${originPart}${embedded ? ':e' : ''}`;
     // Stripe replays the FIRST response for a repeated key, so that response can be stale: always read the session's real status.
     const createOrReplay = async (k: string) => {
       const made = await stripeCall('checkout/sessions', sessionBody, 'POST', { idempotencyKey: k }).catch((e: any) => { throw customer ? Object.assign(e, { customerAsked: customer }) : e; });
-      return stripeCall(`checkout/sessions/${encodeURIComponent(made.id)}`, null, 'GET');
+      const got = await stripeCall(`checkout/sessions/${encodeURIComponent(made.id)}`, null, 'GET');
+      return got && embedded && !got.client_secret && made.client_secret ? { ...got, client_secret: made.client_secret } : got;
     };
     let session: any;
     try {
@@ -210,7 +219,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
       throw e;
     }
     // Paid already, or no payable URL: never hand out a second payable page.
-    if (session?.status !== 'open' || !session?.url) return res.status(409).json({ error: 'payment_processing' });
+    if (session?.status !== 'open' || !payable(session)) return res.status(409).json({ error: 'payment_processing' });
     if (declined) {
       // The declined tab's session may have been paid while this one was being made: never hand out a second payable page.
       let paidMeanwhile = false; let inFlight = false;
@@ -272,7 +281,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
         await stripeCall(`checkout/sessions/${encodeURIComponent(o.id)}/expire`, {}, 'POST').catch((e: any) => console.error('[web-app checkout] expire failed:', e?.message || e));
       }
     } catch (e: any) { console.error('[web-app checkout] open-session cleanup failed:', e?.message || e); }
-    return res.status(200).json({ url: session.url });
+    return res.status(200).json(answer(session));
   } catch (e: any) {
     console.error('[web-app checkout]', e.message);
     // Stripe says the line-item price does not exist (wrong / other-mode / deleted price id): a configuration problem, never a draft problem.
