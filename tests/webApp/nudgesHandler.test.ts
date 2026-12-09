@@ -6,15 +6,18 @@ vi.mock('../../lib/webApp/signupNudges.js', () => ({ sweepSignupNudges, enrollSi
 const sweepSignupSheet = vi.hoisted(() => vi.fn(async (..._a: any[]) => ({ sent: 4, failed: 0, skipped: 0 })));
 vi.mock('../../lib/webApp/signupSheet.js', () => ({ sweepSignupSheet, liveSignupSheetDeps: vi.fn(() => ({})) }));
 
+const sweepSignupTexts = vi.hoisted(() => vi.fn(async (..._a: any[]) => ({ sent: 2, stopped: 0, skipped: 0, failed: 0 })));
+vi.mock('../../lib/webApp/signupTexts.js', () => ({ sweepSignupTexts, liveSignupTextDeps: vi.fn(() => ({})) }));
+
 import handler, { config } from '../../api/web-app/nudges.js';
 
 const res = () => { const r: any = { code: 0, body: null }; r.status = (c: number) => { r.code = c; return r; }; r.json = (b: any) => { r.body = b; return r; }; return r; };
 const call = async (headers: any = { authorization: 'Bearer s3cret' }) => { const r = res(); await handler({ headers }, r); return r; };
 
 beforeEach(() => {
-  sweepSignupNudges.mockClear(); enrollSignups.mockClear(); sweepSignupSheet.mockClear();
+  sweepSignupTexts.mockClear(); sweepSignupNudges.mockClear(); enrollSignups.mockClear(); sweepSignupSheet.mockClear();
   vi.stubEnv('WEB_APP_ENTITLEMENTS', '1'); vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_x'); vi.stubEnv('CRON_SECRET', 's3cret');
-  vi.stubEnv('WEB_APP_NUDGES', ''); vi.stubEnv('MAKE_SIGNUP_WEBHOOK_URL', '');
+  vi.stubEnv('WEB_APP_NUDGES', ''); vi.stubEnv('MAKE_SIGNUP_WEBHOOK_URL', ''); vi.stubEnv('PRIMEBARBER_SMS_URL', '');
   vi.spyOn(console, 'log').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
@@ -97,5 +100,38 @@ describe('/api/web-app/nudges: stopped-enroll only when the mails are OFF', () =
     sweepSignupNudges.mockResolvedValueOnce({ enrolled: 0, sent: 0, stopped: 0, skipped: 0, errors: 0, skippedReason: 'misconfigured' } as any);
     await call();
     expect(enrollSignups).not.toHaveBeenCalled(); expect(sweepSignupSheet).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('/api/web-app/nudges sign-up texts', () => {
+  it('URL unset: not called, reported off', async () => {
+    const r = await call(); expect(sweepSignupTexts).not.toHaveBeenCalled(); expect(r.body.texts).toMatchObject({ skippedReason: 'off' });
+  });
+  it('URL set but the Stripe key is a test key: never texts (live mode only)', async () => {
+    vi.stubEnv('PRIMEBARBER_SMS_URL', 'https://sms.example.test/x');
+    const r = await call(); expect(sweepSignupTexts).not.toHaveBeenCalled(); expect(r.body.texts).toMatchObject({ skippedReason: 'not_live' });
+  });
+  it('live key + URL: runs after the mail and sheet sweeps with a bounded deadline', async () => {
+    vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('PRIMEBARBER_SMS_URL', 'https://sms.example.test/x'); vi.stubEnv('WEB_APP_NUDGES', '1');
+    const order: string[] = [];
+    sweepSignupNudges.mockImplementationOnce(async () => { order.push('nudges'); return { enrolled: 0, sent: 0, stopped: 0, skipped: 0, errors: 0 }; });
+    sweepSignupTexts.mockImplementationOnce(async () => { order.push('texts'); return { sent: 2, stopped: 0, skipped: 0, failed: 0 }; });
+    const r = await call();
+    expect(order).toEqual(['nudges', 'texts']); expect(r.body.texts).toEqual({ sent: 2, stopped: 0, skipped: 0, failed: 0 });
+    const o = (sweepSignupTexts.mock.calls[0] as any[])[1]; expect(o.mode).toBe('live'); expect(o.deadlineMs).toBeLessThanOrEqual(60_000); expect(o.deadlineMs).toBeGreaterThan(0);
+  });
+  it('a texts sweep that throws never breaks the mails, the sheet or the cron answer', async () => {
+    vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('PRIMEBARBER_SMS_URL', 'https://sms.example.test/x');
+    vi.stubEnv('WEB_APP_NUDGES', '1'); vi.stubEnv('MAKE_SIGNUP_WEBHOOK_URL', 'https://hook.make.test/x');
+    sweepSignupTexts.mockRejectedValueOnce(new Error('boom'));
+    const r = await call();
+    expect(r.code).toBe(200); expect(r.body.ok).toBe(true); expect(r.body.texts).toEqual({ error: true });
+    expect(r.body.nudges).toEqual({ enrolled: 2, sent: 1, stopped: 0, skipped: 0, errors: 0 }); expect(r.body.sheet).toEqual({ sent: 4, failed: 0, skipped: 0 });
+  });
+  it('a nudge or sheet sweep that throws does not stop the texts', async () => {
+    vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('PRIMEBARBER_SMS_URL', 'https://sms.example.test/x');
+    vi.stubEnv('WEB_APP_NUDGES', '1'); vi.stubEnv('MAKE_SIGNUP_WEBHOOK_URL', 'https://hook.make.test/x');
+    sweepSignupNudges.mockRejectedValueOnce(new Error('a')); sweepSignupSheet.mockRejectedValueOnce(new Error('b'));
+    const r = await call(); expect(r.body.texts).toEqual({ sent: 2, stopped: 0, skipped: 0, failed: 0 });
   });
 });
