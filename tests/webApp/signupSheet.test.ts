@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { bestPhone, buildPayload, isInternalTest, liveSignupSheetDeps, sweepSignupSheet, type SheetDetails, type SheetRow, type SignupSheetDeps } from '../../lib/webApp/signupSheet.js';
+import { bestPhone, buildPayload, sheetTime, isInternalTest, liveSignupSheetDeps, sweepSignupSheet, type SheetDetails, type SheetRow, type SignupSheetDeps } from '../../lib/webApp/signupSheet.js';
 
 vi.mock('../../lib/ios/siteUrlFor.js', () => ({ stampedSiteUrl: async (slug: string) => `https://${slug}.example.app` }));
 
@@ -48,6 +48,13 @@ describe('gates', () => {
   });
 });
 
+describe('sheetTime', () => {
+  it('matches the aibarber.org lead rows in Eastern time, EST and EDT', () => {
+    expect(sheetTime('2026-12-09T20:27:19.418Z')).toBe('Dec 9, 2026, 3:27 PM EST');
+    expect(sheetTime('2026-07-04T16:05:00Z')).toBe('Jul 4, 2026, 12:05 PM EDT');
+  });
+});
+
 describe('sending', () => {
   it('claims, then posts the mapped JSON once, then marks sent', async () => {
     const m = make([row('u1')]);
@@ -56,7 +63,7 @@ describe('sending', () => {
     expect(m.calls).toEqual(['signal:u1', 'claim:u1', 'details:u1', 'post', 'markSent:u1']);
     expect(m.posts[0].url).toBe(ENV.MAKE_SIGNUP_WEBHOOK_URL);
     expect(m.posts[0].payload).toEqual({
-      companyName: "Jake's Cuts", location: 'Austin, TX', phone: '+15125550100', bookingLink: '', timestamp: '2026-11-10T10:00:00.000Z',
+      companyName: "Jake's Cuts", location: 'Austin, TX', phone: '+15125550100', bookingLink: '', timestamp: 'Nov 10, 2026, 5:00 AM EST',
       email: 'u1@gmail.com', source: 'primebarber.org', priceGroup: 'base', industry: 'barber',
     });
   });
@@ -131,9 +138,9 @@ describe('sending', () => {
 });
 
 describe('payload and phone', () => {
-  it('buildPayload fixes source/industry and ISO timestamp; empty strings for unknowns', () => {
+  it('buildPayload fixes source/industry and Eastern sheet timestamp; empty strings for unknowns', () => {
     const p = buildPayload(row('u1', { signup_at: '2026-11-10T10:00:00+00:00' }), det({ companyName: '', location: '', phone: '', bookingLink: 'https://x.vercel.app', priceGroup: 'g20' }));
-    expect(p).toMatchObject({ companyName: '', location: '', phone: '', bookingLink: 'https://x.vercel.app', priceGroup: 'g20', source: 'primebarber.org', industry: 'barber', timestamp: '2026-11-10T10:00:00.000Z' });
+    expect(p).toMatchObject({ companyName: '', location: '', phone: '', bookingLink: 'https://x.vercel.app', priceGroup: 'g20', source: 'primebarber.org', industry: 'barber', timestamp: 'Nov 10, 2026, 5:00 AM EST' });
   });
   it('bestPhone follows the order given and skips junk; auth phones without + are fixed', () => {
     expect(bestPhone([null, 'n/a', '447911123456', '+15125550100'])).toBe('+447911123456');

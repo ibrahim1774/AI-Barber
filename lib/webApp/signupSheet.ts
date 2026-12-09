@@ -45,10 +45,18 @@ export interface SignupSheetDeps {
 
 export interface SignupSheetSummary { sent: number; failed: number; skipped: number; skippedReason?: 'off' | 'no_since' | 'bad_url' | 'no_columns' }
 
+/** Same look as the aibarber.org lead form rows: "Dec 9, 2026, 3:27 PM EST" (Eastern, EST/EDT label). */
+export function sheetTime(iso: string): string {
+  return new Date(iso).toLocaleString('en-US', {
+    timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short',
+  });
+}
+
 export function buildPayload(row: SheetRow, d: SheetDetails): SheetPayload {
   return {
     companyName: d.companyName, location: d.location, phone: d.phone, bookingLink: d.bookingLink,
-    timestamp: new Date(row.signup_at).toISOString(), email: (d.email ?? row.email ?? '').trim(),
+    timestamp: sheetTime(row.signup_at), email: (d.email ?? row.email ?? '').trim(),
     source: d.priceGroup === 'free' ? 'primebarber.org/free-site' : 'primebarber.org', priceGroup: d.priceGroup, industry: 'barber',
   };
 }
