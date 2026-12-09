@@ -120,6 +120,16 @@ describe('/api/web-app/nudges sign-up texts', () => {
     expect(order).toEqual(['nudges', 'texts']); expect(r.body.texts).toEqual({ sent: 2, stopped: 0, skipped: 0, failed: 0 });
     const o = (sweepSignupTexts.mock.calls[0] as any[])[1]; expect(o.mode).toBe('live'); expect(o.deadlineMs).toBeLessThanOrEqual(60_000); expect(o.deadlineMs).toBeGreaterThan(0);
   });
+  it('with less than 35 s of the budget left the texts step is skipped (no_time); with room the deadline never overruns the budget', async () => {
+    vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('PRIMEBARBER_SMS_URL', 'https://sms.example.test/x'); vi.stubEnv('WEB_APP_NUDGES', '1');
+    const real = Date.now; let t = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => t);
+    sweepSignupNudges.mockImplementationOnce(async () => { t += 270_000; return { enrolled: 0, sent: 0, stopped: 0, skipped: 0, errors: 0 }; });
+    const r = await call(); expect(sweepSignupTexts).not.toHaveBeenCalled(); expect(r.body.texts).toMatchObject({ skippedReason: 'no_time' });
+    sweepSignupNudges.mockImplementationOnce(async () => { t += 250_000; return { enrolled: 0, sent: 0, stopped: 0, skipped: 0, errors: 0 }; });
+    await call(); const o = (sweepSignupTexts.mock.calls[0] as any[])[1]; expect(o.deadlineMs).toBeLessThanOrEqual(45_000); expect(o.deadlineMs).toBeGreaterThanOrEqual(30_000);
+    void real;
+  });
   it('a texts sweep that throws never breaks the mails, the sheet or the cron answer', async () => {
     vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_live_x'); vi.stubEnv('PRIMEBARBER_SMS_URL', 'https://sms.example.test/x');
     vi.stubEnv('WEB_APP_NUDGES', '1'); vi.stubEnv('MAKE_SIGNUP_WEBHOOK_URL', 'https://hook.make.test/x');

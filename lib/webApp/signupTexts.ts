@@ -10,7 +10,7 @@
 //  - phone numbers, message bodies and the secret are never logged (user id + which text only).
 import { normalizePhoneE164 } from '../phone/e164.js';
 import { isInternalTestEmail, liveSignupNudgeDeps, type DraftInfo, type SignupNudgeDeps } from './signupNudges.js';
-import { liveSignupSheetDeps, type SheetDetails } from './signupSheet.js';
+import { bestPhone, liveSignupSheetDeps, type SheetDetails } from './signupSheet.js';
 import { sbRest } from './webAppServer.js';
 import type { AppStoreState } from './appStoreGuard.js';
 
@@ -18,7 +18,10 @@ type Mode = 'live' | 'test';
 const enc = encodeURIComponent;
 const T = 'web_app_signup_nudges';
 
-export const TEXT_TIMEOUT_MS = 10_000;
+/** Montivaro waits up to 20 s on Twilio, so the request gets 28 s. */
+export const TEXT_TIMEOUT_MS = 28_000;
+/** A new person is only started when this much of the run's deadline is left (one full request plus a margin). */
+export const TEXT_REQUEST_ROOM_MS = TEXT_TIMEOUT_MS + 2_000;
 export const TEXT_STALE_CLAIM_MS = 15 * 60_000;
 export const TEXT_MAX_PER_RUN = 25;
 export const TEXT_PACE_MS = 700;
@@ -47,7 +50,7 @@ export interface SendResult { status: number; body: any }
 export interface SignupTextPayload { to: string; body: string; kind: 'pb_signup_1' | 'pb_signup_2'; userId: string; shopName?: string; noReplySince?: string }
 
 export interface SignupTextDeps {
-  /** Rows (live mode) with signup_at >= sinceIso, step-1 mail sent or not, no text_stop_reason, text2 not sent. Throws {status:400|404} when the columns are missing. */
+  /** Rows (live mode) with signup_at >= sinceIso that still need text 1 (newest first) or text 2 (oldest first), each list capped at `limit`, with no stop reason and no fresh claim, so old rows cannot starve new ones. Throws {status:400|404} when the columns are missing. */
   pending(sinceIso: string, limit: number): Promise<TextRow[]>;
   /** Atomic: the freshly claimed row for the one caller that got the claim, else null. Only while textN_sent_at and text_stop_reason are null. */
   claim(userId: string, step: TextStep, nowIso: string, staleBeforeIso: string): Promise<TextRow | null>;
@@ -57,6 +60,8 @@ export interface SignupTextDeps {
   stop(userId: string, step: TextStep, reason: TextStopReason, nowIso: string): Promise<void>;
   /** The same lookup the sign-up sheet uses (shop name + best phone). null = the account is gone. */
   details(userId: string): Promise<SheetDetails | null>;
+  /** Texts-only phone: numbers the barber typed themselves (contact phone, auth phone, metadata, stamped site phone, and the draft phone only for a draft not imported from a booking page / Google / website). '' when none. */
+  typedPhone(userId: string): Promise<string>;
   draftInfo(userId: string): Promise<DraftInfo | null>;
   isEntitled(userId: string): Promise<boolean>;
   stripePaid(email: string, userId: string): Promise<boolean>;
@@ -119,7 +124,7 @@ export function buildText(step: TextStep, shop: string | null | undefined, noDra
 export function usE164(raw: unknown): string | null {
   const n = normalizePhoneE164(raw);
   if (!n.ok) return null;
-  return /^\+1[2-9]\d{2}\d{7}$/.test(n.e164) ? n.e164 : null;
+  return /^\+1[2-9]\d{2}[2-9]\d{6}$/.test(n.e164) ? n.e164 : null;
 }
 
 /** Minutes after midnight in America/New_York (handles EST / EDT). */
@@ -151,7 +156,7 @@ export async function sweepSignupTexts(
   if (!Number.isFinite(since)) return skip('no_since');
 
   const start = deps.now();
-  const deadline = opts.deadlineMs ?? 60_000;
+  const deadline = opts.deadlineMs ?? 60_000; // the loop starts a person only while one more 28 s request still fits
   const maxSends = opts.maxSends ?? TEXT_MAX_PER_RUN;
   const iso = (ms: number) => new Date(ms).toISOString();
   let rows: TextRow[];
@@ -163,7 +168,7 @@ export async function sweepSignupTexts(
   let streak = 0;
   let lastSendAt = 0;
   for (const row of rows) {
-    if (out.sent >= maxSends || deps.now() - start >= deadline || out.aborted) break;
+    if (out.sent >= maxSends || deps.now() - start + TEXT_REQUEST_ROOM_MS > deadline || out.aborted) break;
     if (streak >= TEXT_MAX_CONSECUTIVE_FAILS) { out.aborted = 'failures'; break; }
     const uid = row.user_id;
     let claimedAt: string | null = null;
@@ -212,9 +217,10 @@ export async function sweepSignupTexts(
       if ((await deps.appStoreState(uid)) || (await deps.hasIosPurchase(uid)) || (await deps.hasLegacySite(uid))) return stopNow('not_web');
       if (await deps.isEntitled(uid)) return stopNow('paid');
       if (email && (await deps.stripePaid(email, uid))) return stopNow('paid'); // last check, immediately before the send
-      const raw = normalizePhoneE164(d.phone);
+      const phone = await deps.typedPhone(uid);
+      const raw = normalizePhoneE164(phone);
       if (!raw.ok) return back(); // no phone (yet): looked at again next run, until the 'late' cut-off
-      const to = usE164(d.phone);
+      const to = usE164(phone);
       if (!to) return stopNow('non_us');
 
       const { body, shopName } = buildText(step, draft?.shopName || d.companyName, !draft);
@@ -228,7 +234,11 @@ export async function sweepSignupTexts(
       catch (e: any) { await deps.release(uid, at).catch(() => {}); claimedAt = null; out.failed++; streak++; console.error('[web-app texts] send failed', uid, step, e?.name ?? 'error'); return; }
       lastSendAt = deps.now();
       const status = res.status;
-      if (status === 400 || status === 401 || status === 503) {
+      if (status === 400) { // bad input for THIS person: never retried, the run goes on
+        streak = 0;
+        return stopNow(res.body?.error === 'invalid_to' ? 'invalid_number' : 'bad_request');
+      }
+      if (status === 401 || status === 503) {
         await deps.release(uid, at).catch(() => {}); claimedAt = null; out.failed++; out.aborted = 'config';
         console.error('[web-app texts] service refused the request (config)', status);
         return;
@@ -241,7 +251,13 @@ export async function sweepSignupTexts(
       }
       if (status === 200 && res.body?.status === 'skipped') {
         const reason = res.body?.reason;
-        if (reason === 'duplicate') { streak = 0; claimedAt = null; await deps.markSent(uid, step, iso(deps.now())); out.skipped++; console.info('[web-app texts] duplicate', { userId: uid, text: step }); return; }
+        if (reason === 'duplicate') {
+          // `prior` = the status of the earlier reservation. Only "sent" / "unknown" (or a service that sends none) means a text went out.
+          const prior = res.body?.prior;
+          if (prior === undefined || prior === null || prior === 'sent' || prior === 'unknown') { streak = 0; claimedAt = null; await deps.markSent(uid, step, iso(deps.now())); out.skipped++; console.info('[web-app texts] duplicate', { userId: uid, text: step }); return; }
+          const why = prior === 'skipped_replied' ? 'replied' : prior === 'skipped_opted_out' ? 'opted_out' : prior === 'skipped_invalid' ? 'invalid_number' : prior === 'failed' ? 'send_failed' : null;
+          if (why) { streak = 0; return stopNow(why); }
+        }
         if (reason === 'replied' || reason === 'opted_out' || reason === 'invalid_number') { streak = 0; return stopNow(reason); }
       }
       // 429, 5xx, an unknown 4xx or an unreadable answer: nothing is recorded, retried next run.
@@ -268,7 +284,16 @@ export function liveSignupTextDeps(mode: Mode, rest: typeof sbRest = sbRest, fet
   const COLS = 'user_id,email,signup_at,step1_sent_at,text1_sent_at,text2_sent_at,text_claimed_at,text_stop_reason,stopped_at,stop_reason';
   return {
     async pending(sinceIso, limit) {
-      return (await rest(`${T}?environment=eq.${mode}&signup_at=gte.${enc(sinceIso)}&text2_sent_at=is.null&text_stop_reason=is.null&or=(email.is.null,email.not.ilike.ibrahim3709%2B*)&select=${COLS}&order=signup_at.asc&limit=${limit}`)) ?? [];
+      const stale = new Date(Date.now() - TEXT_STALE_CLAIM_MS).toISOString();
+      const base = `${T}?environment=eq.${mode}&signup_at=gte.${enc(sinceIso)}&text2_sent_at=is.null&text_stop_reason=is.null&stopped_at=is.null&and=(or(email.is.null,email.not.ilike.ibrahim3709%2B*),or(text_claimed_at.is.null,text_claimed_at.lt.${enc(stale)}))&select=${COLS}`;
+      // Mail rows stopped by a reason other than done / expired never reach here; done / expired ones are still wanted for text 2, so
+      // the stopped_at filter is dropped for the text-2 list.
+      const base2 = base.replace('&stopped_at=is.null', '');
+      const [one, two] = await Promise.all([
+        rest(`${base}&text1_sent_at=is.null&step1_sent_at=not.is.null&order=signup_at.desc&limit=${limit}`),
+        rest(`${base2}&text1_sent_at=not.is.null&order=text1_sent_at.asc&limit=${limit}`),
+      ]);
+      return [...(two ?? []), ...(one ?? [])];
     },
     async claim(uid, step, nowIso, staleBeforeIso) {
       const got = await rest(`${row(uid)}&text${step}_sent_at=is.null&text_stop_reason=is.null&or=(text_claimed_at.is.null,text_claimed_at.lt.${enc(staleBeforeIso)})&select=${COLS}`, { method: 'PATCH', prefer: 'return=representation', body: { text_claimed_at: nowIso } });
@@ -281,6 +306,25 @@ export function liveSignupTextDeps(mode: Mode, rest: typeof sbRest = sbRest, fet
       await rest(`${row(uid)}&text${step}_sent_at=is.null&text_stop_reason=is.null`, { method: 'PATCH', prefer: 'return=minimal', body: { text_stop_reason: reason, text_claimed_at: null } });
     },
     details: (uid) => sheet.details(uid),
+    async typedPhone(uid) {
+      const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      if (!url || !key) throw new Error('supabase not configured');
+      const r = await fetchImpl(`${url}/auth/v1/admin/users/${enc(uid)}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) throw Object.assign(new Error(`admin lookup ${r.status}`), { status: r.status });
+      const u: any = await r.json().catch(() => null);
+      if (!u || typeof u !== 'object') throw new Error('admin lookup unreadable');
+      const meta = u.user_metadata ?? {};
+      const [contact, sites, draft] = await Promise.all([
+        rest(`customer_contacts?user_id=eq.${enc(uid)}&select=phone_e164&limit=1`),
+        rest(`web_app_sites?user_id=eq.${enc(uid)}&environment=eq.${mode}&removed_at=is.null&select=contact_phone&order=created_at.desc&limit=5`),
+        rest(`web_app_drafts?user_id=eq.${enc(uid)}&environment=eq.${mode}&select=phone:site_data->>phone,imported:site_data->>importedFrom&limit=1`),
+      ]);
+      const d: any = Array.isArray(draft) ? draft[0] : null;
+      // contact_phone is stamped only from the barber's own contact-phone form. The draft phone counts only when the draft was NOT
+      // imported (site_data.importedFrom 'booking' | 'gbp' | 'website' marks an import; absent = typed on the form).
+      const draftPhone = d && !d.imported ? d.phone : null;
+      return bestPhone([Array.isArray(contact) ? contact[0]?.phone_e164 : null, u.phone, meta.phone, meta.phone_number, (Array.isArray(sites) ? sites : []).find((x: any) => x?.contact_phone)?.contact_phone, draftPhone]);
+    },
     draftInfo: (uid) => nudge.draftInfo(uid),
     isEntitled: (uid) => nudge.isEntitled(uid),
     stripePaid: (email, uid) => nudge.stripePaid(email, uid),

@@ -15,6 +15,8 @@ export const config = { maxDuration: 300 };
 export const NUDGE_DEADLINE_MS = 170_000;
 export const SHEET_DEADLINE_MS = 80_000;
 export const TEXTS_DEADLINE_MS = 60_000;
+const TOTAL_BUDGET_MS = 300_000; // = config.maxDuration
+export const TEXTS_MIN_LEFT_MS = 35_000;
 
 export default async function handler(req: any, res: any) {
   if (!webAppEntitlementsOn()) return res.status(200).json({ skipped: true });
@@ -51,11 +53,12 @@ export default async function handler(req: any, res: any) {
   // Sign-up texts (separate Montivaro service). Fail-soft: an error here never touches the mails or the sheet above. Live mode only;
   // the sweep itself needs PRIMEBARBER_SMS_URL + PRIMEBARBER_SMS_SECRET + SIGNUP_TEXTS_SINCE and otherwise reports skippedReason.
   try {
-    if (process.env.PRIMEBARBER_SMS_URL && mode === 'live') {
-      texts = await sweepSignupTexts(liveSignupTextDeps(mode), { mode, deadlineMs: Math.min(TEXTS_DEADLINE_MS, Math.max(10_000, 280_000 - (Date.now() - t0))) });
-    } else {
-      texts = { sent: 0, stopped: 0, skipped: 0, failed: 0, skippedReason: process.env.PRIMEBARBER_SMS_URL ? 'not_live' : 'off' };
-    }
+    // One text request can take 28 s: with less than ~35 s of the 300 s budget left the step is skipped, never squeezed in.
+    const left = TOTAL_BUDGET_MS - (Date.now() - t0);
+    if (!process.env.PRIMEBARBER_SMS_URL) texts = { sent: 0, stopped: 0, skipped: 0, failed: 0, skippedReason: 'off' };
+    else if (mode !== 'live') texts = { sent: 0, stopped: 0, skipped: 0, failed: 0, skippedReason: 'not_live' };
+    else if (left < TEXTS_MIN_LEFT_MS) texts = { sent: 0, stopped: 0, skipped: 0, failed: 0, skippedReason: 'no_time' };
+    else texts = await sweepSignupTexts(liveSignupTextDeps(mode), { mode, deadlineMs: Math.min(TEXTS_DEADLINE_MS, left - 5_000) });
   } catch (e: any) { console.error('[web-app texts] sweep threw', e?.message || e); texts = { error: true }; }
   const summary = { ok: true, nudges, sheet, texts, ...(enrolled ? { enrolled } : {}), ms: Date.now() - t0 };
   console.log('[web-app nudges] run', JSON.stringify(summary));

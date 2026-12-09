@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   buildText, easternMinutes, inWindow, isGsm7, liveSignupTextDeps, sanitizeShopName, sweepSignupTexts, usE164,
-  SMS_MAX_LEN, TEXT_LINK, TEXT_MAX_PER_RUN, TEXT1_WINDOW, TEXT2_WINDOW,
+  SMS_MAX_LEN, TEXT_LINK, TEXT_TIMEOUT_MS, TEXT_REQUEST_ROOM_MS, TEXT_MAX_PER_RUN, TEXT1_WINDOW, TEXT2_WINDOW,
   type SignupTextDeps, type SignupTextPayload, type TextRow, type SendResult,
 } from '../../lib/webApp/signupTexts.js';
 
@@ -46,6 +46,7 @@ function make(rows: TextRow[], o: Opts = {}) {
     },
     stop: async (id, step, reason) => { calls.push(`stop:${id}:${reason}`); const r = store.get(id)!; if (!(step === 1 ? r.text1_sent_at : r.text2_sent_at)) { r.text_stop_reason = reason; r.text_claimed_at = null; } },
     details: async (id) => { calls.push('details:' + id); const d = o.details?.[id]; if (d instanceof Error) throw d; return d === undefined ? { email: `${id}@gmail.com`, companyName: o.shop === undefined ? "Jake's Cuts" : (o.shop ?? ''), location: '', phone: '+15125550100', bookingLink: '', priceGroup: 'base' } : d; },
+    typedPhone: async (id) => { const d = o.details?.[id]; return d === undefined ? '+15125550100' : (d?.phone ?? ''); },
     draftInfo: async (id) => (o.noDraft?.includes(id) ? null : { updatedAt: null, deployedUrl: null, shopName: o.shop === undefined ? "Jake's Cuts" : o.shop }),
     isEntitled: async (id) => !!o.paid?.includes(id),
     stripePaid: async (_e, id) => !!o.stripePaid?.includes(id),
@@ -219,6 +220,7 @@ describe('who is never texted', () => {
     ['internal test email on the account', { details: { u1: { email: 'ibrahim3709+qa@gmail.com', companyName: 'x', phone: '+15125550100' } } }, 'internal'],
     ['non-US number', { details: { u1: { email: 'a@b.com', companyName: 'x', phone: '+442071838750' } } }, 'non_us'],
     ['non-NANP area code', { details: { u1: { email: 'a@b.com', companyName: 'x', phone: '+10005550100' } } }, 'non_us'],
+    ['exchange starting with 1 (Montivaro rule)', { details: { u1: { email: 'a@b.com', companyName: 'x', phone: '+15121550100' } } }, 'non_us'],
   ];
   it.each(stopCases)('%s: stopped, claim released, nothing sent', async (_n, o, reason) => {
     const m = make([row('u1')], o);
@@ -249,7 +251,7 @@ describe('who is never texted', () => {
   it('phone normalizes to +1XXXXXXXXXX before it is sent', async () => {
     const m = make([row('u1')], { details: { u1: { email: 'a@b.com', companyName: 'x', phone: '(512) 555-0100' } } });
     await run(m); expect(m.posts[0].to).toBe('+15125550100');
-    expect(usE164('15125550100')).toBe('+15125550100'); expect(usE164('+442071838750')).toBeNull(); expect(usE164('abc')).toBeNull(); expect(usE164('+1512555010')).toBeNull();
+    expect(usE164('15125550100')).toBe('+15125550100'); expect(usE164('+442071838750')).toBeNull(); expect(usE164('abc')).toBeNull(); expect(usE164('+15120550100')).toBeNull(); expect(usE164('+15125550100')).toBe('+15125550100'); expect(usE164('+1512555010')).toBeNull();
   });
 });
 
@@ -301,7 +303,7 @@ describe('service replies', () => {
     const m = make([row('u1')], { send: new Error('timeout') });
     const r = await run(m); expect(r.failed).toBe(1); expect(m.store.get('u1')!.text_claimed_at).toBeNull(); expect(m.store.get('u1')!.text1_sent_at).toBeNull();
   });
-  it.each([400, 401, 503])('%i: config error, claim released, the sweep stops (second person not attempted), logged once', async (status) => {
+  it.each([401, 503])('%i: config error, claim released, the sweep stops (second person not attempted), logged once', async (status) => {
     const m = make([row('u1'), row('u2', { signup_at: hAgo(3.9) })], { send: body({ error: 'x' }, status) });
     const r = await run(m);
     expect(r.aborted).toBe('config'); expect(m.posts).toHaveLength(1); expect(m.store.get('u1')!.text_claimed_at).toBeNull(); expect(m.store.get('u1')!.text_stop_reason).toBeNull();
@@ -317,6 +319,48 @@ describe('service replies', () => {
   });
 });
 
+describe('400 replies and duplicate priors', () => {
+  const b = (body: any, status = 200): SendResult => ({ status, body });
+  it('400 invalid_to: that row stops as invalid_number and the run goes on', async () => {
+    const m = make([row('u1'), row('u2', { signup_at: hAgo(3.9) })], { send: (p) => (p.userId === 'u1' ? b({ error: 'invalid_to' }, 400) : b({ status: 'sent' })) });
+    const r = await run(m);
+    expect(m.store.get('u1')!.text_stop_reason).toBe('invalid_number'); expect(m.store.get('u1')!.text_claimed_at).toBeNull();
+    expect(r.aborted).toBeUndefined(); expect(r.sent).toBe(1); expect(m.posts).toHaveLength(2);
+  });
+  it.each([[{ error: 'invalid_body' }], [{}], [null]])('any other 400 (%j): stopped as bad_request, run goes on', async (body) => {
+    const m = make([row('u1'), row('u2', { signup_at: hAgo(3.9) })], { send: (p) => (p.userId === 'u1' ? b(body, 400) : b({ status: 'sent' })) });
+    const r = await run(m);
+    expect(m.store.get('u1')!.text_stop_reason).toBe('bad_request'); expect(r.sent).toBe(1); expect(r.aborted).toBeUndefined();
+  });
+  it.each([['sent'], ['unknown'], [undefined]])('duplicate with prior %s: marked sent', async (prior) => {
+    const m = make([row('u1')], { send: b({ status: 'skipped', reason: 'duplicate', ...(prior ? { prior } : {}) }) });
+    await run(m); expect(m.store.get('u1')!.text1_sent_at).not.toBeNull(); expect(m.store.get('u1')!.text_stop_reason).toBeNull();
+  });
+  it.each([['skipped_replied', 'replied'], ['skipped_opted_out', 'opted_out'], ['skipped_invalid', 'invalid_number'], ['failed', 'send_failed']])('duplicate with prior %s: stop %s, never stamped sent', async (prior, reason) => {
+    const m = make([row('u1')], { send: b({ status: 'skipped', reason: 'duplicate', prior }) });
+    await run(m); expect(m.store.get('u1')!.text_stop_reason).toBe(reason); expect(m.store.get('u1')!.text1_sent_at).toBeNull();
+  });
+  it('duplicate with an unknown prior value: nothing recorded, claim released (retry)', async () => {
+    const m = make([row('u1')], { send: b({ status: 'skipped', reason: 'duplicate', prior: 'weird' }) });
+    await run(m); expect(m.store.get('u1')!.text1_sent_at).toBeNull(); expect(m.store.get('u1')!.text_stop_reason).toBeNull(); expect(m.store.get('u1')!.text_claimed_at).toBeNull();
+  });
+});
+
+describe('timeout and run deadline', () => {
+  it('the request timeout is 28 s and a person is only started while a whole request still fits in the deadline', async () => {
+    expect(TEXT_TIMEOUT_MS).toBe(28_000);
+    const m = make([row('u1')]);
+    expect((await run(m, { deadlineMs: TEXT_REQUEST_ROOM_MS - 1 })).sent).toBe(0);
+    expect((await run(m, { deadlineMs: TEXT_REQUEST_ROOM_MS })).sent).toBe(1);
+  });
+  it('the live send uses a 28 s abort signal', async () => {
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    const fetchImpl = vi.fn(async () => new Response('{}', { status: 200 })) as any;
+    await liveSignupTextDeps('live', (async () => null) as any, fetchImpl).send('https://x.test', 's', { to: '+15125550100', body: 'b', kind: 'pb_signup_1', userId: 'u' });
+    expect(spy).toHaveBeenCalledWith(28_000);
+  });
+});
+
 describe('caps and pacing', () => {
   it('sends at most 25 per run and paces the sends', async () => {
     const m = make(Array.from({ length: 40 }, (_, i) => row('u' + i, { signup_at: hAgo(4 + i / 1000) })));
@@ -324,7 +368,7 @@ describe('caps and pacing', () => {
   });
   it('stops at the time budget', async () => {
     const m = make([row('u1'), row('u2')]);
-    const r = await run(m, { deadlineMs: 0 }); expect(r.sent).toBe(0); expect(m.posts).toHaveLength(0);
+    const r = await run(m, { deadlineMs: 1000 }); expect(r.sent).toBe(0); expect(m.posts).toHaveLength(0);
   });
   it('a throwing lookup releases the claim, sends nothing, and the next person is still handled', async () => {
     const m = make([row('u1'), row('u2', { signup_at: hAgo(3.9) })], { details: { u1: Object.assign(new Error('x'), { status: 500 }) } });
@@ -390,10 +434,45 @@ describe('liveSignupTextDeps', () => {
     await d.pending('2026-12-01T00:00:00.000Z', 50);
     const q = rest.mock.calls[0][0] as string;
     expect(q).toContain('environment=eq.live'); expect(q).toContain('text2_sent_at=is.null'); expect(q).toContain('text_stop_reason=is.null'); expect(q).toContain('ibrahim3709%2B');
+    const q2 = rest.mock.calls[1][0] as string;
+    expect(q).toContain('text1_sent_at=is.null'); expect(q).toContain('order=signup_at.desc'); expect(q).toContain('limit=50'); expect(q).toContain('text_claimed_at.lt.');
+    expect(q2).toContain('text1_sent_at=not.is.null'); expect(q2).toContain('order=text1_sent_at.asc'); expect(q2).toContain('limit=50'); expect(q2).not.toContain('stopped_at=is.null');
+    rest.mockClear();
     expect(await d.claim('u1', 2, 'N', 'S')).toEqual({ user_id: 'u1' });
-    const c = rest.mock.calls[1]; expect(c[0]).toContain('text2_sent_at=is.null'); expect(c[0]).toContain('text_stop_reason=is.null'); expect(c[0]).toContain('text_claimed_at.lt.S'); expect(c[1].body).toEqual({ text_claimed_at: 'N' });
-    await d.markSent('u1', 1, 'T'); expect(rest.mock.calls[2][1].body).toEqual({ text1_sent_at: 'T', text_claimed_at: null });
-    await d.stop('u1', 1, 'paid', 'T'); expect(rest.mock.calls[3][0]).toContain('text1_sent_at=is.null'); expect(rest.mock.calls[3][1].body).toEqual({ text_stop_reason: 'paid', text_claimed_at: null });
-    await d.release('u1', 'N'); expect(rest.mock.calls[4][0]).toContain('text_claimed_at=eq.N');
+    const c = rest.mock.calls[0]; expect(c[0]).toContain('text2_sent_at=is.null'); expect(c[0]).toContain('text_stop_reason=is.null'); expect(c[0]).toContain('text_claimed_at.lt.S'); expect(c[1].body).toEqual({ text_claimed_at: 'N' });
+    await d.markSent('u1', 1, 'T'); expect(rest.mock.calls[1][1].body).toEqual({ text1_sent_at: 'T', text_claimed_at: null });
+    await d.stop('u1', 1, 'paid', 'T'); expect(rest.mock.calls[2][0]).toContain('text1_sent_at=is.null'); expect(rest.mock.calls[2][1].body).toEqual({ text_stop_reason: 'paid', text_claimed_at: null });
+    await d.release('u1', 'N'); expect(rest.mock.calls[3][0]).toContain('text_claimed_at=eq.N');
+  });
+});
+
+describe('typed phone only (texts)', () => {
+  const setup = (o: { contact?: string | null; auth?: string | null; meta?: any; site?: string | null; draft?: { phone: string | null; imported: string | null } | null }) => {
+    vi.stubEnv('SUPABASE_URL', 'https://sb.test'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
+    const rest = vi.fn(async (path: string) => {
+      if (path.startsWith('customer_contacts')) return o.contact ? [{ phone_e164: o.contact }] : [];
+      if (path.startsWith('web_app_sites')) return o.site ? [{ contact_phone: o.site }] : [];
+      if (path.startsWith('web_app_drafts')) return o.draft ? [o.draft] : [];
+      return [];
+    }) as any;
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ phone: o.auth ?? undefined, user_metadata: o.meta ?? {} }), { status: 200 })) as any;
+    return { d: liveSignupTextDeps('live', rest, fetchImpl), rest };
+  };
+  afterEach(() => vi.unstubAllEnvs());
+  it('draft phone from a draft made from scratch (no importedFrom) is used', async () => {
+    expect(await setup({ draft: { phone: '(512) 555-0100', imported: null } }).d.typedPhone('u1')).toBe('+15125550100');
+  });
+  it.each(['booking', 'gbp', 'website'])('draft phone from an import (%s) is NOT used', async (imported) => {
+    expect(await setup({ draft: { phone: '(512) 555-0100', imported } }).d.typedPhone('u1')).toBe('');
+  });
+  it('contact phone, auth phone, metadata phone and the stamped site phone are typed and used (in that order)', async () => {
+    expect(await setup({ contact: '+15125550101', auth: '15125550102', draft: { phone: '5125550103', imported: null } }).d.typedPhone('u1')).toBe('+15125550101');
+    expect(await setup({ auth: '15125550102' }).d.typedPhone('u1')).toBe('+15125550102');
+    expect(await setup({ meta: { phone_number: '5125550104' } }).d.typedPhone('u1')).toBe('+15125550104');
+    expect(await setup({ site: '+15125550105' }).d.typedPhone('u1')).toBe('+15125550105');
+  });
+  it('the legacy sites table is never read for texts', async () => {
+    const t = setup({ contact: '+15125550101' }); await t.d.typedPhone('u1');
+    expect(t.rest.mock.calls.some((c: any[]) => /^sites\?/.test(c[0]))).toBe(false);
   });
 });
