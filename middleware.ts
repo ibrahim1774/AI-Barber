@@ -2,7 +2,8 @@ import { rewrite } from '@vercel/functions/middleware';
 
 export const config = { matcher: '/' };
 
-const APP = 'https://prime-barber-web.vercel.app/app/';
+// The static marketing homepage (public/pb-home.html). The app's start screen lives at /generate (vercel.json).
+const HOME = '/pb-home.html';
 const LEGACY = ['stripe_session', 'payment', 'stripe_cancelled', 'session_id', 'signin', 'domain_payment'];
 
 export default function middleware(req: Request) {
@@ -11,5 +12,5 @@ export default function middleware(req: Request) {
   if (LEGACY.some((k) => url.searchParams.has(k))) return;
   const host = (req.headers.get('host') || url.host).toLowerCase();
   const previewTest = process.env.VERCEL_ENV === 'preview' && url.searchParams.get('pbroot') === '1';
-  if (host === 'www.primebarber.org' || previewTest) return rewrite(new URL(APP));
+  if (host === 'www.primebarber.org' || previewTest) return rewrite(new URL(HOME, req.url));
 }

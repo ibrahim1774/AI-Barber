@@ -53,7 +53,7 @@
           "value": "www.primebarber.org"
         }
       ],
-      "destination": "https://prime-barber-web.vercel.app/app/"
+      "destination": "/pb-home.html"
     },
     {
       "source": "/free-site",
@@ -114,6 +114,46 @@
         }
       ],
       "destination": "https://prime-barber-web.vercel.app/app/"
+    },
+    {
+      "source": "/generate",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "https://prime-barber-web.vercel.app/app/"
+    },
+    {
+      "source": "/generate/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "https://prime-barber-web.vercel.app/app/"
+    },
+    {
+      "source": "/robots.txt",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "/pb-robots.txt"
+    },
+    {
+      "source": "/sitemap.xml",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "/pb-sitemap.xml"
     },
     {
       "source": "/app",

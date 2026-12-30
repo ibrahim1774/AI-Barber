@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+/* A signed-in owner who opens the homepage goes to their app, as before the homepage moved (the web app keeps its session in localStorage under ss:sb-<project>-auth-token). Add ?home=1 to stay here. */
+try{if(!/[?&]home=1(?:&|$)/.test(location.search))for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(/^ss:sb-.+-auth-token$/.test(k)&&localStorage.getItem(k)){location.replace('/app/'+location.search);break}}}catch(e){}
+</script>
+<script>
+/* Scroll reveals. Nothing is hidden unless this adds .anim to <html>. */
+(function(d,w){
+if(!('IntersectionObserver' in w)||(w.matchMedia&&w.matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+var h=d.documentElement;h.classList.add('anim');
+d.addEventListener('DOMContentLoaded',function(){
+try{
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{rootMargin:'0px 0px -5% 0px'});
+Array.prototype.forEach.call(d.querySelectorAll('[data-r]'),function(el){io.observe(el)});
+}catch(x){h.classList.remove('anim')}
+});
+})(document,window);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barber Website Builder, Booking and Store | Prime Barber</title>
+<meta name="description" content="Barber website builder: get a 20+ page barbershop website, your own booking system and a product store. Edit your text and photos anytime on your phone.">
+<link rel="canonical" href="https://www.primebarber.org/">
+<meta name="theme-color" content="#070709">
+<link rel="icon" type="image/png" sizes="192x192" href="/app/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Prime Barber">
+<meta property="og:title" content="Barber Website Builder, Booking and Store | Prime Barber">
+<meta property="og:description" content="Barber website builder: get a 20+ page barbershop website, your own booking system and a product store. Edit your text and photos anytime on your phone.">
+<meta property="og:url" content="https://www.primebarber.org/">
+<meta property="og:image" content="https://www.primebarber.org/app/icons/icon-512.png">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Barber Website Builder, Booking and Store | Prime Barber">
+<meta name="twitter:description" content="Barber website builder: get a 20+ page barbershop website, your own booking system and a product store. Edit your text and photos anytime on your phone.">
+<meta name="twitter:image" content="https://www.primebarber.org/app/icons/icon-512.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif&amp;family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap">
+<style>
+@font-face{font-family:'Instrument Fallback';src:local('Georgia');size-adjust:78%}
+@font-face{font-family:'Jakarta Fallback';src:local('Arial');size-adjust:104.3%}
+@font-face{font-family:'Jakarta Caps Fallback';src:local('Arial');size-adjust:94.7%}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;background:#070709}
+body{position:relative;background:#070709;color:#edeff4;font-family:'Plus Jakarta Sans','Jakarta Fallback',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body::before{content:"";position:absolute;left:0;right:0;top:0;height:100vh;pointer-events:none;background:radial-gradient(52% 38% at 50% 0,rgba(244,161,0,.11),transparent 70%),radial-gradient(50% 36% at 50% 6%,rgba(237,239,244,.055),transparent 70%)}
+header,main,footer{position:relative}
+a{color:inherit;text-decoration:none;-webkit-tap-highlight-color:transparent}
+a:focus-visible{outline:2px solid #f4a100;outline-offset:3px}
+.serif,h1,h2,.feature h3,.alead{font-family:'Instrument Serif','Instrument Fallback',Georgia,serif;font-weight:400}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:12px;max-width:1148px;margin:0 auto;padding:18px 24px}
+.brand{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:500;letter-spacing:2.6px;text-transform:uppercase;white-space:nowrap}
+.brand i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#edeff4;color:#0b0e14;font-style:normal;font-size:13px;letter-spacing:0}
+.gold,.brand b{color:#f4a100;font-weight:inherit}
+.signin{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:#f4a100;color:#15130c;font-size:13px;font-weight:500;letter-spacing:2px;text-transform:uppercase;white-space:nowrap}
+.hero{max-width:1148px;margin:0 auto;padding:12px 24px 8px;text-align:center}
+h1{font-size:28px;line-height:1.1;letter-spacing:-.015em;color:#f4f5f8;max-width:1000px;margin:0 auto}
+h1 span{color:#f4a100}
+.sub{font-family:'Plus Jakarta Sans','Jakarta Caps Fallback',system-ui,sans-serif;max-width:560px;margin:24px auto 0;color:#8b919e;font-size:10.5px;line-height:17px;letter-spacing:.4px;text-transform:uppercase}
+.options{display:flex;flex-direction:column;gap:14px;max-width:520px;margin:32px auto 0}
+.opt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:72px;padding:14px 20px;border-radius:36px;border:1px solid rgba(237,239,244,.22);background:rgba(237,239,244,.04);text-transform:uppercase}
+.opt strong{font-size:12.5px;font-weight:700;letter-spacing:2.6px}
+.opt span{font-size:11.5px;font-weight:600;line-height:16px;letter-spacing:.4px;color:#8a93a6}
+.opt.primary{border:0;background:linear-gradient(#f4a100,#8a5c00);color:#15130c;box-shadow:0 12px 24px rgba(244,161,0,.3)}
+.opt.primary span{color:#15130c}
+.iphone{display:inline-flex;align-items:center;gap:8px;margin-top:20px;padding:7px 14px;border-radius:999px;border:1px solid #3a2f18;background:#121110;color:#d4d4d8;font-size:12px;line-height:17px;text-align:left}
+.iphone svg{flex:none}
+.block{max-width:1008px;margin:0 auto;padding:48px 24px}
+.block+.block{border-top:1px solid rgba(237,239,244,.08)}
+h2{font-size:32px;line-height:1.15;color:#f4f5f8;text-align:center}
+.feature{display:flex;flex-direction:column;align-items:center;gap:22px;padding-top:44px;text-align:center}
+.copy{max-width:400px}
+.tag{display:inline-block;margin-bottom:12px;padding-bottom:7px;border-bottom:2px solid #f4a100;color:#f4a100;font-size:10.5px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+.feature h3{font-size:27px;line-height:1.15;color:#f4f5f8}
+.copy p{margin-top:8px;color:#8b919e;font-size:13.5px}
+.phone,.browser{width:100%;max-width:272px;text-align:left;font-size:11px;line-height:1.35}
+.phone{padding:8px;border-radius:40px;background:linear-gradient(145deg,#2a2b30,#121316);box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 36px 80px -40px rgba(244,161,0,.5)}
+.screen{position:relative;overflow:hidden;border-radius:33px;background:#0d0d0d}
+.bar{display:flex;justify-content:space-between;align-items:center;height:36px;padding:0 20px;font-weight:700}
+.bar::before{content:"9:41"}
+.bar::after{content:"";width:20px;height:9px;border-radius:3px;background:#edeff4;box-shadow:inset 0 0 0 2px #0d0d0d,0 0 0 1px #777}
+.island{position:absolute;top:8px;left:50%;width:72px;height:21px;margin-left:-36px;border-radius:99px;background:#000}
+.pad{padding:8px 14px 14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.shop{font-size:11px;font-weight:800;line-height:1.1;text-transform:uppercase}
+.shop b,.red{color:#f0544a;font-weight:800}
+.pic{display:block;width:100%;height:100%;object-fit:cover}
+.shero{position:relative;height:300px;overflow:hidden}
+.shero .over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;text-align:center;text-transform:uppercase;background:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.75))}
+.shero .big{margin:8px 0 14px;font-size:22px;font-weight:800;line-height:1.12}
+.label{color:#f0544a;font-size:8px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase}
+.sitebtn{display:inline-block;padding:9px 12px;background:#d93a30;color:#fff;font-size:8.5px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+.sitebtn.line{margin-top:8px;background:none;border:1.5px solid rgba(255,255,255,.8)}
+.url{margin:10px 12px 12px;padding:7px;border-radius:9px;background:#26272b;text-align:center;font-weight:500}
+.dots{display:flex;justify-content:center;align-items:center;gap:9px;margin-top:10px;font-size:9px;font-weight:700;letter-spacing:1.2px;color:#8b919e}
+.dots i{width:16px;height:16px;border-radius:50%;background:#e8443a}
+.pages{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;max-width:340px;text-align:center;font-size:9px;line-height:1.35}
+.pg{padding:12px 10px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:#0d0d0d}
+.pg .t{margin:3px 0 9px;font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase}
+.svc{display:flex;justify-content:space-between;gap:4px;margin-bottom:5px;padding:6px 7px;border:1.5px solid #e8443a;font-size:8px;font-weight:800;text-transform:uppercase;text-align:left}
+.svc span+span{color:#f0544a}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.grid2 img{aspect-ratio:1;height:auto}
+.about{display:block;width:100%;height:66px;object-fit:cover;margin-bottom:7px}
+.pg p{color:#b6bac3}
+.hrow{display:flex;justify-content:space-between;gap:4px;padding:5px 1px;border-bottom:1px solid rgba(255,255,255,.08);font-size:8px;font-weight:700;text-transform:uppercase}
+.hrow span+span{color:#f0544a}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-bottom:8px;font-weight:700}
+.slots span{padding:6px 0;border:1.5px solid rgba(255,255,255,.25)}
+.slots span.on{background:#d93a30;border-color:#d93a30}
+.browser{max-width:340px;overflow:hidden;border-radius:14px;border:1px solid rgba(255,255,255,.15);background:#0d0d0d}
+.chrome{display:flex;align-items:center;gap:6px;padding:10px 12px;background:#1f2024}
+.chrome i{width:8px;height:8px;border-radius:50%;background:#5d626d}
+.chrome span{flex:1;margin-left:6px;padding:5px 10px;border-radius:99px;background:#0d0d0d;border:1px solid rgba(244,161,0,.4);text-align:center;font-weight:600}
+.dbody{position:relative;height:250px;overflow:hidden;text-align:center}
+.dbody img{filter:blur(6px) brightness(.34);transform:scale(1.12)}
+.dwrap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:0 14px}
+.dlab{font-family:'Instrument Serif','Instrument Fallback',Georgia,serif;font-size:27px;line-height:1.1}
+.durl{display:flex;align-items:center;gap:8px;height:46px;padding:0 22px;border-radius:99px;background:rgba(10,10,12,.88);border:1px solid rgba(244,161,0,.4);box-shadow:0 0 34px rgba(244,161,0,.35);font-size:16px;font-weight:600}
+.durl svg{color:#43d18a}
+.ok{font-size:12px;font-weight:600}
+.ok::before{content:"\2713";display:inline-grid;place-items:center;width:20px;height:20px;margin-right:7px;border-radius:50%;background:#f4a100;color:#15130c;font-weight:800}
+.h{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:16px;font-weight:700}
+.pill{margin-left:auto;padding:4px 10px;border-radius:99px;background:#f4a100;color:#15130c;font-size:10px;font-weight:700}
+.pill+.pill{margin-left:0;background:none;border:1px solid rgba(255,255,255,.15);color:#edeff4}
+.pill.soft{background:rgba(244,161,0,.12);border:1px solid rgba(244,161,0,.4);color:#f4a100}
+.seg{display:flex;margin-top:10px;padding:2px;border-radius:9px;background:#17181b;text-align:center;font-weight:600}
+.seg span{flex:1;padding:5px 0;border-radius:7px;color:#8b919e}
+.seg .on,.chips .on{background:#f4a100;color:#15130c}
+.wk{margin-top:9px;text-align:center;font-size:12px;font-weight:600}
+.chips{display:flex;gap:6px;margin-top:8px}
+.chips span{padding:3px 10px;border-radius:99px;border:1px solid rgba(255,255,255,.15);font-size:10px;font-weight:600}
+.chips .on{border-color:#f4a100}
+.week,.cal{display:grid;grid-template-columns:22px repeat(7,1fr)}
+.week{margin-top:12px;text-align:center;font-size:7.5px;font-weight:600;color:#8b919e}
+.week b{display:block;color:#edeff4;font-size:11px}
+.week .today b{display:inline-block;width:18px;line-height:18px;border-radius:50%;background:#f4a100;color:#15130c}
+.cal{height:250px;margin-top:4px;background:repeating-linear-gradient(rgba(255,255,255,.08) 0 1px,transparent 1px 31.25px)}
+.hrs{display:flex;flex-direction:column;justify-content:space-between;padding:2px 0;color:#5d626d;font-size:6.5px}
+.col{position:relative;border-left:1px solid rgba(255,255,255,.08)}
+.col i{position:absolute;left:2px;right:2px;overflow:hidden;padding:2px;border-radius:4px;background:#f4a100;color:#0b0b0b;font-size:6.5px;font-weight:700;font-style:normal}
+.col i.b{background:#4aa3e8}
+.col i.g{background:#53c27a}
+.col i.new{box-shadow:0 0 0 2px #fff,0 0 16px 4px rgba(244,161,0,.7)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);padding:8px 8px 14px;border-top:1px solid rgba(255,255,255,.08);text-align:center;color:#8b919e;font-size:9px;font-weight:600}
+.tabs svg{display:block;width:17px;height:17px;margin:0 auto 3px}
+.tabs .on{color:#f4a100}
+.prods{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.prod{overflow:hidden;border-radius:12px;background:#17181b;font-size:10.5px;font-weight:600}
+.prod img{display:block;width:100%;height:auto;aspect-ratio:1.15;object-fit:cover}
+.prod span{display:block;padding:5px 8px 0}
+.prod span:last-child{padding:0 8px 8px;color:#8b919e;font-weight:500}
+.sech{margin:14px 0 8px;font-size:12px;font-weight:700}
+.order{display:flex;align-items:center;gap:8px;margin-bottom:7px;padding:8px;border-radius:12px;background:#17181b;font-size:9.5px;color:#8b919e}
+.order img{flex:none;width:34px;height:34px;border-radius:8px}
+.order b{display:block;color:#edeff4;font-size:10.5px}
+.order .amt{margin-left:auto;text-align:right}
+.paid{color:#43d18a;font-size:9px;font-weight:700}
+.order.new{box-shadow:0 0 0 1px rgba(244,161,0,.4) inset;background:linear-gradient(90deg,rgba(244,161,0,.14),#17181b 60%)}
+.alead{margin:14px 0 12px;font-size:23px;line-height:1.12;text-align:center}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;padding:11px 12px;border-radius:13px;background:rgba(244,161,0,.12);border:1px solid rgba(244,161,0,.4);font-size:12.5px;font-weight:700}
+.item small{display:block;margin-top:2px;color:#8b919e;font-size:10px;font-weight:500}
+.item::after{content:"\2713";flex:none;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#f4a100;color:#15130c;font-size:12px}
+.steps{list-style:none;display:grid;gap:14px;max-width:520px;margin:28px auto 0;counter-reset:s}
+.steps li{counter-increment:s;padding:20px;border-radius:22px;border:1px solid rgba(237,239,244,.14);background:rgba(237,239,244,.04);color:#c3c8d2}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:30px;height:30px;margin-bottom:10px;border-radius:50%;background:#f4a100;color:#15130c;font-weight:700}
+.final{text-align:center}
+.build{display:inline-flex;align-items:center;justify-content:center;min-height:56px;min-width:min(260px,100%);margin-top:24px;padding:0 32px;border-radius:36px;font-size:12.5px;font-weight:700;letter-spacing:2.6px;text-transform:uppercase}
+.build.opt{min-height:56px}
+.build{max-width:100%;text-align:center}
+footer{border-top:1px solid rgba(237,239,244,.08);padding:16px 24px 24px;text-align:center;color:#8a93a6;font-size:12px}
+footer nav{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+footer a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:64px;padding:0 10px}
+.visual{width:100%;display:flex;flex-direction:column;align-items:center;gap:14px}
+.jump{order:3;display:flex;justify-content:center;flex-wrap:wrap;width:100%;margin-top:6px}
+.jump a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:64px;padding:0 10px;color:#c3c8d2;font-size:12.5px;font-weight:600}
+.kicker{margin-bottom:10px;color:#f4a100;font-size:10.5px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase}
+.answer{max-width:620px;margin:28px auto 0;color:#c3c8d2;font-size:15px;line-height:1.65}
+section[id]{scroll-margin-top:12px}
+.tablewrap{max-width:720px;margin:24px auto 0;overflow-x:auto;border:1px solid rgba(237,239,244,.14);border-radius:18px;background:rgba(237,239,244,.03)}
+table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px;overflow-wrap:break-word}
+th,td{padding:12px;vertical-align:top;border-bottom:1px solid rgba(237,239,244,.08)}
+tbody tr:last-child>*{border-bottom:0}
+thead th{color:#f4a100;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase}
+thead th:first-child{width:32%}
+tbody th{color:#f4f5f8;font-weight:700}
+td{color:#9aa0ad}
+/* Motion: opacity and transform only, and only under .anim (added by script, never with reduced motion). */
+.opt{transition:transform .2s ease}
+.opt.primary{position:relative}
+.opt.primary::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:0 0 30px 3px rgba(244,161,0,.55);opacity:0;pointer-events:none}
+@media(hover:hover){.opt:hover{transform:translateY(-2px);border-color:rgba(244,161,0,.55)}.steps li:hover,.pg:hover{border-color:rgba(244,161,0,.5)}}
+.opt:active{transform:scale(.985)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+@keyframes glow{50%{opacity:1}}
+.anim .hero .kicker,.anim .hero h1,.anim .hero .sub,.anim .options .opt,.anim .answer,.anim .heromock{animation:rise .5s ease backwards}
+.anim .hero h1{animation-delay:.07s}
+.anim .hero .sub{animation-delay:.14s}
+.anim .options .opt:nth-child(1){animation-delay:.21s}
+.anim .options .opt:nth-child(2){animation-delay:.28s}
+.anim .options .opt:nth-child(3){animation-delay:.35s}
+.anim .answer{animation-delay:.42s}
+.anim .heromock{animation-delay:.21s}
+.anim .opt.primary::after{animation:glow 4s ease-in-out infinite}
+.anim [data-r]{transition:opacity .5s ease var(--d,0s),transform .5s ease var(--d,0s)}
+.anim [data-r]:not(.in){opacity:0;transform:translateY(14px)}
+.anim .order.new[data-r]:not(.in){transform:translateX(28px)}
+.anim .col i.new[data-r]:not(.in){transform:scale(.5)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Full-width section bands. */
+.block{max-width:none;padding:44px max(16px,calc(50% - 488px))}
+#what-you-get,#how-it-works{border-top:1px solid rgba(237,239,244,.1)}
+#included,.final{background:#0f1015;border-top:1px solid rgba(237,239,244,.1)}
+#how-it-works{border-bottom:0}
+.feature{margin-top:20px;padding:24px 12px;gap:16px;border:1px solid rgba(237,239,244,.1);border-radius:26px;background:rgba(237,239,244,.025)}
+.heromock{display:none}
+@media(max-width:699px){
+.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;align-items:start;padding:14px}
+.steps li::before{margin:0}
+}
+@media(min-width:700px){
+header{padding-top:20px}
+.jump{order:0;width:auto;margin-top:0}
+h1{font-size:38px}
+h2{font-size:38px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 272px;column-gap:32px;align-content:start;justify-items:start;padding-top:24px;padding-bottom:44px;text-align:left}
+.hero>*{grid-column:1}
+.hero>.heromock{display:block;grid-column:2;grid-row:1/span 6;align-self:center;width:272px}
+.hero h1,.hero .sub,.hero .options,.hero .answer{margin-left:0;margin-right:0}
+.options{width:100%;margin-top:28px}
+.iphone{border-radius:18px}
+.block{padding-top:60px;padding-bottom:60px;padding-left:max(24px,calc(50% - 480px));padding-right:max(24px,calc(50% - 480px))}
+.feature{flex-direction:row;justify-content:space-between;align-items:center;gap:32px;padding:32px 28px;text-align:left}
+.feature:nth-of-type(even){flex-direction:row-reverse}
+.copy{flex:1 1 0;min-width:0;max-width:420px}
+.visual{flex:0 0 292px;width:292px}
+/* The hero already shows the website phone, so this block shows its pages. */
+#what-you-get .feature:first-of-type .visual>.phone{display:none}
+.steps{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:960px}
+.steps li{padding:18px 14px}
+}
+@media(min-width:900px){
+.hero{column-gap:64px;max-width:1056px}
+.feature{gap:64px;padding:40px 56px}
+.visual{flex-basis:340px;width:340px}
+.steps{gap:16px}
+.steps li{padding:20px}
+}
+@media(min-width:1024px){h1{font-size:50px}.sub{font-size:11.2px;line-height:18px}}
+</style>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://www.primebarber.org/#organization","name":"Prime Barber","url":"https://www.primebarber.org/","logo":"https://www.primebarber.org/app/icons/icon-512.png"},{"@type":"WebSite","@id":"https://www.primebarber.org/#website","name":"Prime Barber","url":"https://www.primebarber.org/","publisher":{"@id":"https://www.primebarber.org/#organization"}},{"@type":"WebPage","@id":"https://www.primebarber.org/#webpage","url":"https://www.primebarber.org/","name":"Barber Website Builder, Booking and Store | Prime Barber","description":"Barber website builder: get a 20+ page barbershop website, your own booking system and a product store. Edit your text and photos anytime on your phone.","inLanguage":"en-US","isPartOf":{"@id":"https://www.primebarber.org/#website"},"about":{"@id":"https://www.primebarber.org/#organization"},"dateModified":"2026-12-30"},{"@type":"SoftwareApplication","name":"Prime Barber","url":"https://www.primebarber.org/","description":"Barber website builder: get a 20+ page barbershop website, your own booking system and a product store. Edit your text and photos anytime on your phone.","applicationCategory":"BusinessApplication","operatingSystem":"Web, iOS"}]}</script>
+</head>
+<body>
+<header>
+<div class="brand"><i aria-hidden="true">P</i><span>Prime <b>Barber</b></span></div>
+<nav class="jump" aria-label="On this page"><a href="#what-you-get">What you get</a><a href="#how-it-works">How it works</a></nav>
+<a class="signin" href="/app/sign-in">Sign in</a>
+</header>
+<main>
+<section class="hero">
+<p class="kicker">Barber website builder</p>
+<h1>Barbers: get a <span>custom 20+ page website</span>, your own <span>booking system</span>, and <span>sell your own products</span>.</h1>
+<p class="sub">Edit your text and photos anytime, keep track of every booking, and sell your own products with payments built in.</p>
+<div class="options">
+<a class="opt primary" href="/generate"><strong>Use my booking link &rarr;</strong><span>Imports services, prices and photos</span></a>
+<a class="opt" href="/generate"><strong>Find me on Google</strong><span>Imports photos, hours and phone</span></a>
+<a class="opt" href="/generate"><strong>Start from scratch</strong><span>Answer a few quick questions</span></a>
+</div>
+<p class="answer">Prime Barber is a barber website builder. Paste your booking link or find your shop on Google, and it builds a barbershop website of 20 or more pages from what it finds, such as your services, photos and hours, in about a minute. Your site comes with its own booking system and a product store, and you can run all of it from the Prime Barber iPhone app.</p>
+<p class="iphone"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f4a100" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Plus the <span class="gold">Prime Barber iPhone app</span> to manage everything from your phone.</span></p>
+<div class="heromock" aria-hidden="true"><div class="phone"><div class="screen"><div class="island"></div><div class="bar"></div><div class="pad row"><div class="shop">Jack's<br><b>Barbershop</b></div><div class="red">(512) 555-0142</div></div><div class="shero"><img class="pic" src="/pb-home/hero-v1.jpg" width="480" height="600" decoding="async" alt=""><div class="over"><div class="label">Welcome to</div><div class="big">Jack's<br>Barbershop</div><div class="sitebtn">Book an appointment</div><div class="sitebtn line">View services</div></div></div><div><div class="dots">COLOR<i></i><i style="background:#f4a100"></i><i style="background:#3d8bfd"></i><i style="background:#2fbf71"></i></div><div class="url">jacksbarber.com</div></div></div></div></div>
+</section>
+<section class="block" id="what-you-get">
+<h2 data-r>What you get</h2>
+<article class="feature">
+<div class="copy" data-r><span class="tag">Website</span><h3>A 20+ page website</h3><p>Your services get their own pages, up to 12. Change your colors anytime.</p></div>
+<div class="visual" data-mock data-r>
+<div class="phone"><div class="screen"><div class="island" aria-hidden="true"></div><div class="bar" aria-hidden="true"></div><div class="pad row" aria-hidden="true"><div class="shop">Jack's<br><b>Barbershop</b></div><div class="red">(512) 555-0142</div></div><div class="shero"><img class="pic" src="/pb-home/hero-v1.jpg" width="480" height="600" loading="lazy" decoding="async" alt="Barber trimming a client's beard with scissors"><div class="over" aria-hidden="true"><div class="label">Welcome to</div><div class="big">Jack's<br>Barbershop</div><div class="sitebtn">Book an appointment</div><div class="sitebtn line">View services</div></div></div><div aria-hidden="true"><div class="dots">COLOR<i></i><i style="background:#f4a100"></i><i style="background:#3d8bfd"></i><i style="background:#2fbf71"></i></div><div class="url">jacksbarber.com</div></div></div></div><div class="pages"><div class="pg" data-r style="--d:0s"><div class="label" aria-hidden="true">Services</div><div class="t" aria-hidden="true">What we offer</div><div aria-hidden="true"><div class="svc"><span>Skin fade</span><span>$35</span></div><div class="svc"><span>Beard trim</span><span>$20</span></div><div class="svc"><span>Cut + beard</span><span>$50</span></div><div class="svc"><span>Kids cut</span><span>$25</span></div></div></div><div class="pg" data-r style="--d:0.08s"><div class="label" aria-hidden="true">Gallery</div><div class="t" aria-hidden="true">The look</div><div class="grid2"><img class="pic" src="/pb-home/g1-v1.jpg" width="360" height="360" loading="lazy" decoding="async" alt="Barber blow drying a client's hair in a barbershop"><img class="pic" src="/pb-home/g2-v1.jpg" width="360" height="360" loading="lazy" decoding="async" alt="Barbershop interior with a brick wall and a barber chair"><img class="pic" src="/pb-home/g3-v1.jpg" width="360" height="360" loading="lazy" decoding="async" alt="Barber finishing a fade haircut with a razor"><img class="pic" src="/pb-home/g4-v1.jpg" width="360" height="360" loading="lazy" decoding="async" alt="Clippers, scissors and a comb on a barber station"></div></div><div class="pg" data-r style="--d:0s"><div class="label" aria-hidden="true">Our story</div><div class="t" aria-hidden="true">About</div><img class="about" src="/pb-home/g2-v1.jpg" width="360" height="360" loading="lazy" decoding="async" alt="Barbershop interior with a brick wall and a barber chair"><div aria-hidden="true"><p>A barbershop in Austin, TX. Walk-ins welcome, or book your next cut online.</p></div></div><div class="pg" data-r style="--d:0.08s"><div class="label" aria-hidden="true">Hours</div><div class="t" aria-hidden="true">When we're open</div><div aria-hidden="true"><div class="hrow"><span>Mon</span><span>9 to 6</span></div><div class="hrow"><span>Tue</span><span>9 to 6</span></div><div class="hrow"><span>Wed</span><span>9 to 6</span></div><div class="hrow"><span>Thu</span><span>9 to 7</span></div><div class="hrow"><span>Fri</span><span>9 to 7</span></div><div class="hrow"><span>Sat</span><span>8 to 4</span></div></div></div><div class="pg" data-r style="--d:0s"><div class="label" aria-hidden="true">Book online</div><div class="t" aria-hidden="true">Pick a time</div><div aria-hidden="true"><div class="slots"><span>1:00</span><span>2:00</span><span class="on">2:30</span><span>3:00</span><span>3:30</span><span>4:00</span></div><div class="sitebtn">Book Sat 2:30 PM</div></div></div><div class="pg" data-r style="--d:0.08s"><div class="label" aria-hidden="true">Service</div><div class="t" aria-hidden="true">Skin fade</div><img class="about" src="/pb-home/g3-v1.jpg" width="360" height="360" loading="lazy" decoding="async" alt="Barber finishing a fade haircut with a razor"><div aria-hidden="true"><p>$35, 45 min. A clean fade down to the skin, finished with a sharp line up.</p></div></div></div>
+</div>
+</article>
+<article class="feature">
+<div class="copy" data-r><span class="tag">Domain</span><h3>Your own domain</h3><p>Your site goes live on its own link, and you can add your own .com address. The app gives you a share link and a QR code for your Instagram bio.</p></div>
+<div class="visual" data-mock data-r>
+<div class="browser"><div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span>jacksbarber.com</span></div><div class="dbody"><img class="pic" src="/pb-home/hero-v1.jpg" width="480" height="600" loading="lazy" decoding="async" alt="Barbershop website background photo of a barber at work"><div class="dwrap" aria-hidden="true"><div class="dlab">Your own domain</div><div class="durl"><svg width="13" height="13" viewBox="0 0 12 12" fill="currentColor"><path d="M3.5 5V3.6a2.5 2.5 0 015 0V5h.5a1 1 0 011 1v4a1 1 0 01-1 1H3a1 1 0 01-1-1V6a1 1 0 011-1h.5zm1.2 0h2.6V3.6a1.3 1.3 0 00-2.6 0V5z"/></svg>jacksbarber.com</div><div class="ok">Live, linked for you</div></div></div></div>
+</div>
+</article>
+<article class="feature">
+<div class="copy" data-r><span class="tag">Bookings</span><h3>Your own booking system</h3><p>Clients pick a service, a barber and a time. They do not need an app or an account. You see every booking by day, week or month. Or keep your Book button pointing at Booksy, theCut or Square.</p></div>
+<div class="visual" data-mock data-r>
+<div aria-hidden="true"><div class="phone"><div class="screen"><div class="island"></div><div class="bar"></div><div class="pad"><div class="h">Jack's Barbershop</div><div class="seg"><span>Day</span><span class="on">Week</span><span>Month</span></div><div class="wk">Dec 7 to 13</div><div class="chips"><span class="on">All</span><span>Jay</span><span>Marco</span><span>Luis</span></div><div class="week"><span></span><span>MON<b>7</b></span><span>TUE<b>8</b></span><span>WED<b>9</b></span><span>THU<b>10</b></span><span>FRI<b>11</b></span><span class="today">SAT<b>12</b></span><span>SUN<b>13</b></span></div><div class="cal"><div class="hrs"><span>9AM</span><span>11</span><span>1PM</span><span>3</span><span>5</span></div><div class="col"><i style="top:6.25%;height:9.38%"></i><i class="b" style="top:25%;height:9.38%">Devon</i></div><div class="col"><i style="top:12.5%;height:12.5%"></i><i class="g" style="top:68.75%;height:9.38%"></i></div><div class="col"><i class="g" style="top:0%;height:11.25%">Omar</i><i style="top:37.5%;height:7.5%"></i></div><div class="col"><i class="b" style="top:25%;height:9.38%"></i><i class="g" style="top:75%;height:12.5%">Jordan</i></div><div class="col"><i style="top:10%;height:7.5%"></i><i class="b" style="top:56.25%;height:13.75%">Theo</i></div><div class="col"><i class="b" style="top:0%;height:7.5%"></i><i style="top:21.25%;height:13.75%">Devon</i><i class="g" style="top:40%;height:10%">Luis</i><i class="new" data-r style="--d:.45s;top:68.75%;height:9.38%">Marcus</i></div><div class="col"><i style="top:12.5%;height:8.75%"></i></div></div></div><div class="tabs"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>Edit</span><span class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Bookings</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg>Store</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</span></div></div></div></div>
+</div>
+</article>
+<article class="feature">
+<div class="copy" data-r><span class="tag">Store</span><h3>Your own product store</h3><p>Add the products you already use on clients, with photos and prices. Offer pickup, flat rate shipping, or both.</p></div>
+<div class="visual" data-mock data-r>
+<div class="phone"><div class="screen"><div class="island" aria-hidden="true"></div><div class="bar" aria-hidden="true"></div><div class="pad"><div aria-hidden="true"><div class="h">Store<span class="pill">Share</span><span class="pill">Settings</span></div><div class="seg"><span class="on">Products</span><span>Orders</span><span>Customers</span></div></div><div class="prods"><div class="prod"><img src="/pb-home/p1-v1.jpg" width="260" height="260" loading="lazy" decoding="async" alt="Matte pomade jar in a barbershop product store"><span>Matte Pomade</span><span>$24.00</span></div><div class="prod"><img src="/pb-home/p2-v1.jpg" width="260" height="260" loading="lazy" decoding="async" alt="Beard oil bottle in a barbershop product store"><span>Beard Oil</span><span>$18.00</span></div><div class="prod"><img src="/pb-home/p3-v1.jpg" width="260" height="260" loading="lazy" decoding="async" alt="Styling clay jar in a barbershop product store"><span>Styling Clay</span><span>$22.00</span></div><div class="prod"><img src="/pb-home/p4-v1.jpg" width="260" height="260" loading="lazy" decoding="async" alt="Sea salt spray bottle in a barbershop product store"><span>Sea Salt Spray</span><span>$17.00</span></div></div><div class="sech" aria-hidden="true">Recent orders</div><div class="order new" data-r style="--d:.45s"><img src="/pb-home/p1-v1.jpg" width="260" height="260" loading="lazy" decoding="async" alt="Matte Pomade product thumbnail"><div><b>Matte Pomade</b>Marcus T., just now</div><div class="amt"><b>$24.00</b><span class="paid">PAID</span></div></div><div class="order"><img src="/pb-home/p2-v1.jpg" width="260" height="260" loading="lazy" decoding="async" alt="Beard Oil product thumbnail"><div><b>Beard Oil</b>Devon R., 2h ago</div><div class="amt"><b>$18.00</b><span class="paid">PAID</span></div></div><div class="order"><img src="/pb-home/p3-v1.jpg" width="260" height="260" loading="lazy" decoding="async" alt="Styling clay product thumbnail"><div><b>Styling Clay &times;2</b>Luis M., yesterday</div><div class="amt"><b>$44.00</b><span class="paid">PAID</span></div></div></div><div aria-hidden="true"><div class="tabs"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>Edit</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Bookings</span><span class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg>Store</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</span></div></div></div></div>
+</div>
+</article>
+<article class="feature">
+<div class="copy" data-r><span class="tag">iPhone app</span><h3>Manage everything from your phone</h3><p>Edit your site, check bookings and run your store from the Prime Barber iPhone app. New bookings and orders can show up as notifications.</p></div>
+<div class="visual" data-mock data-r>
+<div aria-hidden="true"><div class="phone"><div class="screen"><div class="island"></div><div class="bar"></div><div class="pad"><div class="h">Jack's Barbershop<span class="pill soft">iPhone app</span></div><div class="alead">Manage everything<br>from your phone</div><div class="item" data-r style="--d:0.1s"><span>Edit your site<small>Text, photos and prices</small></span></div><div class="item" data-r style="--d:0.25s"><span>Check bookings<small>Day, week or month</small></span></div><div class="item" data-r style="--d:0.4s"><span>Run your store<small>Products and orders</small></span></div></div><div class="tabs"><span class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>Edit</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Bookings</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg>Store</span><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Settings</span></div></div></div></div>
+</div>
+</article>
+</section>
+<section class="block" id="included">
+<h2 data-r>What comes with your site</h2>
+<div class="tablewrap" data-r>
+<table>
+<thead><tr><th scope="col">Part</th><th scope="col">What you get</th></tr></thead>
+<tbody>
+<tr><th scope="row">Website</th><td>20 or more pages: a page for each service up to 12, pages like About, Gallery and Hours when you have that information, and grooming advice guides. Six theme colors</td></tr>
+<tr><th scope="row">Booking</th><td>Clients book a service, barber and time with no app and no account; calendar by day, week or month</td></tr>
+<tr><th scope="row">Store</th><td>Products with photos and prices, pickup or flat rate shipping, and you can mark items sold out</td></tr>
+<tr><th scope="row">Domain</th><td>Your own link, and you can add a .com address</td></tr>
+<tr><th scope="row">Editing</th><td>Tap any text or photo to change it, and hide or reorder sections and pages; changes stay a draft until you publish</td></tr>
+<tr><th scope="row">iPhone app</th><td>Edit your site, check bookings, run your store</td></tr>
+<tr><th scope="row">Ways to start</th><td>Booking link (Booksy, theCut, Fresha, StyleSeat, Square, Vagaro, Squire and more), Google listing, or from scratch</td></tr>
+<tr><th scope="row">Search</th><td>Each new site is built with page titles, descriptions and a sitemap that search engines can read</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<section class="block" id="how-it-works">
+<h2 data-r>How it works</h2>
+<ol class="steps">
+<li data-r style="--d:0.0s">Pick how to start: your booking link, your Google listing, or from scratch.</li>
+<li data-r style="--d:0.1s">See your site in about a minute, with your photos, services and reviews pulled in when you start from a link or a listing.</li>
+<li data-r style="--d:0.2s">Tap any text or photo to change it, then publish when you are ready. Building and previewing your site is free. You pick a plan when you publish.</li>
+</ol>
+</section>
+<section class="block final">
+<h2 data-r>See your barbershop site in about a minute</h2>
+<div data-r><a class="build opt primary" href="/generate">Build my barbershop website</a></div>
+</section>
+</main>
+<footer>
+<nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
+<p>Updated <time datetime="2026-12-30">December 2026</time></p>
+<p>&copy; 2026 Prime Barber</p>
+</footer>
+<script>
+(function(){
+try{
+var q=location.search;
+if(q)Array.prototype.forEach.call(document.links,function(a){
+if(a.pathname==='/generate'&&a.host===location.host)a.href='/generate'+q+a.hash;
+});
+}catch(e){}
+try{
+var h=location.hostname;
+if(h!=='www.primebarber.org'&&h!=='primebarber.org')return;
+/* Same guard as the app: never let the pixel read an address that carries sign-in keys. */
+var s=location.search+'&'+location.hash;
+if(/(?:^|[?#&])(?:access_token|refresh_token|provider_token|provider_refresh_token|id_token|token_hash|code)=/i.test(s)||/(?:^|[?#&])type=recovery(?:[&#]|$)/i.test(s))return;
+if(!window.fbq){
+var n=window.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+if(!window._fbq)window._fbq=n;
+n.push=n;n.loaded=false;n.version='2.0';n.queue=[];
+var t=document.createElement('script');t.async=true;t.src='https://connect.facebook.net/en_US/fbevents.js';
+document.head.appendChild(t);
+}
+window.fbq('init','26490568997297314');
+window.fbq('track','PageView');
+}catch(e){}
+})();
+</script>
+</body>
+</html>
