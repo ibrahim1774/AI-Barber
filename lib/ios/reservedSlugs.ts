@@ -9,6 +9,7 @@ export const STORAGE_TOP_LEVEL_PREFIXES: readonly string[] = [
   'pending-sites',
   'pending-sites-history',
   'admin-republish-runs',
+  'ig-imports',
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

@@ -1,0 +1,210 @@
+// "Start from Instagram" (POST /api/import-scrape with source 'instagram'). Steps and their budgets:
+//   1. the handle is checked (no cost), then the limits below;
+//   2. one paid Apify run reads the profile (35 s at most, lib/scrapers/instagram.ts);
+//   3. at the same time: up to 13 photos are copied to our storage (20 s) and the bio link is followed (20 s).
+// Worst case about 57 s. Step 3 can never fail the import.
+//
+// COST per import: ONE Apify run of apify/instagram-profile-scraper, plus at most one Google Places lookup when the bio
+// led to a booking page (the normal booking import's gap filling). The booking page is read WITHOUT Apify: its web
+// scraper run takes 30 to 90 s, so inside the 20 s budget it would be paid for and thrown away. The page's own data
+// (services, prices, hours, reviews on most platforms) is used; Square pages that need a browser come back imported: false.
+//
+// LIMITS, always on (LOOKUP_LIMITS does not matter here): 5 per 10 minutes and 20 a day per address, 3 a day per handle,
+// INSTAGRAM_IMPORT_DAILY_CAP a day in all (default 150; 0 switches the import off). Same shared store as the other public
+// routes; while Supabase is down it counts in memory per instance (fails open).
+import { DAY_MS, MINUTE_MS, abuseStore, envCount, retryAfterSeconds } from './abuseLimits.js';
+import type { RateLimitStore } from './bookings/rateLimit.js';
+import { COPY_BUDGET_MS, IMPORT_PHOTO_FOLDER, copyImportPhotos, photoStorageConfigured } from './copyImportPhotos.js';
+import { realRehostDeps, type RehostDeps } from './rehostImages.js';
+import { detectPlatform, scrapeBookingUrl } from './scrapers/index.js';
+import { INSTAGRAM_ERRORS, instagramError, parseInstagramHandle, readInstagramProfile, type InstagramProfile } from './scrapers/instagram.js';
+import { classifyBioLink, pickBookingLink } from './scrapers/linkInBio.js';
+import { fetchPublicHtml } from './scrapers/safeFetch.js';
+import { ScrapeError, type ScrapeOptions, type ScrapedShop } from './scrapers/types.js';
+import { finalize } from './scrapers/util.js';
+
+export const BIO_BUDGET_MS = 20_000;
+export const IP_WINDOW_MS = 10 * MINUTE_MS;
+export const IP_PER_WINDOW = 5;
+export const IP_PER_DAY = 20;
+export const HANDLE_PER_DAY = 3;
+export const DEFAULT_DAILY_CAP = 150;
+export const instagramDailyCap = (env: Record<string, string | undefined> = process.env) => envCount('INSTAGRAM_IMPORT_DAILY_CAP', DEFAULT_DAILY_CAP, env);
+
+export const LIMITED_MESSAGES = {
+  soon: 'Too many Instagram imports. Wait 10 minutes and try again, or start another way.',
+  day: 'Too many Instagram imports today. Try again in 24 hours, or start another way.',
+  handle: 'That Instagram was already imported a few times today. Try again in 24 hours, or start another way.',
+  cap: 'Instagram imports are full for today. Try again in 24 hours, or start with your booking link or Google.',
+} as const;
+export const PHOTOS_NOTE = "We couldn't copy your Instagram photos this time. You can add your photos in the editor.";
+
+export interface BioBooking { platform: string; url: string; imported: boolean }
+export interface InstagramImport extends ScrapedShop {
+  _platform: 'instagram';
+  instagram: { handle: string; profileUrl: string; fullName: string; bio: string; category?: string; externalUrl?: string };
+  /** Only when the bio leads to a booking page, or to a page of links that could not be opened (then imported: false). */
+  bioBooking?: BioBooking;
+  /** Why there are no Instagram photos, when there were some and none could be copied. */
+  photosNote?: string;
+}
+
+export interface InstagramImportDeps {
+  store: RateLimitStore;
+  apifyToken: string | undefined;
+  placeLookup: ScrapeOptions['placeLookup'];
+  readProfile(handle: string, token: string): Promise<InstagramProfile>;
+  /** Storage for the photos, or null when it is not configured. */
+  photoDeps(): Promise<RehostDeps | null>;
+  fetchPage(url: string): Promise<{ html: string }>;
+  scrapeBooking: typeof scrapeBookingUrl;
+  now(): number;
+  copyBudgetMs: number;
+  bioBudgetMs: number;
+}
+
+const liveDeps = (): InstagramImportDeps => ({
+  store: abuseStore,
+  apifyToken: process.env.APIFY_TOKEN,
+  placeLookup: null,
+  readProfile: readInstagramProfile,
+  photoDeps: async () => (photoStorageConfigured() ? realRehostDeps() : null),
+  fetchPage: fetchPublicHtml,
+  scrapeBooking: scrapeBookingUrl,
+  now: Date.now,
+  copyBudgetMs: COPY_BUDGET_MS,
+  bioBudgetMs: BIO_BUDGET_MS,
+});
+
+export type InstagramImportAnswer =
+  | { status: 200; body: InstagramImport }
+  | { status: 422; body: { error: string; code: string } }
+  | { status: 429; body: { error: string; code: 'limited' }; retryAfter: number };
+
+async function limitHit(ip: string, handle: string, d: InstagramImportDeps): Promise<InstagramImportAnswer | null> {
+  const now = d.now();
+  const refuse = (why: keyof typeof LIMITED_MESSAGES): InstagramImportAnswer => ({
+    status: 429, body: { error: LIMITED_MESSAGES[why], code: 'limited' },
+    retryAfter: why === 'soon' ? Math.max(1, Math.ceil((IP_WINDOW_MS - (now % IP_WINDOW_MS)) / 1000)) : retryAfterSeconds('day', now),
+  });
+  // Narrowest first, the shared cap last: a request one address or handle is refused never uses up everyone's cap.
+  if (!(await d.store.hit(`instagram-import:10min:${ip}`, IP_PER_WINDOW, IP_WINDOW_MS, now))) return refuse('soon');
+  if (!(await d.store.hit(`instagram-import:day:${ip}`, IP_PER_DAY, DAY_MS, now))) return refuse('day');
+  if (!(await d.store.hit(`instagram-import:handle:${handle}`, HANDLE_PER_DAY, DAY_MS, now))) return refuse('handle');
+  if (!(await d.store.hit('instagram-import-daily', instagramDailyCap(), DAY_MS, now))) return refuse('cap');
+  return null;
+}
+
+/** Rejects after `ms`, even when the work itself cannot be stopped (the booking adapters take no signal). */
+function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('over budget')), Math.max(0, ms));
+    work.then(resolve, reject).finally(() => clearTimeout(t));
+  });
+}
+
+const hostName = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
+
+/** The booking page behind the bio links, read with the normal booking import. Never throws. */
+async function followBio(p: InstagramProfile, d: InstagramImportDeps): Promise<{ bioBooking?: BioBooking; shop?: ScrapedShop }> {
+  const links = p.links.map(classifyBioLink);
+  let url = '';
+  for (const l of links) if (l.action === 'booking') { url = l.url; break; }
+  let at = url;
+  try {
+    return await within(d.bioBudgetMs, (async () => {
+      if (!url) {
+        const page = links.find((l) => l.action === 'linkpage');
+        if (!page || page.action !== 'linkpage') return {};
+        at = page.url;
+        url = pickBookingLink((await d.fetchPage(page.url)).html);
+        if (!url) return {}; // a page of links with no booking page on it: nothing to report
+        at = url;
+      }
+      const { platform, shop } = await d.scrapeBooking(url, { placeLookup: d.placeLookup });
+      return { bioBooking: { platform, url, imported: true }, shop };
+    })());
+  } catch (e) {
+    console.warn(`[import-instagram] @${p.handle}: bio link not read (${e instanceof ScrapeError ? e.code || 'unreadable' : (e as Error)?.message || e})`);
+    return { bioBooking: { platform: detectPlatform(at).adapter?.id || hostName(at), url: at, imported: false } };
+  }
+}
+
+/** Instagram's name, bio, address and photos first; the booking page's services, hours, reviews, team, rating and phone. */
+function merge(p: InstagramProfile, photos: string[], booking?: ScrapedShop): ScrapedShop {
+  const b: Partial<ScrapedShop> = booking ?? {};
+  const shop = finalize({
+    shopName: p.fullName || (b.shopName || '').trim() || p.handle,
+    area: p.area || b.area || '',
+    address: p.address || b.address || '',
+    phone: b.phone || p.phone,
+    description: p.bio || b.description || '',
+    hours: b.hours,
+    aggregateRating: b.aggregateRating,
+    staff: b.staff,
+    services: b.services || [],
+    photos: [...photos, ...(b.photos || [])],
+    reviews: b.reviews || [],
+  });
+  // Which fields Google filled on the booking page, minus those Instagram's own value replaced.
+  const { address, area, ...rest } = b.enriched ?? {};
+  const enriched = { ...rest, ...(address && !p.address ? { address } : {}), ...(area && !p.area ? { area } : {}) };
+  return Object.keys(enriched).length ? { ...shop, enriched } : shop;
+}
+
+/** The whole import. Never throws. */
+export async function importInstagram(rawUrl: unknown, ip: string, overrides: Partial<InstagramImportDeps> = {}): Promise<InstagramImportAnswer> {
+  const d = { ...liveDeps(), ...overrides };
+  const fail = (e: ScrapeError): InstagramImportAnswer => ({ status: 422, body: { error: e.message, code: e.code || 'ig_unavailable' } });
+  const handle = parseInstagramHandle(rawUrl);
+  if (!handle) return fail(instagramError('ig_invalid'));
+  const started = d.now();
+  const steps: string[] = [];
+  const timed = async <T>(name: string, work: Promise<T>): Promise<T> => {
+    const t = d.now();
+    try { return await work; } finally { steps.push(`${name}=${d.now() - t}ms`); }
+  };
+  const done = (outcome: string) => console.log(`[import-instagram] @${handle} ${outcome} ${steps.join(' ')} total=${d.now() - started}ms`);
+  try {
+    if (!d.apifyToken) { done('no_token'); return fail(instagramError('ig_unavailable')); }
+    const refused = await limitHit(ip, handle, d);
+    if (refused) { done('limited'); return refused; }
+
+    const p = await timed('profile', d.readProfile(handle, d.apifyToken));
+    const [photos, bio] = await Promise.all([
+      timed('photos', copyPhotos(p, d)),
+      timed('bio', followBio(p, d)),
+    ]);
+    done(`ok photos=${photos.length}/${p.photoSources.length} booking=${bio.bioBooking ? `${bio.bioBooking.platform}:${bio.bioBooking.imported ? 'imported' : 'failed'}` : 'none'}`);
+    return {
+      status: 200,
+      body: {
+        ...merge(p, photos, bio.shop),
+        _platform: 'instagram',
+        instagram: {
+          handle, profileUrl: p.profileUrl, fullName: p.fullName, bio: p.bio,
+          ...(p.category ? { category: p.category } : {}), ...(p.externalUrl ? { externalUrl: p.externalUrl } : {}),
+        },
+        ...(bio.bioBooking ? { bioBooking: bio.bioBooking } : {}),
+        ...(p.photoSources.length && !photos.length ? { photosNote: PHOTOS_NOTE } : {}),
+      },
+    };
+  } catch (e) {
+    if (e instanceof ScrapeError && e.code && e.code in INSTAGRAM_ERRORS) { done(e.code); return fail(e); }
+    console.error(`[import-instagram] @${handle} unexpected:`, (e as Error)?.message || e);
+    done('error');
+    return fail(instagramError('ig_unavailable'));
+  }
+}
+
+async function copyPhotos(p: InstagramProfile, d: InstagramImportDeps): Promise<string[]> {
+  if (!p.photoSources.length) return [];
+  try {
+    const deps = await d.photoDeps();
+    if (!deps) { console.warn('[import-instagram] photo storage is not configured: import without photos'); return []; }
+    return await copyImportPhotos(`${IMPORT_PHOTO_FOLDER}/${p.handle}`, p.photoSources, deps, d.copyBudgetMs);
+  } catch (e) {
+    console.warn(`[import-instagram] @${p.handle}: photos not copied (${(e as Error)?.message || e})`);
+    return [];
+  }
+}

@@ -11,7 +11,7 @@
 //   filename `<ts>-<rand>.jpg`.
 
 /** First path segments the server writes itself. Never writable through the image endpoints. */
-export const RESERVED_PREFIXES = ['pending-sites', 'pending-sites-history', 'admin-republish-runs'];
+export const RESERVED_PREFIXES = ['pending-sites', 'pending-sites-history', 'admin-republish-runs', 'ig-imports'];
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const IMAGE_FILE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,150}\.(jpe?g|png|webp|gif|heic|heif|avif|svg)$/i;

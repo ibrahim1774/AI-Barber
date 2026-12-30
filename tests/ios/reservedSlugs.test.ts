@@ -7,7 +7,7 @@ import { slugify } from '../../lib/publishSite.js';
 const UUID = '3f2b8c1e-9d4a-4b7e-8a61-0c5d2e7f9a10';
 
 describe('isReservedSlug', () => {
-  it.each(['ios-drafts', 'ab-products', 'pending-sites', 'pending-sites-history', 'admin-republish-runs',
+  it.each(['ios-drafts', 'ab-products', 'pending-sites', 'pending-sites-history', 'admin-republish-runs', 'ig-imports',
     'IOS-DRAFTS', 'Ab-Products', 'ios_drafts', 'ios drafts', 'iosdrafts', 'ios-drafts/', 'ios-drafts//', '-ios-drafts-',
     'ｉｏｓ-ｄｒａｆｔｓ', // fullwidth lookalikes fold under NFKC
     UUID, UUID.toUpperCase(), `${UUID}/`, '', '   ', '///'])('%j is reserved', (s) => {
