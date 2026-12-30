@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 
 // www.primebarber.org: the static homepage, its crawler files and /generate (the app's start screen).
 const root = path.join(__dirname, '../..');
@@ -65,6 +66,41 @@ describe('public/pb-home.html', () => {
     for (const id of ['what-you-get', 'how-it-works']) expect(html).toContain(`<a href="#${id}">`);
     expect(html).toContain('"dateModified":"2026-12-30"');
     expect(html).toContain('Updated <time datetime="2026-12-30">December 2026</time>');
+  });
+
+  it('has four ways to start, each opening its own screen, and a final button with no choice made', () => {
+    const cards = [...html.matchAll(/<a class="opt[^"]*" href="([^"]+)"><strong>([^<]*)<\/strong><span>([^<]*)<\/span><\/a>/g)].map((m) => [m[1], m[2], m[3]]);
+    expect(cards).toEqual([
+      ['/generate?start=booking', 'Use my booking link &rarr;', 'Imports services, prices and photos'],
+      ['/generate?start=google', 'Find me on Google', 'Imports photos, hours and phone'],
+      ['/generate?start=instagram', 'Use my Instagram', 'Imports your name, bio and photos'],
+      ['/generate?start=scratch', 'Start from scratch', 'Answer a few quick questions'],
+    ]);
+    expect(html).toContain('<a class="build opt primary" href="/generate">Build my barbershop website</a>');
+    expect(html).toContain('.anim .options .opt:nth-child(4){animation-delay:');
+    // Every place that lists the ways to start names Instagram.
+    for (const re of [/<p class="answer">.*?<\/p>/, /Ways to start<\/th><td>.*?<\/td>/, /<li[^>]*>Pick how to start:.*?<\/li>/]) expect(re.exec(html)![0]).toContain('Instagram');
+    expect(html).toContain('your name, bio and photos, and your services and prices too when your bio links to your booking page');
+  });
+
+  // Runs the page's own end script against a stand-in page (not a copy of the function).
+  const linksAfter = (search: string, hrefs: string[], host = 'www.primebarber.org') => {
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)![1];
+    const links = hrefs.map((h) => { const u = new URL(h, `https://${host}/`); return { pathname: u.pathname, search: u.search, hash: u.hash, host: u.host, href: h }; });
+    // hostname is not primebarber's, so the pixel half of the script stops before it touches the page.
+    vm.runInNewContext(script, { location: { search, hash: '', host, hostname: 'localhost' }, document: { links }, window: {} });
+    return links.map((l) => l.href);
+  };
+  it('adds the visitor tags to every start link and keeps each card\'s start value', () => {
+    const q = '?utm_source=fb&utm_campaign=a%20b&fbclid=Iw%2BAR&utm_source=x';
+    const tags = q.slice(1);
+    expect(linksAfter(q, ['/generate?start=booking', '/generate?start=instagram', '/generate', '/generate#top', '/privacy', 'https://other.example/generate']))
+      .toEqual([`/generate?start=booking&${tags}`, `/generate?start=instagram&${tags}`, `/generate?${tags}`, `/generate?${tags}#top`, '/privacy', 'https://other.example/generate']);
+  });
+  it('the visitor\'s own start never replaces a card\'s, and reaches only the button that has none', () => {
+    expect(linksAfter('?start=scratch&fbclid=1&startup=2&start', ['/generate?start=google', '/generate'])).toEqual(['/generate?start=google&fbclid=1&startup=2', '/generate?start=scratch&fbclid=1&startup=2&start']);
+    expect(linksAfter('?start=scratch', ['/generate?start=google'])).toEqual(['/generate?start=google']);
+    expect(linksAfter('', ['/generate?start=google', '/generate'])).toEqual(['/generate?start=google', '/generate']);
   });
 
   it('uses its own crawlable, sized and described images', () => {

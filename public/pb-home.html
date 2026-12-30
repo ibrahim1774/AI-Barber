@@ -202,7 +202,8 @@ td{color:#9aa0ad}
 .anim .options .opt:nth-child(1){animation-delay:.21s}
 .anim .options .opt:nth-child(2){animation-delay:.28s}
 .anim .options .opt:nth-child(3){animation-delay:.35s}
-.anim .answer{animation-delay:.42s}
+.anim .options .opt:nth-child(4){animation-delay:.42s}
+.anim .answer{animation-delay:.49s}
 .anim .heromock{animation-delay:.21s}
 .anim .opt.primary::after{animation:glow 4s ease-in-out infinite}
 .anim [data-r]{transition:opacity .5s ease var(--d,0s),transform .5s ease var(--d,0s)}
@@ -265,11 +266,12 @@ h2{font-size:38px}
 <h1>Barbers: get a <span>custom 20+ page website</span>, your own <span>booking system</span>, and <span>sell your own products</span>.</h1>
 <p class="sub">Edit your text and photos anytime, keep track of every booking, and sell your own products with payments built in.</p>
 <div class="options">
-<a class="opt primary" href="/generate"><strong>Use my booking link &rarr;</strong><span>Imports services, prices and photos</span></a>
-<a class="opt" href="/generate"><strong>Find me on Google</strong><span>Imports photos, hours and phone</span></a>
-<a class="opt" href="/generate"><strong>Start from scratch</strong><span>Answer a few quick questions</span></a>
+<a class="opt primary" href="/generate?start=booking"><strong>Use my booking link &rarr;</strong><span>Imports services, prices and photos</span></a>
+<a class="opt" href="/generate?start=google"><strong>Find me on Google</strong><span>Imports photos, hours and phone</span></a>
+<a class="opt" href="/generate?start=instagram"><strong>Use my Instagram</strong><span>Imports your name, bio and photos</span></a>
+<a class="opt" href="/generate?start=scratch"><strong>Start from scratch</strong><span>Answer a few quick questions</span></a>
 </div>
-<p class="answer">Prime Barber is a barber website builder. Paste your booking link or find your shop on Google, and it builds a barbershop website of 20 or more pages from what it finds, such as your services, photos and hours, in about a minute. Your site comes with its own booking system and a product store, and you can run all of it from the Prime Barber iPhone app.</p>
+<p class="answer">Prime Barber is a barber website builder. Paste your booking link, find your shop on Google or use your Instagram, and it builds a barbershop website of 20 or more pages from what it finds, such as your services, photos and hours, in about a minute. From Instagram it takes your name, bio and photos, and your services and prices too when your bio links to your booking page. Your site comes with its own booking system and a product store, and you can run all of it from the Prime Barber iPhone app.</p>
 <p class="iphone"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#f4a100" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg><span>Plus the <span class="gold">Prime Barber iPhone app</span> to manage everything from your phone.</span></p>
 <div class="heromock" aria-hidden="true"><div class="phone"><div class="screen"><div class="island"></div><div class="bar"></div><div class="pad row"><div class="shop">Jack's<br><b>Barbershop</b></div><div class="red">(512) 555-0142</div></div><div class="shero"><img class="pic" src="/pb-home/hero-v1.jpg" width="480" height="600" decoding="async" alt=""><div class="over"><div class="label">Welcome to</div><div class="big">Jack's<br>Barbershop</div><div class="sitebtn">Book an appointment</div><div class="sitebtn line">View services</div></div></div><div><div class="dots">COLOR<i></i><i style="background:#f4a100"></i><i style="background:#3d8bfd"></i><i style="background:#2fbf71"></i></div><div class="url">jacksbarber.com</div></div></div></div></div>
 </section>
@@ -318,7 +320,7 @@ h2{font-size:38px}
 <tr><th scope="row">Domain</th><td>Your own link, and you can add a .com address</td></tr>
 <tr><th scope="row">Editing</th><td>Tap any text or photo to change it, and hide or reorder sections and pages; changes stay a draft until you publish</td></tr>
 <tr><th scope="row">iPhone app</th><td>Edit your site, check bookings, run your store</td></tr>
-<tr><th scope="row">Ways to start</th><td>Booking link (Booksy, theCut, Fresha, StyleSeat, Square, Vagaro, Squire and more), Google listing, or from scratch</td></tr>
+<tr><th scope="row">Ways to start</th><td>Booking link (Booksy, theCut, Fresha, StyleSeat, Square, Vagaro, Squire and more), Google listing, Instagram profile, or from scratch</td></tr>
 <tr><th scope="row">Search</th><td>Each new site is built with page titles, descriptions and a sitemap that search engines can read</td></tr>
 </tbody>
 </table>
@@ -327,8 +329,8 @@ h2{font-size:38px}
 <section class="block" id="how-it-works">
 <h2 data-r>How it works</h2>
 <ol class="steps">
-<li data-r style="--d:0.0s">Pick how to start: your booking link, your Google listing, or from scratch.</li>
-<li data-r style="--d:0.1s">See your site in about a minute, with your photos, services and reviews pulled in when you start from a link or a listing.</li>
+<li data-r style="--d:0.0s">Pick how to start: your booking link, your Google listing, your Instagram, or from scratch.</li>
+<li data-r style="--d:0.1s">See your site in about a minute, with your photos, services and reviews pulled in when you start from a booking link or a Google listing.</li>
 <li data-r style="--d:0.2s">Tap any text or photo to change it, then publish when you are ready. Building and previewing your site is free. You pick a plan when you publish.</li>
 </ol>
 </section>
@@ -345,9 +347,14 @@ h2{font-size:38px}
 <script>
 (function(){
 try{
-var q=location.search;
-if(q)Array.prototype.forEach.call(document.links,function(a){
-if(a.pathname==='/generate'&&a.host===location.host)a.href='/generate'+q+a.hash;
+/* Carry the visitor's own parameters (ad tags) to the app. A card keeps its start value; the visitor's is dropped there. */
+var mergeQuery=function(own,visitor){
+var has=/[?&]start=/.test(own);
+var add=visitor.replace(/^\?/,'').split('&').filter(function(p){return p&&!(has&&/^start(?:=|$)/.test(p))}).join('&');
+return add?(own?own+'&':'?')+add:own;
+};
+if(location.search)Array.prototype.forEach.call(document.links,function(a){
+if(a.pathname==='/generate'&&a.host===location.host)a.href='/generate'+mergeQuery(a.search,location.search)+a.hash;
 });
 }catch(e){}
 try{
