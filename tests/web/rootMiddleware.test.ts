@@ -1,7 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import middleware, { config } from '../../middleware';
 
-const APP = 'https://prime-barber-web.vercel.app/app/';
 const run = (url: string) => {
   const u = new URL(url);
   const res = middleware(new Request(url, { headers: { host: u.host } })) as Response | undefined;
@@ -14,8 +13,9 @@ describe('root middleware', () => {
   it('only matches /', () => {
     expect(config.matcher).toBe('/');
   });
-  it('rewrites www.primebarber.org/ to the app', () => {
-    expect(run('https://www.primebarber.org/')).toBe(APP);
+  it('rewrites www.primebarber.org/ to the static homepage', () => {
+    expect(run('https://www.primebarber.org/')).toBe('https://www.primebarber.org/pb-home.html');
+    expect(run('https://www.primebarber.org/?utm_source=ig&fbclid=x')).toBe('https://www.primebarber.org/pb-home.html');
   });
   it('leaves legacy Stripe/sign-in returns on primebarber alone', () => {
     for (const q of ['?stripe_session=x', '?signin', '?domain_payment=success', '?session_id=1']) {
@@ -31,6 +31,6 @@ describe('root middleware', () => {
   });
   it('pbroot=1 rewrites on a preview', () => {
     vi.stubEnv('VERCEL_ENV', 'preview');
-    expect(run('https://prime-barber-ai-git-x.vercel.app/?pbroot=1')).toBe(APP);
+    expect(run('https://prime-barber-ai-git-x.vercel.app/?pbroot=1')).toBe('https://prime-barber-ai-git-x.vercel.app/pb-home.html');
   });
 });

@@ -1,0 +1,15 @@
+# One group for every crawler below: a crawler with its own group ignores the * group, so the rules are shared.
+User-agent: *
+User-agent: OAI-SearchBot
+User-agent: GPTBot
+User-agent: ChatGPT-User
+User-agent: PerplexityBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: Bingbot
+Allow: /
+Allow: /app/icons/
+Disallow: /app/
+Disallow: /api/
+
+Sitemap: https://www.primebarber.org/sitemap.xml
