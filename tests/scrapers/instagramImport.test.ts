@@ -14,11 +14,11 @@ import { COPY_BUDGET_MS, copyImportPhotos, photoStorageConfigured } from '../../
 import { isReservedSlug } from '../../lib/ios/reservedSlugs';
 import {
   BIO_BUDGET_MS, DEFAULT_DAILY_CAP, HANDLE_PER_DAY, HANDLE_TRIES_PER_DAY, IP_PER_DAY, IP_PER_WINDOW, IP_WINDOW_MS, LIMITED_MESSAGES, PHOTOS_NOTE,
-  importInstagram, instagramDailyCap, type InstagramImportDeps,
+  cleanShopName, importInstagram, instagramDailyCap, type InstagramImportDeps,
 } from '../../lib/instagramImport';
 import { rehostFilename, type RehostDeps } from '../../lib/rehostImages';
 import { runApifyActor, stripControlChars } from '../../lib/scrapers/apifyActor';
-import { INSTAGRAM_ACTOR_TIMEOUT_MS, INSTAGRAM_ERRORS, mapInstagramProfile, parseInstagramHandle, readInstagramProfile } from '../../lib/scrapers/instagram';
+import { INSTAGRAM_ACTOR_TIMEOUT_MS, INSTAGRAM_ERRORS, mapInstagramProfile, parseInstagramHandle, phoneInBio, readInstagramProfile } from '../../lib/scrapers/instagram';
 import { classifyBioLink, linksIn, pickBookingLink } from '../../lib/scrapers/linkInBio';
 import { ScrapeError } from '../../lib/scrapers/types';
 import { imageFolder } from '../../lib/uploadTarget';
@@ -574,5 +574,73 @@ describe('buildSiteFromScrape with an Instagram import', () => {
   it('a page of links that could not be opened is not a booking link', async () => {
     const s = await build({ readProfile: async () => profile({ externalUrl: 'https://linktr.ee/x', externalUrls: [] }), fetchPage: async () => { throw new Error('x'); } });
     expect(s.bookingUrl).toBe('');
+  });
+});
+
+describe('what goes on the site', () => {
+  it.each([
+    ['Northside Barbershop Austin 👊🔪💈🔥', 'Northside Barbershop Austin'],
+    ['💈 Fade Lab 💈', 'Fade Lab'], ['Fade 💈 Lab', 'Fade Lab'], ['Fade Lab | ✂️', 'Fade Lab'], ['Fade Lab ★★★', 'Fade Lab'],
+    ['Fade Lab (💈)', 'Fade Lab'], ['Fade Lab 🇺🇸 👨🏽‍🦱', 'Fade Lab'], ['No. 1 Cuts 1️⃣', 'No. 1 Cuts'], ['Studio 54 Barbers Co.', 'Studio 54 Barbers Co.'],
+    ['Peluquería Señor & Sons', 'Peluquería Señor & Sons'], ['理发店 💇', '理发店'], ["Tony's #1 Cuts!", "Tony's #1 Cuts!"],
+    ['🔥🔥🔥', ''], ['💈 | 💈', ''],
+  ])('the name %j -> %j', (raw, want) => expect(cleanShopName(raw)).toBe(want));
+
+  it('a name that is only emoji becomes the handle; the raw name stays in the instagram block', async () => {
+    const a: any = await rig({ readProfile: async () => profile({ fullName: '🔥💈', externalUrl: BOOKING, externalUrls: [] }) }).run();
+    expect(a.body.shopName).toBe('fadelab.atx');
+    expect(a.body.instagram.fullName).toBe('🔥💈');
+  });
+
+  it.each([
+    ['Or call: 737.555.0188 👈', '(737) 555-0188'], ['📞 (737) 555-0188', '(737) 555-0188'], ['+1 737 555 0188', '(737) 555-0188'],
+    ['Text 737-555-0188\nCall (737) 555.0188', '(737) 555-0188'], ['7375550188', '(737) 555-0188'],
+    ['737.555.0188 or 972.555.0100', ''], ['+44 207 946 0958', ''], ['Order 123456789012', ''], ['Since 2015. Open 9-7, 7 days', ''],
+    ['ref=7375550188', ''], ['@cuts7375550188', ''], ['', ''],
+  ])('the phone in the bio %j -> %j', (bio, want) => expect(phoneInBio(bio)).toBe(want));
+
+  it('the bio number is used only without a business number, and never from a caption', () => {
+    expect(profile({ biography: 'Call 737.555.0188' }).phone).toBe('(512) 555-0142');
+    expect(profile({ biography: 'Call 737.555.0188', businessPhoneNumber: '' }).phone).toBe('(737) 555-0188');
+    expect(profile({ biography: 'Walk ins', businessPhoneNumber: '', latestPosts: [{ displayUrl: 'https://x.cdninstagram.com/a.jpg', caption: 'Call 737.555.0188' }] }).phone).toBe('');
+  });
+
+  const post = (id: string, over: object = {}) => ({ displayUrl: `https://scontent.cdninstagram.com/${id}.jpg`, type: 'Image', ownerUsername: 'fadelab.atx', timestamp: '2026-12-01T00:00:00.000Z', ...over });
+  const at = (id: string) => copyOf(post(id).displayUrl);
+  const flyer = post('flyer', { type: 'Sidecar', childPosts: [{ type: 'Image', alt: 'Photo by Fade Lab. May be an image of magazine, poster and text.' }], timestamp: '2026-12-20T00:00:00.000Z' });
+  const logo = post('logo', { alt: 'Photo by Fade Lab. May be a graphic of text.' });
+  const reel = post('reel', { type: 'Video', videoUrl: 'https://x.cdninstagram.com/v.mp4' });
+  const videoCarousel = post('vc', { type: 'Sidecar', childPosts: [{ type: 'Video' }] });
+  const window_ = post('window', { alt: 'Photo by Fade Lab. May be an image of one or more people, barber chairs and text.' });
+  const theirs = post('theirs', { ownerUsername: 'someone' });
+  const booked = ['https://d2zdpiztbgorvt.cloudfront.net/1.jpg', 'https://d2zdpiztbgorvt.cloudfront.net/2.jpg'];
+  const lead = async (latestPosts: object[], photos = booked) => {
+    const a: any = await rig({
+      readProfile: async () => profile({ latestPosts, externalUrl: BOOKING, externalUrls: [], profilePicUrlHD: '', profilePicUrl: '' }),
+      scrapeBooking: async () => ({ platform: 'booksy', shop: bookingShop({ photos }) }),
+    }).run();
+    return a.body.photos as string[];
+  };
+
+  it('the shop\'s own photos lead', async () => {
+    expect((await lead([reel, flyer, window_])).slice(0, 2)).toEqual([at('window'), booked[0]]);
+  });
+  it('booking photos go ahead of a flyer, a logo and a video cover, and nothing is dropped', async () => {
+    const photos = await lead([reel, flyer, logo, theirs]);
+    expect(photos.slice(0, 2)).toEqual(booked);
+    expect([...photos].sort()).toEqual([...booked, at('reel'), at('flyer'), at('logo'), at('theirs')].sort());
+  });
+  it('a video cover leads only when nothing else exists', async () => {
+    expect((await lead([reel, videoCarousel, logo], []))[0]).toBe(at('logo'));
+    expect([at('reel'), at('vc')]).toContain((await lead([reel, videoCarousel], []))[0]);
+  });
+
+  // The app repo holds a copy of this file (__tests__/fixtures/instagram-response.json) and builds a site from it, so a
+  // renamed or missing field fails on one side or the other. Change it here, then copy it there.
+  it('the answer has the exact shape the app is tested against', async () => {
+    const a: any = await rig({ readProfile: async () => profile({ fullName: 'Fade Lab 💈🔥', biography: 'Walk ins welcome. Call 512.555.0142', businessPhoneNumber: '', externalUrl: BOOKING, externalUrls: [] }), scrapeBooking: async () => ({ platform: 'booksy', shop: bookingShop({ phone: '' }) }) }).run();
+    expect(a.body).toEqual(JSON.parse(fixture('instagram-response.json')));
+    expect(a.body.bioBooking).toEqual({ platform: 'booksy', url: BOOKING, imported: true });
+    expect(buildSiteFromScrape(a.body, 'https://www.instagram.com/fadelab.atx/').scraped.bookingUrl).toBe(BOOKING);
   });
 });

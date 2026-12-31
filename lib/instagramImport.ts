@@ -18,7 +18,7 @@ import type { CountingRateStore } from './bookings/rateLimit.js';
 import { COPY_BUDGET_MS, IMPORT_PHOTO_FOLDER, copyImportPhotos, photoStorageConfigured } from './copyImportPhotos.js';
 import { realRehostDeps, type RehostDeps } from './rehostImages.js';
 import { detectPlatform, scrapeBookingUrl } from './scrapers/index.js';
-import { INSTAGRAM_ERRORS, instagramError, parseInstagramHandle, readInstagramProfile, type InstagramProfile } from './scrapers/instagram.js';
+import { INSTAGRAM_ERRORS, instagramError, parseInstagramHandle, readInstagramProfile, type InstagramProfile, type PostKind } from './scrapers/instagram.js';
 import { classifyBioLink, pickBookingLink } from './scrapers/linkInBio.js';
 import { fetchPublicHtml } from './scrapers/safeFetch.js';
 import { ScrapeError, type ScrapeOptions, type ScrapedShop } from './scrapers/types.js';
@@ -141,16 +141,40 @@ async function followBio(p: InstagramProfile, d: InstagramImportDeps): Promise<{
   }
 }
 
+type CopiedPost = { url: string; kind: PostKind };
+
+// Emoji, pictographs and their joiners, flags, keycaps and other drawn symbols. Never digits or letters.
+const DECORATION = /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{So}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{E0020}-\u{E007F}]/gu;
+const EDGES = /^[\s|·•\-–—~*_:;,=+<>/\\]+|[\s|·•\-–—~*_:;,=+<>/\\]+$/g;
+
+/** A profile's display name as a shop name: decoration off, the words untouched. '' when no word is left. */
+export function cleanShopName(name: string): string {
+  const out = name.replace(DECORATION, ' ').replace(/\(\s*\)|\[\s*\]|\{\s*\}/g, ' ').replace(/\s+/g, ' ').replace(EDGES, '');
+  return /[\p{L}\p{N}]/u.test(out) ? out : '';
+}
+
+/**
+ * The two pictures that lead the site (hero, then About): the shop's own photos, then the booking page's, then other
+ * accounts' photos, then the shop's graphics, and a video cover only when nothing else exists. Everything else keeps
+ * its order, so nothing is dropped from the list by this.
+ */
+function leadPhotos(posts: CopiedPost[], booked: string[], rest: string[]): string[] {
+  const of = (kind: PostKind) => posts.filter((x) => x.kind === kind).map((x) => x.url);
+  const lead = [...new Set([...of('photo'), ...booked, ...of('other'), ...of('graphic'), ...of('video')])].slice(0, 2);
+  return [...lead, ...[...posts.map((x) => x.url), ...booked, ...rest].filter((u) => !lead.includes(u))];
+}
+
 /**
  * Instagram's name, bio, address and post photos first; the booking page's services, hours, reviews, team, rating and
  * phone. photos[0] is the site's full-width first image and photos[1] the About one (lib/buildSiteFromScrape.ts), so the
  * profile picture (often a logo or a selfie) goes last. It cannot be the site logo: that takes only a file the app
  * uploaded to the site's own logo folder, with its size (lib/logoUrl.ts).
  */
-function merge(p: InstagramProfile, posts: string[], avatar: string | undefined, booking?: ScrapedShop): ScrapedShop {
+function merge(p: InstagramProfile, posts: CopiedPost[], avatar: string | undefined, booking?: ScrapedShop): ScrapedShop {
   const b: Partial<ScrapedShop> = booking ?? {};
   const shop = finalize({
-    shopName: p.fullName || (b.shopName || '').trim() || p.handle,
+    // A display name made of emoji only is the handle, not the booking page's name.
+    shopName: p.fullName ? cleanShopName(p.fullName) || p.handle : cleanShopName(b.shopName || '') || p.handle,
     area: p.area || b.area || '',
     address: p.address || b.address || '',
     phone: b.phone || p.phone,
@@ -159,7 +183,7 @@ function merge(p: InstagramProfile, posts: string[], avatar: string | undefined,
     aggregateRating: b.aggregateRating,
     staff: b.staff,
     services: b.services || [],
-    photos: [...posts, ...(b.photos || []), ...(avatar ? [avatar] : [])],
+    photos: leadPhotos(posts, b.photos || [], avatar ? [avatar] : []),
     reviews: b.reviews || [],
   });
   // Which fields Google filled on the booking page, minus those Instagram's own value replaced.
@@ -193,7 +217,10 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
       timed('bio', followBio(p, d)),
     ]);
     const sources = photoSources(p);
-    const posts = p.postPhotos.flatMap((u) => photos.get(u) ?? []);
+    const posts = p.postPhotos.flatMap((u) => {
+      const url = photos.get(u);
+      return url ? [{ url, kind: p.photoKinds[u] ?? 'photo' }] : [];
+    });
     done(`ok photos=${photos.size}/${sources.length} booking=${bio.bioBooking ? `${bio.bioBooking.platform}:${bio.bioBooking.imported ? 'imported' : 'failed'}` : 'none'}`);
     return {
       status: 200,

@@ -68,6 +68,8 @@ export interface InstagramProfile {
   address: string;
   /** The latest posts' pictures, the shop's own first (orderedPostPhotos): signed Instagram addresses. Copy, never return. */
   postPhotos: string[];
+  /** What each of `postPhotos` is, by address: decides which pictures lead the site. */
+  photoKinds: Record<string, PostKind>;
   /** The profile picture (1080 px square in the live run of 2026-12-30), '' when there is none. Signed too. */
   avatar: string;
 }
@@ -86,18 +88,53 @@ function categoryOf(raw: unknown): string {
 }
 
 /**
+ * 'photo': the shop's own picture. 'other': another account's picture. 'graphic': the shop's own flyer, logo or text
+ * card. 'video': a video's cover.
+ */
+export type PostKind = 'photo' | 'other' | 'graphic' | 'video';
+
+// Instagram's own description of a picture ("May be a graphic of …"). "text" alone is not enough: it also appears on
+// ordinary shop photos with lettering on the window.
+const GRAPHIC_ALT = /\bmay be (?:a |an )?(?:graphic|meme|doodle|illustration|cartoon)\b|\bposter\b|\bimage of text\b\.?\s*$/i;
+
+/** A carousel is judged by its first slide, which is the picture shown. */
+function kindOf(x: any, own: boolean): PostKind {
+  const cover = Array.isArray(x.childPosts) && x.childPosts.length ? x.childPosts[0] : x;
+  if (x.type === 'Video' || x.videoUrl || cover?.type === 'Video' || cover?.videoUrl) return 'video';
+  if (GRAPHIC_ALT.test(String(cover?.alt || ''))) return 'graphic';
+  return own ? 'photo' : 'other';
+}
+
+/**
  * Post pictures in the order a site should show them: the shop's own images and carousels, its own video covers, then
  * posts another account owns (the shop is a co-author or tagged); newest first in each. Told by `ownerUsername`, which
  * every post had in the live run; if any post lacks it, Instagram's own order is kept.
  */
-function orderedPostPhotos(raw: unknown, handle: string): string[] {
+function orderedPostPhotos(raw: unknown, handle: string): { urls: string[]; kinds: Record<string, PostKind> } {
   const posts = (Array.isArray(raw) ? raw : []).filter((x: any) => typeof x?.displayUrl === 'string' && x.displayUrl);
   const owner = (x: any): string => (typeof x.ownerUsername === 'string' ? x.ownerUsername.toLowerCase() : '');
   const group = (x: any): number => (owner(x) !== handle ? 2 : x.type === 'Video' || x.videoUrl ? 1 : 0);
   const time = (x: any): number => Date.parse(x.timestamp) || 0;
   const sorted = posts.every(owner) ? [...posts].sort((a, b) => group(a) - group(b) || time(b) - time(a)) : posts;
   // Cut only after ordering, so the limit drops other accounts' posts first.
-  return [...new Set<string>(sorted.map((x: any) => x.displayUrl))].slice(0, MAX_POST_PHOTOS);
+  const urls = [...new Set<string>(sorted.map((x: any) => x.displayUrl))].slice(0, MAX_POST_PHOTOS);
+  const kinds = Object.fromEntries(sorted.map((x: any) => [x.displayUrl, kindOf(x, !owner(x) || owner(x) === handle)]));
+  return { urls, kinds };
+}
+
+/**
+ * The one United States number written in the bio, or ''. Two different numbers, or a number after another country's
+ * code, is never guessed at. Only the profile's own bio is read, never a caption.
+ */
+export function phoneInBio(bio: string): string {
+  const found = new Set<string>();
+  const sep = '[ \\t.\\-\u2013]{0,3}';
+  const re = new RegExp(`(?<![\\p{L}\\d=/#_])(?:\\+?1${sep})?\\(?([2-9]\\d{2})\\)?${sep}([2-9]\\d{2})${sep}(\\d{4})(?![\\p{L}\\d_])`, 'gu');
+  for (const m of bio.matchAll(re)) {
+    if (/\+(?!1\b)\d{1,3}[ .\-()]*$/.test(bio.slice(0, m.index))) continue;
+    found.add(`${m[1]}${m[2]}${m[3]}`);
+  }
+  return found.size === 1 ? formatUsPhone([...found][0]) : '';
 }
 
 function addressOf(raw: unknown): { area: string; address: string } {
@@ -124,9 +161,9 @@ export function mapInstagramProfile(rows: any[], handle: string): InstagramProfi
   const links = [...new Set([p.externalUrl, ...(Array.isArray(p.externalUrls) ? p.externalUrls.map((x: any) => (typeof x === 'string' ? x : x?.url)) : [])].map(cleanLink).filter(Boolean))].slice(0, 10);
   // displayUrl is the still picture of any post, a video's cover included; videoUrl is never read.
   const posts = orderedPostPhotos(p.latestPosts, handle);
-  const phone = formatUsPhone(line(p.businessPhoneNumber, 40));
+  const phone = formatUsPhone(line(p.businessPhoneNumber, 40)) || phoneInBio(bio);
   const category = categoryOf(p.businessCategoryName);
-  if (!fullName && !bio && !posts.length && !links.length && !phone) throw instagramError('ig_empty');
+  if (!fullName && !bio && !posts.urls.length && !links.length && !phone) throw instagramError('ig_empty');
   const avatar = p.profilePicUrlHD || p.profilePicUrl;
   return {
     handle,
@@ -138,7 +175,8 @@ export function mapInstagramProfile(rows: any[], handle: string): InstagramProfi
     links,
     phone,
     ...addressOf(p.businessAddress),
-    postPhotos: posts,
+    postPhotos: posts.urls,
+    photoKinds: posts.kinds,
     avatar: typeof avatar === 'string' ? avatar : '',
   };
 }
