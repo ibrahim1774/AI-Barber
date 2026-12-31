@@ -17,11 +17,13 @@
 //   prime-barber-ai   the server and the old aibarber.org dashboard (package.json, docs/RUNBOOK-app-sites.md)
 //   prime-barber-web  the live web client (vercel.json and middleware.ts rewrite primebarber.org to it)
 //   prime-barber-app  the staging web client (docs/WEB-APP-REVIEW-2026-11-01.md, lib/webApp/webAppServer.ts)
+//   prime-barber-blog the public blog (vercel.json rewrites /guides, /compare and /tools on primebarber.org to it)
+// tests/ownProjectDeny.test.ts fails when vercel.json rewrites to a *.vercel.app project missing here.
 // A slug is the exact project name (lib/deploySite.ts applies the same transform as slugify).
 
 export const denyOwnProjectsOn = (): boolean => process.env.DEPLOY_DENY_OWN_PROJECTS === '1';
 
-export const OWN_PROJECT_NAMES: ReadonlySet<string> = new Set(['prime-barber-ai', 'prime-barber-web', 'prime-barber-app']);
+export const OWN_PROJECT_NAMES: ReadonlySet<string> = new Set(['prime-barber-ai', 'prime-barber-web', 'prime-barber-app', 'prime-barber-blog']);
 
 /** True when the switch is on and this slug (already slugified) is one of the product's own project names. */
 export const isDeniedOwnProject = (slug: string): boolean => denyOwnProjectsOn() && OWN_PROJECT_NAMES.has(slug);
