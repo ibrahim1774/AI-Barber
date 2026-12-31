@@ -204,7 +204,7 @@ describe('POST /api/web-app/checkout', () => {
   it('FIX1: the still-open stored session is reused (its URL returned) after a decline, none created', async () => {
     subs = incompleteWith({ id: 'pi_1', status: 'requires_payment_method' });
     (globalThis as any).__cs = 'cs_open';
-    real.cs_open = { id: 'cs_open', status: 'open', url: 'https://stripe.test/cs_open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month' } };
+    real.cs_open = { id: 'cs_open', status: 'open', url: 'https://stripe.test/cs_open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month', price_id: 'price_w_m' } };
     const r = await run();
     expect(r.code).toBe(200); expect(r.body).toEqual({ url: 'https://stripe.test/cs_open' });
     expect(created()).toHaveLength(0);
@@ -224,7 +224,7 @@ describe('POST /api/web-app/checkout', () => {
     expect((await run()).body.error).toBe('payment_processing');
   });
 
-  const openStored = (over: any = {}) => { (globalThis as any).__cs = 'cs_open'; real.cs_open = { id: 'cs_open', status: 'open', url: 'https://stripe.test/cs_open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month' }, ...over }; };
+  const openStored = (over: any = {}) => { (globalThis as any).__cs = 'cs_open'; real.cs_open = { id: 'cs_open', status: 'open', url: 'https://stripe.test/cs_open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month', price_id: 'price_w_m' }, ...over }; };
 
   it('L2/I3: a stored session of another tier, with an intent, another site, another user or about to expire is NOT reused (a new one is created)', async () => {
     const bad: any[] = [
@@ -354,7 +354,7 @@ describe('POST /api/web-app/checkout', () => {
     expect(exp).toBeGreaterThanOrEqual(Math.floor(now / 1000) + 1800);
     expect(exp).toBeGreaterThanOrEqual(Math.floor(now / 1000) + 1800 + 120);
     expect(exp).toBeLessThanOrEqual(Math.floor(now / 1000) + 2400 + 120 + 1);
-    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}$/);
     expect(c.body['metadata[interval]']).toBe('month');
     expect(c.body['subscription_data[metadata][app]']).toBe('aibarber-app');
   });
@@ -479,128 +479,76 @@ describe('POST /api/web-app/checkout', () => {
     });
   });
 
-  describe('price test groups', () => {
+  describe('one price for everyone who is not paying yet', () => {
     const sessionBody = () => created()[0].body;
+    const GROUPS = [undefined, 'base', 'g10', 'g20', 'free'];
     beforeEach(() => {
-      vi.stubEnv('STRIPE_WEBAPP_PRICE_G10_WEBSITE_MONTH', 'price_g10_w_m');
-      vi.stubEnv('STRIPE_WEBAPP_PRICE_G20_WEBSITE_MONTH', 'price_g20_w_m');
-      vi.stubEnv('STRIPE_WEBAPP_PRICE_G10_STORE_YEAR', 'price_g10_s_y');
-      // Fully configure both test groups (all 6 prices + portal config), open the test, and stub the auth user lookup.
-      for (const g of ['G10', 'G20']) for (const t of ['WEBSITE', 'BOOKINGS', 'STORE']) for (const i of ['MONTH', 'YEAR']) {
-        const k = `STRIPE_WEBAPP_PRICE_${g}_${t}_${i}`; if (!process.env[k]) vi.stubEnv(k, `price_${g}_${t}_${i}`);
+      for (const g of ['', 'LEGACY_', 'G10_', 'G20_']) for (const t of ['WEBSITE', 'BOOKINGS', 'STORE']) for (const i of ['MONTH', 'YEAR']) {
+        const k = `STRIPE_WEBAPP_PRICE_${g}${t}_${i}`; vi.stubEnv(k, k === 'STRIPE_WEBAPP_PRICE_WEBSITE_MONTH' ? 'price_w_m' : `price_${g}${t}_${i}`);
       }
-      vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_G10', 'bpc_10'); vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_G20', 'bpc_20');
-      vi.stubEnv('WEB_APP_PRICE_TEST_OPEN', '1'); vi.stubEnv('WEB_APP_PRICE_TEST_START', '2026-11-09T00:00:00Z');
-      vi.stubEnv('SUPABASE_URL', 'https://sb.test'); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'k');
-      (globalThis as any).__created = '2026-11-10T00:00:00Z';
-      vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({ created_at: (globalThis as any).__created }) }));
     });
-    afterEach(() => { vi.unstubAllGlobals(); });
-    it('test closed: a requested group is ignored, base price, nothing stored; a stored group is still honoured', async () => {
-      sb.customers = []; vi.stubEnv('WEB_APP_PRICE_TEST_OPEN', '0');
-      await run({ tier: 'website', interval: 'month', priceGroup: 'g10' });
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
-      expect((globalThis as any).__pg).toBeUndefined();
-      (globalThis as any).__pg = 'g10'; stripe.calls = []; nextId = ['cs_2'];
-      await run({ tier: 'website', interval: 'month' });
-      expect(sessionBody()['line_items[0][price]']).toBe('price_g10_w_m');
-    });
-    it('group not fully configured (one price missing): base, nothing stored', async () => {
-      sb.customers = []; vi.stubEnv('STRIPE_WEBAPP_PRICE_G20_STORE_MONTH', '');
-      await run({ tier: 'website', interval: 'month', priceGroup: 'g20' });
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
-      expect((globalThis as any).__pg).toBeUndefined();
-    });
-    it('an account older than the test start gets base (stored base)', async () => {
-      sb.customers = []; (globalThis as any).__created = '2026-10-01T00:00:00Z';
-      await run({ tier: 'website', interval: 'month', priceGroup: 'g20' });
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
-      expect((globalThis as any).__pg).toBe('base');
-    });
-    it('no stored group and no priceGroup: base price, metadata price_group=base, nothing stored', async () => {
-      const r = await run();
-      expect(r.code).toBe(200);
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
-      expect(sessionBody()['metadata[price_group]']).toBe('base');
-      expect(sessionBody()['subscription_data[metadata][price_group]']).toBe('base');
+    it('any stored group (also an upgrading free account) and any requested group: the base price, metadata base, no group stored', async () => {
+      for (const stored of GROUPS) for (const priceGroup of [undefined, 'base', 'g10', 'g20', 'free', 'legacy', 'g99']) {
+        (globalThis as any).__pg = stored; stripe.calls = []; nextId = ['cs_new']; real = {};
+        const r = await run({ tier: 'website', interval: 'month', ...(priceGroup ? { priceGroup } : {}) });
+        expect(r.code).toBe(200);
+        expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
+        expect(sessionBody()['metadata[price_group]']).toBe('base');
+        expect(sessionBody()['subscription_data[metadata][price_group]']).toBe('base');
+      }
       expect((globalThis as any).__pgWrites).toBe(0);
     });
-    it('a stored g10 user is charged the g10 price, even if the body asks for g20', async () => {
+    it('every plan and interval uses its base price id', async () => {
       (globalThis as any).__pg = 'g10';
-      const r = await run({ tier: 'website', interval: 'month', priceGroup: 'g20' });
-      expect(r.code).toBe(200);
-      expect(sessionBody()['line_items[0][price]']).toBe('price_g10_w_m');
-      expect(sessionBody()['metadata[price_group]']).toBe('g10');
-      expect(sessionBody()['subscription_data[metadata][price_group]']).toBe('g10');
+      for (const [tier, interval, id] of [['bookings', 'month', 'price_BOOKINGS_MONTH'], ['store', 'year', 'price_STORE_YEAR'], ['website', 'year', 'price_WEBSITE_YEAR']]) {
+        stripe.calls = []; await run({ tier, interval }); expect(sessionBody()['line_items[0][price]']).toBe(id);
+      }
     });
-    it('yearly g10 works', async () => {
+    it('a g10, g20 or legacy payer who cancelled and comes back pays the base price', async () => {
+      for (const price_group of ['g10', 'g20', 'legacy', null]) {
+        sb.ents = [{ stripe_customer_id: 'cus_old', status: 'canceled', price_group }]; (globalThis as any).__pg = price_group ?? undefined; stripe.calls = []; nextId = ['cs_new']; real = {};
+        expect((await run()).code).toBe(200);
+        expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
+      }
+    });
+    it('LEGACY, G10 and G20 settings missing: new buyers are not affected', async () => {
+      for (const k of Object.keys(process.env).filter((x) => /^STRIPE_WEBAPP_PRICE_(LEGACY|G10|G20)_/.test(x))) vi.stubEnv(k, '');
       (globalThis as any).__pg = 'g10';
-      await run({ tier: 'store', interval: 'year' });
-      expect(sessionBody()['line_items[0][price]']).toBe('price_g10_s_y');
+      expect((await run()).code).toBe(200); expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
     });
-    it('a new user asking for g20 gets the g20 price and the group is stored', async () => {
-      sb.customers = []; // a brand-new sign-up: no Stripe history
-      const r = await run({ tier: 'website', interval: 'month', priceGroup: 'g20' });
-      expect(r.code).toBe(200);
-      expect(sessionBody()['line_items[0][price]']).toBe('price_g20_w_m');
-      expect((globalThis as any).__pg).toBe('g20');
-    });
-    it('a user with Stripe history asking for g10 is stored and charged base', async () => {
-      sb.ents = [{ stripe_customer_id: 'cus_old', status: 'canceled' }];
-      const r = await run({ tier: 'website', interval: 'month', priceGroup: 'g10' });
-      expect(r.code).toBe(200);
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
-      expect((globalThis as any).__pg).toBe('base');
-    });
-    it('an invalid priceGroup is ignored (base)', async () => {
-      await run({ tier: 'website', interval: 'month', priceGroup: 'g99' });
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
-      expect((globalThis as any).__pgWrites).toBe(0);
-    });
-    it('requested group with the price env empty: base price, no group stored', async () => {
-      vi.stubEnv('STRIPE_WEBAPP_PRICE_G10_WEBSITE_MONTH', '');
-      const r = await run({ tier: 'website', interval: 'month', priceGroup: 'g10' });
-      expect(r.code).toBe(200);
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
-      expect((globalThis as any).__pg).toBeUndefined();
-    });
-    it('a STORED g10 user with the price env empty: 503 price_not_configured, no session', async () => {
-      vi.stubEnv('STRIPE_WEBAPP_PRICE_G10_WEBSITE_MONTH', '');
-      (globalThis as any).__pg = 'g10';
-      const r = await run();
-      expect(r.code).toBe(503); expect(r.body).toEqual({ error: 'price_not_configured' });
-      expect(created()).toHaveLength(0);
-    });
-    it('a price group lookup failure is 503 try_again (never guesses a price)', async () => {
+    it('the price-groups table being unreadable does not matter to checkout', async () => {
       (globalThis as any).__pgFail = 500;
-      const r = await run({ tier: 'website', interval: 'month', priceGroup: 'g10' });
-      expect(r.code).toBe(503); expect(r.body).toEqual({ error: 'try_again' });
-      expect(created()).toHaveLength(0);
+      expect((await run()).code).toBe(200); expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
     });
-    it('table missing (404 on read): treated as no group, base', async () => {
-      (globalThis as any).__pgFail = 404;
-      const r = await run();
-      expect(r.code).toBe(200);
-      expect(sessionBody()['line_items[0][price]']).toBe('price_w_m');
+    it('a base setting that still holds an old price id: checkout works and the clash is logged by setting name', async () => {
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubEnv('STRIPE_WEBAPP_PRICE_LEGACY_WEBSITE_MONTH', 'price_w_m');
+      expect((await run()).code).toBe(200);
+      const log = err.mock.calls.map((c) => c.map(String).join(' ')).join('\n'); err.mockRestore();
+      expect(log).toContain('STRIPE_WEBAPP_PRICE_LEGACY_WEBSITE_MONTH'); expect(log).not.toContain('price_w_m');
     });
-    it('the idempotency key carries the group', async () => {
-      (globalThis as any).__pg = 'g10';
-      await run();
-      expect(created()[0].opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:g10:\d+:/);
+    it('the idempotency key differs when the price id differs (a retry across a price change is not refused); same price, same key', async () => {
+      const key = async (id: string) => { vi.stubEnv('STRIPE_WEBAPP_PRICE_WEBSITE_MONTH', id); stripe.calls = []; nextId = ['cs_new']; await run(); return created()[0].opts.idempotencyKey; };
+      vi.useFakeTimers({ now: new Date('2027-01-01T12:01:00Z'), toFake: ['Date'] });
+      try {
+        const a = await key('price_old'); const b = await key('price_new');
+        expect(a).not.toBe(b); expect(await key('price_old')).toBe(a);
+        expect(a).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:/);
+      } finally { vi.useRealTimers(); }
     });
-    it('declined-session reuse requires the same group', async () => {
-      (globalThis as any).__pg = 'g10';
+    it('after a declined card the open session is reused only at the same price; one from before this change names no price and is closed', async () => {
       subs = incompleteWith({ id: 'pi_1', status: 'requires_payment_method' });
       (globalThis as any).__cs = 'cs_open';
-      const meta = (price_group?: string) => ({ app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month', ...(price_group ? { price_group } : {}) });
-      real.cs_open = { id: 'cs_open', status: 'open', url: 'https://stripe.test/cs_open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: meta('g10') };
-      expect((await run()).body).toEqual({ url: 'https://stripe.test/cs_open' });
-      expect(created()).toHaveLength(0);
-      // an old base session (no price_group metadata) is NOT reused for a g10 user
-      real.cs_open = { ...real.cs_open, status: 'open', metadata: meta() };
-      const r = await run();
-      expect(r.body.url).not.toBe('https://stripe.test/cs_open');
-      expect(created()).toHaveLength(1);
+      const openAt = (price_id?: string) => { stripe.calls = []; nextId = ['cs_new']; real = { cs_open: { id: 'cs_open', status: 'open', url: 'https://stripe.test/cs_open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month', price_group: 'base', ...(price_id ? { price_id } : {}) } } }; };
+      openAt('price_w_m');
+      expect((await run()).body).toEqual({ url: 'https://stripe.test/cs_open' }); expect(created()).toHaveLength(0);
+      for (const other of ['price_LEGACY_WEBSITE_MONTH', undefined]) {
+        openAt(other);
+        expect((await run()).body).toEqual({ url: 'https://stripe.test/cs_new' });
+        expect(created()).toHaveLength(1); expect(sessionBody()['metadata[price_id]']).toBe('price_w_m');
+        expect(sessionBody()['subscription_data[metadata][price_id]']).toBeUndefined(); // a plan switch would make it stale there
+        expect(stripe.calls.some((c) => c.path === 'checkout/sessions/cs_open/expire')).toBe(true);
+      }
     });
   });
 });
@@ -620,7 +568,7 @@ describe('POST /api/web-app/checkout: buyer user agent / IP for the server-side 
     await run();
     const c = created()[0];
     expect(c.body['subscription_data[metadata][client_ua]']).toBeUndefined(); expect(c.body['subscription_data[metadata][client_ip]']).toBeUndefined();
-    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}$/);
   });
   it('a different browser in the same 10-minute window gets a different idempotency key (Stripe rejects changed params on a reused key)', async () => {
     sb.customers = [];
@@ -712,7 +660,7 @@ describe('H5: retry after a declined first purchase (WEB_CHECKOUT_FIXES)', () =>
   it('switch off: the key is exactly today\'s (no customer part)', async () => {
     sb.customers = [];
     await run();
-    expect(created()[0].opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+    expect(created()[0].opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}$/);
   });
 });
 

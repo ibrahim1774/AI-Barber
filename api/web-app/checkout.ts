@@ -1,13 +1,13 @@
 import { draftPath, planIntent, submitIntent, publicationFrom, reliabilityOn, enc, digest, type IntentPlan } from '../../lib/webApp/reliability.js';
-// POST { tier, interval, siteSlug?, priceGroup?, embedded? } + Bearer <supabase jwt> -> { url } for a Stripe Checkout subscription,
+// POST { tier, interval, siteSlug?, embedded? } + Bearer <supabase jwt> -> { url } for a Stripe Checkout subscription,
 // or, only when WEB_EMBEDDED_CHECKOUT=1 AND body.embedded === true AND STRIPE_WEBAPP_PUBLISHABLE_KEY is a valid key of the secret key's mode,
 // { clientSecret, publishableKey } for an embedded Checkout session (ui_mode=embedded, return_url = the same /app/edit?paid=1). Otherwise hosted, as always.
+// Always at the standard (base) prices, whatever price group is stored for the account or named in the body (an old page may still send priceGroup).
 // 409 already_subscribed (manage in the portal) | payment_processing (only a payment really in flight; a declined card does not block) | checkout_in_progress | ios_subscription_active | ios_linked_lapsed; 503 try_again.
 // Off (404) unless WEB_APP_CHECKOUT=1. DEPLOY GATE: migration 024 (web_app_customers etc.) must be applied BEFORE turning on ANY web-app
 // flag (WEB_APP_CHECKOUT, and WEB_APP_ENTITLEMENTS too: delete-account reads web_app_customers). Until then checkout fails closed
 // with 502 before any Stripe session is created. Everything created is tagged metadata.app = 'aibarber-app'.
-import { PRICE_ENV, WEB_APP_TAG, isEntitledStatus, isInterval, isTier, isPriceGroup, keyMode, planDescription, priceIdFor, type PriceGroup } from '../../lib/webApp/stripeCore.js';
-import { assignGroup, readStoredGroup } from '../../lib/webApp/priceGroup.js';
+import { PRICE_ENV, WEB_APP_TAG, isEntitledStatus, isInterval, isTier, keyMode, planDescription, priceIdClashes, priceIdFor, tierForPriceId } from '../../lib/webApp/stripeCore.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
 import { expireSession, rememberSession, storedSessionId } from '../../lib/webApp/checkoutSessions.js';
 import { APP_ORIGIN, callerFrom, sbRest, stripeCall, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
@@ -38,7 +38,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
   const mode = keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY);
   // H102: the config answers are logged, naming the setting, never a value (the answers are unchanged).
   if (!mode) { console.error('[web-app checkout] price_not_configured: STRIPE_WEBAPP_SECRET_KEY is missing or not a Stripe secret key'); return res.status(500).json({ error: 'price_not_configured' }); }
-  let logGroup = 'base'; let logPrice = ''; // for the loud log if Stripe says the price does not exist
+  let logPrice = ''; // for the loud log if Stripe says the price does not exist
   try {
     const uid = encodeURIComponent(caller.id);
     const rows: any[] = (await sbRest(`web_app_entitlements?user_id=eq.${uid}&environment=eq.${mode}&select=stripe_customer_id,status&order=created_at.desc`)) ?? [];
@@ -59,29 +59,13 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
       } catch (e: any) { console.error('[web-app checkout] account kind lookup failed:', e?.message || e); return res.status(503).json({ error: 'try_again' }); }
     } else if (appStore === 'linked') return res.status(409).json({ error: 'ios_linked_lapsed' });
 
-    // Price test group: the stored group wins; else a valid requested test group (new sign-ups only; stored now); else base.
-    // A stored g10 / g20 user whose price is not configured fails closed: never silently charge a different price.
-    let group: PriceGroup = 'base';
-    let price: string | null;
-    try {
-      const stored = await readStoredGroup(caller.id);
-      if (stored) {
-        group = stored === 'free' ? 'base' : stored; // a free-group account upgrades at base prices (and the subscription is tagged base)
-        price = priceIdFor(tier, interval, process.env, group);
-        if (!price && group !== 'base') { console.error(`[web-app checkout] price_not_configured: ${PRICE_ENV(tier, interval, group)} is not set (stored price group ${group})`); return res.status(503).json({ error: 'price_not_configured' }); }
-      } else {
-        const asked = req.body?.priceGroup;
-        price = null;
-        // Not stored yet: a requested test group is stored and used only when assignGroup allows it (test open, group fully configured,
-        // new sign-up); otherwise 'base' (and nothing is stored when the test is closed or unconfigured).
-        if (isPriceGroup(asked) && asked !== 'base' && asked !== 'free') { // 'free' is never assigned from checkout
-          group = await assignGroup(caller.id, caller.email, asked, 'checkout');
-        }
-        price = priceIdFor(tier, interval, process.env, group);
-      }
-    } catch (e: any) { console.error('[web-app checkout] price group lookup failed:', e?.message || e); return res.status(503).json({ error: 'try_again' }); }
-    if (!price) { console.error(`[web-app checkout] price_not_configured: ${PRICE_ENV(tier, interval, group)} is not set`); return res.status(500).json({ error: 'price_not_configured' }); }
-    logGroup = group; logPrice = price;
+    // One price for everyone who is not paying yet. A group stored during the finished price test (g10 / g20) is ignored, a free account upgrades
+    // at the same prices, and someone who paid an older price, cancelled and came back pays today's.
+    const price = priceIdFor(tier, interval, process.env);
+    if (!price) { console.error(`[web-app checkout] price_not_configured: ${PRICE_ENV(tier, interval)} is not set`); return res.status(500).json({ error: 'price_not_configured' }); }
+    logPrice = price;
+    // Logged, never refused: while the base settings still hold the old ids this checkout charges the old price.
+    if (tierForPriceId(price, process.env)?.group !== 'base') console.error('[web-app checkout] PRICE SETTINGS CLASH (this checkout charges the older price): ' + priceIdClashes(process.env).map((n) => n.join(' = ')).join('; '));
 
     // Only a site this user owns can be attached to the subscription.
     let slug = '';
@@ -147,7 +131,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
 
     // After a decline the customer's Checkout page is usually still open: hand back that same URL (no second session, no second
     // subscription). A publish-with-checkout always goes on to make its own session, which links its immutable submission.
-    // Reused only if it is exactly what was just asked for: same tier, interval and site, no publish submission, ours, and not about to expire.
+    // Reused only if it is exactly what was just asked for: same tier, interval, price (a page opened before a price change is closed) and site, no publish submission, ours, and not about to expire.
     // WEB_RETURN_ORIGIN (H129): Stripe returns to the host the customer is on (off: always APP_ORIGIN()).
     const back = returnOriginFor(req);
     // WEB_EMBEDDED_CHECKOUT: decided once. An embedded request only ever gets an embedded session, a hosted one only a hosted session.
@@ -162,7 +146,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
       if (declinedPrev && !plan) {
         const prev = await stripeCall(`checkout/sessions/${encodeURIComponent(declinedPrev)}`, null, 'GET').catch(() => null);
         const m = prev?.metadata ?? {};
-        if (prev?.status === 'open' && payable(prev) && prev.mode === 'subscription' && m.tier === tier && m.interval === interval && (m.price_group ?? 'base') === group
+        if (prev?.status === 'open' && payable(prev) && prev.mode === 'subscription' && m.tier === tier && m.interval === interval && m.price_id === price
           && (m.site_slug ?? '') === slug && !m.intent_id && m.app === WEB_APP_TAG && m.user_id === caller.id
           && Number(prev.expires_at) > Math.floor(Date.now() / 1000) + 300
           && (!webReturnOriginOn() || (embedded ? prev.return_url : prev.success_url) === returnTo)) return res.status(200).json(answer(prev));
@@ -179,7 +163,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     const hdr = (n: string) => { const v = req.headers?.[n]; return typeof v === 'string' ? v : Array.isArray(v) ? String(v[0] ?? '') : ''; };
     const clientUa = hdr('user-agent').replace(/[\r\n]+/g, ' ').trim().slice(0, 400);
     const clientIp = hdr('x-forwarded-for').split(',')[0].trim().slice(0, 64);
-    const meta = { app: WEB_APP_TAG, user_id: caller.id, site_slug: slug, tier, interval, price_group: group, ...(plan ? { intent_id: plan.id } : {}), ...(clientUa ? { client_ua: clientUa } : {}), ...(clientIp ? { client_ip: clientIp } : {}) };
+    const meta = { app: WEB_APP_TAG, user_id: caller.id, site_slug: slug, tier, interval, price_group: 'base', ...(plan ? { intent_id: plan.id } : {}), ...(clientUa ? { client_ua: clientUa } : {}), ...(clientIp ? { client_ip: clientIp } : {}) };
     const nowMs = Date.now();
     const window = Math.floor(nowMs / 600_000);
     // Parameters must be identical for an idempotent replay, so expiry derives from the 10-minute window (32-42 min ahead; Stripe's minimum is 30).
@@ -195,6 +179,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
       'custom_text[submit][message]': description,
       expires_at: String((window + 1) * 600 + 1800 + 120),
       ...Object.fromEntries(Object.entries(meta).flatMap(([k, v]) => [[`metadata[${k}]`, v], [`subscription_data[metadata][${k}]`, v]])),
+      'metadata[price_id]': price, // the session only: a later plan switch would make it wrong on the subscription
     };
     // WEB_CHECKOUT_FIXES (H5): the key also names the customer mode, so a retry after a declined FIRST purchase (Stripe has made the
     // customer meanwhile: `customer` replaces `customer_email`) is not refused as a changed-parameter replay. A double click still shares one key.
@@ -202,7 +187,8 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     // WEB_RETURN_ORIGIN (H129): a return host other than the default names its own key (the session's addresses differ, and Stripe refuses a
     // replay with changed parameters). The default host keeps the key exactly as before.
     const originPart = back !== APP_ORIGIN() ? `:o${digest([back]).slice(0, 6)}` : '';
-    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:${group}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}${originPart}${embedded ? ':e' : ''}`;
+    // The key names the price id (as a digest), so a retry just after a price change is not refused as a changed-parameter replay.
+    const key = `aibarber-app:cs:${caller.id}:${tier}:${interval}:base:p${digest([price]).slice(0, 8)}:${window}${plan ? ':' + digest([draftId, revision, true, plan.id]).slice(0,24) : ''}:${digest([description]).slice(0, 8)}${clientUa || clientIp ? ':' + digest([clientUa, clientIp]).slice(0, 6) : ''}${customerPart}${originPart}${embedded ? ':e' : ''}`;
     // Stripe replays the FIRST response for a repeated key, so that response can be stale: always read the session's real status.
     const createOrReplay = async (k: string) => {
       const made = await stripeCall('checkout/sessions', sessionBody, 'POST', { idempotencyKey: k }).catch((e: any) => { throw customer ? Object.assign(e, { customerAsked: customer }) : e; });
@@ -286,7 +272,7 @@ async function openCheckout(req: any, res: any, caller: NonNullable<Awaited<Retu
     console.error('[web-app checkout]', e.message);
     // Stripe says the line-item price does not exist (wrong / other-mode / deleted price id): a configuration problem, never a draft problem.
     if (e?.code === 'resource_missing' && typeof e?.param === 'string' && /^line_items\[0\]\[price\]$/.test(e.param)) {
-      console.error(`[web-app checkout] PRICE NOT FOUND IN STRIPE: group=${logGroup} tier=${tier} interval=${interval} price=${logPrice}`);
+      console.error(`[web-app checkout] PRICE NOT FOUND IN STRIPE: tier=${tier} interval=${interval} price=${logPrice}`);
       return res.status(503).json({ error: 'price_not_configured' });
     }
     if (webCheckoutFixesOn()) {
