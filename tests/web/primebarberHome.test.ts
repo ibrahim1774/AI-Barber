@@ -12,7 +12,7 @@ const PB = [{ type: 'host', value: 'www.primebarber.org' }];
 describe('primebarber.org hosting rules', () => {
   it('sends /generate to the app and the crawler files to their own copies, on primebarber only, above the catch-all', () => {
     const app = 'https://prime-barber-web.vercel.app/app/';
-    const want: [string, string][] = [['/generate', app], ['/generate/', app], ['/robots.txt', '/pb-robots.txt'], ['/sitemap.xml', '/pb-sitemap.xml']];
+    const want: [string, string][] = [['/generate', app], ['/generate/', app], ['/robots.txt', '/pb-robots.txt'], ['/favicon.ico', '/pb-favicon.ico'], ['/sitemap.xml', '/pb-sitemap.xml']];
     const catchAll = rewrites.findIndex((r) => r.source === '/((?!api/|_ab/).*)');
     for (const [source, destination] of want) {
       const i = rewrites.findIndex((r) => r.source === source);
@@ -20,7 +20,7 @@ describe('primebarber.org hosting rules', () => {
       expect(i).toBeLessThan(catchAll);
     }
     // A static file of the same name would win over the rewrite on every host.
-    for (const f of ['public/robots.txt', 'public/sitemap.xml']) expect(fs.existsSync(path.join(root, f))).toBe(false);
+    for (const f of ['public/robots.txt', 'public/sitemap.xml', 'public/favicon.ico']) expect(fs.existsSync(path.join(root, f))).toBe(false);
   });
 });
 
@@ -65,6 +65,20 @@ describe('public/pb-home.html', () => {
     expect(ld['@graph'].map((n: any) => n['@type'])).toEqual(['Organization', 'WebSite', 'WebPage', 'SoftwareApplication']);
     expect(JSON.stringify(ld)).not.toMatch(/FAQPage|"offers"|aggregateRating/);
     expect(html).not.toMatch(/common questions|class="faq"|#questions/i);
+  });
+
+  it('takes its icon and logo from indexable files at the root, not from /app (sent with noindex)', () => {
+    for (const f of ['pb-icon-192.png', 'pb-logo-512.png', 'pb-apple-touch-icon.png', 'pb-favicon.ico']) {
+      expect(fs.existsSync(path.join(root, 'public', f)), f).toBe(true);
+    }
+    expect(html).not.toContain('/app/icons/');
+    expect(html).toContain('<link rel="icon" type="image/png" sizes="192x192" href="/pb-icon-192.png">');
+    expect(html).toContain('<link rel="apple-touch-icon" href="/pb-apple-touch-icon.png">');
+    const logo = 'https://www.primebarber.org/pb-logo-512.png';
+    expect(html).toContain(`<meta property="og:image" content="${logo}">`);
+    expect(html).toContain(`<meta name="twitter:image" content="${logo}">`);
+    const ld = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]);
+    expect(ld['@graph'][0].logo).toBe(logo);
   });
 
   it('keeps the facts a buyer needs, outside any question list', () => {
