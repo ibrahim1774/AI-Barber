@@ -206,6 +206,23 @@ describe('bio links', () => {
     expect(pickBookingLink('<a href="https://calendly.com/x">c</a>')).toBe('');
     expect(linksIn('')).toEqual([]);
   });
+  // The page is a stranger's: a long run of punctuation must not stall the server. 30,000 (not 200,000) keeps a
+  // regression from hanging the runner: a synchronous stall cannot be interrupted by a test timeout.
+  const timed = (fn: () => unknown) => { const t = performance.now(); fn(); return performance.now() - t; };
+  it('reads hostile punctuation runs quickly', () => {
+    const one = `<a href="https://a.example/${'.'.repeat(30_000)}x">`;
+    expect(timed(() => pickBookingLink(one)), 'one huge address').toBeLessThan(300);
+    const many = `https://a.example/${'.,;'.repeat(600)}x `.repeat(200);
+    expect(timed(() => pickBookingLink(many)), 'many long addresses').toBeLessThan(300);
+  });
+  it('trims trailing punctuation, skips over-long addresses and stops after 2,000 of them', () => {
+    expect(linksIn('https://a.example/x.y.,; https://a.example/x.;,z')).toEqual(['https://a.example/x.y', 'https://a.example/x.;,z']);
+    const at = `https://a.example/${'x'.repeat(2000 - 'https://a.example/'.length)}`;
+    expect(linksIn(`${at}... ${at}y`)).toEqual([at]);
+    const filler = 'https://a.example/ ';
+    expect(pickBookingLink(filler.repeat(1999) + BOOKING)).toBe(BOOKING);
+    expect(pickBookingLink(filler.repeat(2000) + BOOKING)).toBe('');
+  });
 });
 
 describe('limits (always on)', () => {
