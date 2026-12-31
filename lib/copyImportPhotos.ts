@@ -16,9 +16,12 @@ const CONCURRENCY = 5;
 export const photoStorageConfigured = (env: Record<string, string | undefined> = process.env): boolean =>
   !!env.GCS_BUCKET_NAME && !!(env.GCP_SERVICE_ACCOUNT_JSON || env.GCS_CREDENTIALS);
 
-/** Source address -> our copy, in the order of `sources`; a photo that could not be copied in time is left out. Never throws. */
+/**
+ * Source address -> our copy, in the order of `sources`; a photo that could not be copied in time is left out. Never
+ * throws. `onBytes` gets the bytes of every photo that could be downloaded, one that already had a copy included.
+ */
 export async function copyImportPhotos(
-  folder: string, sources: string[], deps: RehostDeps, budgetMs = COPY_BUDGET_MS,
+  folder: string, sources: string[], deps: RehostDeps, budgetMs = COPY_BUDGET_MS, onBytes?: (source: string, bytes: Buffer) => void,
 ): Promise<Map<string, string>> {
   const list = [...new Set(sources)].filter(isPublicImageUrl).slice(0, COPY_MAX_PHOTOS);
   const copied: (string | null)[] = list.map(() => null);
@@ -26,13 +29,20 @@ export async function copyImportPhotos(
   let end: () => void = () => {};
   const over = new Promise<void>((r) => { end = r; });
   const timer = setTimeout(() => { controller.abort(); end(); }, budgetMs);
+  const download = (i: number) => deps.fetchImage(list[i], { signal: controller.signal, timeoutMs: COPY_PHOTO_TIMEOUT_MS, maxBytes: MAX_IMAGE_BYTES });
   const one = async (i: number) => {
     // Instagram signs the query again on every read; the path names the picture, so a repeat import finds its copy.
     const name = rehostFilename(new URL(list[i]).pathname);
-    if (await deps.exists(folder, name).catch(() => false)) { copied[i] = deps.urlOf(folder, name); return; }
+    if (await deps.exists(folder, name).catch(() => false)) {
+      copied[i] = deps.urlOf(folder, name);
+      // The copy stands whatever happens here: this read is only to look at the picture.
+      if (onBytes && !controller.signal.aborted) await download(i).then((img) => onBytes(list[i], img.buffer), () => {});
+      return;
+    }
     if (controller.signal.aborted) return;
-    const img = await deps.fetchImage(list[i], { signal: controller.signal, timeoutMs: COPY_PHOTO_TIMEOUT_MS, maxBytes: MAX_IMAGE_BYTES });
+    const img = await download(i);
     if (controller.signal.aborted || img.buffer.byteLength > MAX_IMAGE_BYTES || !/^image\//.test(img.contentType)) return;
+    onBytes?.(list[i], img.buffer);
     copied[i] = await deps.upload(folder, name, img.buffer, img.contentType);
   };
   let next = 0;

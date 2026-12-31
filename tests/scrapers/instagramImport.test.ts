@@ -16,6 +16,7 @@ import {
   BIO_BUDGET_MS, DEFAULT_DAILY_CAP, HANDLE_PER_DAY, HANDLE_TRIES_PER_DAY, IP_PER_DAY, IP_PER_WINDOW, IP_WINDOW_MS, LIMITED_MESSAGES, PHOTOS_NOTE,
   cleanShopName, importInstagram, instagramDailyCap, type InstagramImportDeps,
 } from '../../lib/instagramImport';
+import { imageSize } from '../../lib/imageSize';
 import { rehostFilename, type RehostDeps } from '../../lib/rehostImages';
 import { runApifyActor, stripControlChars } from '../../lib/scrapers/apifyActor';
 import { INSTAGRAM_ACTOR_TIMEOUT_MS, INSTAGRAM_ERRORS, mapInstagramProfile, parseInstagramHandle, phoneInBio, readInstagramProfile } from '../../lib/scrapers/instagram';
@@ -46,7 +47,8 @@ const bookingShop = (over: object = {}) => ({
 function storage(over: Partial<RehostDeps> = {}) {
   const saved: string[] = [];
   const deps: RehostDeps = {
-    fetchImage: vi.fn(async () => ({ buffer: Buffer.from('img'), contentType: 'image/jpeg' })),
+    // Different pictures have different bytes; none of these has a readable size.
+    fetchImage: vi.fn(async (url: string) => ({ buffer: Buffer.from(url), contentType: 'image/jpeg' })),
     exists: async () => false,
     upload: async (folder, name) => { saved.push(`${folder}/${name}`); return `${BUCKET}${folder}/${name}`; },
     urlOf: (folder, name) => `${BUCKET}${folder}/${name}`,
@@ -313,13 +315,13 @@ describe('photos', () => {
     const booked: any = await rig({ readProfile: async () => profile({ latestPosts: [], externalUrl: BOOKING, externalUrls: [] }) }).run();
     expect(booked.body.photos).toEqual([bookingShop().photos[0], copyOf(AVATAR)]);
     // First post fails to copy: the next post leads, not the profile picture.
-    const a: any = await rig({}, { fetchImage: async (u) => { if (u === POSTS[0]) throw new Error('403'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; } }).run();
+    const a: any = await rig({}, { fetchImage: async (u) => { if (u === POSTS[0]) throw new Error('403'); return { buffer: Buffer.from(u), contentType: 'image/jpeg' }; } }).run();
     expect(a.body.photos).toEqual([POSTS[1], POSTS[2], POSTS[3], AVATAR].map(copyOf));
     const site = buildSiteFromScrape(a.body, 'https://www.instagram.com/fadelab.atx/').scraped;
     expect([site.hero.imageUrl, site.about.imageUrl]).toEqual([POSTS[1], POSTS[2]].map(copyOf));
   });
   it('a photo that fails is dropped, the rest keep their order', async () => {
-    const r = rig({}, { fetchImage: async (u) => { if (/one_n/.test(u)) throw new Error('403'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; }, upload: async (_f, n) => `${BUCKET}${n}` });
+    const r = rig({}, { fetchImage: async (u) => { if (/one_n/.test(u)) throw new Error('403'); return { buffer: Buffer.from(u), contentType: 'image/jpeg' }; }, upload: async (_f, n) => `${BUCKET}${n}` });
     const a: any = await r.run();
     expect(a.body.photos).toEqual([POSTS[0], POSTS[1], POSTS[2], AVATAR].map((u) => `${BUCKET}${rehostFilename(new URL(u).pathname)}`));
     expect(JSON.stringify(a.body)).not.toMatch(/cdninstagram/);
@@ -477,7 +479,7 @@ describe('messages and budgets', () => {
     const gate = new Promise<void>((r) => { release = r; });
     await rig(
       { readProfile: async () => profile({ externalUrl: BOOKING, externalUrls: [] }), scrapeBooking: async () => { order.push('bio'); release(); return { platform: 'booksy', shop: bookingShop() }; } },
-      { fetchImage: async () => { await gate; order.push('photo'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; } },
+      { fetchImage: async (url: string) => { await gate; order.push('photo'); return { buffer: Buffer.from(url), contentType: 'image/jpeg' }; } },
     ).run();
     expect(order[0]).toBe('bio');
   });
@@ -577,6 +579,31 @@ describe('buildSiteFromScrape with an Instagram import', () => {
   });
 });
 
+/** A JPEG header of this size; `tail` keeps two pictures' bytes different. */
+const jpegOf = (width: number, height: number, tail = '') => {
+  const sof = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 0, 0, 0, 1, 1, 0x11, 0]);
+  sof.writeUInt16BE(height, 7);
+  sof.writeUInt16BE(width, 9);
+  return Buffer.concat([sof, Buffer.from(tail)]);
+};
+
+describe('the size in a picture\'s header', () => {
+  const png = () => { const b = Buffer.alloc(24); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(1200, 16); b.writeUInt32BE(800, 20); return b; };
+  const webp = (kind: string, fill: (b: Buffer) => void) => { const b = Buffer.alloc(30); b.write('RIFF', 0); b.write('WEBP', 8); b.write(kind, 12); fill(b); return b; };
+  const sideways = () => {
+    const exif = Buffer.from('ffd8ffe100224578696600004d4d002a000000080001011200030000000100060000' + '00000000', 'hex');
+    return Buffer.concat([exif, jpegOf(1600, 900).subarray(2)]);
+  };
+  it.each<[string, Buffer, { width: number; height: number } | undefined]>([
+    ['JPEG', jpegOf(1440, 1800), { width: 1440, height: 1800 }], ['a JPEG turned on its side', sideways(), { width: 900, height: 1600 }],
+    ['PNG', png(), { width: 1200, height: 800 }],
+    ['WebP lossy', webp('VP8 ', (b) => { b.writeUInt16LE(640, 26); b.writeUInt16LE(480, 28); }), { width: 640, height: 480 }],
+    ['WebP lossless', webp('VP8L', (b) => b.writeUInt32LE((1999 | (999 << 14)) >>> 0, 21)), { width: 2000, height: 1000 }],
+    ['WebP extended', webp('VP8X', (b) => { b.writeUIntLE(3071, 24, 3); b.writeUIntLE(2047, 27, 3); }), { width: 3072, height: 2048 }],
+    ['not a picture', Buffer.from('img'), undefined], ['a cut-off JPEG', jpegOf(10, 10).subarray(0, 6), undefined],
+  ])('%s', (_n, bytes, want) => expect(imageSize(bytes)).toEqual(want));
+});
+
 describe('what goes on the site', () => {
   it.each([
     ['Northside Barbershop Austin 👊🔪💈🔥', 'Northside Barbershop Austin'],
@@ -607,32 +634,76 @@ describe('what goes on the site', () => {
 
   const post = (id: string, over: object = {}) => ({ displayUrl: `https://scontent.cdninstagram.com/${id}.jpg`, type: 'Image', ownerUsername: 'fadelab.atx', timestamp: '2026-12-01T00:00:00.000Z', ...over });
   const at = (id: string) => copyOf(post(id).displayUrl);
-  const flyer = post('flyer', { type: 'Sidecar', childPosts: [{ type: 'Image', alt: 'Photo by Fade Lab. May be an image of magazine, poster and text.' }], timestamp: '2026-12-20T00:00:00.000Z' });
+  const own = (id: string) => post(id);
+  const theirs = (id: string) => post(id, { ownerUsername: 'someone' });
+  const reel = (id: string) => post(id, { type: 'Video', videoUrl: 'https://x.cdninstagram.com/v.mp4' });
+  const flyer = post('flyer', { type: 'Sidecar', childPosts: [{ type: 'Image', alt: 'Photo by Fade Lab. May be an image of magazine, poster and text.' }] });
   const logo = post('logo', { alt: 'Photo by Fade Lab. May be a graphic of text.' });
-  const reel = post('reel', { type: 'Video', videoUrl: 'https://x.cdninstagram.com/v.mp4' });
-  const videoCarousel = post('vc', { type: 'Sidecar', childPosts: [{ type: 'Video' }] });
-  const window_ = post('window', { alt: 'Photo by Fade Lab. May be an image of one or more people, barber chairs and text.' });
-  const theirs = post('theirs', { ownerUsername: 'someone' });
   const booked = ['https://d2zdpiztbgorvt.cloudfront.net/1.jpg', 'https://d2zdpiztbgorvt.cloudfront.net/2.jpg'];
-  const lead = async (latestPosts: object[], photos = booked) => {
-    const a: any = await rig({
-      readProfile: async () => profile({ latestPosts, externalUrl: BOOKING, externalUrls: [], profilePicUrlHD: '', profilePicUrl: '' }),
-      scrapeBooking: async () => ({ platform: 'booksy', shop: bookingShop({ photos }) }),
-    }).run();
+  /** widths: by a part of the source address; anything not named has no readable header. */
+  async function picks(latestPosts: object[], o: { widths?: Record<string, number>; photos?: string[]; exists?: boolean } = {}) {
+    const avatar = 'https://scontent.cdninstagram.com/avatar.jpg';
+    const a: any = await rig(
+      {
+        readProfile: async () => profile({ latestPosts, externalUrl: BOOKING, externalUrls: [], profilePicUrlHD: avatar, profilePicUrl: avatar }),
+        scrapeBooking: async () => ({ platform: 'booksy', shop: bookingShop({ photos: o.photos ?? booked }) }),
+      },
+      {
+        exists: async () => !!o.exists,
+        fetchImage: vi.fn(async (url: string) => {
+          const hit = Object.entries(o.widths ?? {}).find(([part]) => url.includes(part));
+          return { buffer: hit ? jpegOf(hit[1], 900, url) : Buffer.from(url), contentType: 'image/jpeg' };
+        }),
+      },
+    ).run();
     return a.body.photos as string[];
-  };
+  }
 
-  it('the shop\'s own photos lead', async () => {
-    expect((await lead([reel, flyer, window_])).slice(0, 2)).toEqual([at('window'), booked[0]]);
+  it('the shop\'s own sharp photo leads, then another account\'s, the booking page\'s, a video cover', async () => {
+    const widths = { '/mine': 1440, '/pal': 1440, '/1.jpg': 1200, '/reel': 1080 };
+    const posts = [reel('reel'), theirs('pal'), own('mine')];
+    expect((await picks(posts, { widths })).slice(0, 2)).toEqual([at('mine'), at('pal')]);
+    expect((await picks([reel('reel'), theirs('pal')], { widths })).slice(0, 2)).toEqual([at('pal'), booked[0]]);
+    expect((await picks([reel('reel')], { widths, photos: [] }))[0]).toBe(at('reel'));
   });
-  it('booking photos go ahead of a flyer, a logo and a video cover, and nothing is dropped', async () => {
-    const photos = await lead([reel, flyer, logo, theirs]);
-    expect(photos.slice(0, 2)).toEqual(booked);
-    expect([...photos].sort()).toEqual([...booked, at('reel'), at('flyer'), at('logo'), at('theirs')].sort());
+  it('sharpness comes first: a sharp photo of any class beats the shop\'s own smaller one', async () => {
+    const widths = { '/mine': 800, '/pal': 640, '/1.jpg': 1200 };
+    expect((await picks([own('mine'), theirs('pal')], { widths })).slice(0, 2)).toEqual([booked[0], at('mine')]);
   });
-  it('a video cover leads only when nothing else exists', async () => {
-    expect((await lead([reel, videoCarousel, logo], []))[0]).toBe(at('logo'));
-    expect([at('reel'), at('vc')]).toContain((await lead([reel, videoCarousel], []))[0]);
+  it('a photo under 700 px is not the hero while a larger one exists, a video cover included', async () => {
+    expect((await picks([own('mine'), reel('reel')], { widths: { '/mine': 640, '/reel': 720 }, photos: [] }))[0]).toBe(at('reel'));
+  });
+  it('a size nobody could read is not treated as small', async () => {
+    expect((await picks([own('mine')], { widths: { '/1.jpg': 640, '/2.jpg': 640 } }))[0]).toBe(at('mine'));
+  });
+  it('a photo that already has a copy is still measured', async () => {
+    expect((await picks([own('mine'), theirs('pal')], { widths: { '/mine': 640, '/pal': 1440 }, photos: [], exists: true }))[0]).toBe(at('pal'));
+  });
+  it('with six real photos no graphic or profile picture is listed; with fewer they go last', async () => {
+    const six = [1, 2, 3, 4].map((i) => own(`p${i}`));
+    const many = await picks([flyer, logo, ...six]);
+    expect([...many].sort()).toEqual([...booked, ...[1, 2, 3, 4].map((i) => at(`p${i}`))].sort());
+    const few = await picks([flyer, logo, own('p1')]);
+    expect(few.slice(0, 3)).toEqual([at('p1'), booked[0], booked[1]]);
+    expect(few.slice(3)).toEqual([at('flyer'), at('logo'), copyOf('https://scontent.cdninstagram.com/avatar.jpg')]);
+  });
+  it('a flyer is the hero only when nothing else exists, ahead of the profile picture', async () => {
+    expect(await picks([flyer], { photos: [] })).toEqual([at('flyer'), copyOf('https://scontent.cdninstagram.com/avatar.jpg')]);
+  });
+  it('the same picture is listed once, and never more than 20', async () => {
+    const same = 'https://d2zdpiztbgorvt.cloudfront.net/same';
+    const a: any = await picks([own('mine')], { photos: [`${same}.jpg`, `${same}.jpg?w=2`] });
+    expect(a.filter((u: string) => u.startsWith(same))).toHaveLength(1);
+    const lots = Array.from({ length: 30 }, (_, i) => `https://booking.example/${i}.jpg`);
+    expect(await picks([own('mine')], { photos: lots })).toHaveLength(20);
+  });
+  it.each([
+    ['May be a graphic of baseball and text.', true], ['May be a meme of poster and text.', true], ['May be an image of text.', true],
+    ['May be an image of magazine, poster and text.', true], ['May be an image of text that says \'WALK INS\'.', true],
+    ['May be an image of one or more people, poster and text.', false], ['May be an image of chair and text.', false],
+  ])('%j is a graphic: %j', (alt, graphic) => {
+    const x = post('x', { alt });
+    expect(profile({ latestPosts: [x] }).photoKinds[x.displayUrl]).toBe(graphic ? 'graphic' : 'photo');
   });
 
   // The app repo holds a copy of this file (__tests__/fixtures/instagram-response.json) and builds a site from it, so a

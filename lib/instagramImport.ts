@@ -13,16 +13,18 @@
 // day that gave a usable profile (a failed read never uses these up) and 15 tries of any kind, to stop hammering;
 // INSTAGRAM_IMPORT_DAILY_CAP a day in all (default 150; 0 switches the import off). Same shared store as the other public
 // routes; while Supabase is down it counts in memory per instance (fails open).
+import { createHash } from 'node:crypto';
 import { DAY_MS, MINUTE_MS, abuseStore, envCount, retryAfterSeconds } from './abuseLimits.js';
 import type { CountingRateStore } from './bookings/rateLimit.js';
 import { COPY_BUDGET_MS, IMPORT_PHOTO_FOLDER, copyImportPhotos, photoStorageConfigured } from './copyImportPhotos.js';
+import { imageSize } from './imageSize.js';
 import { realRehostDeps, type RehostDeps } from './rehostImages.js';
 import { detectPlatform, scrapeBookingUrl } from './scrapers/index.js';
 import { INSTAGRAM_ERRORS, instagramError, parseInstagramHandle, readInstagramProfile, type InstagramProfile, type PostKind } from './scrapers/instagram.js';
 import { classifyBioLink, pickBookingLink } from './scrapers/linkInBio.js';
-import { fetchPublicHtml } from './scrapers/safeFetch.js';
+import { MAX_IMAGE_BYTES, fetchPublicHtml, isPublicImageUrl } from './scrapers/safeFetch.js';
 import { ScrapeError, type ScrapeOptions, type ScrapedShop } from './scrapers/types.js';
-import { finalize } from './scrapers/util.js';
+import { cleanPhotoUrls, finalize } from './scrapers/util.js';
 
 export const BIO_BUDGET_MS = 20_000;
 export const IP_WINDOW_MS = 10 * MINUTE_MS;
@@ -142,6 +144,19 @@ async function followBio(p: InstagramProfile, d: InstagramImportDeps): Promise<{
 }
 
 type CopiedPost = { url: string; kind: PostKind };
+/** What was read from a picture's own bytes. `width` is missing when the header could not be read. */
+type PhotoFacts = { width?: number; hash: string };
+
+/** A hero is a full-width background: this wide is sharp enough, and under SMALL it is used only for lack of another. */
+const SHARP_WIDTH = 1000;
+const SMALL_WIDTH = 700;
+/** With this many real photos the graphics and the profile picture are not shown at all. */
+const ENOUGH_REAL_PHOTOS = 6;
+/** Booking photos are linked, not copied, so they are downloaded only to be measured: at most this many, this long. */
+export const BOOKED_MEASURED = 12;
+export const MEASURE_BUDGET_MS = 5_000;
+
+const factsOf = (bytes: Buffer): PhotoFacts => ({ width: imageSize(bytes)?.width, hash: createHash('sha256').update(bytes).digest('hex') });
 
 // Emoji, pictographs and their joiners, flags, keycaps and other drawn symbols. Never digits or letters.
 const DECORATION = /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{So}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{E0020}-\u{E007F}]/gu;
@@ -153,24 +168,58 @@ export function cleanShopName(name: string): string {
   return /[\p{L}\p{N}]/u.test(out) ? out : '';
 }
 
+/** 0: sharp enough for the hero. 1: in between, or a size nobody could read. 2: small. */
+const sizeTier = (width: number | undefined): number => (width === undefined ? 1 : width >= SHARP_WIDTH ? 0 : width >= SMALL_WIDTH ? 1 : 2);
+const HERO_ORDER = { photo: 0, other: 1, booked: 2, video: 3 } as const;
+
 /**
- * The two pictures that lead the site (hero, then About): the shop's own photos, then the booking page's, then other
- * accounts' photos, then the shop's graphics, and a video cover only when nothing else exists. Everything else keeps
- * its order, so nothing is dropped from the list by this.
+ * The site's photos in order. The first is the full-width hero and the second the About picture, picked by sharpness
+ * and then: the shop's own photos, other accounts' posts on its grid, the booking page's, video covers. The other real
+ * photos follow (the shop's posts, then the booking page's). Graphics and then the profile picture come only when
+ * there are too few real photos. The same picture is listed once.
  */
-function leadPhotos(posts: CopiedPost[], booked: string[], rest: string[]): string[] {
-  const of = (kind: PostKind) => posts.filter((x) => x.kind === kind).map((x) => x.url);
-  const lead = [...new Set([...of('photo'), ...booked, ...of('other'), ...of('graphic'), ...of('video')])].slice(0, 2);
-  return [...lead, ...[...posts.map((x) => x.url), ...booked, ...rest].filter((u) => !lead.includes(u))];
+function pickPhotos(posts: CopiedPost[], booked: string[], avatar: string | undefined, facts: Map<string, PhotoFacts>): string[] {
+  const seen = new Set<string>();
+  const all = [...posts, ...booked.map((url) => ({ url, kind: 'booked' as const }))].filter((x) => {
+    const keys = [x.url, facts.get(x.url)?.hash].filter((k): k is string => !!k);
+    if (keys.some((k) => seen.has(k))) return false;
+    keys.forEach((k) => seen.add(k));
+    return true;
+  });
+  const real = all.flatMap((x) => (x.kind === 'graphic' ? [] : [{ url: x.url, kind: x.kind }]));
+  const rank = (x: (typeof real)[number]) => sizeTier(facts.get(x.url)?.width) * 10 + HERO_ORDER[x.kind];
+  const lead = [...real].sort((a, b) => rank(a) - rank(b)).slice(0, 2);
+  const fill = real.length >= ENOUGH_REAL_PHOTOS ? [] : [...all.filter((x) => x.kind === 'graphic').map((x) => x.url), ...(avatar ? [avatar] : [])];
+  return [...lead, ...real.filter((x) => !lead.includes(x))].map((x) => x.url).concat(fill);
+}
+
+/** The booking page's photos, downloaded to be looked at. What is not read in time stays unknown. Never throws. */
+async function measureBooked(urls: string[], d: InstagramImportDeps, budgetMs: number): Promise<Map<string, PhotoFacts>> {
+  const facts = new Map<string, PhotoFacts>();
+  const list = urls.filter(isPublicImageUrl).slice(0, BOOKED_MEASURED);
+  if (!list.length || budgetMs <= 0) return facts;
+  const controller = new AbortController();
+  try {
+    const deps = await d.photoDeps();
+    if (!deps) return facts;
+    await within(budgetMs, Promise.all(list.map(async (url) => {
+      const img = await deps.fetchImage(url, { signal: controller.signal, timeoutMs: budgetMs, maxBytes: MAX_IMAGE_BYTES }).catch(() => null);
+      if (img) facts.set(url, factsOf(img.buffer));
+    })));
+  } catch (e) {
+    console.warn(`[import-instagram] booking photos not all measured (${errorKind(e)})`);
+  }
+  controller.abort();
+  return new Map(facts);
 }
 
 /**
  * Instagram's name, bio, address and post photos first; the booking page's services, hours, reviews, team, rating and
- * phone. photos[0] is the site's full-width first image and photos[1] the About one (lib/buildSiteFromScrape.ts), so the
- * profile picture (often a logo or a selfie) goes last. It cannot be the site logo: that takes only a file the app
- * uploaded to the site's own logo folder, with its size (lib/logoUrl.ts).
+ * phone. photos[0] is the site's full-width first image and photos[1] the About one (lib/buildSiteFromScrape.ts), and
+ * the gallery is the first eight. The profile picture cannot be the site logo: that takes only a file the app uploaded
+ * to the site's own logo folder, with its size (lib/logoUrl.ts).
  */
-function merge(p: InstagramProfile, posts: CopiedPost[], avatar: string | undefined, booking?: ScrapedShop): ScrapedShop {
+function merge(p: InstagramProfile, posts: CopiedPost[], avatar: string | undefined, facts: Map<string, PhotoFacts>, booking?: ScrapedShop): ScrapedShop {
   const b: Partial<ScrapedShop> = booking ?? {};
   const shop = finalize({
     // A display name made of emoji only is the handle, not the booking page's name.
@@ -183,7 +232,7 @@ function merge(p: InstagramProfile, posts: CopiedPost[], avatar: string | undefi
     aggregateRating: b.aggregateRating,
     staff: b.staff,
     services: b.services || [],
-    photos: leadPhotos(posts, b.photos || [], avatar ? [avatar] : []),
+    photos: pickPhotos(posts, cleanPhotoUrls(b.photos), avatar, facts),
     reviews: b.reviews || [],
   });
   // Which fields Google filled on the booking page, minus those Instagram's own value replaced.
@@ -212,9 +261,17 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
 
     const p = await timed('profile', d.readProfile(handle, d.apifyToken));
     await d.store.hit(handleReads(handle), HANDLE_PER_DAY, DAY_MS, d.now()); // only a usable profile gets here
+    const facts = new Map<string, PhotoFacts>();
     const [photos, bio] = await Promise.all([
-      timed('photos', copyPhotos(p, d)),
-      timed('bio', followBio(p, d)),
+      timed('photos', copyPhotos(p, d, facts)),
+      // Measuring shares the bio link's budget, so it never makes an import longer than that budget allows.
+      timed('bio', (async () => {
+        const t = d.now();
+        const found = await followBio(p, d);
+        const measured = await measureBooked(cleanPhotoUrls(found.shop?.photos), d, Math.min(MEASURE_BUDGET_MS, d.bioBudgetMs - (d.now() - t)));
+        measured.forEach((f, url) => facts.set(url, f));
+        return found;
+      })()),
     ]);
     const sources = photoSources(p);
     const posts = p.postPhotos.flatMap((u) => {
@@ -225,7 +282,7 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
     return {
       status: 200,
       body: {
-        ...merge(p, posts, photos.get(p.avatar), bio.shop),
+        ...merge(p, posts, photos.get(p.avatar), facts, bio.shop),
         _platform: 'instagram',
         instagram: {
           handle, profileUrl: p.profileUrl, fullName: p.fullName, bio: p.bio,
@@ -245,13 +302,17 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
 
 const photoSources = (p: InstagramProfile): string[] => [...new Set([...p.postPhotos, p.avatar])].filter(Boolean);
 
-async function copyPhotos(p: InstagramProfile, d: InstagramImportDeps): Promise<Map<string, string>> {
+/** `facts` is filled by each copy's address. */
+async function copyPhotos(p: InstagramProfile, d: InstagramImportDeps, facts: Map<string, PhotoFacts>): Promise<Map<string, string>> {
   const sources = photoSources(p);
   if (!sources.length) return new Map();
   try {
     const deps = await d.photoDeps();
     if (!deps) { console.warn('[import-instagram] photo storage is not configured: import without photos'); return new Map(); }
-    return await copyImportPhotos(`${IMPORT_PHOTO_FOLDER}/${p.handle}`, sources, deps, d.copyBudgetMs);
+    const read = new Map<string, PhotoFacts>();
+    const copies = await copyImportPhotos(`${IMPORT_PHOTO_FOLDER}/${p.handle}`, sources, deps, d.copyBudgetMs, (src, bytes) => read.set(src, factsOf(bytes)));
+    copies.forEach((url, src) => { const f = read.get(src); if (f) facts.set(url, f); });
+    return copies;
   } catch (e) {
     console.warn(`[import-instagram] @${p.handle}: photos not copied (${errorKind(e)})`);
     return new Map();

@@ -93,9 +93,9 @@ function categoryOf(raw: unknown): string {
  */
 export type PostKind = 'photo' | 'other' | 'graphic' | 'video';
 
-// Instagram's own description of a picture ("May be a graphic of …"). "text" alone is not enough: it also appears on
-// ordinary shop photos with lettering on the window.
-const GRAPHIC_ALT = /\bmay be (?:a |an )?(?:graphic|meme|doodle|illustration|cartoon)\b|\bposter\b|\bimage of text\b\.?\s*$/i;
+// Instagram's own description of a picture: "a graphic of …", "a meme …", or an image of nothing but print ("magazine,
+// poster and text"). A photo with people or objects in it that also has a poster or lettering does not match.
+const GRAPHIC_ALT = /\bmay be (?:a |an )?(?:graphic|meme|doodle|illustration|cartoon)\b|\bmay be an image of (?:(?:magazine|poster|menu|calendar|text)(?:, | and )?)+(?: that says\b.*)?\.?\s*$/i;
 
 /** A carousel is judged by its first slide, which is the picture shown. */
 function kindOf(x: any, own: boolean): PostKind {
