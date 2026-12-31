@@ -1,0 +1,58 @@
+{
+  "shopName": "Fade Lab",
+  "area": "Austin, Texas",
+  "address": "728 Franklin Ave, Austin, Texas, 78702",
+  "phone": "(512) 555-0142",
+  "description": "Walk ins welcome. Call 512.555.0142",
+  "hours": [
+    {
+      "day": "Monday",
+      "open": "09:00",
+      "close": "18:00"
+    }
+  ],
+  "aggregateRating": {
+    "rating": 4.9,
+    "count": 80
+  },
+  "staff": [],
+  "services": [
+    {
+      "title": "Skin Fade",
+      "price": "$35",
+      "duration": "45 min"
+    }
+  ],
+  "photos": [
+    "https://storage.googleapis.com/test-bucket/ig-imports/fadelab.atx/rehost-45b02cc90b7a9eed33f8982071ea62d8",
+    "https://storage.googleapis.com/test-bucket/ig-imports/fadelab.atx/rehost-1941e18a3295581cfa042e2efc312939",
+    "https://d2zdpiztbgorvt.cloudfront.net/a.jpg",
+    "https://storage.googleapis.com/test-bucket/ig-imports/fadelab.atx/rehost-d3e8b1fa0678c1f2eeebcf4f71dc9f55",
+    "https://storage.googleapis.com/test-bucket/ig-imports/fadelab.atx/rehost-1d0d80f74d5ac265ed613df39a907090",
+    "https://storage.googleapis.com/test-bucket/ig-imports/fadelab.atx/rehost-47e7f74bd8ba5105bdb5cfa29dc9bf52"
+  ],
+  "reviews": [
+    {
+      "author": "Dee",
+      "rating": 5,
+      "comment": "Clean fade every time"
+    }
+  ],
+  "enriched": {
+    "phone": "google"
+  },
+  "_platform": "instagram",
+  "instagram": {
+    "handle": "fadelab.atx",
+    "profileUrl": "https://www.instagram.com/fadelab.atx/",
+    "fullName": "Fade Lab 💈🔥",
+    "bio": "Walk ins welcome. Call 512.555.0142",
+    "category": "Barber Shop",
+    "externalUrl": "https://booksy.com/en-us/123_fade-lab_barber-shop_1_austin"
+  },
+  "bioBooking": {
+    "platform": "booksy",
+    "url": "https://booksy.com/en-us/123_fade-lab_barber-shop_1_austin",
+    "imported": true
+  }
+}

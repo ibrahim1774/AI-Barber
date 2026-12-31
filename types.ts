@@ -15,7 +15,7 @@ export interface ShopInputs {
   // Set only by the homepage importer AFTER a booking-link or Google
   // Business Profile import succeeds. Marks the inputs as a completed
   // generation for lead firing (lib/leadEvents.ts isLeadComplete).
-  importedFrom?: 'booking' | 'gbp' | 'website';
+  importedFrom?: 'booking' | 'gbp' | 'website' | 'instagram';
   // Services the barber ticked on the checklist (lib/stockImages.ts
   // SERVICE_CHOICES), each with an optional price. generateContent uses
   // exactly these and never invents a menu; none → no Services section.
@@ -117,9 +117,9 @@ export interface WebsiteData {
   // so templates say "Selected reviews".
   reviewsSelected?: boolean;
   // Where an imported site came from: its booking page or a confirmed
-  // Google listing. Absent on typed sites and older sites. Prime's "no
+  // Google listing, its old website or its Instagram profile. Absent on typed sites and older sites. Prime's "no
   // stock photos" line needs booking-page photos.
-  importedFrom?: 'booking' | 'gbp' | 'website';
+  importedFrom?: 'booking' | 'gbp' | 'website' | 'instagram';
   // Business type key from lib/booksyNiche.ts ('barber', 'nails' …) so
   // meta tags and footers name the right kind of business. Absent →
   // barbershop.

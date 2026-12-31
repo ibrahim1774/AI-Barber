@@ -10,6 +10,7 @@ import type { WebsiteData, ShopInputs } from '../types';
 import { detectBooksyNiche } from './booksyNiche';
 import { platformLabel } from './render/honest';
 import { normalizeDuration, normalizeHours, normalizePrice } from './scrapeNormalize';
+import { isSupportedBookingHost } from './supportedBookingHost';
 
 const SERVICE_ICONS = ['scissors', 'razor', 'mustache', 'face', 'sparkles'] as const;
 
@@ -30,6 +31,9 @@ interface ScrapeResponse {
   // and, for Google, the listing's categories ("Barber shop").
   _platform?: string;
   _categories?: string[];
+  // Instagram imports only (lib/instagramImport.ts): the profile, and the booking page its bio link led to.
+  instagram?: { handle?: string; category?: string };
+  bioBooking?: { platform: string; url: string; imported: boolean };
 }
 
 interface BuildOptions {
@@ -102,6 +106,11 @@ export function deriveShopNameFromUrl(url: string): string {
 
 export function buildSiteFromScrape(data: ScrapeResponse, fallbackUrl: string, opts: BuildOptions = {}): BuiltSite {
   const manual = opts.manual ?? {};
+  // An Instagram import: its address is a profile, never a booking page, and services / reviews (if any) came from the
+  // booking page its bio links to.
+  const fromInstagram = data._platform === 'instagram';
+  const bioLink = fromInstagram ? data.bioBooking : undefined;
+  const reviewsPlatform = fromInstagram ? (bioLink?.imported ? bioLink.platform : undefined) : data._platform;
   const template = opts.template ?? manual.template ?? 'luxe';
 
   // Manual fields win over scraped identity. Empty manual = use scrape, then
@@ -118,6 +127,7 @@ export function buildSiteFromScrape(data: ScrapeResponse, fallbackUrl: string, o
       // a ticked "Haircut" alone no longer reads as a hair salon. Order in
       // this list doesn't matter; BOOKSY_NICHES order sets precedence.
       ...(Array.isArray(data._categories) ? data._categories : []),
+      ...(fromInstagram && data.instagram?.category ? [data.instagram.category] : []),
       ...(data.services || []).map((s: any) => `${s?.title || ''} ${s?.category || ''}`),
     ],
   );
@@ -127,7 +137,8 @@ export function buildSiteFromScrape(data: ScrapeResponse, fallbackUrl: string, o
     || nicheProfile.fallbackName;
   const area = (manual.area || '').trim() || (data.area || '').trim() || '';
   const phone = (manual.phone || '').trim() || (data.phone || '').trim() || '';
-  const bookingUrl = (manual.bookingUrl || data.bookingUrl || fallbackUrl || '').trim();
+  const linkFallback = fromInstagram ? (bioLink && isSupportedBookingHost(bioLink.url) ? bioLink.url : '') : fallbackUrl;
+  const bookingUrl = (manual.bookingUrl || data.bookingUrl || linkFallback || '').trim();
 
   // Bio → 2 paragraphs, or a generic welcome (no claims) if the scrape
   // returned nothing.
@@ -208,10 +219,10 @@ export function buildSiteFromScrape(data: ScrapeResponse, fallbackUrl: string, o
     reviews: (data.reviews || []).slice(0, 12),
     // Where the reviews came from; Google imports keep only 4★+ reviews,
     // so they're labelled "Selected reviews".
-    ...(platformLabel(data._platform) ? { reviewsSource: platformLabel(data._platform) } : {}),
+    ...(platformLabel(reviewsPlatform) ? { reviewsSource: platformLabel(reviewsPlatform) } : {}),
     ...(data._platform === 'gbp' ? { reviewsSelected: true } : {}),
     niche: nicheProfile.key,
-    ...(data._platform ? { importedFrom: data._platform === 'gbp' ? 'gbp' as const : 'booking' as const } : {}),
+    ...(data._platform ? { importedFrom: data._platform === 'gbp' ? 'gbp' as const : fromInstagram ? 'instagram' as const : 'booking' as const } : {}),
     bio,
     aggregateRating: data.aggregateRating,
     // 24-hour HH:MM rows, the shape the Hours editor and the bookings wizard read; [] when the page had none.
