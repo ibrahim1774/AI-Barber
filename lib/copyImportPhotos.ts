@@ -16,10 +16,10 @@ const CONCURRENCY = 5;
 export const photoStorageConfigured = (env: Record<string, string | undefined> = process.env): boolean =>
   !!env.GCS_BUCKET_NAME && !!(env.GCP_SERVICE_ACCOUNT_JSON || env.GCS_CREDENTIALS);
 
-/** Our copies, in the order of `sources`; a photo that could not be copied in time is left out. Never throws. */
+/** Source address -> our copy, in the order of `sources`; a photo that could not be copied in time is left out. Never throws. */
 export async function copyImportPhotos(
   folder: string, sources: string[], deps: RehostDeps, budgetMs = COPY_BUDGET_MS,
-): Promise<string[]> {
+): Promise<Map<string, string>> {
   const list = [...new Set(sources)].filter(isPublicImageUrl).slice(0, COPY_MAX_PHOTOS);
   const copied: (string | null)[] = list.map(() => null);
   const controller = new AbortController();
@@ -47,5 +47,5 @@ export async function copyImportPhotos(
   await Promise.race([workers, over]);
   clearTimeout(timer);
   controller.abort();
-  return copied.filter((u): u is string => !!u);
+  return new Map(list.flatMap((src, i): [string, string][] => (copied[i] ? [[src, copied[i]!]] : [])));
 }

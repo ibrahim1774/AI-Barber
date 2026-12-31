@@ -5,14 +5,14 @@
 // Counts live in the shared Supabase store (ab_rate_hit, migration 006) so they hold across instances. When that
 // store fails, the in-memory store of the instance is used and the failure is logged: the limit fails open and
 // never turns a real customer's request into a 500.
-import { supabaseRateStore, withFallback, type RateLimitStore } from './bookings/rateLimit.js';
+import { supabaseRateStore, withFallback, type CountingRateStore, type RateLimitStore } from './bookings/rateLimit.js';
 import { serviceClient } from './bookings/repo.js';
 
 export const MINUTE_MS = 60_000;
 export const DAY_MS = 86_400_000;
 
 /** Cross-instance store, in-memory fallback. The Supabase client is created on first use. */
-export const abuseStore: RateLimitStore = withFallback(supabaseRateStore(() => serviceClient()));
+export const abuseStore: CountingRateStore = withFallback(supabaseRateStore(() => serviceClient()));
 
 export interface IpLimit { perMinute: number; perDay: number }
 

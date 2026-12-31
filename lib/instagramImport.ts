@@ -9,11 +9,12 @@
 // scraper run takes 30 to 90 s, so inside the 20 s budget it would be paid for and thrown away. The page's own data
 // (services, prices, hours, reviews on most platforms) is used; Square pages that need a browser come back imported: false.
 //
-// LIMITS, always on (LOOKUP_LIMITS does not matter here): 5 per 10 minutes and 20 a day per address, 3 a day per handle,
+// LIMITS, always on (LOOKUP_LIMITS does not matter here): 5 per 10 minutes and 20 a day per address; per handle 3 reads a
+// day that gave a usable profile (a failed read never uses these up) and 15 tries of any kind, to stop hammering;
 // INSTAGRAM_IMPORT_DAILY_CAP a day in all (default 150; 0 switches the import off). Same shared store as the other public
 // routes; while Supabase is down it counts in memory per instance (fails open).
 import { DAY_MS, MINUTE_MS, abuseStore, envCount, retryAfterSeconds } from './abuseLimits.js';
-import type { RateLimitStore } from './bookings/rateLimit.js';
+import type { CountingRateStore } from './bookings/rateLimit.js';
 import { COPY_BUDGET_MS, IMPORT_PHOTO_FOLDER, copyImportPhotos, photoStorageConfigured } from './copyImportPhotos.js';
 import { realRehostDeps, type RehostDeps } from './rehostImages.js';
 import { detectPlatform, scrapeBookingUrl } from './scrapers/index.js';
@@ -27,7 +28,10 @@ export const BIO_BUDGET_MS = 20_000;
 export const IP_WINDOW_MS = 10 * MINUTE_MS;
 export const IP_PER_WINDOW = 5;
 export const IP_PER_DAY = 20;
+/** Reads of one handle a day that returned a usable profile. */
 export const HANDLE_PER_DAY = 3;
+/** Reads of one handle a day whatever came back. */
+export const HANDLE_TRIES_PER_DAY = 15;
 export const DEFAULT_DAILY_CAP = 150;
 export const instagramDailyCap = (env: Record<string, string | undefined> = process.env) => envCount('INSTAGRAM_IMPORT_DAILY_CAP', DEFAULT_DAILY_CAP, env);
 
@@ -35,6 +39,7 @@ export const LIMITED_MESSAGES = {
   soon: 'Too many Instagram imports. Wait 10 minutes and try again, or start another way.',
   day: 'Too many Instagram imports today. Try again in 24 hours, or start another way.',
   handle: 'That Instagram was already imported a few times today. Try again in 24 hours, or start another way.',
+  tries: 'That Instagram was tried too many times today. Try again in 24 hours, or start another way.',
   cap: 'Instagram imports are full for today. Try again in 24 hours, or start with your booking link or Google.',
 } as const;
 export const PHOTOS_NOTE = "We couldn't copy your Instagram photos this time. You can add your photos in the editor.";
@@ -50,7 +55,7 @@ export interface InstagramImport extends ScrapedShop {
 }
 
 export interface InstagramImportDeps {
-  store: RateLimitStore;
+  store: CountingRateStore;
   apifyToken: string | undefined;
   placeLookup: ScrapeOptions['placeLookup'];
   readProfile(handle: string, token: string): Promise<InstagramProfile>;
@@ -81,6 +86,8 @@ export type InstagramImportAnswer =
   | { status: 422; body: { error: string; code: string } }
   | { status: 429; body: { error: string; code: 'limited' }; retryAfter: number };
 
+const handleReads = (handle: string) => `instagram-import:handle:${handle}`;
+
 async function limitHit(ip: string, handle: string, d: InstagramImportDeps): Promise<InstagramImportAnswer | null> {
   const now = d.now();
   const refuse = (why: keyof typeof LIMITED_MESSAGES): InstagramImportAnswer => ({
@@ -90,7 +97,8 @@ async function limitHit(ip: string, handle: string, d: InstagramImportDeps): Pro
   // Narrowest first, the shared cap last: a request one address or handle is refused never uses up everyone's cap.
   if (!(await d.store.hit(`instagram-import:10min:${ip}`, IP_PER_WINDOW, IP_WINDOW_MS, now))) return refuse('soon');
   if (!(await d.store.hit(`instagram-import:day:${ip}`, IP_PER_DAY, DAY_MS, now))) return refuse('day');
-  if (!(await d.store.hit(`instagram-import:handle:${handle}`, HANDLE_PER_DAY, DAY_MS, now))) return refuse('handle');
+  if ((await d.store.used(handleReads(handle), DAY_MS, now)) >= HANDLE_PER_DAY) return refuse('handle'); // counted after a good read
+  if (!(await d.store.hit(`instagram-import:tries:${handle}`, HANDLE_TRIES_PER_DAY, DAY_MS, now))) return refuse('tries');
   if (!(await d.store.hit('instagram-import-daily', instagramDailyCap(), DAY_MS, now))) return refuse('cap');
   return null;
 }
@@ -133,9 +141,15 @@ async function followBio(p: InstagramProfile, d: InstagramImportDeps): Promise<{
   }
 }
 
-/** Instagram's name, bio, address and photos first; the booking page's services, hours, reviews, team, rating and phone. */
-function merge(p: InstagramProfile, photos: string[], booking?: ScrapedShop): ScrapedShop {
+/**
+ * Instagram's name, bio, address and post photos first; the booking page's services, hours, reviews, team, rating and
+ * phone. photos[0] is the site's full-width first image and photos[1] the About one (lib/buildSiteFromScrape.ts), so the
+ * small profile picture goes last, and is left out when it would be the only photo. It cannot be the site logo: that
+ * takes only a file the app uploaded to the site's own logo folder, with its size (lib/logoUrl.ts).
+ */
+function merge(p: InstagramProfile, posts: string[], avatar: string | undefined, booking?: ScrapedShop): ScrapedShop {
   const b: Partial<ScrapedShop> = booking ?? {};
+  const large = [...posts, ...(b.photos || [])];
   const shop = finalize({
     shopName: p.fullName || (b.shopName || '').trim() || p.handle,
     area: p.area || b.area || '',
@@ -146,7 +160,7 @@ function merge(p: InstagramProfile, photos: string[], booking?: ScrapedShop): Sc
     aggregateRating: b.aggregateRating,
     staff: b.staff,
     services: b.services || [],
-    photos: [...photos, ...(b.photos || [])],
+    photos: large.length && avatar ? [...large, avatar] : large,
     reviews: b.reviews || [],
   });
   // Which fields Google filled on the booking page, minus those Instagram's own value replaced.
@@ -174,22 +188,25 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
     if (refused) { done('limited'); return refused; }
 
     const p = await timed('profile', d.readProfile(handle, d.apifyToken));
+    await d.store.hit(handleReads(handle), HANDLE_PER_DAY, DAY_MS, d.now()); // only a usable profile gets here
     const [photos, bio] = await Promise.all([
       timed('photos', copyPhotos(p, d)),
       timed('bio', followBio(p, d)),
     ]);
-    done(`ok photos=${photos.length}/${p.photoSources.length} booking=${bio.bioBooking ? `${bio.bioBooking.platform}:${bio.bioBooking.imported ? 'imported' : 'failed'}` : 'none'}`);
+    const sources = photoSources(p);
+    const posts = p.postPhotos.flatMap((u) => photos.get(u) ?? []);
+    done(`ok photos=${photos.size}/${sources.length} booking=${bio.bioBooking ? `${bio.bioBooking.platform}:${bio.bioBooking.imported ? 'imported' : 'failed'}` : 'none'}`);
     return {
       status: 200,
       body: {
-        ...merge(p, photos, bio.shop),
+        ...merge(p, posts, photos.get(p.avatar), bio.shop),
         _platform: 'instagram',
         instagram: {
           handle, profileUrl: p.profileUrl, fullName: p.fullName, bio: p.bio,
           ...(p.category ? { category: p.category } : {}), ...(p.externalUrl ? { externalUrl: p.externalUrl } : {}),
         },
         ...(bio.bioBooking ? { bioBooking: bio.bioBooking } : {}),
-        ...(p.photoSources.length && !photos.length ? { photosNote: PHOTOS_NOTE } : {}),
+        ...(sources.length && !photos.size ? { photosNote: PHOTOS_NOTE } : {}),
       },
     };
   } catch (e) {
@@ -200,14 +217,17 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
   }
 }
 
-async function copyPhotos(p: InstagramProfile, d: InstagramImportDeps): Promise<string[]> {
-  if (!p.photoSources.length) return [];
+const photoSources = (p: InstagramProfile): string[] => [...new Set([...p.postPhotos, p.avatar])].filter(Boolean);
+
+async function copyPhotos(p: InstagramProfile, d: InstagramImportDeps): Promise<Map<string, string>> {
+  const sources = photoSources(p);
+  if (!sources.length) return new Map();
   try {
     const deps = await d.photoDeps();
-    if (!deps) { console.warn('[import-instagram] photo storage is not configured: import without photos'); return []; }
-    return await copyImportPhotos(`${IMPORT_PHOTO_FOLDER}/${p.handle}`, p.photoSources, deps, d.copyBudgetMs);
+    if (!deps) { console.warn('[import-instagram] photo storage is not configured: import without photos'); return new Map(); }
+    return await copyImportPhotos(`${IMPORT_PHOTO_FOLDER}/${p.handle}`, sources, deps, d.copyBudgetMs);
   } catch (e) {
     console.warn(`[import-instagram] @${p.handle}: photos not copied (${errorKind(e)})`);
-    return [];
+    return new Map();
   }
 }

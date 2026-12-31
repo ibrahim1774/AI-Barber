@@ -32,7 +32,12 @@ export interface RateLimitStore {
   hit(key: string, limit: number, windowMs: number, now: number): boolean | Promise<boolean>;
 }
 
-export function memoryStore(): RateLimitStore {
+/** A store that can also say how many hits `key` has in the current window, without counting one. */
+export interface CountingRateStore extends RateLimitStore {
+  used(key: string, windowMs: number, now: number): number | Promise<number>;
+}
+
+export function memoryStore(): CountingRateStore {
   const windows = new Map<string, { start: number; count: number }>();
   return {
     hit(key, limit, windowMs, now) {
@@ -48,6 +53,10 @@ export function memoryStore(): RateLimitStore {
       w.count += 1;
       return w.count <= limit;
     },
+    used(key, windowMs, now) {
+      const w = windows.get(key);
+      return w && now - w.start < windowMs ? w.count : 0;
+    },
   };
 }
 
@@ -57,7 +66,7 @@ export function memoryStore(): RateLimitStore {
  * epoch, and returns hits <= max. Service role only (006 revokes execute from everyone else).
  * `client` may be a factory so the service client is created on first use.
  */
-export function supabaseRateStore(client?: SupabaseClient | (() => SupabaseClient)): RateLimitStore {
+export function supabaseRateStore(client?: SupabaseClient | (() => SupabaseClient)): CountingRateStore {
   let sb: SupabaseClient | undefined = typeof client === 'function' ? undefined : client;
   const db = () => (sb ??= typeof client === 'function' ? client() : serviceClient());
   return {
@@ -71,16 +80,34 @@ export function supabaseRateStore(client?: SupabaseClient | (() => SupabaseClien
       if (typeof data !== 'boolean') throw new Error('ab_rate_hit returned no boolean');
       return data;
     },
+    // Reads the row ab_rate_hit writes: same key, window start aligned to the epoch.
+    async used(key, windowMs, now) {
+      const w = Math.max(1, Math.round(windowMs / 1000)) * 1000;
+      const { data, error } = await db().from('ab_rate_hits').select('hits')
+        .eq('key', key).eq('window_start', new Date(Math.floor(now / w) * w).toISOString()).maybeSingle();
+      if (error) throw new Error(`ab_rate_hits read failed: ${error.message ?? 'unknown'}`);
+      return Number(data?.hits) || 0;
+    },
   };
 }
 
 /** `primary`, falling back to `fallback` (and logging) whenever it throws: fail open. */
+export function withFallback(primary: CountingRateStore, fallback?: CountingRateStore, log?: (msg: string) => void): CountingRateStore;
+export function withFallback(primary: RateLimitStore, fallback?: RateLimitStore, log?: (msg: string) => void): RateLimitStore;
 export function withFallback(
-  primary: RateLimitStore,
-  fallback: RateLimitStore = memoryStore(),
+  primary: RateLimitStore & Partial<CountingRateStore>,
+  fallback: RateLimitStore & Partial<CountingRateStore> = memoryStore(),
   log: (msg: string) => void = (m) => console.error(m),
-): RateLimitStore {
+): CountingRateStore {
   return {
+    async used(key, windowMs, now) {
+      try {
+        return (await primary.used?.(key, windowMs, now)) ?? 0;
+      } catch (e: any) {
+        log(`[bookings/rateLimit] shared store failed, using the in-memory limit: ${e?.message || e}`);
+        return (await fallback.used?.(key, windowMs, now)) ?? 0;
+      }
+    },
     async hit(key, limit, windowMs, now) {
       try {
         return await primary.hit(key, limit, windowMs, now);

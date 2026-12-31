@@ -66,8 +66,10 @@ export interface InstagramProfile {
   phone: string;
   area: string;
   address: string;
-  /** Signed Instagram addresses, profile picture first, then the latest posts. Copy, never return. */
-  photoSources: string[];
+  /** The latest posts' pictures, newest first: signed Instagram addresses. Copy, never return. */
+  postPhotos: string[];
+  /** The profile picture (about 320 px), '' when there is none. Signed too. */
+  avatar: string;
 }
 
 const clean = (v: unknown, max: number): string => {
@@ -121,7 +123,8 @@ export function mapInstagramProfile(rows: any[], handle: string): InstagramProfi
     links,
     phone,
     ...addressOf(p.businessAddress),
-    photoSources: [...new Set<string>([...(typeof avatar === 'string' && avatar ? [avatar] : []), ...posts.slice(0, MAX_POST_PHOTOS)])],
+    postPhotos: [...new Set<string>(posts)].slice(0, MAX_POST_PHOTOS),
+    avatar: typeof avatar === 'string' ? avatar : '',
   };
 }
 

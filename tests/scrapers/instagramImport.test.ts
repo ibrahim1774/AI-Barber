@@ -7,15 +7,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import handler, { config } from '../../api/import-scrape';
 import { DAY_MS, abuseStore } from '../../lib/abuseLimits';
-import { memoryStore } from '../../lib/bookings/rateLimit';
+import { memoryStore, supabaseRateStore, withFallback } from '../../lib/bookings/rateLimit';
 import { buildSiteFromScrape } from '../../lib/buildSiteFromScrape';
 import { COPY_BUDGET_MS, copyImportPhotos, photoStorageConfigured } from '../../lib/copyImportPhotos';
 import { isReservedSlug } from '../../lib/ios/reservedSlugs';
 import {
-  BIO_BUDGET_MS, DEFAULT_DAILY_CAP, HANDLE_PER_DAY, IP_PER_DAY, IP_PER_WINDOW, IP_WINDOW_MS, LIMITED_MESSAGES, PHOTOS_NOTE,
+  BIO_BUDGET_MS, DEFAULT_DAILY_CAP, HANDLE_PER_DAY, HANDLE_TRIES_PER_DAY, IP_PER_DAY, IP_PER_WINDOW, IP_WINDOW_MS, LIMITED_MESSAGES, PHOTOS_NOTE,
   importInstagram, instagramDailyCap, type InstagramImportDeps,
 } from '../../lib/instagramImport';
-import type { RehostDeps } from '../../lib/rehostImages';
+import { rehostFilename, type RehostDeps } from '../../lib/rehostImages';
 import { runApifyActor, stripControlChars } from '../../lib/scrapers/apifyActor';
 import { INSTAGRAM_ACTOR_TIMEOUT_MS, INSTAGRAM_ERRORS, mapInstagramProfile, parseInstagramHandle, readInstagramProfile } from '../../lib/scrapers/instagram';
 import { classifyBioLink, linksIn, pickBookingLink } from '../../lib/scrapers/linkInBio';
@@ -26,6 +26,9 @@ import { fixture, html as page, stubFetch } from './helpers';
 const row = (over: object = {}) => ({ ...JSON.parse(fixture('instagram-profile.json'))[0], ...over });
 const profile = (over: object = {}) => mapInstagramProfile([row(over)], 'fadelab.atx');
 const BUCKET = 'https://storage.googleapis.com/test-bucket/';
+const AVATAR = profile().avatar;
+const POSTS = profile().postPhotos;
+const copyOf = (src: string) => `${BUCKET}ig-imports/fadelab.atx/${rehostFilename(new URL(src).pathname)}`;
 const BOOKING = 'https://booksy.com/en-us/123_fade-lab_barber-shop_1_austin';
 const bookingShop = (over: object = {}) => ({
   shopName: 'Fade Lab on Booksy', area: 'Austin, TX', address: '1 Other St, Austin, TX', phone: '(512) 555-0199', description: 'Booksy text',
@@ -86,7 +89,7 @@ describe('parseInstagramHandle', () => {
 });
 
 describe('mapInstagramProfile', () => {
-  it('maps the fixture: name, bio, category, phone, address, links and photos (profile picture first, no video file)', () => {
+  it('maps the fixture: name, bio, category, phone, address, links and photos (posts, then the profile picture apart, no video file)', () => {
     const p = profile();
     expect(p).toMatchObject({
       handle: 'fadelab.atx', profileUrl: 'https://www.instagram.com/fadelab.atx/', fullName: 'Fade Lab ATX', category: 'Barber Shop',
@@ -94,8 +97,8 @@ describe('mapInstagramProfile', () => {
       links: ['https://linktr.ee/fadelabatx'],
     });
     expect(p.bio).toBe('Fades, tapers and beard work\nEast Austin ✂️\nBook below');
-    expect(p.photoSources.map((u) => new URL(u).pathname.split('/').pop())).toEqual(['avatar_n.jpg', 'one_n.jpg', 'two_n.jpg', 'three_n.jpg']);
-    expect(p.photoSources[0]).toContain('s320x320');
+    expect(p.postPhotos.map((u) => new URL(u).pathname.split('/').pop())).toEqual(['one_n.jpg', 'two_n.jpg', 'three_n.jpg']);
+    expect(p.avatar).toContain('avatar_n.jpg?stp=s320x320');
   });
   it('invents nothing when the business fields are missing', () => {
     const p = profile({ businessPhoneNumber: null, businessAddress: null, businessCategoryName: 'None', externalUrl: null, externalUrls: null });
@@ -105,7 +108,7 @@ describe('mapInstagramProfile', () => {
   });
   it('takes at most 12 posts and only text fields that are text', () => {
     const p = profile({ latestPosts: Array.from({ length: 30 }, (_, i) => ({ displayUrl: `https://cdn.example/${i}.jpg` })), biography: { a: 1 }, fullName: 7 });
-    expect(p.photoSources).toHaveLength(13);
+    expect(p.postPhotos).toHaveLength(12);
     expect(p).toMatchObject({ bio: '', fullName: '' });
   });
   it('a street address string (JSON) is read, and a city alone is never an address', () => {
@@ -168,7 +171,7 @@ describe('bio links', () => {
 
 describe('limits (always on)', () => {
   it('works with LOOKUP_LIMITS off; the numbers', () => {
-    expect([IP_PER_WINDOW, IP_WINDOW_MS, IP_PER_DAY, HANDLE_PER_DAY, DEFAULT_DAILY_CAP]).toEqual([5, 600_000, 20, 3, 150]);
+    expect([IP_PER_WINDOW, IP_WINDOW_MS, IP_PER_DAY, HANDLE_PER_DAY, HANDLE_TRIES_PER_DAY, DEFAULT_DAILY_CAP]).toEqual([5, 600_000, 20, 3, 15, 150]);
     expect(instagramDailyCap({})).toBe(150);
     expect(instagramDailyCap({ INSTAGRAM_IMPORT_DAILY_CAP: '7' })).toBe(7);
   });
@@ -191,7 +194,42 @@ describe('limits (always on)', () => {
     refused(await r.run('@shop99'), LIMITED_MESSAGES.day);
     expect(r.deps.readProfile).toHaveBeenCalledTimes(20);
   });
-  it('per handle: 3 a day from any address and in any spelling', async () => {
+  it('per handle: failed reads never use up the 3; a good read after them works', async () => {
+    const readProfile = vi.fn(async () => { throw new ScrapeError('x', 'ig_unavailable'); });
+    const r = rig({ readProfile: readProfile as any });
+    for (let i = 0; i < 6; i++) expect(((await r.run('@fadelab.atx', `203.0.113.${i}`)).body as any).code).toBe('ig_unavailable');
+    r.deps.readProfile = vi.fn(async () => profile({ externalUrl: '', externalUrls: [] }));
+    for (let i = 10; i < 13; i++) expect((await r.run('@fadelab.atx', `203.0.113.${i}`)).status).toBe(200);
+    refused(await r.run('@fadelab.atx', '203.0.113.20'), LIMITED_MESSAGES.handle);
+  });
+  it('per handle: 15 tries a day whatever comes back, then no actor call; another handle still works', async () => {
+    const readProfile = vi.fn(async () => { throw new ScrapeError('x', 'ig_private'); });
+    const r = rig({ readProfile: readProfile as any });
+    for (let i = 0; i < 15; i++) expect((await r.run('@fadelab.atx', `203.0.113.${i}`)).status).toBe(422);
+    refused(await r.run('@fadelab.atx', '203.0.113.50'), LIMITED_MESSAGES.tries);
+    expect(readProfile).toHaveBeenCalledTimes(15);
+    expect((await r.run('@other', '203.0.113.50')).status).toBe(422);
+  });
+  it('failed reads still count for the address and for everyone', async () => {
+    const fail = { readProfile: (async () => { throw new ScrapeError('x', 'ig_not_found'); }) as any };
+    const r = rig(fail);
+    for (let i = 0; i < 5; i++) await r.run(`@shop${i}`);
+    refused(await r.run('@shop9'), LIMITED_MESSAGES.soon);
+    vi.stubEnv('INSTAGRAM_IMPORT_DAILY_CAP', '1');
+    const c = rig(fail);
+    await c.run('@a', '203.0.113.1');
+    refused(await c.run('@b', '203.0.113.2'), LIMITED_MESSAGES.cap);
+  });
+  it('the shared store reads the row ab_rate_hit writes, and falls back to memory when it is down', async () => {
+    const eqs: any[] = [];
+    const q: any = { select: () => q, eq: (...a: any[]) => { eqs.push(a); return q; }, maybeSingle: async () => ({ data: { hits: 2 }, error: null }) };
+    expect(await supabaseRateStore({ from: (t: string) => { eqs.push(t); return q; } } as any).used('k', DAY_MS, 1_000_000_000_000)).toBe(2);
+    expect(eqs).toEqual(['ab_rate_hits', ['key', 'k'], ['window_start', '2001-09-09T00:00:00.000Z']]);
+    const down = withFallback(supabaseRateStore({ rpc: async () => ({ error: {} }), from: () => { throw new Error('down'); } } as any), memoryStore(), () => {});
+    await down.hit('k', 3, DAY_MS, 1);
+    expect(await down.used('k', DAY_MS, 1)).toBe(1);
+  });
+  it('per handle: 3 good reads a day from any address and in any spelling', async () => {
     const r = rig();
     for (const [i, u] of ['@fadelab.atx', 'FadeLab.ATX', 'https://instagram.com/fadelab.atx?x=1'].entries()) expect((await r.run(u, `203.0.113.${i}`)).status).toBe(200);
     refused(await r.run('@fadelab.atx', '203.0.113.50'), LIMITED_MESSAGES.handle);
@@ -210,7 +248,7 @@ describe('limits (always on)', () => {
   });
   it('a refused address uses up neither the handle allowance nor the shared cap; a bad link or a missing token counts nothing', async () => {
     const seen: string[] = [];
-    const store = { hit: (k: string) => { seen.push(k); return !k.startsWith('instagram-import:10min'); } };
+    const store = { used: () => 0, hit: (k: string) => { seen.push(k); return !k.startsWith('instagram-import:10min'); } };
     expect((await rig({ store }).run()).status).toBe(429);
     expect(seen).toEqual(['instagram-import:10min:203.0.113.9']);
     seen.length = 0;
@@ -221,13 +259,27 @@ describe('limits (always on)', () => {
 });
 
 describe('photos', () => {
-  it('returns only our copies, profile picture first, and no Instagram photo address anywhere in the answer', async () => {
+  it('returns only our copies, posts first and the profile picture last, and no Instagram photo address anywhere in the answer', async () => {
     const r = rig();
     const a: any = await r.run();
     expect(a.body.photos).toHaveLength(4);
+    expect(a.body.photos).toEqual([...POSTS, AVATAR].map(copyOf));
     for (const p of a.body.photos) expect(p.startsWith(`${BUCKET}ig-imports/fadelab.atx/rehost-`)).toBe(true);
     expect(JSON.stringify(a.body)).not.toMatch(/cdninstagram|oh=sig/);
     expect(a.body).not.toHaveProperty('photosNote');
+  });
+  it('a small profile picture is never the main site image: a booking photo leads instead, and alone it is left out', async () => {
+    const noPosts = async () => profile({ latestPosts: [], externalUrl: '', externalUrls: [] });
+    const alone: any = await rig({ readProfile: noPosts }).run();
+    expect(alone.body.photos).toEqual([]);
+    expect(alone.body).not.toHaveProperty('photosNote');
+    const booked: any = await rig({ readProfile: async () => profile({ latestPosts: [], externalUrl: BOOKING, externalUrls: [] }) }).run();
+    expect(booked.body.photos).toEqual([bookingShop().photos[0], copyOf(AVATAR)]);
+    // First post fails to copy: the next post leads, not the profile picture.
+    const a: any = await rig({}, { fetchImage: async (u) => { if (u === POSTS[0]) throw new Error('403'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; } }).run();
+    expect(a.body.photos).toEqual([POSTS[1], POSTS[2], AVATAR].map(copyOf));
+    const site = buildSiteFromScrape(a.body, 'https://www.instagram.com/fadelab.atx/').scraped;
+    expect([site.hero.imageUrl, site.about.imageUrl]).toEqual([POSTS[1], POSTS[2]].map(copyOf));
   });
   it('a photo that fails is dropped, the rest keep their order', async () => {
     const r = rig({}, { fetchImage: async (u) => { if (/one_n/.test(u)) throw new Error('403'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; }, upload: async (_f, n) => `${BUCKET}${n}` });
@@ -256,15 +308,16 @@ describe('photos', () => {
     const stored = new Set<string>();
     const s = storage({ exists: async (_f, n) => stored.has(n), upload: async (f, n) => { stored.add(n); return `${BUCKET}${f}/${n}`; } });
     const first = await copyImportPhotos('ig-imports/x', ['https://cdn.example/v/a.jpg?oh=1'], s.deps);
+    expect(first.size).toBe(1);
     const second = await copyImportPhotos('ig-imports/x', ['https://cdn.example/v/a.jpg?oh=2'], s.deps);
-    expect(second).toEqual(first);
+    expect([...second.values()]).toEqual([...first.values()]);
     expect(s.deps.fetchImage).toHaveBeenCalledTimes(1);
   });
   it('13 at most; never an http, private or IP address; strict per-photo limits', async () => {
     const s = storage();
-    expect(await copyImportPhotos('f', Array.from({ length: 30 }, (_, i) => `https://cdn.example/${i}.jpg`), s.deps)).toHaveLength(13);
+    expect(await copyImportPhotos('f', Array.from({ length: 30 }, (_, i) => `https://cdn.example/${i}.jpg`), s.deps)).toHaveProperty('size', 13);
     expect((s.deps.fetchImage as any).mock.calls[0][1]).toMatchObject({ timeoutMs: 8000, maxBytes: 6 * 1024 * 1024 });
-    expect(await copyImportPhotos('f', ['http://cdn.example/a.jpg', 'https://169.254.169.254/x', 'https://localhost/a.jpg', 'junk'], s.deps)).toEqual([]);
+    expect(await copyImportPhotos('f', ['http://cdn.example/a.jpg', 'https://169.254.169.254/x', 'https://localhost/a.jpg', 'junk'], s.deps)).toEqual(new Map());
   });
   it('needs the bucket name and a credential; the folder is closed to the public upload endpoints and to site slugs', () => {
     expect(photoStorageConfigured({ GCS_BUCKET_NAME: 'b', GCS_CREDENTIALS: '{}' })).toBe(true);
@@ -279,7 +332,7 @@ describe('photos', () => {
 describe('the bio link', () => {
   const withLink = (externalUrl: string, over: object = {}) => async () => profile({ externalUrl, externalUrls: [], ...over });
 
-  it('a booking link: its services, hours, reviews and phone; Instagram keeps name, bio, address and photos first', async () => {
+  it('a booking link: its services, hours, reviews and phone; Instagram keeps name, bio, address and post photos first', async () => {
     const r = rig({ readProfile: withLink(BOOKING) });
     const a: any = await r.run();
     expect(a.body.bioBooking).toEqual({ platform: 'booksy', url: BOOKING, imported: true });
@@ -291,7 +344,8 @@ describe('the bio link', () => {
     expect(a.body.hours).toHaveLength(1);
     expect(a.body.reviews).toHaveLength(1);
     expect(a.body.photos[0]).toContain(BUCKET);
-    expect(a.body.photos.at(-1)).toContain('cloudfront');
+    expect(a.body.photos.at(-2)).toContain('cloudfront');
+    expect(a.body.photos.at(-1)).toBe(copyOf(AVATAR));
     // No second paid run: the booking page is read without Apify.
     expect(r.deps.scrapeBooking).toHaveBeenCalledWith(BOOKING, { placeLookup: null });
   });
@@ -417,6 +471,7 @@ describe('POST /api/import-scrape with source instagram', () => {
     vi.stubEnv('APIFY_TOKEN', 'test-token-not-real'); vi.stubEnv('GCS_BUCKET_NAME', ''); vi.stubEnv('GOOGLE_PLACES_SERVER_KEY', ''); vi.stubEnv('GOOGLE_PLACES_KEY', ''); vi.stubEnv('LOOKUP_LIMITS', '');
     const store = memoryStore();
     vi.spyOn(abuseStore, 'hit').mockImplementation(async (...a) => store.hit(...a));
+    vi.spyOn(abuseStore, 'used').mockImplementation(async (...a) => store.used(...a));
   });
 
   it('200 with the shared shape and the extra fields; no storage = no photos and a note', async () => {
