@@ -68,7 +68,7 @@ export interface InstagramProfile {
   address: string;
   /** The latest posts' pictures, newest first: signed Instagram addresses. Copy, never return. */
   postPhotos: string[];
-  /** The profile picture (about 320 px), '' when there is none. Signed too. */
+  /** The profile picture (1080 px square in the live run of 2026-12-30), '' when there is none. Signed too. */
   avatar: string;
 }
 

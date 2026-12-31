@@ -144,12 +144,11 @@ async function followBio(p: InstagramProfile, d: InstagramImportDeps): Promise<{
 /**
  * Instagram's name, bio, address and post photos first; the booking page's services, hours, reviews, team, rating and
  * phone. photos[0] is the site's full-width first image and photos[1] the About one (lib/buildSiteFromScrape.ts), so the
- * small profile picture goes last, and is left out when it would be the only photo. It cannot be the site logo: that
- * takes only a file the app uploaded to the site's own logo folder, with its size (lib/logoUrl.ts).
+ * profile picture (often a logo or a selfie) goes last. It cannot be the site logo: that takes only a file the app
+ * uploaded to the site's own logo folder, with its size (lib/logoUrl.ts).
  */
 function merge(p: InstagramProfile, posts: string[], avatar: string | undefined, booking?: ScrapedShop): ScrapedShop {
   const b: Partial<ScrapedShop> = booking ?? {};
-  const large = [...posts, ...(b.photos || [])];
   const shop = finalize({
     shopName: p.fullName || (b.shopName || '').trim() || p.handle,
     area: p.area || b.area || '',
@@ -160,7 +159,7 @@ function merge(p: InstagramProfile, posts: string[], avatar: string | undefined,
     aggregateRating: b.aggregateRating,
     staff: b.staff,
     services: b.services || [],
-    photos: large.length && avatar ? [...large, avatar] : large,
+    photos: [...posts, ...(b.photos || []), ...(avatar ? [avatar] : [])],
     reviews: b.reviews || [],
   });
   // Which fields Google filled on the booking page, minus those Instagram's own value replaced.

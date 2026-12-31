@@ -1,9 +1,10 @@
 // "Start from Instagram": handle parsing, the profile mapping, limits, photo copying, the bio link, and the endpoint.
 // NOTHING here reaches the network: Apify, Instagram, Linktree, the booking pages and the storage are all mocks, and an
 // unrouted fetch throws.
-// fixtures/instagram-profile.json was NOT captured from a live run. It is built from the field names PrimeHub's working
-// importer reads (username, fullName, biography, private, externalUrl, businessCategoryName, businessPhoneNumber,
-// businessAddress, profilePicUrl(HD), latestPosts[].displayUrl); a live run must confirm them.
+// fixtures/instagram-profile.json: structure captured from one live run on 2026-12-30, then SANITIZED (the real keys and
+// shapes; every value is made up; 4 of the 12 posts). That profile was not a business account, so its category was null
+// and it had no phone or address key at all. BUSINESS below is therefore NOT captured: its field names come from
+// PrimeHub's importer. A private and a missing profile were not captured either.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import handler, { config } from '../../api/import-scrape';
 import { DAY_MS, abuseStore } from '../../lib/abuseLimits';
@@ -23,7 +24,12 @@ import { ScrapeError } from '../../lib/scrapers/types';
 import { imageFolder } from '../../lib/uploadTarget';
 import { fixture, html as page, stubFetch } from './helpers';
 
-const row = (over: object = {}) => ({ ...JSON.parse(fixture('instagram-profile.json'))[0], ...over });
+const live = () => JSON.parse(fixture('instagram-profile.json'))[0];
+const BUSINESS = {
+  isBusinessAccount: true, businessCategoryName: 'None,Barber Shop', businessPhoneNumber: '+15125550142',
+  businessAddress: { city_name: 'Austin, Texas', street_address: '728 Franklin Ave', zip_code: '78702', latitude: 30.26, longitude: -97.71 },
+};
+const row = (over: object = {}) => ({ ...live(), ...BUSINESS, ...over });
 const profile = (over: object = {}) => mapInstagramProfile([row(over)], 'fadelab.atx');
 const BUCKET = 'https://storage.googleapis.com/test-bucket/';
 const AVATAR = profile().avatar;
@@ -89,16 +95,25 @@ describe('parseInstagramHandle', () => {
 });
 
 describe('mapInstagramProfile', () => {
+  it('the captured shape as it is (not a business account): name, bio, link and photos; no category, phone or address', () => {
+    const p = mapInstagramProfile([live()], 'fadelab.atx');
+    expect(p).toMatchObject({ fullName: 'Fade Lab ATX', phone: '', area: '', address: '', links: ['http://fadelabatx.booksy.com/'] });
+    expect(p).not.toHaveProperty('category');
+    expect(classifyBioLink(p.externalUrl)).toEqual({ action: 'booking', url: 'https://fadelabatx.booksy.com/' });
+    // One picture per post, a video's cover and a carousel's first picture included, whoever of the co-authors posted it.
+    expect(p.postPhotos).toHaveLength(4);
+    expect(p.postPhotos.join()).not.toMatch(/\.mp4|\.m4a|child/);
+  });
   it('maps the fixture: name, bio, category, phone, address, links and photos (posts, then the profile picture apart, no video file)', () => {
     const p = profile();
     expect(p).toMatchObject({
       handle: 'fadelab.atx', profileUrl: 'https://www.instagram.com/fadelab.atx/', fullName: 'Fade Lab ATX', category: 'Barber Shop',
-      phone: '(512) 555-0142', area: 'Austin, Texas', address: '728 Franklin Ave, Austin, Texas, 78702', externalUrl: 'https://linktr.ee/fadelabatx',
-      links: ['https://linktr.ee/fadelabatx'],
+      phone: '(512) 555-0142', area: 'Austin, Texas', address: '728 Franklin Ave, Austin, Texas, 78702', externalUrl: 'http://fadelabatx.booksy.com/',
+      links: ['http://fadelabatx.booksy.com/'],
     });
     expect(p.bio).toBe('Fades, tapers and beard work\nEast Austin ✂️\nBook below');
-    expect(p.postPhotos.map((u) => new URL(u).pathname.split('/').pop())).toEqual(['one_n.jpg', 'two_n.jpg', 'three_n.jpg']);
-    expect(p.avatar).toContain('avatar_n.jpg?stp=s320x320');
+    expect(p.postPhotos.map((u) => new URL(u).pathname.split('/').pop())).toEqual(['one_n.jpg', 'two_n.heic', 'three_n.heic', 'four_n.jpg']);
+    expect(p.avatar).toBe(live().profilePicUrlHD);
   });
   it('invents nothing when the business fields are missing', () => {
     const p = profile({ businessPhoneNumber: null, businessAddress: null, businessCategoryName: 'None', externalUrl: null, externalUrls: null });
@@ -262,29 +277,29 @@ describe('photos', () => {
   it('returns only our copies, posts first and the profile picture last, and no Instagram photo address anywhere in the answer', async () => {
     const r = rig();
     const a: any = await r.run();
-    expect(a.body.photos).toHaveLength(4);
+    expect(a.body.photos).toHaveLength(5);
     expect(a.body.photos).toEqual([...POSTS, AVATAR].map(copyOf));
     for (const p of a.body.photos) expect(p.startsWith(`${BUCKET}ig-imports/fadelab.atx/rehost-`)).toBe(true);
     expect(JSON.stringify(a.body)).not.toMatch(/cdninstagram|oh=sig/);
     expect(a.body).not.toHaveProperty('photosNote');
   });
-  it('a small profile picture is never the main site image: a booking photo leads instead, and alone it is left out', async () => {
+  it('the profile picture leads only when it is the only photo: another post or a booking photo goes first', async () => {
     const noPosts = async () => profile({ latestPosts: [], externalUrl: '', externalUrls: [] });
     const alone: any = await rig({ readProfile: noPosts }).run();
-    expect(alone.body.photos).toEqual([]);
+    expect(alone.body.photos).toEqual([copyOf(AVATAR)]);
     expect(alone.body).not.toHaveProperty('photosNote');
     const booked: any = await rig({ readProfile: async () => profile({ latestPosts: [], externalUrl: BOOKING, externalUrls: [] }) }).run();
     expect(booked.body.photos).toEqual([bookingShop().photos[0], copyOf(AVATAR)]);
     // First post fails to copy: the next post leads, not the profile picture.
     const a: any = await rig({}, { fetchImage: async (u) => { if (u === POSTS[0]) throw new Error('403'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; } }).run();
-    expect(a.body.photos).toEqual([POSTS[1], POSTS[2], AVATAR].map(copyOf));
+    expect(a.body.photos).toEqual([POSTS[1], POSTS[2], POSTS[3], AVATAR].map(copyOf));
     const site = buildSiteFromScrape(a.body, 'https://www.instagram.com/fadelab.atx/').scraped;
     expect([site.hero.imageUrl, site.about.imageUrl]).toEqual([POSTS[1], POSTS[2]].map(copyOf));
   });
   it('a photo that fails is dropped, the rest keep their order', async () => {
     const r = rig({}, { fetchImage: async (u) => { if (/one_n/.test(u)) throw new Error('403'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; }, upload: async (_f, n) => `${BUCKET}${n}` });
     const a: any = await r.run();
-    expect(a.body.photos).toHaveLength(3);
+    expect(a.body.photos).toHaveLength(4);
     expect(JSON.stringify(a.body)).not.toMatch(/cdninstagram/);
   });
   it.each<[string, Partial<InstagramImportDeps>, Partial<RehostDeps>]>([
@@ -378,7 +393,7 @@ describe('the bio link', () => {
     expect(a.status).toBe(200);
     expect(a.body.bioBooking).toEqual({ platform: 'booksy', url: BOOKING, imported: false });
     expect(a.body).toMatchObject({ shopName: 'Fade Lab ATX', phone: '(512) 555-0142', services: [], reviews: [], hours: [] });
-    expect(a.body.photos).toHaveLength(4);
+    expect(a.body.photos).toHaveLength(5);
   });
   // The REAL booking adapters (only the network is stubbed): what a bio link gives without an Apify token.
   const booksyPage = `<script type="application/ld+json">${JSON.stringify({
@@ -448,7 +463,7 @@ describe('messages and budgets', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await rig({ readProfile: async () => profile({ externalUrl: BOOKING }) }).run();
     const line = log.mock.calls.map((c) => c.join(' ')).join('\n');
-    expect(line).toMatch(/@fadelab\.atx ok photos=4\/4 booking=booksy:imported profile=\d+ms (photos|bio)=\d+ms (photos|bio)=\d+ms total=\d+ms/);
+    expect(line).toMatch(/@fadelab\.atx ok photos=5\/5 booking=booksy:imported profile=\d+ms (photos|bio)=\d+ms (photos|bio)=\d+ms total=\d+ms/);
     expect(line).not.toMatch(/555|Franklin|203\.0\.113|Fade Lab/);
   });
 });
