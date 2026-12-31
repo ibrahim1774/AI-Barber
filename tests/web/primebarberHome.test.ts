@@ -24,8 +24,36 @@ describe('primebarber.org hosting rules', () => {
   });
 });
 
+describe('primebarber.org blog (its own Vercel project)', () => {
+  const blog = 'https://prime-barber-blog.vercel.app';
+  const section = (s: string) => [`/${s}`, `/${s}/`, `/${s}/:path*`];
+  const paths = [...section('guides'), ...section('compare'), ...section('tools'), '/blog-assets/:path*', '/sitemap-guides.xml'];
+
+  it('sends only the blog paths to the blog, on www.primebarber.org only, above the catch-all', () => {
+    const catchAll = rewrites.findIndex((r) => r.source === '/((?!api/|_ab/).*)');
+    const toBlog = rewrites.filter((r) => r.destination.startsWith(blog));
+    expect(toBlog).toEqual(paths.map((p) => ({ source: p, has: PB, destination: blog + p })));
+    for (const r of toBlog) expect(rewrites.indexOf(r), r.source).toBeLessThan(catchAll);
+    // A static file at one of these paths would win over the rewrite on every host.
+    for (const f of ['guides', 'compare', 'tools', 'blog-assets', 'sitemap-guides.xml']) expect(fs.existsSync(path.join(root, 'public', f)), f).toBe(false);
+  });
+
+  it('lists both sitemaps in robots.txt', () => {
+    expect(read('public/pb-robots.txt').match(/^Sitemap: .*$/gm)).toEqual([
+      'Sitemap: https://www.primebarber.org/sitemap.xml',
+      'Sitemap: https://www.primebarber.org/sitemap-guides.xml',
+    ]);
+  });
+});
+
 describe('public/pb-home.html', () => {
   const html = read('public/pb-home.html');
+
+  it('links to the guides once in the header and once in the footer', () => {
+    expect(html.match(/href="\/guides"/g)).toHaveLength(2);
+    expect(/<header>[\s\S]*?<\/header>/.exec(html)![0]).toContain('<a href="#how-it-works">How it works</a><a href="/guides">Guides</a></nav>');
+    expect(/<footer>[\s\S]*?<\/footer>/.exec(html)![0]).toContain('<a href="/guides">Guides</a>');
+  });
 
   it('has the canonical, one h1, no noindex, and JSON-LD with no FAQ and no offers', () => {
     expect(html).toContain('<link rel="canonical" href="https://www.primebarber.org/">');
