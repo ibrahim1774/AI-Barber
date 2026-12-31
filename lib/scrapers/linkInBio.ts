@@ -47,12 +47,31 @@ export function classifyBioLink(raw: unknown): BioLink {
   return isLinkPage(hostOf(url)) ? { action: 'linkpage', url } : { action: 'none' };
 }
 
-/** Every http(s) address in a link page's HTML: anchors, plus links kept in page data (JSON with escaped slashes). */
+/** The longest address kept (cleanLink's own limit), and the most addresses examined on one page. */
+const MAX_ADDRESS = 2000;
+const MAX_ADDRESSES = 2000;
+
+/** Drops trailing . , ; by walking backwards. A pattern anchored at the end takes quadratic time on a long run. */
+function trimPunctuation(s: string): string {
+  let end = s.length;
+  while (end > 0 && '.,;'.includes(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
+/** The http(s) addresses in a link page's HTML: anchors, plus links kept in page data (JSON with escaped slashes).
+ *  The page is a stranger's: over-long addresses are skipped, and only the first MAX_ADDRESSES are examined. */
 export function linksIn(html: string): string[] {
   const text = String(html || '')
     .replace(/\\u002[Ff]/g, '/').replace(/\\u0026/g, '&').replace(/\\\//g, '/')
     .replace(/&quot;|&#34;/g, '"').replace(/&amp;/g, '&');
-  return [...text.matchAll(/https?:\/\/[^\s"'<>()\\]+/gi)].map((m) => m[0].replace(/[.,;]+$/, ''));
+  const links: string[] = [];
+  let seen = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s"'<>()\\]+/gi)) {
+    if (++seen > MAX_ADDRESSES) break;
+    const link = trimPunctuation(m[0]);
+    if (link.length <= MAX_ADDRESS) links.push(link); // skipped, never cut: a cut address is a wrong address
+  }
+  return links;
 }
 
 /** The first booking page a link page points to, or ''. */
