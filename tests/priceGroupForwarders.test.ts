@@ -3,9 +3,10 @@ import { priceGroupField } from '../lib/priceGroupField';
 import viewContent from '../api/fb-view-content';
 
 describe('price_group passthrough', () => {
-  it('validates to base/g10/g20', () => {
+  it('validates to a known group', () => {
     expect(priceGroupField({ price_group: 'g10' })).toBe('g10');
     expect(priceGroupField({ price_group: 'base' })).toBe('base');
+    expect(priceGroupField({ price_group: 'legacy' })).toBe('legacy');
     for (const v of ['g30', '', 10, null, undefined, { a: 1 }]) expect(priceGroupField({ price_group: v })).toBeNull();
     expect(priceGroupField(undefined)).toBeNull();
   });

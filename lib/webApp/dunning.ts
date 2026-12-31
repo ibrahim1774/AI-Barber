@@ -2,6 +2,7 @@
 // still past_due (Stripe retries for about two weeks). The "last sent" stamp is claimed atomically so a webhook retry
 // and the cron can never both send. Best effort: a mail problem never fails the caller.
 import { keyMode, portalConfigFor, rowFromSubscription, tierForPriceId } from './stripeCore.js';
+import { upsertEntitlement } from './entitlementRows.js';
 import { sbRest, stripeCall } from './webAppServer.js';
 import { failedPaymentEmail, sendMail } from './emails.js';
 import { stampedSiteUrl } from '../ios/siteUrlFor.js';
@@ -69,10 +70,11 @@ export async function updateUrlFor(sub: any, eventInvoiceUrl?: string | null): P
   // No hosted invoice: this customer's own billing portal session (card update) instead.
   const customer = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
   if (!customer) return null;
-  // The portal configuration follows the subscription's price group. A price-test group (g10 / g20) without its configuration fails
-  // closed (no link, never the base configuration); base keeps the old behaviour (default portal when none is set).
+  // The portal configuration follows the subscription's price group. An older group (legacy / g10 / g20) without its configuration fails
+  // closed (no link, never the base configuration); base keeps the old behaviour (default portal when none is set). A price on no setting is
+  // treated as legacy: it is not one of the new prices, so the portal must not offer them.
   const priceId = sub?.items?.data?.[0]?.price?.id;
-  const group = (priceId ? tierForPriceId(priceId, process.env)?.group : null) ?? 'base';
+  const group = (priceId ? tierForPriceId(priceId, process.env)?.group : null) ?? 'legacy';
   const cfg = portalConfigFor(group, process.env);
   if (group !== 'base' && !cfg) { console.error(`[web-app dunning] portal_not_configured for group ${group}`); return null; }
   const ps = await stripeCall('billing_portal/sessions', { customer, ...(cfg ? { configuration: cfg } : {}) }).catch(() => null);
@@ -97,7 +99,7 @@ export async function sendFailedPaymentIfDue(subId: string, mode: 'live' | 'test
     // content the subscription webhook writes), then carry on.
     const body: Record<string, unknown> = { ...row, updated_at: stamp };
     if (body.site_slug == null) delete body.site_slug;
-    await sbRest('web_app_entitlements?on_conflict=stripe_subscription_id', { method: 'POST', body, prefer: 'resolution=merge-duplicates,return=minimal' });
+    await upsertEntitlement(body);
     before = await read();
     if (!before) return false;
   }

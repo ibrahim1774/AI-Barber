@@ -64,7 +64,7 @@ describe('assignGroup / POST price-group with free', () => {
   });
   it('is write-once: an existing group is returned untouched (free never replaces it, nothing replaces free)', async () => {
     db.groups = [{ price_group: 'g10' }];
-    expect((await post({ group: 'free' })).body.group).toBe('g10');
+    expect((await post({ group: 'free' })).body.group).toBe('base'); // still refused; a stored test group is answered as base now
     expect(writes()).toHaveLength(0);
     db.groups = [{ price_group: 'free' }];
     expect((await post({ group: 'base' })).body.group).toBe('free');

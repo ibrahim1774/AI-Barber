@@ -97,7 +97,7 @@ describe('embedded checkout (WEB_EMBEDDED_CHECKOUT)', () => {
     const c = created()[0];
     expect(c.body.success_url).toBe('https://app.test/app/edit?paid=1'); expect(c.body.cancel_url).toBe('https://app.test/app/edit?paid=0');
     expect(c.body.ui_mode).toBeUndefined(); expect(c.body.return_url).toBeUndefined(); expect(c.body.redirect_on_completion).toBeUndefined();
-    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}$/);
   });
 
   it('2: switch on, no embedded flag -> same as today', async () => {
@@ -108,7 +108,7 @@ describe('embedded checkout (WEB_EMBEDDED_CHECKOUT)', () => {
       expect(r.body).toEqual({ url: 'https://stripe.test/cs_new' });
       const c = created()[0];
       expect(c.body.ui_mode).toBeUndefined(); expect(c.body.success_url).toBeDefined();
-      expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+      expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}$/);
     }
   });
 
@@ -124,7 +124,7 @@ describe('embedded checkout (WEB_EMBEDDED_CHECKOUT)', () => {
     expect(c.body.payment_method_configuration).toBe('pmc_newsignups');
     expect(c.body['metadata[user_id]']).toBe('u1'); expect(c.body['metadata[app]']).toBe('aibarber-app'); expect(c.body['subscription_data[metadata][interval]']).toBe('month');
     expect(c.body.client_reference_id).toBe('u1'); expect(c.body['line_items[0][price]']).toBe('price_w_m');
-    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}:e$/);
+    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}:e$/);
   });
 
   it('4: on but the publishable key is missing / malformed / the wrong mode -> hosted { url }, and the key value is never logged', async () => {
@@ -148,7 +148,7 @@ describe('embedded checkout (WEB_EMBEDDED_CHECKOUT)', () => {
 
   describe('5: reuse after a decline never crosses modes', () => {
     const declinedSubs = () => [{ id: 'sub_1', status: 'incomplete', created: Math.floor(Date.now() / 1000) - 60, metadata: { app: 'aibarber-app' }, latest_invoice: { id: 'in_1', payment_intent: { id: 'pi_1', status: 'requires_payment_method' } } }];
-    const stored = (over: any) => { (globalThis as any).__cs = 'cs_open'; real.cs_open = { id: 'cs_open', status: 'open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month' }, ...over }; };
+    const stored = (over: any) => { (globalThis as any).__cs = 'cs_open'; real.cs_open = { id: 'cs_open', status: 'open', mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month', price_id: 'price_w_m' }, ...over }; };
     it('an open embedded session is reused for an embedded request (clientSecret returned, none created)', async () => {
       embeddedOn(); embeddedStripe(); subs = declinedSubs();
       stored({ ui_mode: 'embedded', client_secret: 'cs_test_secret_open' });
@@ -184,7 +184,7 @@ describe('embedded checkout (WEB_EMBEDDED_CHECKOUT)', () => {
     embeddedOn(); embeddedStripe(); vi.stubEnv('WEB_RETURN_ORIGIN', '1');
     subs = [{ id: 'sub_1', status: 'incomplete', created: Math.floor(Date.now() / 1000) - 60, metadata: { app: 'aibarber-app' }, latest_invoice: { id: 'in_1', payment_intent: { id: 'pi_1', status: 'requires_payment_method' } } }];
     (globalThis as any).__cs = 'cs_open';
-    const mk = (return_url: string) => { real.cs_open = { id: 'cs_open', status: 'open', ui_mode: 'embedded', client_secret: 'cs_test_secret_open', return_url, mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month' } }; };
+    const mk = (return_url: string) => { real.cs_open = { id: 'cs_open', status: 'open', ui_mode: 'embedded', client_secret: 'cs_test_secret_open', return_url, mode: 'subscription', expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month', price_id: 'price_w_m' } }; };
     mk('https://other.test/app/edit?paid=1');
     expect((await run(emb)).body.clientSecret).toBe('cs_test_secret_cs_new');
     expect(created()).toHaveLength(1);

@@ -47,11 +47,11 @@ describe('checkout: price_not_configured is logged', () => {
     expect(logged()).toContain('STRIPE_WEBAPP_PRICE_STORE_YEAR');
     expect(logged()).not.toContain('KEYVALUE');
   });
-  it('a stored test group whose price setting is missing: 503 (unchanged), the log names the group setting', async () => {
+  it('a stored test group is priced at base, so its own missing setting is never the problem: the log names the base setting', async () => {
     h.ents = []; h.group = 'g10';
     const r = await runCheckout();
-    expect(r.code).toBe(503); expect(r.body).toEqual({ error: 'price_not_configured' });
-    expect(logged()).toContain('STRIPE_WEBAPP_PRICE_G10_STORE_YEAR');
+    expect(r.code).toBe(500); expect(r.body).toEqual({ error: 'price_not_configured' });
+    expect(logged()).toContain('STRIPE_WEBAPP_PRICE_STORE_YEAR'); expect(logged()).not.toContain('G10');
   });
   it('no usable Stripe key: 500 (unchanged), the log names STRIPE_WEBAPP_SECRET_KEY', async () => {
     vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'not-a-key-VALUE');

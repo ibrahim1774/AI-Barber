@@ -6,6 +6,7 @@ import { PRICE_CENTS } from '../../lib/webApp/stripeCore.js';
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const ENV = {
   STRIPE_WEBAPP_PRICE_WEBSITE_MONTH: 'price_web_m', STRIPE_WEBAPP_PRICE_BOOKINGS_YEAR: 'price_book_y', STRIPE_WEBAPP_PRICE_G10_WEBSITE_MONTH: 'price_g10_web_m',
+  STRIPE_WEBAPP_PRICE_LEGACY_WEBSITE_MONTH: 'price_old_web_m', STRIPE_WEBAPP_PRICE_LEGACY_BOOKINGS_YEAR: 'price_old_book_y', STRIPE_WEBAPP_PRICE_G20_STORE_YEAR: 'price_g20_store_y',
   FB_PIXEL_ID: '123', FB_ACCESS_TOKEN: 'fbtok', TIKTOK_ACCESS_TOKEN: 'tttok',
 };
 const sub = (price = 'price_web_m', id = 'sub_1') => ({ id, items: { data: [{ price: { id: price } }] } });
@@ -19,7 +20,16 @@ describe('purchaseFacts', () => {
     expect(purchaseFacts(sub('price_web_m'), ENV)).toMatchObject({ subscriptionId: 'sub_1', value: PRICE_CENTS.base.website.month / 100, tier: 'website', interval: 'month', group: 'base', contentId: 'webapp-website-monthly', contentName: 'aibarber.org Web App Website (Monthly)' });
     expect(purchaseFacts(sub('price_book_y'), ENV)).toMatchObject({ value: PRICE_CENTS.base.bookings.year / 100, contentId: 'webapp-bookings-yearly' });
     expect(purchaseFacts(sub('price_g10_web_m'), ENV)).toMatchObject({ value: PRICE_CENTS.g10.website.month / 100, group: 'g10' });
-    expect(purchaseFacts(sub('price_web_m'), ENV)!.value).toBe(19.99);
+    expect(purchaseFacts(sub('price_web_m'), ENV)!.value).toBe(10);
+    expect(purchaseFacts(sub('price_book_y'), ENV)!.value).toBe(182);
+  });
+  it('someone paying an older price is worth what they pay, in both payloads', () => {
+    expect(purchaseFacts(sub('price_old_web_m'), ENV)).toMatchObject({ value: 19.99, group: 'legacy' });
+    expect(purchaseFacts(sub('price_old_book_y'), ENV)).toMatchObject({ value: 287.99, group: 'legacy' });
+    expect(purchaseFacts(sub('price_g20_store_y'), ENV)).toMatchObject({ value: 384, group: 'g20' });
+    const f = purchaseFacts(sub('price_old_web_m'), ENV)!;
+    expect(metaPayload(f, { ...WHO, accessToken: 't', nowSec: 1 }).data[0].custom_data).toMatchObject({ value: 19.99, price_group: 'legacy' });
+    expect(tiktokPayload(f, { email: null, nowSec: 1 }).data[0].properties).toMatchObject({ value: 19.99, price_group: 'legacy' });
   });
   it('unknown price or missing subscription id: null (nothing is sent)', () => {
     expect(purchaseFacts(sub('price_other'), ENV)).toBeNull();
@@ -34,7 +44,7 @@ describe('payloads', () => {
     const p = metaPayload(f, { ...WHO, accessToken: 'tok', nowSec: 1_800_000_000 });
     const e = p.data[0];
     expect(e).toMatchObject({ event_name: 'Purchase', event_id: 'sub_1', action_source: 'system_generated', event_source_url: 'https://www.primebarber.org/app/', event_time: 1_800_000_000 });
-    expect(e.custom_data).toMatchObject({ value: 19.99, currency: 'USD', content_ids: ['webapp-website-monthly'], price_group: 'base', tier: 'website' });
+    expect(e.custom_data).toMatchObject({ value: 10, currency: 'USD', content_ids: ['webapp-website-monthly'], price_group: 'base', tier: 'website' });
     expect(e.user_data.em).toEqual([sha('jake@gmail.com')]);
     expect(e.user_data.external_id).toEqual([sha('sub_1'), sha('user-1')]); // the browser's external_id first
     expect(p.access_token).toBe('tok'); expect(EVENT_SOURCE_URL).toBe(e.event_source_url);
@@ -62,7 +72,7 @@ describe('payloads', () => {
   });
   it('TikTok: Purchase with the same event_id and value, hashed identifiers', () => {
     const p = tiktokPayload(f, { email: WHO.email, nowSec: 5 });
-    expect(p.data[0]).toMatchObject({ event: 'Purchase', event_id: 'sub_1', user: { email: sha('jake@gmail.com'), external_id: sha('sub_1') }, properties: { currency: 'USD', value: 19.99, content_id: 'webapp-website-monthly' } });
+    expect(p.data[0]).toMatchObject({ event: 'Purchase', event_id: 'sub_1', user: { email: sha('jake@gmail.com'), external_id: sha('sub_1') }, properties: { currency: 'USD', value: 10, content_id: 'webapp-website-monthly' } });
   });
 });
 

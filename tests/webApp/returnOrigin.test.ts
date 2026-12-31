@@ -79,7 +79,7 @@ describe('POST /api/web-app/checkout return addresses', () => {
     const c = created()[0];
     expect(c.body.success_url).toBe('https://www.primebarber.org/app/edit?paid=1');
     expect(c.body.cancel_url).toBe('https://www.primebarber.org/app/edit?paid=0');
-    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+    expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}$/);
   });
 
   it('on: a customer on www.aibarber.org/app comes back to www.aibarber.org/app (where they are signed in)', async () => {
@@ -99,7 +99,7 @@ describe('POST /api/web-app/checkout return addresses', () => {
     await call(checkout, 'https://evil.example');
     for (const c of created()) {
       expect(c.body.success_url).toBe('https://www.primebarber.org/app/edit?paid=1');
-      expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:\d+:[0-9a-f]{8}$/);
+      expect(c.opts.idempotencyKey).toMatch(/^aibarber-app:cs:u1:website:month:base:p[0-9a-f]{8}:\d+:[0-9a-f]{8}$/);
     }
   });
 });
@@ -108,7 +108,7 @@ describe('POST /api/web-app/checkout: the open page of a declined first card', (
   const declinedWithOpenPage = (successUrl: string) => {
     (globalThis as any).__subs = [{ id: 'sub_1', status: 'incomplete', created: Math.floor(Date.now() / 1000) - 60, metadata: { app: 'aibarber-app' }, latest_invoice: { id: 'in_1', payment_intent: { id: 'pi_1', status: 'requires_payment_method' } } }];
     (globalThis as any).__cs = 'cs_open';
-    h.real.cs_open = { id: 'cs_open', status: 'open', url: 'https://checkout.stripe.com/cs_open', mode: 'subscription', success_url: successUrl, expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month' } };
+    h.real.cs_open = { id: 'cs_open', status: 'open', url: 'https://checkout.stripe.com/cs_open', mode: 'subscription', success_url: successUrl, expires_at: Math.floor(Date.now() / 1000) + 1800, metadata: { app: 'aibarber-app', user_id: 'u1', tier: 'website', interval: 'month', price_id: 'price_w_m' } };
   };
 
   it('off: reused whatever host it returns to (today)', async () => {

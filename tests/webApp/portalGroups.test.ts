@@ -29,62 +29,50 @@ beforeEach(() => {
   vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_G20', 'bpc_g20');
   vi.stubEnv('STRIPE_WEBAPP_PRICE_WEBSITE_MONTH', 'price_base');
   vi.stubEnv('STRIPE_WEBAPP_PRICE_G10_WEBSITE_MONTH', 'price_g10');
+  vi.stubEnv('STRIPE_WEBAPP_PRICE_G20_WEBSITE_MONTH', 'price_g20');
+  vi.stubEnv('STRIPE_WEBAPP_PRICE_LEGACY_WEBSITE_MONTH', 'price_legacy');
+  vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_LEGACY', 'bpc_legacy');
   h.stripe = []; h.group = null; h.groupErr = null; h.subFail = false; h.subPrice = 'price_base'; h.ents = [{ stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_1', status: 'active' }];
 });
 
 describe('portal: configuration per price group', () => {
-  it('no stored group: base configuration', async () => {
-    const r = await callPortal();
-    expect(r.code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_base');
+  const PAYERS: Array<[string, string, string]> = [['base', 'price_base', 'bpc_base'], ['legacy', 'price_legacy', 'bpc_legacy'], ['g10', 'price_g10', 'bpc_g10'], ['g20', 'price_g20', 'bpc_g20']];
+  it('each payer gets the configuration of the price they are on, whatever group is stored for the account', async () => {
+    for (const [, price, cfg] of PAYERS) for (const stored of [null, 'base', 'g10', 'g20', 'free']) {
+      h.stripe = []; h.subPrice = price; h.group = stored;
+      const r = await callPortal();
+      expect(r.code).toBe(200); expect(sessionCall().body.configuration).toBe(cfg);
+    }
   });
-  it('g10 and g20 subscribers get their own configuration', async () => {
-    vi.stubEnv('STRIPE_WEBAPP_PRICE_G20_WEBSITE_MONTH', 'price_g20');
-    h.group = 'g10'; h.subPrice = 'price_g10'; await callPortal(); expect(sessionCall().body.configuration).toBe('bpc_g10');
-    h.stripe = []; h.group = 'g20'; h.subPrice = 'price_g20'; await callPortal(); expect(sessionCall().body.configuration).toBe('bpc_g20');
-  });
-  it('stored group differing from the subscription price group: 409 price_group_mismatch, no portal session', async () => {
-    h.group = 'g10'; h.subPrice = 'price_base';
-    const r = await callPortal();
-    expect(r.code).toBe(409); expect(r.body).toEqual({ error: 'price_group_mismatch' });
-    expect(sessionCall()).toBeUndefined();
-    h.group = null; h.subPrice = 'price_g10'; // no stored group = base, but the sub is g10
-    expect((await callPortal()).code).toBe(409);
-  });
-  it('unrecognised price + no stored group: unchanged base behaviour (base configuration)', async () => {
-    h.subPrice = 'price_old_base';
-    const r = await callPortal();
-    expect(r.code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_base');
-  });
-  it('unrecognised price + stored test group: fails closed (409), no session', async () => {
-    h.subPrice = 'price_old_base'; h.group = 'g10';
-    const r = await callPortal();
-    expect(r.code).toBe(409); expect(sessionCall()).toBeUndefined();
-  });
-  it('base subscriber: a Stripe subscription lookup failure still gets the base configuration', async () => {
+  it('Stripe subscription lookup fails: the group stored with the paid row; none stored = a payer from before the price change = legacy, never the new prices', async () => {
     h.subFail = true;
-    const r = await callPortal();
-    expect(r.code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_base');
+    for (const [g, , cfg] of PAYERS) {
+      h.stripe = []; h.ents = [{ ...h.ents[0], price_group: g }];
+      expect((await callPortal()).code).toBe(200); expect(sessionCall().body.configuration).toBe(cfg);
+    }
+    h.stripe = []; h.ents = [{ ...h.ents[0], price_group: null }];
+    expect((await callPortal()).code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_legacy');
   });
-  it('g10 with the group configuration missing fails closed, never the base configuration', async () => {
-    vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_G10', '');
-    h.group = 'g10'; h.subPrice = 'price_g10';
-    const r = await callPortal();
-    expect(r.code).toBe(500); expect(r.body).toEqual({ error: 'portal_not_configured' });
-    expect(sessionCall()).toBeUndefined();
+  it('unrecognised price: the same rule', async () => {
+    h.subPrice = 'price_unknown';
+    expect((await callPortal()).code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_legacy');
+    h.stripe = []; h.ents = [{ ...h.ents[0], price_group: 'g10' }];
+    expect((await callPortal()).code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_g10');
+  });
+  it('legacy, g10 or g20 with its configuration missing fails closed, never the base configuration', async () => {
+    for (const [g, price] of PAYERS.slice(1)) {
+      vi.stubEnv(`STRIPE_WEBAPP_PORTAL_CONFIG_${g.toUpperCase()}`, ''); h.stripe = []; h.subPrice = price;
+      const r = await callPortal();
+      expect(r.code).toBe(500); expect(r.body).toEqual({ error: 'portal_not_configured' }); expect(sessionCall()).toBeUndefined();
+    }
   });
   it('base with no configuration still fails closed as before', async () => {
     vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG', '');
     expect((await callPortal()).body).toEqual({ error: 'portal_not_configured' });
   });
-  it('a missing price-groups table (404) reads as base', async () => {
-    h.groupErr = Object.assign(new Error('supabase 404'), { status: 404 });
-    const r = await callPortal();
-    expect(r.code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_base');
-  });
-  it('another lookup failure is 502 portal_failed (no guess)', async () => {
+  it('a payer\'s portal does not depend on the price-groups table', async () => {
     h.groupErr = Object.assign(new Error('supabase 500'), { status: 500 });
-    const r = await callPortal();
-    expect(r.code).toBe(502); expect(sessionCall()).toBeUndefined();
+    expect((await callPortal()).code).toBe(200); expect(sessionCall().body.configuration).toBe('bpc_base');
   });
 });
 
@@ -93,6 +81,12 @@ describe('dunning portal link: configuration follows the subscription price grou
   it('g10 price -> g10 configuration', async () => {
     await updateUrlFor(sub('price_g10'));
     expect(sessionCall().body.configuration).toBe('bpc_g10');
+  });
+  it('legacy price -> legacy configuration; an unrecognised price never gets the new base prices', async () => {
+    await updateUrlFor(sub('price_legacy')); expect(sessionCall().body.configuration).toBe('bpc_legacy');
+    h.stripe = []; await updateUrlFor(sub('price_unknown')); expect(sessionCall().body.configuration).toBe('bpc_legacy');
+    h.stripe = []; vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_LEGACY', '');
+    expect(await updateUrlFor(sub('price_legacy'))).toBeNull(); expect(sessionCall()).toBeUndefined();
   });
   it('g10 price with its configuration missing -> no link, no session, never base', async () => {
     vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_G10', '');

@@ -29,7 +29,7 @@ vi.mock('@vercel/functions', () => ({ waitUntil: vi.fn() }));
 import draft from '../../api/web-app/draft.js';
 import checkout from '../../api/web-app/checkout.js';
 import status from '../../api/web-app/publish-status.js';
-import { prepareIntent, readDraft, suspendWork, markSiteOffline } from '../../lib/webApp/reliability.js';
+import { digest, prepareIntent, readDraft, suspendWork, markSiteOffline } from '../../lib/webApp/reliability.js';
 import publishApi from '../../api/web-app/publish.js';
 import webhook from '../../api/web-app/webhook.js';
 import { liveJobDeps, runJob, sweepJobs } from '../../lib/webApp/publishJobs.js';
@@ -104,7 +104,7 @@ beforeAll(async () => {
     create role anon; create role authenticated; create role service_role bypassrls;
     insert into auth.users values('${U}'),('${V}');
     create table web_app_entitlements(stripe_subscription_id text primary key, stripe_customer_id text, user_id uuid, site_slug text,
-      tier text, billing_interval text, status text, environment text, current_period_end timestamptz, cancel_at_period_end boolean, created_at timestamptz default now(), updated_at timestamptz, welcome_sent_at timestamptz);
+      tier text, billing_interval text, price_group text, status text, environment text, current_period_end timestamptz, cancel_at_period_end boolean, created_at timestamptz default now(), updated_at timestamptz, welcome_sent_at timestamptz);
     create table web_app_customers(user_id uuid, environment text, stripe_customer_id text, primary key(user_id,environment));
     create table site_owners(slug text, user_id uuid);
     create table web_app_price_groups(user_id uuid primary key, price_group text not null, source text, created_at timestamptz default now());
@@ -297,11 +297,11 @@ describe('S5 checkout snapshot links', () => {
     expect((await checkoutWith({ publication: { bookingUrl: 'https://b.example' } })).code).toBe(200);
     const k = keys(); expect(k).toHaveLength(2); expect(k[0]).not.toBe(k[1]);
   });
-  it('upgrade checkout key carries the price group (base)', async () => {
+  it('upgrade checkout key carries the price group (base) and the price id', async () => {
     const w0 = Math.floor(Date.now() / 600_000);
     expect((await call(checkout, { tier: 'website', interval: 'month' })).code).toBe(200);
     const w1 = Math.floor(Date.now() / 600_000);
-    const ok = [w0, w1].map(w => `aibarber-app:cs:${U}:website:month:base:${w}`);
+    const ok = [w0, w1].map(w => `aibarber-app:cs:${U}:website:month:base:p${digest(['price_test']).slice(0, 8)}:${w}`);
     expect(ok).toContain(keys()[0].replace(/:[0-9a-f]{8}$/, '')); // the trailing 8 hex chars hash the plan text
   });
   it('reports logo-folder on a refused checkout', async () => {

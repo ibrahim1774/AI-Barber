@@ -1,6 +1,7 @@
-// Price test (Prime Barber /10 and /20) and the free site portal (/free-site): which price group a user is in. Server truth lives in web_app_price_groups
-// (migration 034). A user's group is written once and never changes; only NEW sign-ups (no Stripe history) can get a test group.
-import { WEB_APP_TAG, groupConfigured, isPriceGroup, keyMode, type EntitlementRow, type PriceGroup } from './stripeCore.js';
+// The free site portal (/free-site): which accounts are in the free group. Server truth lives in web_app_price_groups (migration 034); a user's
+// group is written once and never changes. The price test (/10 and /20) is over: its groups are no longer handed out, and a g10 / g20 stored
+// during the test prices nobody (checkout is always at base; a payer's group comes from the Stripe price they are on, see stripeCore.ts).
+import { WEB_APP_TAG, isPriceGroup, keyMode, type EntitlementRow, type PriceGroup } from './stripeCore.js';
 import { sbRest, stripeCall } from './webAppServer.js';
 import { appStoreStateOf } from './appStoreGuard.js';
 import { accountKindReading, kindEnvOf } from '../account/kind.js';
@@ -29,12 +30,6 @@ export async function hasStripeHistory(uid: string): Promise<boolean> {
   return !!b?.length;
 }
 
-/** Server-side on/off switch: open only with WEB_APP_PRICE_TEST_OPEN=1 AND a valid WEB_APP_PRICE_TEST_START (ISO time). Groups already stored stay honoured regardless. */
-export function priceTestStart(env: Record<string, string | undefined> = process.env): number | null {
-  const t = Date.parse(env.WEB_APP_PRICE_TEST_START ?? '');
-  return env.WEB_APP_PRICE_TEST_OPEN === '1' && Number.isFinite(t) ? t : null;
-}
-
 /** When the auth user was created (ms), via the Supabase admin API. Throws when unreadable (callers fail closed). */
 export async function userCreatedAt(uid: string): Promise<number> {
   const r = await fetch(`${process.env.SUPABASE_URL}/auth/v1/admin/users/${enc(uid)}`, { headers: { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY as string, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}` } });
@@ -60,7 +55,7 @@ export function freeStart(env: Record<string, string | undefined> = process.env)
 /**
  * H4 PRICE_GROUP_LIVE_ONLY=1 (read as === '1', default off): web_app_price_groups has no environment column, so a group stored by the
  * staging deployment (test Stripe key) is honoured by production. With the switch, a deployment whose key is not live never stores a 'free',
- * 'g10' or 'g20' group (assignGroup answers 'base' and writes nothing, as when the portal or test is closed), the same rule the admin Free
+ * 'g10' or 'g20' group (assignGroup answers 'base' and writes nothing, as when the portal is closed), the same rule the admin Free
  * grant already has (lib/admin/freeGrant.ts 'not-production'). A live deployment, a 'base' request and every group already stored are
  * unchanged. Set it on the staging deployment (on production it changes nothing).
  */
@@ -100,22 +95,20 @@ export async function entitlementOrFree(uid: string, real: EntitlementRow | null
 }
 
 /**
- * Store a group for the user, once (first write wins; an existing group is returned untouched).
- * - 'base' is always stored as asked.
+ * Store a group for the user, once (first write wins; an existing row is left untouched), and return the group the account is in: 'free' or 'base'.
+ * - 'base' is always stored as asked. Any other request that is not 'free' (g10 / g20 from an old page) is stored as 'base'.
+ * - An existing g10 / g20 row (the finished price test) is answered as 'base'.
  * - 'free' is stored only when WEB_APP_FREE_OPEN=1 with a valid WEB_APP_FREE_START, the account was created after that start, and it has no
  *   entitlement/customer rows and no completed Checkout; any other (existing) account is stored 'base'. Flag off: nothing is written, 'base' is returned.
- * - A test group (g10 / g20) is stored only when the test is open, the group is fully configured, and the user is a genuinely new
- *   sign-up (created after WEB_APP_PRICE_TEST_START, no entitlement/customer rows, no completed Checkout); anyone else is stored 'base'.
- *   When the test is closed or the group is not configured nothing is written and 'base' is returned.
  * - H4 PRICE_GROUP_LIVE_ONLY=1 on a deployment whose Stripe key is not live: 'free', 'g10' and 'g20' are never stored ('base' returned, nothing written).
  * Throws when a lookup fails (never guesses).
  */
-export async function assignGroup(uid: string, email: string | null, requested: PriceGroup, source: string): Promise<PriceGroup> {
+export async function assignGroup(uid: string, email: string | null, requested: PriceGroup, source: string): Promise<'base' | 'free'> {
   const existing = await readStoredGroup(uid);
-  if (existing) return existing;
+  if (existing) return existing === 'free' ? 'free' : 'base';
   // H4: off a live key, no free or test group is stored (it would be honoured by production): 'base', nothing written.
   if (requested !== 'base' && priceGroupLiveOnlyOn() && keyMode(process.env.STRIPE_WEBAPP_SECRET_KEY) !== 'live') return 'base';
-  let group: PriceGroup = requested;
+  let group: 'base' | 'free' = requested === 'free' ? 'free' : 'base';
   if (requested === 'free') {
     const start = freeStart();
     if (start === null) return 'base';
@@ -142,12 +135,8 @@ export async function assignGroup(uid: string, email: string | null, requested: 
         }
       }
     }
-  } else if (requested !== 'base') {
-    const start = priceTestStart();
-    if (start === null || !groupConfigured(requested, process.env)) return 'base';
-    const isNew = (await userCreatedAt(uid)) >= start && !(await hasStripeHistory(uid)) && !(await hasCompletedCheckout(uid, email));
-    if (!isNew) group = 'base';
   }
   await sbRest('web_app_price_groups?on_conflict=user_id', { method: 'POST', body: { user_id: uid, price_group: group, source }, prefer: 'resolution=ignore-duplicates,return=minimal' });
-  return (await readStoredGroup(uid)) ?? group; // a lost race converges on whichever row won
+  const won = await readStoredGroup(uid); // a lost race converges on whichever row won
+  return won ? (won === 'free' ? 'free' : 'base') : group;
 }
