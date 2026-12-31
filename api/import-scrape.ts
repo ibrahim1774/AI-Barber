@@ -8,6 +8,7 @@ import { logoDataUrlOf } from '../lib/scrapers/logoDataUrl.js';
 import { placesKey, searchPlacesForEnrichment } from '../lib/gbp/gbpPlaces.js';
 import { APIFY_BUDGET_IMPORT, IMPORT_LIMITED, IMPORT_LIMITED_DAY, IMPORT_LIMITED_DAY_WEBSITE, allowLookupApify, lookupLimit, lookupLimitsOn } from '../lib/lookupLimits.js';
 import { sendLimited } from '../lib/abuseLimits.js';
+import { importInstagram } from '../lib/instagramImport.js';
 
 // Generic booking-platform scrape endpoint. Replaces api/booksy-scrape.
 // Dispatches to the right adapter based on URL hostname:
@@ -21,6 +22,13 @@ import { sendLimited } from '../lib/abuseLimits.js';
 //
 // Returns 200 with the scraped shop, or 422 with a friendly message
 // when the platform isn't supported / the URL doesn't have shop data.
+
+// source 'instagram' (a profile link or @handle) is a separate flow with its own limits, budgets and answers: see
+// lib/instagramImport.ts. It answers only 200, 422 { error, code } or 429 { error, code: 'limited' }.
+
+// The web app waits up to 100 s. Covers the slowest path (a booking import with its Apify run, up to about 95 s); the
+// Instagram path is budgeted to about 57 s.
+export const config = { maxDuration: 120 };
 
 // Website imports can cost an Apify run, and the endpoint has no login. Shared store (Supabase, in-memory fallback, fails
 // open) so the limits hold across instances:
@@ -52,6 +60,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const body = (req.body || {}) as { url?: string; source?: string };
+  if (body.source === 'instagram') {
+    const answer = await importInstagram(body.url, clientIp(req.headers as any), {
+      placeLookup: placesKey() ? (q) => searchPlacesForEnrichment(q, placesKey()) : null,
+    });
+    if (answer.status === 429) res.setHeader('Retry-After', String(answer.retryAfter));
+    return res.status(answer.status).json(answer.body);
+  }
   const url = typeof body.url === 'string' ? body.url.trim() : '';
   if (!url) return res.status(400).json({ error: 'Missing URL' });
   const isWebsite = body.source === 'website';
