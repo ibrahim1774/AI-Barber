@@ -2,6 +2,7 @@
 // still past_due (Stripe retries for about two weeks). The "last sent" stamp is claimed atomically so a webhook retry
 // and the cron can never both send. Best effort: a mail problem never fails the caller.
 import { keyMode, portalConfigFor, rowFromSubscription, tierForPriceId } from './stripeCore.js';
+import { upsertEntitlement } from './entitlementRows.js';
 import { sbRest, stripeCall } from './webAppServer.js';
 import { failedPaymentEmail, sendMail } from './emails.js';
 import { stampedSiteUrl } from '../ios/siteUrlFor.js';
@@ -98,7 +99,7 @@ export async function sendFailedPaymentIfDue(subId: string, mode: 'live' | 'test
     // content the subscription webhook writes), then carry on.
     const body: Record<string, unknown> = { ...row, updated_at: stamp };
     if (body.site_slug == null) delete body.site_slug;
-    await sbRest('web_app_entitlements?on_conflict=stripe_subscription_id', { method: 'POST', body, prefer: 'resolution=merge-duplicates,return=minimal' });
+    await upsertEntitlement(body);
     before = await read();
     if (!before) return false;
   }

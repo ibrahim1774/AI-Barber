@@ -3,8 +3,9 @@
 // people paying an older price get their own (STRIPE_WEBAPP_PORTAL_CONFIG_LEGACY / _G10 / _G20, listing that group's six prices), so they keep it;
 // when it is missing the portal fails closed (500 portal_not_configured), it never falls back to the base configuration.
 import { PORTAL_CONFIG_ENV, isEntitledStatus, keyMode, paidGroupOf, portalConfigFor, tierForPriceId, type PaidGroup } from '../../lib/webApp/stripeCore.js';
+import { readRowsWithPriceGroup } from '../../lib/webApp/entitlementRows.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
-import { callerFrom, sbRest, stripeCall, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
+import { callerFrom, stripeCall, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
 import { returnOriginFor } from '../../lib/webApp/returnOrigin.js';
 
 export default async function handler(req: any, res: any) {
@@ -18,7 +19,7 @@ export default async function handler(req: any, res: any) {
   // H102: the config answers are logged, naming the setting, never a value (the answers are unchanged).
   if (!mode) { console.error('[web-app portal] portal_not_configured: STRIPE_WEBAPP_SECRET_KEY is missing or not a Stripe secret key'); return res.status(500).json({ error: 'portal_not_configured' }); }
   try {
-    const rows: Array<{ stripe_customer_id: string; stripe_subscription_id: string; status: string; price_group?: string | null }> = (await sbRest(`web_app_entitlements?user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}&select=stripe_customer_id,stripe_subscription_id,status,price_group&order=created_at.desc`)) ?? [];
+    const rows: Array<{ stripe_customer_id: string; stripe_subscription_id: string; status: string; price_group?: string | null }> = await readRowsWithPriceGroup(`user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}`, 'stripe_customer_id,stripe_subscription_id,status', '&order=created_at.desc');
     // The customer behind the paid plan first (an old canceled subscription must not pick the customer), else the newest.
     const row = rows.find((r) => isEntitledStatus(r.status)) ?? rows[0];
     const customer = row?.stripe_customer_id;

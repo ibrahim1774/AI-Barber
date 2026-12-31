@@ -5,6 +5,7 @@ import { dispatchJob } from '../../lib/webApp/publishJobs.js';
 // never from the event body, so late or replayed events can't bring back a canceled subscription.
 // Events without metadata.app = 'aibarber-app' are acknowledged and ignored.
 import { WEB_APP_TAG, cleanShopName, groupConfigured, isEntitledStatus, keyMode, planDescription, rowFromSubscription, shopFromDescription, verifyStripeSignature } from '../../lib/webApp/stripeCore.js';
+import { upsertEntitlement } from '../../lib/webApp/entitlementRows.js';
 import { readRawBody, sbRest, stripeCall, webAppCheckoutOn, webAppEntitlementsOn } from '../../lib/webApp/webAppServer.js';
 import { alertOwner, sendMail, welcomeEmail } from '../../lib/webApp/emails.js';
 import { handleDuplicates, liveDupDeps } from '../../lib/webApp/duplicates.js';
@@ -76,7 +77,7 @@ export default async function handler(req: any, res: any) {
     // Flag on: a null slug is left out of the upsert so a binding already stored on the row is never erased.
     const upsertBody: Record<string, unknown> = { ...row, updated_at: new Date().toISOString() };
     if (webAppEntitlementsOn() && upsertBody.site_slug == null) delete upsertBody.site_slug;
-    await sbRest('web_app_entitlements?on_conflict=stripe_subscription_id', { method: 'POST', body: upsertBody, prefer: 'resolution=merge-duplicates,return=minimal' });
+    await upsertEntitlement(upsertBody);
     // The customer now exists (Checkout created it on payment): remember it for this user and mode, and tag it.
     if (row.user_id && row.status !== 'invalid_price') {
       await recordCustomer(row.user_id, row.stripe_customer_id, mode, event.type !== 'customer.subscription.deleted');

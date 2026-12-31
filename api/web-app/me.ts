@@ -7,6 +7,7 @@
 // True only with SAFE_TAKE_OFFLINE=1 or WEB_SAFE_TAKE_OFFLINE=1 (H134). The client words its confirm text from it; a client that does not know the field ignores it.
 // appStore: 'active' | 'linked' | null from lib/webApp/appStoreGuard.ts; with PLAN_MATCHES_GATE=1 and GATE_ANY_SOURCE=1 a 'linked' answer follows the account kind as checkout does (H1).
 import { isEntitledStatus, keyMode, paidGroupOf } from '../../lib/webApp/stripeCore.js';
+import { readRowsWithPriceGroup } from '../../lib/webApp/entitlementRows.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
 import { planMatchesGateOn } from '../../lib/webApp/entitlementGate.js';
 import { ownerOfflineNotEndedOn } from '../../lib/account/ownerOffline.js';
@@ -14,7 +15,7 @@ import { needsPhone } from '../../lib/webApp/phoneGate.js';
 import { savedPhoneState } from '../../lib/webApp/contactPhoneLive.js';
 import { readStoredGroup } from '../../lib/webApp/priceGroup.js';
 import { webTakeOfflineKeepsContent } from '../../lib/ios/removeSite.js';
-import { callerFrom, sbRest, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
+import { callerFrom, webAppCheckoutOn, webAppCors, authOutage } from '../../lib/webApp/webAppServer.js';
 
 // Free floor: a free-group account with a hosting-only ('website') paid row still gets at least the bookings tier.
 const floorTier = (tier: string | null | undefined, isFreeGroup: boolean) => (isFreeGroup && tier === 'website' ? 'bookings' : tier);
@@ -28,7 +29,7 @@ export default async function handler(req: any, res: any) {
   try {
     const caller = await callerFrom(req.headers.authorization);
     if (!caller) return res.status(401).json({ error: 'unauthorized' });
-    const rows: any[] = (await sbRest(`web_app_entitlements?user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}&select=stripe_subscription_id,tier,billing_interval,status,current_period_end,cancel_at_period_end,created_at,dup_of,price_group&order=created_at.desc`)) ?? [];
+    const rows: any[] = await readRowsWithPriceGroup(`user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}`, 'stripe_subscription_id,tier,billing_interval,status,current_period_end,cancel_at_period_end,created_at,dup_of', '&order=created_at.desc');
     const entitled = rows.filter((r) => isEntitledStatus(r.status));
     // Prefer a recorded keeper over its duplicates. Active plans win over trialing/past-due plans;
     // otherwise retain the oldest row, with the subscription id as a deterministic tiebreak.

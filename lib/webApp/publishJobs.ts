@@ -4,6 +4,7 @@ import { enc, draftPath, leaseId, modeOf, readDraft, reliabilityOn, type Intent 
 import { sbRest, stripeCall } from './webAppServer.js';
 import { alertOwner } from './emails.js';
 import { isEntitledStatus, rowFromSubscription } from './stripeCore.js';
+import { upsertEntitlement } from './entitlementRows.js';
 import { isFree, isFreeSubscriptionId } from './priceGroup.js';
 import { guardMode, releaseUnpublished } from '../account/sites.js';
 import { kindEnvOf } from '../account/kind.js';
@@ -132,7 +133,7 @@ export function liveJobDeps(): JobDeps {
       if (!row || row.user_id !== job.user_id || !isEntitledStatus(row.status)) return false;
       const upsert: Record<string, unknown> = { ...row, updated_at: new Date().toISOString() };
       if (upsert.site_slug == null) delete upsert.site_slug;
-      await sbRest('web_app_entitlements?on_conflict=stripe_subscription_id', { method: 'POST', body: upsert, prefer: 'resolution=merge-duplicates,return=minimal' });
+      await upsertEntitlement(upsert);
       // The webhook may never have arrived; reconciling Stripe restores entitlement too.
       if (job.stripe_subscription_id !== subId) await sbRest(`web_app_publish_intents?id=eq.${job.id}`, { method: 'PATCH', body: { stripe_subscription_id: subId } });
       job.stripe_subscription_id = subId;
