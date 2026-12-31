@@ -80,7 +80,7 @@ describe('public/pb-home.html', () => {
     expect(html).toContain('.anim .options .opt:nth-child(4){animation-delay:');
     // Every place that lists the ways to start names Instagram.
     for (const re of [/<p class="answer">.*?<\/p>/, /Ways to start<\/th><td>.*?<\/td>/, /<li[^>]*>Pick how to start:.*?<\/li>/]) expect(re.exec(html)![0]).toContain('Instagram');
-    expect(html).toContain('your name, bio and photos, and your services and prices too when your bio links to your booking page');
+    expect(html).toContain('your name, bio and photos. If your bio links to a booking page it can read, it can bring in your services and prices too.');
   });
 
   // Runs the page's own end script against a stand-in page (not a copy of the function).
