@@ -70,6 +70,8 @@ export interface InstagramProfile {
   postPhotos: string[];
   /** What each of `postPhotos` is, by address: decides which pictures lead the site. */
   photoKinds: Record<string, PostKind>;
+  /** The addresses in `postPhotos` that Instagram describes as showing text (a watermark, a caption sticker). */
+  textPhotos: string[];
   /** The profile picture (1080 px square in the live run of 2026-12-30), '' when there is none. Signed too. */
   avatar: string;
 }
@@ -98,8 +100,13 @@ export type PostKind = 'photo' | 'other' | 'graphic' | 'video';
 const GRAPHIC_ALT = /\bmay be (?:a |an )?(?:graphic|meme|doodle|illustration|cartoon)\b|\bmay be an image of (?:(?:magazine|poster|menu|calendar|text)(?:, | and )?)+(?: that says\b.*)?\.?\s*$/i;
 
 /** A carousel is judged by its first slide, which is the picture shown. */
+const coverOf = (x: any): any => (Array.isArray(x.childPosts) && x.childPosts.length ? x.childPosts[0] : x);
+
+// Only what follows "May be": the start of the description is the account's name.
+const mentionsText = (x: any): boolean => /\bmay be\b.*\btext\b/i.test(String(coverOf(x)?.alt || ''));
+
 function kindOf(x: any, own: boolean): PostKind {
-  const cover = Array.isArray(x.childPosts) && x.childPosts.length ? x.childPosts[0] : x;
+  const cover = coverOf(x);
   if (x.type === 'Video' || x.videoUrl || cover?.type === 'Video' || cover?.videoUrl) return 'video';
   if (GRAPHIC_ALT.test(String(cover?.alt || ''))) return 'graphic';
   return own ? 'photo' : 'other';
@@ -110,7 +117,7 @@ function kindOf(x: any, own: boolean): PostKind {
  * posts another account owns (the shop is a co-author or tagged); newest first in each. Told by `ownerUsername`, which
  * every post had in the live run; if any post lacks it, Instagram's own order is kept.
  */
-function orderedPostPhotos(raw: unknown, handle: string): { urls: string[]; kinds: Record<string, PostKind> } {
+function orderedPostPhotos(raw: unknown, handle: string): { urls: string[]; kinds: Record<string, PostKind>; text: string[] } {
   const posts = (Array.isArray(raw) ? raw : []).filter((x: any) => typeof x?.displayUrl === 'string' && x.displayUrl);
   const owner = (x: any): string => (typeof x.ownerUsername === 'string' ? x.ownerUsername.toLowerCase() : '');
   const group = (x: any): number => (owner(x) !== handle ? 2 : x.type === 'Video' || x.videoUrl ? 1 : 0);
@@ -119,7 +126,8 @@ function orderedPostPhotos(raw: unknown, handle: string): { urls: string[]; kind
   // Cut only after ordering, so the limit drops other accounts' posts first.
   const urls = [...new Set<string>(sorted.map((x: any) => x.displayUrl))].slice(0, MAX_POST_PHOTOS);
   const kinds = Object.fromEntries(sorted.map((x: any) => [x.displayUrl, kindOf(x, !owner(x) || owner(x) === handle)]));
-  return { urls, kinds };
+  const text = sorted.filter(mentionsText).map((x: any) => x.displayUrl as string);
+  return { urls, kinds, text };
 }
 
 /**
@@ -177,6 +185,7 @@ export function mapInstagramProfile(rows: any[], handle: string): InstagramProfi
     ...addressOf(p.businessAddress),
     postPhotos: posts.urls,
     photoKinds: posts.kinds,
+    textPhotos: posts.text,
     avatar: typeof avatar === 'string' ? avatar : '',
   };
 }

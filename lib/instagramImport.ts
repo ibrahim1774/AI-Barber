@@ -143,20 +143,26 @@ async function followBio(p: InstagramProfile, d: InstagramImportDeps): Promise<{
   }
 }
 
-type CopiedPost = { url: string; kind: PostKind };
-/** What was read from a picture's own bytes. `width` is missing when the header could not be read. */
-type PhotoFacts = { width?: number; hash: string };
+type CopiedPost = { url: string; kind: PostKind; text: boolean };
+/** What was read from a picture's own bytes. `side` (the shorter one) and `detail` are missing without a header. */
+type PhotoFacts = { side?: number; detail?: number; hash: string };
 
-/** A hero is a full-width background: this wide is sharp enough, and under SMALL it is used only for lack of another. */
-const SHARP_WIDTH = 1000;
-const SMALL_WIDTH = 700;
+/** A photo with a shorter side of SHARP or more is tier A; from SMALL, or unread, tier B; smaller, tier C. */
+const SHARP_SIDE = 1000;
+const SMALL_SIDE = 700;
+/** A photo with under this share of the typical bytes per pixel is mostly blur: not the hero while another will do. */
+const LOW_DETAIL_SHARE = 0.6;
 /** With this many real photos the graphics and the profile picture are not shown at all. */
 const ENOUGH_REAL_PHOTOS = 6;
 /** Booking photos are linked, not copied, so they are downloaded only to be measured: at most this many, this long. */
 export const BOOKED_MEASURED = 12;
 export const MEASURE_BUDGET_MS = 5_000;
 
-const factsOf = (bytes: Buffer): PhotoFacts => ({ width: imageSize(bytes)?.width, hash: createHash('sha256').update(bytes).digest('hex') });
+function factsOf(bytes: Buffer): PhotoFacts {
+  const size = imageSize(bytes);
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  return size ? { side: Math.min(size.width, size.height), detail: bytes.length / (size.width * size.height), hash } : { hash };
+}
 
 // Emoji, pictographs and their joiners, flags, keycaps and other drawn symbols. Never digits or letters.
 const DECORATION = /[0-9#*]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\p{So}\p{Emoji_Modifier}\u200D\uFE0E\uFE0F\u20E3\u{E0020}-\u{E007F}]/gu;
@@ -168,29 +174,39 @@ export function cleanShopName(name: string): string {
   return /[\p{L}\p{N}]/u.test(out) ? out : '';
 }
 
-/** 0: sharp enough for the hero. 1: in between, or a size nobody could read. 2: small. */
-const sizeTier = (width: number | undefined): number => (width === undefined ? 1 : width >= SHARP_WIDTH ? 0 : width >= SMALL_WIDTH ? 1 : 2);
-const HERO_ORDER = { photo: 0, other: 1, booked: 2, video: 3 } as const;
+const CLASS_ORDER = { photo: 0, other: 1, booked: 2, video: 3 } as const;
+
+/** 0, 1, 2 for tiers A, B, C. A video cover is a low quality still, often with effects or captions: always C. */
+function tierOf(kind: keyof typeof CLASS_ORDER, side: number | undefined): number {
+  if (kind === 'video') return 2;
+  if (side === undefined) return 1;
+  return side >= SHARP_SIDE ? 0 : side >= SMALL_SIDE ? 1 : 2;
+}
 
 /**
- * The site's photos in order. The first is the full-width hero and the second the About picture, picked by sharpness
- * and then: the shop's own photos, other accounts' posts on its grid, the booking page's, video covers. The other real
- * photos follow (the shop's posts, then the booking page's). Graphics and then the profile picture come only when
- * there are too few real photos. The same picture is listed once.
+ * The site's photos, best first: by tier, then the shop's own, other accounts' posts on its grid, the booking page's.
+ * The first is the full-width hero and the second the About picture; for those two, within a tier, a picture with text
+ * in it and then a very low detail one are passed over while another remains. Graphics and then the profile picture
+ * come only when there are too few real photos. The same picture is listed once.
  */
 function pickPhotos(posts: CopiedPost[], booked: string[], avatar: string | undefined, facts: Map<string, PhotoFacts>): string[] {
   const seen = new Set<string>();
-  const all = [...posts, ...booked.map((url) => ({ url, kind: 'booked' as const }))].filter((x) => {
+  const all = [...posts, ...booked.map((url) => ({ url, kind: 'booked' as const, text: false }))].filter((x) => {
     const keys = [x.url, facts.get(x.url)?.hash].filter((k): k is string => !!k);
     if (keys.some((k) => seen.has(k))) return false;
     keys.forEach((k) => seen.add(k));
     return true;
   });
-  const real = all.flatMap((x) => (x.kind === 'graphic' ? [] : [{ url: x.url, kind: x.kind }]));
-  const rank = (x: (typeof real)[number]) => sizeTier(facts.get(x.url)?.width) * 10 + HERO_ORDER[x.kind];
-  const lead = [...real].sort((a, b) => rank(a) - rank(b)).slice(0, 2);
+  const real = all.flatMap((x) => (x.kind === 'graphic' ? [] : [{ url: x.url, kind: x.kind, text: x.text }]));
+  const details = real.flatMap((x) => (x.kind === 'video' ? [] : facts.get(x.url)?.detail ?? [])).sort((a, b) => a - b);
+  const floor = (details[Math.floor(details.length / 2)] ?? 0) * LOW_DETAIL_SHARE;
+  type Real = (typeof real)[number];
+  const tier = (x: Real) => tierOf(x.kind, facts.get(x.url)?.side);
+  const lowDetail = (x: Real) => (facts.get(x.url)?.detail ?? floor) < floor;
+  const ranked = [...real].sort((a, b) => tier(a) - tier(b) || CLASS_ORDER[a.kind] - CLASS_ORDER[b.kind]);
+  const lead = [...ranked].sort((a, b) => tier(a) - tier(b) || Number(a.text) - Number(b.text) || Number(lowDetail(a)) - Number(lowDetail(b))).slice(0, 2);
   const fill = real.length >= ENOUGH_REAL_PHOTOS ? [] : [...all.filter((x) => x.kind === 'graphic').map((x) => x.url), ...(avatar ? [avatar] : [])];
-  return [...lead, ...real.filter((x) => !lead.includes(x))].map((x) => x.url).concat(fill);
+  return [...lead, ...ranked.filter((x) => !lead.includes(x))].map((x) => x.url).concat(fill);
 }
 
 /** The booking page's photos, downloaded to be looked at. What is not read in time stays unknown. Never throws. */
@@ -276,7 +292,7 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
     const sources = photoSources(p);
     const posts = p.postPhotos.flatMap((u) => {
       const url = photos.get(u);
-      return url ? [{ url, kind: p.photoKinds[u] ?? 'photo' }] : [];
+      return url ? [{ url, kind: p.photoKinds[u] ?? 'photo', text: p.textPhotos.includes(u) }] : [];
     });
     done(`ok photos=${photos.size}/${sources.length} booking=${bio.bioBooking ? `${bio.bioBooking.platform}:${bio.bioBooking.imported ? 'imported' : 'failed'}` : 'none'}`);
     return {

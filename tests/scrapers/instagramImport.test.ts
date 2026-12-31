@@ -383,7 +383,7 @@ describe('the bio link', () => {
     expect(a.body.hours).toHaveLength(1);
     expect(a.body.reviews).toHaveLength(1);
     expect(a.body.photos[0]).toContain(BUCKET);
-    expect(a.body.photos.at(-2)).toContain('cloudfront');
+    expect(a.body.photos.filter((u: string) => u.includes('cloudfront'))).toHaveLength(1); // ahead of the video covers
     expect(a.body.photos.at(-1)).toBe(copyOf(AVATAR));
     // No second paid run: the booking page is read without Apify.
     expect(r.deps.scrapeBooking).toHaveBeenCalledWith(BOOKING, { placeLookup: null });
@@ -640,8 +640,8 @@ describe('what goes on the site', () => {
   const flyer = post('flyer', { type: 'Sidecar', childPosts: [{ type: 'Image', alt: 'Photo by Fade Lab. May be an image of magazine, poster and text.' }] });
   const logo = post('logo', { alt: 'Photo by Fade Lab. May be a graphic of text.' });
   const booked = ['https://d2zdpiztbgorvt.cloudfront.net/1.jpg', 'https://d2zdpiztbgorvt.cloudfront.net/2.jpg'];
-  /** widths: by a part of the source address; anything not named has no readable header. */
-  async function picks(latestPosts: object[], o: { widths?: Record<string, number>; photos?: string[]; exists?: boolean } = {}) {
+  /** sides: by a part of the source address (square pictures); anything not named has no readable header. */
+  async function picks(latestPosts: object[], o: { widths?: Record<string, number>; detail?: Record<string, number>; photos?: string[]; exists?: boolean } = {}) {
     const avatar = 'https://scontent.cdninstagram.com/avatar.jpg';
     const a: any = await rig(
       {
@@ -652,29 +652,41 @@ describe('what goes on the site', () => {
         exists: async () => !!o.exists,
         fetchImage: vi.fn(async (url: string) => {
           const hit = Object.entries(o.widths ?? {}).find(([part]) => url.includes(part));
-          return { buffer: hit ? jpegOf(hit[1], 900, url) : Buffer.from(url), contentType: 'image/jpeg' };
+          if (!hit) return { buffer: Buffer.from(url), contentType: 'image/jpeg' };
+          const [, side] = hit;
+          const perPixel = Object.entries(o.detail ?? {}).find(([part]) => url.includes(part))?.[1] ?? 0.12;
+          const head = jpegOf(side, side, url);
+          return { buffer: Buffer.concat([head, Buffer.alloc(Math.round(side * side * perPixel) - head.length)]), contentType: 'image/jpeg' };
         }),
       },
     ).run();
     return a.body.photos as string[];
   }
 
-  it('the shop\'s own sharp photo leads, then another account\'s, the booking page\'s, a video cover', async () => {
-    const widths = { '/mine': 1440, '/pal': 1440, '/1.jpg': 1200, '/reel': 1080 };
-    const posts = [reel('reel'), theirs('pal'), own('mine')];
-    expect((await picks(posts, { widths })).slice(0, 2)).toEqual([at('mine'), at('pal')]);
-    expect((await picks([reel('reel'), theirs('pal')], { widths })).slice(0, 2)).toEqual([at('pal'), booked[0]]);
-    expect((await picks([reel('reel')], { widths, photos: [] }))[0]).toBe(at('reel'));
+  it('tier first, then own, co-authored, booking page; video covers last whatever their size', async () => {
+    const widths = { '/mine': 1440, '/pal': 1440, '/1.jpg': 1200, '/2.jpg': 800, '/small': 640, '/reel': 1080 };
+    const got = await picks([reel('reel'), own('small'), theirs('pal'), own('mine')], { widths });
+    expect(got).toEqual([at('mine'), at('pal'), booked[0], booked[1], at('small'), at('reel')]);
   });
-  it('sharpness comes first: a sharp photo of any class beats the shop\'s own smaller one', async () => {
-    const widths = { '/mine': 800, '/pal': 640, '/1.jpg': 1200 };
-    expect((await picks([own('mine'), theirs('pal')], { widths })).slice(0, 2)).toEqual([booked[0], at('mine')]);
+  it('a sharp photo of a later class beats the shop\'s own smaller one', async () => {
+    expect((await picks([own('mine'), theirs('pal')], { widths: { '/mine': 800, '/pal': 640, '/1.jpg': 1200 } })).slice(0, 2)).toEqual([booked[0], at('mine')]);
   });
-  it('a photo under 700 px is not the hero while a larger one exists, a video cover included', async () => {
-    expect((await picks([own('mine'), reel('reel')], { widths: { '/mine': 640, '/reel': 720 }, photos: [] }))[0]).toBe(at('reel'));
+  it('a size nobody could read counts as tier B', async () => {
+    expect((await picks([own('mine')], { widths: { '/1.jpg': 1200, '/2.jpg': 640 } })).slice(0, 3)).toEqual([booked[0], at('mine'), booked[1]]);
   });
-  it('a size nobody could read is not treated as small', async () => {
-    expect((await picks([own('mine')], { widths: { '/1.jpg': 640, '/2.jpg': 640 } }))[0]).toBe(at('mine'));
+  const worded = (id: string) => post(id, { alt: 'Photo by Fade Lab. May be an image of one or more people and text.' });
+  it('hero and About pass over pictures with text, then very low detail ones, inside tier A', async () => {
+    const widths = { '/words': 1440, '/blur': 1440, '/1.jpg': 1200, '/2.jpg': 1200 };
+    const got = await picks([worded('words'), own('blur')], { widths, detail: { '/blur': 0.05 } });
+    expect(got.slice(0, 4)).toEqual([booked[0], booked[1], at('words'), at('blur')]);
+  });
+  it('they are still used when nothing else is in the tier', async () => {
+    const got = await picks([worded('words'), own('blur'), own('mid')], { widths: { '/words': 1440, '/blur': 1440, '/mid': 800 }, detail: { '/blur': 0.05 }, photos: [] });
+    expect(got.slice(0, 2)).toEqual([at('blur'), at('words')]);
+  });
+  it('an account name with "text" in it is not a description of the picture', () => {
+    const x = post('x', { alt: 'Photo by Text Me Barbers on July 06, 2026.' });
+    expect(profile({ latestPosts: [x] }).textPhotos).toEqual([]);
   });
   it('a photo that already has a copy is still measured', async () => {
     expect((await picks([own('mine'), theirs('pal')], { widths: { '/mine': 640, '/pal': 1440 }, photos: [], exists: true }))[0]).toBe(at('pal'));
