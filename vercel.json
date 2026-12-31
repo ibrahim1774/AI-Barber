@@ -173,7 +173,7 @@
           "value": "www.primebarber.org"
         }
       ],
-      "destination": "https://prime-barber-blog.vercel.app/guides/"
+      "destination": "https://prime-barber-blog.vercel.app/guides"
     },
     {
       "source": "/guides/:path*",
@@ -184,6 +184,16 @@
         }
       ],
       "destination": "https://prime-barber-blog.vercel.app/guides/:path*"
+    },
+    {
+      "source": "/guides/:path*/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "https://prime-barber-blog.vercel.app/guides/:path*/"
     },
     {
       "source": "/compare",
@@ -203,7 +213,7 @@
           "value": "www.primebarber.org"
         }
       ],
-      "destination": "https://prime-barber-blog.vercel.app/compare/"
+      "destination": "https://prime-barber-blog.vercel.app/compare"
     },
     {
       "source": "/compare/:path*",
@@ -214,6 +224,16 @@
         }
       ],
       "destination": "https://prime-barber-blog.vercel.app/compare/:path*"
+    },
+    {
+      "source": "/compare/:path*/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "https://prime-barber-blog.vercel.app/compare/:path*/"
     },
     {
       "source": "/tools",
@@ -233,7 +253,7 @@
           "value": "www.primebarber.org"
         }
       ],
-      "destination": "https://prime-barber-blog.vercel.app/tools/"
+      "destination": "https://prime-barber-blog.vercel.app/tools"
     },
     {
       "source": "/tools/:path*",
@@ -244,6 +264,16 @@
         }
       ],
       "destination": "https://prime-barber-blog.vercel.app/tools/:path*"
+    },
+    {
+      "source": "/tools/:path*/",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "https://prime-barber-blog.vercel.app/tools/:path*/"
     },
     {
       "source": "/blog-assets/:path*",
