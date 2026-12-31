@@ -98,10 +98,13 @@ async function limitHit(ip: string, handle: string, d: InstagramImportDeps): Pro
 /** Rejects after `ms`, even when the work itself cannot be stopped (the booking adapters take no signal). */
 function within<T>(ms: number, work: Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('over budget')), Math.max(0, ms));
+    const t = setTimeout(() => reject(new ScrapeError('over budget', 'over_budget')), Math.max(0, ms));
     work.then(resolve, reject).finally(() => clearTimeout(t));
   });
 }
+
+/** For the logs: the kind of error, never its text, which could carry an address or something from the profile. */
+const errorKind = (e: unknown): string => String((e as any)?.code || (e instanceof ScrapeError ? 'unreadable' : (e as Error)?.name) || 'error');
 
 const hostName = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
 
@@ -125,7 +128,7 @@ async function followBio(p: InstagramProfile, d: InstagramImportDeps): Promise<{
       return { bioBooking: { platform, url, imported: true }, shop };
     })());
   } catch (e) {
-    console.warn(`[import-instagram] @${p.handle}: bio link not read (${e instanceof ScrapeError ? e.code || 'unreadable' : (e as Error)?.message || e})`);
+    console.warn(`[import-instagram] @${p.handle}: bio link not read (${errorKind(e)})`);
     return { bioBooking: { platform: detectPlatform(at).adapter?.id || hostName(at), url: at, imported: false } };
   }
 }
@@ -191,7 +194,7 @@ export async function importInstagram(rawUrl: unknown, ip: string, overrides: Pa
     };
   } catch (e) {
     if (e instanceof ScrapeError && e.code && e.code in INSTAGRAM_ERRORS) { done(e.code); return fail(e); }
-    console.error(`[import-instagram] @${handle} unexpected:`, (e as Error)?.message || e);
+    console.error(`[import-instagram] @${handle} unexpected: ${errorKind(e)}`);
     done('error');
     return fail(instagramError('ig_unavailable'));
   }
@@ -204,7 +207,7 @@ async function copyPhotos(p: InstagramProfile, d: InstagramImportDeps): Promise<
     if (!deps) { console.warn('[import-instagram] photo storage is not configured: import without photos'); return []; }
     return await copyImportPhotos(`${IMPORT_PHOTO_FOLDER}/${p.handle}`, p.photoSources, deps, d.copyBudgetMs);
   } catch (e) {
-    console.warn(`[import-instagram] @${p.handle}: photos not copied (${(e as Error)?.message || e})`);
+    console.warn(`[import-instagram] @${p.handle}: photos not copied (${errorKind(e)})`);
     return [];
   }
 }

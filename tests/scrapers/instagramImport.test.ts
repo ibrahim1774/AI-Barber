@@ -21,7 +21,7 @@ import { INSTAGRAM_ACTOR_TIMEOUT_MS, INSTAGRAM_ERRORS, mapInstagramProfile, pars
 import { classifyBioLink, linksIn, pickBookingLink } from '../../lib/scrapers/linkInBio';
 import { ScrapeError } from '../../lib/scrapers/types';
 import { imageFolder } from '../../lib/uploadTarget';
-import { fixture } from './helpers';
+import { fixture, html as page, stubFetch } from './helpers';
 
 const row = (over: object = {}) => ({ ...JSON.parse(fixture('instagram-profile.json'))[0], ...over });
 const profile = (over: object = {}) => mapInstagramProfile([row(over)], 'fadelab.atx');
@@ -325,6 +325,43 @@ describe('the bio link', () => {
     expect(a.body.bioBooking).toEqual({ platform: 'booksy', url: BOOKING, imported: false });
     expect(a.body).toMatchObject({ shopName: 'Fade Lab ATX', phone: '(512) 555-0142', services: [], reviews: [], hours: [] });
     expect(a.body.photos).toHaveLength(4);
+  });
+  // The REAL booking adapters (only the network is stubbed): what a bio link gives without an Apify token.
+  const booksyPage = `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'HairSalon', name: 'Fade Lab', telephone: '+15125550199',
+    address: { '@type': 'PostalAddress', streetAddress: '1 Other St', addressLocality: 'Austin', addressRegion: 'TX' },
+    makesOffer: [{ '@type': 'Offer', price: '35', priceCurrency: 'USD', itemOffered: { '@type': 'Service', name: 'Skin Fade' } }],
+    hasOfferCatalog: { '@type': 'OfferCatalog', itemListElement: [{ '@type': 'Offer', price: '35', priceCurrency: 'USD', itemOffered: { '@type': 'Service', name: 'Skin Fade' } }] },
+  })}</script>`;
+  it.each([
+    ['booksy', BOOKING, booksyPage],
+    ['glossgenius', 'https://fadelab.glossgenius.com/', fixture('glossgenius-solo.html')],
+  ])('through the real %s reader, with no Apify call: services come back', async (platform, url, body) => {
+    const net = stubFetch([page(new RegExp(platform), body)]);
+    const { deps } = rig({ readProfile: withLink(url) });
+    const { scrapeBooking: _fake, ...live } = deps;
+    const a: any = await importInstagram('@fadelab.atx', '203.0.113.9', live);
+    expect(a.body.bioBooking).toEqual({ platform, url, imported: true });
+    expect(a.body.services.length).toBeGreaterThan(0);
+    expect(a.body.shopName).toBe('Fade Lab ATX');
+    expect(net.apify()).toHaveLength(0);
+  });
+  it('a Square page that needs a browser is not read (no second paid run): imported false', async () => {
+    const url = 'https://book.squareup.com/appointments/abc123/location/L1/services';
+    const net = stubFetch([page(/squareup\.com/, '<html><body><div id="root"></div></body></html>')]);
+    const { deps } = rig({ readProfile: withLink(url) });
+    const { scrapeBooking: _fake, ...live } = deps;
+    const a: any = await importInstagram('@fadelab.atx', '203.0.113.9', live);
+    expect(a.status).toBe(200);
+    expect(a.body.bioBooking).toEqual({ platform: 'square', url, imported: false });
+    expect(net.apify()).toHaveLength(0);
+  });
+  it('failure logs never carry an address', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const boom = (u: string) => { throw new Error(`failed ${u}?oh=sig`); };
+    await rig({ readProfile: withLink(BOOKING), scrapeBooking: async (u: string) => boom(u) }, { fetchImage: async (u) => boom(u) }).run();
+    expect(warn.mock.calls.length).toBeGreaterThan(1);
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/https?:|oh=sig/);
   });
   it('a link page that cannot be opened: imported false', async () => {
     const a: any = await rig({ readProfile: withLink('https://linktr.ee/x'), fetchPage: async () => { throw new ScrapeError('no', 'fetch_failed'); } }).run();

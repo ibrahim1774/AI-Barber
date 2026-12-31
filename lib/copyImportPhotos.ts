@@ -39,8 +39,8 @@ export async function copyImportPhotos(
   const workers = Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, async () => {
     while (next < list.length && !controller.signal.aborted) {
       const i = next++;
-      // No address in the log line: it is a signed link to someone's photo.
-      try { await one(i); } catch (e) { console.warn(`[import-photos] ${folder}: photo ${i + 1} dropped (${(e as Error)?.message || e})`); }
+      // Only the kind of error, never its text: a message could carry the signed link to someone's photo.
+      try { await one(i); } catch (e) { console.warn(`[import-photos] ${folder}: photo ${i + 1} dropped (${(e as any)?.code || (e as Error)?.name || 'error'})`); }
     }
   }));
   // The upload cannot be aborted, so the budget ends the wait, not the work.
