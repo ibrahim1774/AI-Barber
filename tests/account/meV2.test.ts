@@ -25,7 +25,7 @@ import meMain from './fixtures/me.main.js';
 
 const res = () => { const r: any = { code: 0, body: null }; r.status = (c: number) => { r.code = c; return r; }; r.json = (b: any) => { r.body = b; return r; }; r.setHeader = () => {}; return r; };
 const get = async () => { const r = res(); await me({ method: 'GET', headers: { authorization: 'Bearer t' } }, r); return r; };
-const paid = [{ stripe_subscription_id: 's', status: 'active', tier: 'bookings', billing_interval: 'month', created_at: '2026-10-01' }];
+const paid = [{ stripe_subscription_id: 's', status: 'active', tier: 'bookings', billing_interval: 'month', price_group: 'base', created_at: '2026-10-01' }];
 
 beforeEach(() => {
   vi.stubEnv('STRIPE_WEBAPP_SECRET_KEY', 'sk_test_x');

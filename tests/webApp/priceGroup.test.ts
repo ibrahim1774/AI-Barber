@@ -24,6 +24,7 @@ vi.mock('../../lib/webApp/webAppServer.js', () => ({
 }));
 
 import handler from '../../api/web-app/price-group.js';
+import { assignGroup } from '../../lib/webApp/priceGroup.js';
 
 const res = () => { const r: any = { code: 0, body: null }; r.status = (c: number) => { r.code = c; return r; }; r.json = (b: any) => { r.body = b; return r; }; r.setHeader = () => {}; return r; };
 const post = async (body: any, method = 'POST') => { const r = res(); await handler({ method, headers: { authorization: 'Bearer t' }, body }, r); return r; };
@@ -44,65 +45,31 @@ beforeEach(() => {
 });
 
 describe('POST /api/web-app/price-group', () => {
-  it('stores a new sign-up in g10 and returns it', async () => {
-    const r = await post({ group: 'g10' });
-    expect(r.code).toBe(200); expect(r.body).toEqual({ ok: true, group: 'g10' });
-    expect(db.groups[0]).toMatchObject({ price_group: 'g10', source: 'client' });
-    expect(db.calls.find((c) => c.method === 'POST').prefer).toContain('ignore-duplicates'); // insert, on conflict do nothing
+  it('the price test is over: a g10 or g20 request is stored and answered as base, open flag or not', async () => {
+    for (const open of ['1', '0']) for (const g of ['g10', 'g20']) {
+      vi.stubEnv('WEB_APP_PRICE_TEST_OPEN', open); db.groups = []; db.calls = [];
+      expect((await post({ group: g })).body).toEqual({ ok: true, group: 'base' });
+      expect(db.groups).toEqual([expect.objectContaining({ price_group: 'base', source: 'client' })]);
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0].prefer).toContain('ignore-duplicates'); // insert, on conflict do nothing
+    }
   });
-  it('is write-once: a later g20 does not replace g10', async () => {
-    await post({ group: 'g10' });
-    const r = await post({ group: 'g20' });
-    expect(r.body).toEqual({ ok: true, group: 'g10' });
-    expect(db.groups).toHaveLength(1);
+  it('base is stored as base; first write wins', async () => {
+    expect((await post({ group: 'base' })).body).toEqual({ ok: true, group: 'base' });
+    expect((await post({ group: 'g10' })).body.group).toBe('base');
     expect(writes()).toHaveLength(1);
   });
-  it('a user with an entitlement row gets base, in any environment', async () => {
-    db.ents = [{ stripe_subscription_id: 'sub_old' }];
-    const r = await post({ group: 'g20' });
-    expect(r.body).toEqual({ ok: true, group: 'base' });
+  it('a g10 or g20 group stored during the test is answered as base (the stored row is left alone)', async () => {
+    for (const g of ['g10', 'g20']) for (const ask of ['base', 'g10', 'g20']) {
+      db.groups = [{ price_group: g }]; db.calls = [];
+      expect((await post({ group: ask })).body).toEqual({ ok: true, group: 'base' });
+      expect(writes()).toHaveLength(0); expect(db.groups[0].price_group).toBe(g);
+    }
+  });
+  it('legacy cannot be asked for (400), and assignGroup never stores it (the table does not allow the value)', async () => {
+    expect((await post({ group: 'legacy' })).code).toBe(400); expect(writes()).toHaveLength(0);
+    expect(await assignGroup('u-legacy', null, 'legacy', 'client')).toBe('base');
     expect(db.groups[0].price_group).toBe('base');
-    expect(db.calls.find((c) => c.path.startsWith('web_app_entitlements')).path).not.toContain('environment');
-  });
-  it('a user with a customer row gets base', async () => {
-    db.custs = [{ user_id: 'u1' }];
-    expect((await post({ group: 'g10' })).body.group).toBe('base');
-  });
-  it('base request is stored as base (even when the test is closed), first write wins', async () => {
-    vi.stubEnv('WEB_APP_PRICE_TEST_OPEN', '0');
-    expect((await post({ group: 'base' })).body).toEqual({ ok: true, group: 'base' });
-    expect(db.groups[0].price_group).toBe('base');
-    expect((await post({ group: 'g10' })).body.group).toBe('base');
-  });
-  it('test closed (OPEN not 1, or START unset): nothing written, base returned; stored groups still honoured', async () => {
-    vi.stubEnv('WEB_APP_PRICE_TEST_OPEN', '0');
-    expect((await post({ group: 'g10' })).body).toEqual({ ok: true, group: 'base' }); expect(writes()).toHaveLength(0);
-    vi.stubEnv('WEB_APP_PRICE_TEST_OPEN', '1'); vi.stubEnv('WEB_APP_PRICE_TEST_START', '');
-    expect((await post({ group: 'g10' })).body.group).toBe('base'); expect(writes()).toHaveLength(0);
-    db.groups = [{ price_group: 'g20' }]; vi.stubEnv('WEB_APP_PRICE_TEST_OPEN', '0');
-    expect((await post({ group: 'g10' })).body.group).toBe('g20');
-  });
-  it('group not fully configured (a price or the portal config missing): nothing written, base', async () => {
-    vi.stubEnv('STRIPE_WEBAPP_PRICE_G10_STORE_YEAR', '');
-    expect((await post({ group: 'g10' })).body.group).toBe('base'); expect(writes()).toHaveLength(0);
-    expect((await post({ group: 'g20' })).body.group).toBe('g20'); // g20 is complete
-    db.groups = []; vi.stubEnv('STRIPE_WEBAPP_PORTAL_CONFIG_G20', '');
-    expect((await post({ group: 'g20' })).body.group).toBe('base');
-  });
-  it('an account created before WEB_APP_PRICE_TEST_START is stored base', async () => {
-    db.created = '2026-11-01T00:00:00Z';
-    expect((await post({ group: 'g10' })).body).toEqual({ ok: true, group: 'base' });
-    expect(db.groups[0].price_group).toBe('base');
-  });
-  it('a completed Checkout session for this user is stored base; other users / open sessions do not count', async () => {
-    db.sessions = [{ status: 'complete', metadata: { app: 'aibarber-app', user_id: 'someone-else' } }, { status: 'open', metadata: { app: 'aibarber-app', user_id: db.user } }];
-    expect((await post({ group: 'g10' })).body.group).toBe('g10');
-    db.groups = []; db.sessions = [{ status: 'complete', metadata: { app: 'aibarber-app', user_id: db.user } }];
-    expect((await post({ group: 'g10' })).body.group).toBe('base');
-  });
-  it('an unreadable auth user fails closed (502), nothing written', async () => {
-    vi.stubGlobal('fetch', async () => ({ ok: false, status: 500, json: async () => ({}) }));
-    expect((await post({ group: 'g10' })).code).toBe(502); expect(writes()).toHaveLength(0);
   });
   it('validates the group', async () => {
     for (const g of ['g30', '', null, undefined, 10, 'G10']) expect((await post({ group: g })).code).toBe(400);

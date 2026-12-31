@@ -1,11 +1,12 @@
 // GET + Bearer <supabase jwt> -> the caller's web-app subscription: { entitled, plan, tier, interval, status, subscriptionId, priceGroup }.
 // plan is 'free' for a free-group account with no paid plan (entitled, tier 'bookings', no subscription), 'paid' for a paid plan, else null.
-// priceGroup is the stored group ('base' | 'g10' | 'g20' | 'free'), 'base' when none is stored or the lookup fails (informational only).
+// priceGroup is what the account pays or would pay. Paying: the group of the live plan ('base' | 'legacy' | 'g10' | 'g20', from its Stripe price; see
+// paidGroupOf). Not paying: 'free' for a free-group account, else 'base' (a g10 / g20 stored during the price test is over), also when the lookup fails.
 // Read-only; the answer comes from web_app_entitlements for this deployment's Stripe mode.
 // takeOfflineKeepsContent (always present, no extra read): would the BROWSER's take offline (POST /api/web-app/take-offline) keep the published copy and photos?
 // True only with SAFE_TAKE_OFFLINE=1 or WEB_SAFE_TAKE_OFFLINE=1 (H134). The client words its confirm text from it; a client that does not know the field ignores it.
 // appStore: 'active' | 'linked' | null from lib/webApp/appStoreGuard.ts; with PLAN_MATCHES_GATE=1 and GATE_ANY_SOURCE=1 a 'linked' answer follows the account kind as checkout does (H1).
-import { isEntitledStatus, keyMode } from '../../lib/webApp/stripeCore.js';
+import { isEntitledStatus, keyMode, paidGroupOf } from '../../lib/webApp/stripeCore.js';
 import { appStoreStateOf, type AppStoreState } from '../../lib/webApp/appStoreGuard.js';
 import { planMatchesGateOn } from '../../lib/webApp/entitlementGate.js';
 import { ownerOfflineNotEndedOn } from '../../lib/account/ownerOffline.js';
@@ -27,7 +28,7 @@ export default async function handler(req: any, res: any) {
   try {
     const caller = await callerFrom(req.headers.authorization);
     if (!caller) return res.status(401).json({ error: 'unauthorized' });
-    const rows: any[] = (await sbRest(`web_app_entitlements?user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}&select=stripe_subscription_id,tier,billing_interval,status,current_period_end,cancel_at_period_end,created_at,dup_of&order=created_at.desc`)) ?? [];
+    const rows: any[] = (await sbRest(`web_app_entitlements?user_id=eq.${encodeURIComponent(caller.id)}&environment=eq.${mode}&select=stripe_subscription_id,tier,billing_interval,status,current_period_end,cancel_at_period_end,created_at,dup_of,price_group&order=created_at.desc`)) ?? [];
     const entitled = rows.filter((r) => isEntitledStatus(r.status));
     // Prefer a recorded keeper over its duplicates. Active plans win over trialing/past-due plans;
     // otherwise retain the oldest row, with the subscription id as a deterministic tiebreak.
@@ -58,18 +59,19 @@ export default async function handler(req: any, res: any) {
         else if (matchGate) appStore = appleKind ? (k.liveApplePurchase ? 'active' : 'linked') : null;
       } catch (e: any) { console.error('[web-app me] account kind lookup failed (appStore kept):', e?.message || e); }
     }
-    // Price-test group. Fails soft to 'base' (a missing table or a Supabase problem never breaks /me).
-    let priceGroup: string = 'base';
-    try { priceGroup = (await readStoredGroup(caller.id)) ?? 'base'; } catch (e: any) { console.error('[web-app me] price group lookup failed:', e?.message || e); }
+    // Is the account in the free group? Fails soft to no (a missing table or a Supabase problem never breaks /me).
+    let freeGroup = false;
+    try { freeGroup = (await readStoredGroup(caller.id)) === 'free'; } catch (e: any) { console.error('[web-app me] price group lookup failed:', e?.message || e); }
     // A free-group account (no paid row) is entitled to hosting + bookings through its group alone; a paid row always wins.
-    const free = priceGroup === 'free' && !live;
+    const free = freeGroup && !live;
+    const priceGroup = live ? paidGroupOf(live) : free ? 'free' : 'base';
     // Required-phone state (server truth for the client gate). Fails soft: a lookup problem never breaks /me.
     // A free-group account is always gated (publish answers 403 phone-required unconditionally), so /me must agree even with the env flag off.
-    const envOn = process.env.WEB_APP_PHONE_GATE === '1' || priceGroup === 'free';
+    const envOn = process.env.WEB_APP_PHONE_GATE === '1' || freeGroup;
     const st = envOn ? await savedPhoneState(caller.id) : { phone: null, contactsOk: true }; // flag off and not free: no extra reads on every /me
     const flag = envOn && st.contactsOk; // contacts table unreadable (migration 032 missing): fail open, no gate
     const phone = st.phone;
-    const needs = needsPhone({ flag, phone, entitlementRows: rows, free: priceGroup === 'free' });
+    const needs = needsPhone({ flag, phone, entitlementRows: rows, free: freeGroup });
     // ACCOUNT_PLAN_V2 (default off): add the account's kind and plan source. Off: no extra read, the answer is unchanged. Fails soft.
     // WEB_APPLE_VIEW_ONLY (default off): add `viewOnly` (object for an Apple account, else null). Off: no extra read, the answer is unchanged. Fails soft: the field is then left out.
     // With both on, the plan is read once and serves both.
@@ -93,7 +95,7 @@ export default async function handler(req: any, res: any) {
       }
     }
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ priceGroup, phone, needsPhone: needs, phoneGate: flag, appStore, entitled: !!live || free, plan: free ? 'free' : live ? 'paid' : null, tier: free ? 'bookings' : floorTier(row?.tier, priceGroup === 'free' && !!live) ?? null, interval: free ? null : row?.billing_interval ?? null, status: free ? 'active' : row?.status ?? null, subscriptionId: free ? null : row?.stripe_subscription_id ?? null, cancelAtPeriodEnd: !!row?.cancel_at_period_end, currentPeriodEnd: row?.current_period_end ?? null, takeOfflineKeepsContent: webTakeOfflineKeepsContent(), ...(v2 ?? {}), ...(viewOnly ?? {}) });
+    return res.status(200).json({ priceGroup, phone, needsPhone: needs, phoneGate: flag, appStore, entitled: !!live || free, plan: free ? 'free' : live ? 'paid' : null, tier: free ? 'bookings' : floorTier(row?.tier, freeGroup && !!live) ?? null, interval: free ? null : row?.billing_interval ?? null, status: free ? 'active' : row?.status ?? null, subscriptionId: free ? null : row?.stripe_subscription_id ?? null, cancelAtPeriodEnd: !!row?.cancel_at_period_end, currentPeriodEnd: row?.current_period_end ?? null, takeOfflineKeepsContent: webTakeOfflineKeepsContent(), ...(v2 ?? {}), ...(viewOnly ?? {}) });
   } catch (e: any) {
     if (authOutage(res, e)) return;
     console.error('[web-app me]', e.message);

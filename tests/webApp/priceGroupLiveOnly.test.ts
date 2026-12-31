@@ -55,12 +55,12 @@ describe('H4: no Free or price-test group is stored off a live Stripe key', () =
     expect(priceGroupLiveOnlyOn({ PRICE_GROUP_LIVE_ONLY: '1' })).toBe(true);
   });
 
-  it('reproduced, switch off: the staging (test key) deployment stores free and g10', async () => {
+  it('reproduced, switch off: the staging (test key) deployment stores free (g10 is retired: stored as base)', async () => {
     stage('sk_test_x', false);
     expect((await post({ group: 'free' })).body).toEqual({ ok: true, group: 'free' });
     expect(db.groups[0]).toMatchObject({ price_group: 'free' });
     db.groups = []; db.user = `u${++n}`;
-    expect(await assignGroup(db.user, 'o@example.com', 'g10', 'checkout')).toBe('g10');
+    expect(await assignGroup(db.user, 'o@example.com', 'g10', 'client')).toBe('base');
   });
 
   it('on, test key or no usable key: free, g10 and g20 answer base and nothing is written', async () => {
@@ -90,6 +90,7 @@ describe('H4: no Free or price-test group is stored off a live Stripe key', () =
     stage('sk_live_x', true);
     expect((await post({ group: 'free' })).body).toEqual({ ok: true, group: 'free' });
     db.groups = []; db.user = `u${++n}`;
-    expect(await assignGroup(db.user, 'o@example.com', 'g20', 'checkout')).toBe('g20');
+    expect(await assignGroup(db.user, 'o@example.com', 'g20', 'client')).toBe('base');
+    expect(db.groups[0]).toMatchObject({ price_group: 'base' });
   });
 });
