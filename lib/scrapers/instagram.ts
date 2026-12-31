@@ -66,7 +66,7 @@ export interface InstagramProfile {
   phone: string;
   area: string;
   address: string;
-  /** The latest posts' pictures, newest first: signed Instagram addresses. Copy, never return. */
+  /** The latest posts' pictures, the shop's own first (orderedPostPhotos): signed Instagram addresses. Copy, never return. */
   postPhotos: string[];
   /** The profile picture (1080 px square in the live run of 2026-12-30), '' when there is none. Signed too. */
   avatar: string;
@@ -83,6 +83,21 @@ const line = (v: unknown, max: number): string => clean(v, max).replace(/\s+/g, 
 /** The actor writes "None" (also "None,Barber Shop") when Instagram has no category. */
 function categoryOf(raw: unknown): string {
   return line(raw, 120).split(',').map((s) => s.trim()).filter((s) => s && !/^none$/i.test(s))[0] || '';
+}
+
+/**
+ * Post pictures in the order a site should show them: the shop's own images and carousels, its own video covers, then
+ * posts another account owns (the shop is a co-author or tagged); newest first in each. Told by `ownerUsername`, which
+ * every post had in the live run; if any post lacks it, Instagram's own order is kept.
+ */
+function orderedPostPhotos(raw: unknown, handle: string): string[] {
+  const posts = (Array.isArray(raw) ? raw : []).filter((x: any) => typeof x?.displayUrl === 'string' && x.displayUrl);
+  const owner = (x: any): string => (typeof x.ownerUsername === 'string' ? x.ownerUsername.toLowerCase() : '');
+  const group = (x: any): number => (owner(x) !== handle ? 2 : x.type === 'Video' || x.videoUrl ? 1 : 0);
+  const time = (x: any): number => Date.parse(x.timestamp) || 0;
+  const sorted = posts.every(owner) ? [...posts].sort((a, b) => group(a) - group(b) || time(b) - time(a)) : posts;
+  // Cut only after ordering, so the limit drops other accounts' posts first.
+  return [...new Set<string>(sorted.map((x: any) => x.displayUrl))].slice(0, MAX_POST_PHOTOS);
 }
 
 function addressOf(raw: unknown): { area: string; address: string } {
@@ -108,7 +123,7 @@ export function mapInstagramProfile(rows: any[], handle: string): InstagramProfi
   const bio = clean(p.biography, 1200);
   const links = [...new Set([p.externalUrl, ...(Array.isArray(p.externalUrls) ? p.externalUrls.map((x: any) => (typeof x === 'string' ? x : x?.url)) : [])].map(cleanLink).filter(Boolean))].slice(0, 10);
   // displayUrl is the still picture of any post, a video's cover included; videoUrl is never read.
-  const posts = (Array.isArray(p.latestPosts) ? p.latestPosts : []).map((x: any) => x?.displayUrl).filter((u: unknown) => typeof u === 'string' && u);
+  const posts = orderedPostPhotos(p.latestPosts, handle);
   const phone = formatUsPhone(line(p.businessPhoneNumber, 40));
   const category = categoryOf(p.businessCategoryName);
   if (!fullName && !bio && !posts.length && !links.length && !phone) throw instagramError('ig_empty');
@@ -123,7 +138,7 @@ export function mapInstagramProfile(rows: any[], handle: string): InstagramProfi
     links,
     phone,
     ...addressOf(p.businessAddress),
-    postPhotos: [...new Set<string>(posts)].slice(0, MAX_POST_PHOTOS),
+    postPhotos: posts,
     avatar: typeof avatar === 'string' ? avatar : '',
   };
 }

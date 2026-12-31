@@ -112,7 +112,7 @@ describe('mapInstagramProfile', () => {
       links: ['http://fadelabatx.booksy.com/'],
     });
     expect(p.bio).toBe('Fades, tapers and beard work\nEast Austin ✂️\nBook below');
-    expect(p.postPhotos.map((u) => new URL(u).pathname.split('/').pop())).toEqual(['one_n.jpg', 'two_n.heic', 'three_n.heic', 'four_n.jpg']);
+    expect(p.postPhotos.map((u) => new URL(u).pathname.split('/').pop())).toEqual(['two_n.heic', 'three_n.heic', 'four_n.jpg', 'one_n.jpg']);
     expect(p.avatar).toBe(live().profilePicUrlHD);
   });
   it('invents nothing when the business fields are missing', () => {
@@ -120,6 +120,28 @@ describe('mapInstagramProfile', () => {
     expect(p).toMatchObject({ phone: '', area: '', address: '', links: [] });
     expect(p).not.toHaveProperty('category');
     expect(p).not.toHaveProperty('externalUrl');
+  });
+  describe('post order', () => {
+    const post = (n: string, type: string, owner: string | undefined, day: number) => ({ type, displayUrl: `https://cdn.example/${n}.jpg`, ownerUsername: owner, timestamp: `2026-12-${String(day).padStart(2, '0')}T12:00:00.000Z`, ...(type === 'Video' ? { videoUrl: 'https://cdn.example/v.mp4' } : {}) });
+    const names = (latestPosts: any[]) => profile({ latestPosts }).postPhotos.map((u) => u.replace(/.*\/|\.jpg/g, ''));
+    it('own images and carousels, own video covers, then posts of other accounts; newest first in each', () => {
+      expect(names([
+        post('collabVideo', 'Video', 'partner', 20), post('ownVideoNew', 'Video', 'FadeLab.atx', 19), post('ownOld', 'Image', 'fadelab.atx', 2),
+        post('collabImage', 'Image', 'partner', 21), post('ownVideoOld', 'Video', 'fadelab.atx', 3), post('ownNew', 'Sidecar', 'fadelab.atx', 10),
+      ])).toEqual(['ownNew', 'ownOld', 'ownVideoNew', 'ownVideoOld', 'collabImage', 'collabVideo']);
+    });
+    it('without an owner on every post, Instagram\'s own order is kept', () => {
+      expect(names([post('a', 'Video', undefined, 1), post('b', 'Image', 'fadelab.atx', 2)])).toEqual(['a', 'b']);
+    });
+    it('the limits never drop the shop\'s own pictures for another account\'s or the booking page\'s', async () => {
+      const latestPosts = [...Array.from({ length: 12 }, (_, i) => post(`collab${i}`, 'Image', 'partner', 28)), ...Array.from({ length: 5 }, (_, i) => post(`own${i}`, 'Image', 'fadelab.atx', 9 - i))];
+      expect(names(latestPosts).slice(0, 6)).toEqual(['own0', 'own1', 'own2', 'own3', 'own4', 'collab0']);
+      expect(names(latestPosts)).toHaveLength(12);
+      const photos = Array.from({ length: 20 }, (_, i) => `https://booking.example/${i}.jpg`);
+      const a: any = await rig({ readProfile: async () => profile({ latestPosts, externalUrl: BOOKING, externalUrls: [] }), scrapeBooking: async () => ({ platform: 'booksy', shop: bookingShop({ photos }) }) }).run();
+      expect(a.body.photos).toHaveLength(20);
+      expect(a.body.photos.slice(0, 5)).toEqual([0, 1, 2, 3, 4].map((i) => copyOf(`https://cdn.example/own${i}.jpg`)));
+    });
   });
   it('takes at most 12 posts and only text fields that are text', () => {
     const p = profile({ latestPosts: Array.from({ length: 30 }, (_, i) => ({ displayUrl: `https://cdn.example/${i}.jpg` })), biography: { a: 1 }, fullName: 7 });
@@ -299,7 +321,7 @@ describe('photos', () => {
   it('a photo that fails is dropped, the rest keep their order', async () => {
     const r = rig({}, { fetchImage: async (u) => { if (/one_n/.test(u)) throw new Error('403'); return { buffer: Buffer.from('x'), contentType: 'image/jpeg' }; }, upload: async (_f, n) => `${BUCKET}${n}` });
     const a: any = await r.run();
-    expect(a.body.photos).toHaveLength(4);
+    expect(a.body.photos).toEqual([POSTS[0], POSTS[1], POSTS[2], AVATAR].map((u) => `${BUCKET}${rehostFilename(new URL(u).pathname)}`));
     expect(JSON.stringify(a.body)).not.toMatch(/cdninstagram/);
   });
   it.each<[string, Partial<InstagramImportDeps>, Partial<RehostDeps>]>([
