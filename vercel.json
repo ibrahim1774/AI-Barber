@@ -146,6 +146,16 @@
       "destination": "/pb-robots.txt"
     },
     {
+      "source": "/favicon.ico",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.primebarber.org"
+        }
+      ],
+      "destination": "/pb-favicon.ico"
+    },
+    {
       "source": "/sitemap.xml",
       "has": [
         {
