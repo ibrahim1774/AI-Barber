@@ -2,10 +2,12 @@
 // scope, and lets a signed-in account into any existing project that has no owner row (the
 // existing-project rule; LEGACY_DEPLOY_OWNER_ROWS closes it only after the backfill). With the switch
 // on, the product's own project names (the ones this repo names: prime-barber-ai, prime-barber-web,
-// prime-barber-app) are never a site: deploy-site and the custom-domain owner check refuse them for
+// prime-barber-app, prime-barber-blog) are never a site: deploy-site and the custom-domain owner check refuse them for
 // everyone, the admin included, and no site checkout is opened for them (its webhook publish skips
 // deploy-site). App (iOS) slugs keep their own rules. Switch off: as before.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { authorizeDeploy, authorizeSiteOwner, type CheckoutProof, type DeployAuthDeps } from '../lib/deployAuth.js';
 import { deploySite, type DeploySiteDeps } from '../api/deploy-site.js';
 import { ADMIN_EMAIL } from '../lib/admin/auth.js';
@@ -18,7 +20,7 @@ const NOW = 1_800_000_000_000;
 const A = '3f2b8c1e-5d4a-4b6f-9e2d-1a2b3c4d5e6f';
 const SESSION = 'cs_live_a1B2c3D4e5F6g7H8i9J0';
 const url = (slug: string) => `https://${slug}.vercel.app`;
-const NAMES = ['prime-barber-ai', 'prime-barber-web', 'prime-barber-app'];
+const NAMES = ['prime-barber-ai', 'prime-barber-web', 'prime-barber-app', 'prime-barber-blog'];
 
 const users: Record<string, { id: string; email: string; emailConfirmed: boolean }> = {
   'a-jwt': { id: A, email: 'barber@example.com', emailConfirmed: true },
@@ -68,6 +70,15 @@ describe('the switch and the list', () => {
     vi.stubEnv('DEPLOY_DENY_OWN_PROJECTS', '1');
     expect([...OWN_PROJECT_NAMES].sort()).toEqual([...NAMES].sort());
     for (const s of ['prime-barber', 'prime-barber-web-2', 'my-prime-barber-web', 'prime-barber-ai-cuts', 'fade-lab', '']) expect(isDeniedOwnProject(s)).toBe(false);
+  });
+});
+
+describe('vercel.json', () => {
+  it('every *.vercel.app rewrite destination is a project on the list', () => {
+    const { rewrites } = JSON.parse(fs.readFileSync(path.join(__dirname, '../vercel.json'), 'utf8')) as { rewrites: { destination: string }[] };
+    const projects = new Set(rewrites.flatMap((r) => /^https?:\/\/([^/]+)\.vercel\.app(?=[/:?#]|$)/i.exec(r.destination)?.[1] ?? []));
+    expect([...projects].sort()).toEqual(['prime-barber-blog', 'prime-barber-web']); // the pattern still finds them
+    for (const p of projects) expect(OWN_PROJECT_NAMES.has(p), p).toBe(true);
   });
 });
 

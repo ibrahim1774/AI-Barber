@@ -13,3 +13,4 @@ Disallow: /app/
 Disallow: /api/
 
 Sitemap: https://www.primebarber.org/sitemap.xml
+Sitemap: https://www.primebarber.org/sitemap-guides.xml
