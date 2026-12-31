@@ -4,7 +4,7 @@ import { dispatchJob } from '../../lib/webApp/publishJobs.js';
 // into web_app_entitlements. The row is built from the subscription's CURRENT state fetched from Stripe,
 // never from the event body, so late or replayed events can't bring back a canceled subscription.
 // Events without metadata.app = 'aibarber-app' are acknowledged and ignored.
-import { WEB_APP_TAG, cleanShopName, isEntitledStatus, keyMode, planDescription, rowFromSubscription, shopFromDescription, verifyStripeSignature } from '../../lib/webApp/stripeCore.js';
+import { WEB_APP_TAG, cleanShopName, groupConfigured, isEntitledStatus, keyMode, planDescription, rowFromSubscription, shopFromDescription, verifyStripeSignature } from '../../lib/webApp/stripeCore.js';
 import { readRawBody, sbRest, stripeCall, webAppCheckoutOn, webAppEntitlementsOn } from '../../lib/webApp/webAppServer.js';
 import { alertOwner, sendMail, welcomeEmail } from '../../lib/webApp/emails.js';
 import { handleDuplicates, liveDupDeps } from '../../lib/webApp/duplicates.js';
@@ -71,7 +71,7 @@ export default async function handler(req: any, res: any) {
     // gate treats them as not paying). Always logged (ids only, never a setting value); no email (an owner alert waits for wording the owner
     // approves). NEVER changes the response.
     if (row.status === 'invalid_price') {
-      console.error(`[web-app webhook] invalid_price: subscription ${row.stripe_subscription_id} (Stripe status ${String(sub.status)}, price ${String(sub.items?.data?.[0]?.price?.id ?? '(none)')}) is on no STRIPE_WEBAPP_PRICE_* setting of this ${mode} deployment; stored as not paying`);
+      console.error(`[web-app webhook] invalid_price: subscription ${row.stripe_subscription_id} (Stripe status ${String(sub.status)}, price ${String(sub.items?.data?.[0]?.price?.id ?? '(none)')}) is on no STRIPE_WEBAPP_PRICE_* setting of this ${mode} deployment; stored as not paying${groupConfigured('legacy', process.env) ? '' : '. The STRIPE_WEBAPP_PRICE_LEGACY_* or STRIPE_WEBAPP_PORTAL_CONFIG_LEGACY settings are incomplete'}`);
     }
     // Flag on: a null slug is left out of the upsert so a binding already stored on the row is never erased.
     const upsertBody: Record<string, unknown> = { ...row, updated_at: new Date().toISOString() };

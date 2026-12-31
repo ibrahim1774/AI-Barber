@@ -69,10 +69,11 @@ export async function updateUrlFor(sub: any, eventInvoiceUrl?: string | null): P
   // No hosted invoice: this customer's own billing portal session (card update) instead.
   const customer = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id;
   if (!customer) return null;
-  // The portal configuration follows the subscription's price group. A price-test group (g10 / g20) without its configuration fails
-  // closed (no link, never the base configuration); base keeps the old behaviour (default portal when none is set).
+  // The portal configuration follows the subscription's price group. An older group (legacy / g10 / g20) without its configuration fails
+  // closed (no link, never the base configuration); base keeps the old behaviour (default portal when none is set). A price on no setting is
+  // treated as legacy: it is not one of the new prices, so the portal must not offer them.
   const priceId = sub?.items?.data?.[0]?.price?.id;
-  const group = (priceId ? tierForPriceId(priceId, process.env)?.group : null) ?? 'base';
+  const group = (priceId ? tierForPriceId(priceId, process.env)?.group : null) ?? 'legacy';
   const cfg = portalConfigFor(group, process.env);
   if (group !== 'base' && !cfg) { console.error(`[web-app dunning] portal_not_configured for group ${group}`); return null; }
   const ps = await stripeCall('billing_portal/sessions', { customer, ...(cfg ? { configuration: cfg } : {}) }).catch(() => null);

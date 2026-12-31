@@ -8,30 +8,39 @@ export const INTERVALS = ['month', 'year'] as const;
 export type Tier = (typeof TIERS)[number];
 export type Interval = (typeof INTERVALS)[number];
 
-// Web plan prices in cents (Bookings is $29.99 on the web; the iOS app keeps its own App Store prices).
+// The standard web plan prices in cents (the iOS app keeps its own App Store prices). Yearly = twelve months less 20%, rounded down to a whole dollar.
 export const PRICES: Record<Tier, Record<Interval, number>> = {
-  website: { month: 1999, year: 19199 },
-  bookings: { month: 2999, year: 28799 },
-  store: { month: 3999, year: 37999 },
+  website: { month: 1000, year: 9600 },
+  bookings: { month: 1900, year: 18200 },
+  store: { month: 2900, year: 27800 },
 };
 
-// 'free' (primebarber.org/free-site) is a group only for assignment/entitlement: it has no prices of its own and behaves as base everywhere money is involved.
-export const PRICE_GROUPS = ['base', 'g10', 'g20', 'free'] as const;
+/**
+ * Which set of prices a plan is on.
+ * - 'base': the standard prices, the only ones a new checkout is made at.
+ * - 'legacy': the standard prices before 2027; 'g10' / 'g20': the finished price test (/10 and /20). Kept only so people already paying them are
+ *   still recognised as paying and keep their price. Nobody new is priced from them.
+ * - 'free' (primebarber.org/free-site) is a group only for assignment/entitlement: it has no prices of its own and behaves as base everywhere money is involved.
+ */
+export const PRICE_GROUPS = ['base', 'legacy', 'g10', 'g20', 'free'] as const;
 export type PriceGroup = (typeof PRICE_GROUPS)[number];
+/** A group a Stripe price can be in. */
+export type PaidGroup = Exclude<PriceGroup, 'free'>;
 export function isPriceGroup(v: unknown): v is PriceGroup { return typeof v === 'string' && (PRICE_GROUPS as readonly string[]).includes(v); }
 
-/** Price test: prices in cents per group. 'base' is PRICES above; g10 / g20 are the test groups (yearly = monthly x12 less 20%). */
+/** Prices in cents per group: what each group's Stripe price ids charge. */
 export const PRICE_CENTS: Record<PriceGroup, Record<Tier, Record<Interval, number>>> = {
   base: PRICES,
   free: PRICES,
+  legacy: { website: { month: 1999, year: 19199 }, bookings: { month: 2999, year: 28799 }, store: { month: 3999, year: 37999 } },
   g10: { website: { month: 1000, year: 9600 }, bookings: { month: 2000, year: 19200 }, store: { month: 4000, year: 38400 } },
   g20: { website: { month: 2000, year: 19200 }, bookings: { month: 3000, year: 28800 }, store: { month: 4000, year: 38400 } },
 };
 
-/** Env var holding a price id. base keeps its original names; g10 / g20 add the group: STRIPE_WEBAPP_PRICE_G10_WEBSITE_MONTH. */
+/** Env var holding a price id. base keeps its original names; legacy / g10 / g20 add the group: STRIPE_WEBAPP_PRICE_LEGACY_WEBSITE_MONTH. */
 export const PRICE_ENV = (tier: Tier, interval: Interval, group: PriceGroup = 'base') =>
   `STRIPE_WEBAPP_PRICE_${group === 'base' || group === 'free' ? '' : group.toUpperCase() + '_'}${tier.toUpperCase()}_${interval.toUpperCase()}`;
-/** Env var holding a group's billing portal configuration id (null for base, which keeps STRIPE_WEBAPP_PORTAL_CONFIG). */
+/** Env var holding a group's billing portal configuration id (base keeps STRIPE_WEBAPP_PORTAL_CONFIG). */
 export const PORTAL_CONFIG_ENV = (group: PriceGroup): string => (group === 'base' || group === 'free' ? 'STRIPE_WEBAPP_PORTAL_CONFIG' : `STRIPE_WEBAPP_PORTAL_CONFIG_${group.toUpperCase()}`);
 
 export function isTier(v: unknown): v is Tier { return typeof v === 'string' && (TIERS as readonly string[]).includes(v); }
@@ -41,22 +50,48 @@ export function priceIdFor(tier: Tier, interval: Interval, env: Record<string, s
   return env[PRICE_ENV(tier, interval, group)] || null;
 }
 
-/** A group can be handed to new sign-ups only when ALL six of its price ids and its portal configuration are set (for the current Stripe mode's env). */
+/** True when ALL six of a group's price ids and its portal configuration are set (for the current Stripe mode's env). Base and free: always true (checkout names a missing base setting itself). */
 export function groupConfigured(group: PriceGroup, env: Record<string, string | undefined>): boolean {
   if (group === 'base' || group === 'free') return true;
   return TIERS.every((t) => INTERVALS.every((i) => !!priceIdFor(t, i, env, group))) && !!portalConfigFor(group, env);
 }
 
-/** The billing portal configuration for a group; null when unset (callers fail closed for g10 / g20; free reads the base configuration). */
+/** The billing portal configuration for a group; null when unset (callers fail closed for legacy / g10 / g20; free reads the base configuration). */
 export function portalConfigFor(group: PriceGroup, env: Record<string, string | undefined>): string | null {
   return env[PORTAL_CONFIG_ENV(group)] || null;
 }
 
+/**
+ * The order price ids are looked up in. Every id must sit in one group only, but while the base settings are being moved to the new prices the same
+ * id is in both LEGACY and base for a while. The older group wins and base is last, because an id that was ever an older price still charges that
+ * older price: its payer keeps the right amount and portal configuration, and is never read as paying the new price.
+ */
+const LOOKUP_GROUPS = ['legacy', 'g10', 'g20', 'base'] as const satisfies readonly PaidGroup[];
+
 /** Which tier / interval / group a Stripe price id belongs to, across every group. An empty env var never matches. */
-export function tierForPriceId(priceId: string, env: Record<string, string | undefined>): { tier: Tier; interval: Interval; group: PriceGroup } | null {
+export function tierForPriceId(priceId: string, env: Record<string, string | undefined>): { tier: Tier; interval: Interval; group: PaidGroup } | null {
   if (!priceId) return null;
-  for (const group of PRICE_GROUPS) if (group !== 'free') for (const tier of TIERS) for (const interval of INTERVALS) if (priceIdFor(tier, interval, env, group) === priceId) return { tier, interval, group };
+  for (const group of LOOKUP_GROUPS) for (const tier of TIERS) for (const interval of INTERVALS) if (priceIdFor(tier, interval, env, group) === priceId) return { tier, interval, group };
   return null;
+}
+
+/** Settings that hold the same price id, by name only (never the id), winner first. Empty when every id is in one place, as it should be. */
+export function priceIdClashes(env: Record<string, string | undefined>): string[][] {
+  const names = new Map<string, string[]>();
+  for (const group of LOOKUP_GROUPS) for (const tier of TIERS) for (const interval of INTERVALS) {
+    const id = priceIdFor(tier, interval, env, group);
+    if (id) names.set(id, [...(names.get(id) ?? []), PRICE_ENV(tier, interval, group)]);
+  }
+  return [...names.values()].filter((n) => n.length > 1);
+}
+
+/**
+ * The group of a paid web_app_entitlements row, for a reader that has no Stripe price id. The column is written from the price id each time the
+ * row is stored. No value = stored before base rows wrote one, when the standard prices were today's 'legacy' ones, so it is 'legacy': no backfill needed.
+ */
+export function paidGroupOf(row: { price_group?: unknown } | null | undefined): PaidGroup {
+  const g = row?.price_group;
+  return isPriceGroup(g) && g !== 'free' ? g : 'legacy';
 }
 
 /** A subscription counts as paid while Stripe says active, trialing or past_due (retries still running). */
@@ -84,7 +119,7 @@ export interface EntitlementRow {
   environment: 'live' | 'test';
   current_period_end: string | null;
   cancel_at_period_end: boolean;
-  /** Price-test group. Only present for g10 / g20, so base rows are written exactly as before (works before migration 034 is applied). */
+  /** The group of the price the subscription is on (column from migration 034). Left out for an unknown price; a stored row without one: see paidGroupOf. */
   price_group?: PriceGroup;
 }
 
@@ -117,7 +152,7 @@ export function rowFromSubscription(sub: any, livemode: boolean, env: Record<str
     environment: livemode ? 'live' : 'test',
     current_period_end: typeof end === 'number' ? new Date(end * 1000).toISOString() : null,
     cancel_at_period_end: !!sub.cancel_at_period_end,
-    ...(match && match.group !== 'base' ? { price_group: match.group } : {}),
+    ...(match ? { price_group: match.group } : {}),
   };
 }
 
